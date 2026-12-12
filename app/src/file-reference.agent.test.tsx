@@ -77,7 +77,7 @@ test("@ no prompt abre o seletor e insere arquivo e pasta no cursor", async () =
   fireEvent.click(dialog.getByRole("button", { name: "Inserir referência" }));
   const folders = await screen.findByRole("combobox", { name: "Buscar referências" });
   fireEvent.change(folders, { target: { value: "lib/" } });
-  await screen.findByRole("option", { name: "src/lib/" });
+  await screen.findByRole("option", { name: "Pasta src/lib/" });
   fireEvent.keyDown(folders, { key: "Enter" });
   await waitFor(() => expect(field.value).toBe("revise @src/lib/ @src/lib/board.ts @README.md "));
   await waitFor(() => expect(document.activeElement).toBe(field));

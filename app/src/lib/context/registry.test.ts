@@ -13,3 +13,10 @@ test("a barra final diferencia uma pasta do arquivo com o mesmo nome em outro ca
   const groups = contextGroups({ files: ["lib"], folders: ["src/lib/"] }, "lib/");
   expect(groups.map(group => group.id)).toEqual(["folders"]);
 });
+
+test("Enter mantém o arquivo à frente de uma pasta que só combina por letras soltas", () => {
+  const scope = { files: ["app/src/api.ts"], folders: ["app/src/lib/"] };
+  for (const query of ["api", ""]) {
+    expect(contextGroups(scope, query)[0].items[0].choice).toEqual({ kind: "path", path: "app/src/api.ts" });
+  }
+});

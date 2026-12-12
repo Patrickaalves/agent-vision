@@ -33,7 +33,7 @@ export function ContextPicker({
   const [query, setQuery] = useState("");
   const index = useProjectFileIndex(projectId, open);
   const files = index.data?.files;
-  const folders = useMemo(() => files && open ? projectFolders(files) : [], [files, open]);
+  const folders = useMemo(() => files ? projectFolders(files) : [], [files]);
   const availableBots = onPickBot ? bots : undefined;
   const groups = useMemo(() => open ? contextGroups({
     files: files ?? [], folders, bots: availableBots,
@@ -55,21 +55,21 @@ export function ContextPicker({
     }}>
       <PopoverTrigger
         disabled={!projectId && !onPickBot}
-        aria-label={t("delegate.referenceFile")}
-        title={t("delegate.referenceFile")}
+        aria-label={t("delegate.insertReference")}
+        title={t("delegate.insertReference")}
         className={className}
       >
         <AtSignIcon aria-hidden className={iconOnly ? "size-4" : "size-3.5"} />
-        {!iconOnly && <> <span>{t("delegate.file")}</span></>}
+        {!iconOnly && <> <span>{t("delegate.reference")}</span></>}
       </PopoverTrigger>
       <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
-        <PopoverTitle className="sr-only">{t("delegate.referenceFile")}</PopoverTitle>
+        <PopoverTitle className="sr-only">{t("delegate.insertReference")}</PopoverTitle>
         <Command filter={false} onAction={pick} query={query} onQueryChange={setQuery}
           className="flex min-h-0 flex-col gap-2">
-          <CommandInput aria-label={t("delegate.searchFile")} placeholder={t("delegate.searchFilePlaceholder")} />
+          <CommandInput aria-label={t("delegate.searchReferences")} placeholder={t("delegate.searchReferencesPlaceholder")} />
           <CommandEmpty className="text-muted-fg p-2 text-sm">
             {/* Sem projeto a busca de arquivos fica desligada e o Query continua `pending` para sempre. */}
-            {projectId && index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noFile")}
+            {projectId && index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noReferences")}
           </CommandEmpty>
           <CommandList className="max-h-72 overflow-y-auto">
             {groups.map(({ id, label, items }) => (
@@ -86,9 +86,11 @@ export function ContextPicker({
                       </CommandItem>
                     );
                   }
-                  const Icon = choice.path.endsWith("/") ? FolderIcon : FileIcon;
+                  const folder = choice.path.endsWith("/");
+                  const Icon = folder ? FolderIcon : FileIcon;
+                  const name = folder ? t("delegate.folderOption", { path: choice.path }) : choice.path;
                   return (
-                    <CommandItem key={value} value={value} label={choice.path}>
+                    <CommandItem key={value} value={value} label={name} aria-label={name}>
                       <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
                       <span className="min-w-0 truncate font-mono text-xs">{choice.path}</span>
                     </CommandItem>
