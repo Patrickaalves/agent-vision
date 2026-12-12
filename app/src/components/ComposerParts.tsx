@@ -28,7 +28,7 @@ import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
-import { FileReferencePicker } from "./FileReferencePicker";
+import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
 
 /**
@@ -517,8 +517,8 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
 }
 
 /**
- * `@arquivo` do projeto, como no Delegar: o seletor abre pelo botão ou ao digitar `@` e põe `@caminho`
- * no texto. Sem projeto (pasta fora dos cadastrados), o botão fica desligado. `field` é o `ref` do campo
+ * Arquivos e pastas do projeto, como no Delegar: o seletor abre pelo botão ou ao digitar `@` e põe `@caminho`
+ * no texto. Sem projeto nem bots, o botão fica desligado. `field` é o `ref` do campo
  * (junto com o de quem usa o campo, se houver); `detect` vai no `onValueChange`, antes de trocar o texto.
  */
 export function useFileMention(
@@ -561,7 +561,7 @@ export function useFileMention(
       caret.current = e.currentTarget.selectionStart;
     },
     picker: (
-      <FileReferencePicker
+      <ContextPicker
         projectId={projectId}
         iconOnly
         className={TOOL_BUTTON}

@@ -98,10 +98,11 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - A estrela ao lado do prompt guarda o texto nos **Favoritos**. Eles ficam no daemon (tabela
   `settings`, até 50, `GET`/`PUT /api/prompts/favorites`); o menu **Favoritos** devolve o prompt ao
   campo. Na CLI, `av favorites`.
-- Para citar arquivos, digite `@` (no começo ou depois de um espaço) ou use **Arquivo** acima das
+- Para citar um arquivo ou uma pasta, digite `@` no começo ou depois de um espaço, ou use o botão acima das
   **Instruções**. O seletor busca nos arquivos do projeto (no git, os rastreados e os novos que o
   `.gitignore` não esconde; fora dele, uma varredura que pula pastas ocultas e de dependências) e
-  insere `@caminho/do/arquivo`, que as CLIs entendem como referência.
+  insere o caminho no texto, por exemplo `@app/src/api.ts` ou `@app/src/`. A lista de pastas vem desses
+  arquivos, por isso pastas vazias ficam de fora. Citar uma pasta não anexa o conteúdo dela.
 - **Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
   dizendo como atendeu cada um, e para a revisão automática, que confere critério por critério. A tela
   da tarefa mostra a lista.

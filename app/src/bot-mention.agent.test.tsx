@@ -105,7 +105,7 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
     const result = await agent.act({ steps: [{ ref: "Continuar a conversa", action: "setValue", args: ["@"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
+  await screen.findByRole("combobox", { name: "Buscar referências" });
   const option = await screen.findByRole("option", { name: /Revisor/ });
   // Numa seção à parte dos arquivos, antes deles (os arquivos de um projeto são centenas).
   expect(option.closest("[role=group]")?.textContent).toContain("Bots");

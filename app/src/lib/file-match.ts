@@ -6,9 +6,12 @@ export function rankFiles(files: string[], query: string, limit = 50): string[] 
   const scored: [number, string][] = [];
   for (const path of files) {
     const lower = path.toLowerCase();
-    const name = lower.slice(lower.lastIndexOf("/") + 1);
+    const base = lower.endsWith("/") ? lower.slice(0, -1) : lower;
+    const name = base.slice(base.lastIndexOf("/") + 1);
     let score = 0;
-    if (name.startsWith(q)) score = 400;
+    if (lower === q || base === q) score = 600;
+    else if (name === q) score = 500;
+    else if (name.startsWith(q)) score = 400;
     else if (name.includes(q)) score = 300;
     else if (lower.includes(q)) score = 200;
     else if (subsequence(lower, q)) score = 100;

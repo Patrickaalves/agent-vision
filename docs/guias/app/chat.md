@@ -14,7 +14,7 @@ quadro. As decisões estão no [ADR 0031](../../contribuir/decisoes/0031-chat-co
 
 O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
-mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos, modelo e esforço.
+mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
 ## Detalhes da conversa
 

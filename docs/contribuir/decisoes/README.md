@@ -75,3 +75,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0032](0032-servicos-e-segundo-plano-na-conversa.md) | Os serviços do projeto entram na conversa e nas ferramentas do agent | 2026-12-05 |
 | [0033](0033-bot-de-documentacao.md) | Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
 | [0034](0034-bots-genericos-vinculos-e-agendamentos.md) | Bots genéricos, vínculos reutilizáveis e agendamentos | 2026-12-06 |
+| [0035](0035-seletor-de-contexto.md) | Fontes do seletor de contexto da conversa | 2026-12-12 |

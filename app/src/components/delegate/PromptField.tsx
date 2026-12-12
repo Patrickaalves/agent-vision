@@ -10,7 +10,7 @@ import { cx } from "@/lib/cx";
 import { isFavorite, stepHistory, toggleFavorite } from "@/lib/prompt-history";
 import { insertReference, typedMention } from "@/lib/file-match";
 import { AttachButton, AttachmentStrip, type AttachmentDraft } from "@/components/ComposerParts";
-import { FileReferencePicker } from "@/components/FileReferencePicker";
+import { ContextPicker } from "@/components/ContextPicker";
 import { PromptMenu } from "./PromptMenu";
 
 const ghostButton = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none";
@@ -42,7 +42,7 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
         <FieldLabel>{t("delegate.instructions")}</FieldLabel>
         <span className="flex items-center gap-1">
           <AttachButton draft={attachments} className={ghostButton}>{t("delegate.attach")}</AttachButton>
-          <FileReferencePicker
+          <ContextPicker
             projectId={projectId}
             open={filePicker}
             onOpenChange={(next) => {

@@ -77,7 +77,7 @@ Também de outros lugares:
 
 ### Na conversa: `@bot`
 
-Na caixa de mensagem de uma conversa ou tarefa, o `@` lista os arquivos do projeto e, numa seção à parte, os bots
+Na caixa de mensagem de uma conversa ou tarefa, o `@` lista os arquivos e as pastas do projeto e, numa seção à parte, os bots
 (com o rosto de cada um). Escolher um bot põe `@<bot>` no começo da mensagem: ao enviar, o resto do texto vira o
 pedido àquele bot, e não uma mensagem ao agent da conversa. A execução abre como subtarefa da conversa e, quando
 termina, o resultado é entregue à conversa, que continua com ele num turno novo.
