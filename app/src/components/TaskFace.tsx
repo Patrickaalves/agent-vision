@@ -139,7 +139,7 @@ function Shown({ face, agent, size, status, className }: {
           avatar={CLI_FACE[agent]}
           name={AGENT_LABEL[agent]}
           size="xs"
-          className={cx("bg-surface ring-bg absolute -right-0.5 -bottom-0.5 rounded-pill! ring-1", CLI_BADGE[size])}
+          className={cx("absolute -right-0.5 -bottom-0.5", CLI_BADGE[size])}
         />
       )}
     </span>

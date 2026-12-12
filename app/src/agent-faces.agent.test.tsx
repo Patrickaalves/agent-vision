@@ -93,7 +93,9 @@ test("a tarefa mostra o rosto do preset no cabeçalho e acima de cada resposta, 
   renderAt(`/tasks/${parent.id}`);
   const conversation = await screen.findByRole("list", { name: "Conversa com o agent" });
   await waitFor(() => expect(conversation.querySelectorAll('[data-face="preset"]').length).toBeGreaterThan(0));
-  expect(conversation.querySelector('[data-face="preset"] [data-logo="logo-claude"]')).toBeTruthy();
+  const badge = conversation.querySelector('[data-face="preset"] [data-logo="logo-claude"]');
+  expect(badge).toBeTruthy();
+  expect(badge?.className).not.toMatch(/\b(?:ring|bg)-/);
   // Uma linha "Revisor" acima de cada resposta.
   expect(within(conversation).getAllByText("Revisor").length).toBeGreaterThanOrEqual(2);
   // A entrega veio do bot: o rosto dele no lugar do ícone da caixa de entrada.
