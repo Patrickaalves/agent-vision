@@ -1,6 +1,6 @@
 /**
  * O rosto de quem trabalha numa tarefa (`lib/agent-faces.ts`): o do bot que a abriu, senão o do preset, senão o da
- * CLI. Com rosto de bot ou preset, um ponto na cor da marca no canto diz a CLI. Decorativo: o nome vem escrito ao lado.
+ * CLI. Com rosto de bot ou preset, o ícone oficial no canto identifica a CLI. Decorativo: o nome vem escrito ao lado.
  *
  *   <TaskFace task={task} size="sm" />      // tarefa: bot, preset ou CLI
  *   <AgentFace agent="codex" size="xs" />   // só a CLI (seletores, assistente de configuração)
@@ -11,10 +11,9 @@
  *   (para com a preferência de movimento).
  */
 import type { ReactNode } from "react";
-import type { AgentKind, Task, TaskStatus } from "@/api";
-import { cliFace, taskFace, type Face } from "@/lib/agent-faces";
+import { AGENT_LABEL, type AgentKind, type Task, type TaskStatus } from "@/api";
+import { CLI_FACE, cliFace, taskFace, type Face } from "@/lib/agent-faces";
 import { taskOrigin } from "@/lib/bot-origin";
-import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, usePresets } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
@@ -32,12 +31,12 @@ const RING: Record<TaskStatus, string> = {
   cancelled: "ring-cancelled",
 };
 
-const DOT: Record<AvatarSize, string> = {
-  xs: "size-1.5",
-  sm: "size-2",
-  md: "size-2.5",
-  lg: "size-3",
-  xl: "size-4",
+const CLI_BADGE: Record<AvatarSize, string> = {
+  xs: "size-3!",
+  sm: "size-3.5!",
+  md: "size-4!",
+  lg: "size-5!",
+  xl: "size-7!",
 };
 
 type FaceTask = Pick<Task, "agent" | "preset_id" | "meta">;
@@ -136,8 +135,12 @@ function Shown({ face, agent, size, status, className }: {
         )}
       />
       {face.kind !== "cli" && (
-        <span data-brand={AGENT_BRAND[agent]}
-          className={cx("bg-brand ring-bg absolute -right-0.5 -bottom-0.5 rounded-pill ring-1", DOT[size])} />
+        <EntityAvatar
+          avatar={CLI_FACE[agent]}
+          name={AGENT_LABEL[agent]}
+          size="xs"
+          className={cx("bg-surface ring-bg absolute -right-0.5 -bottom-0.5 rounded-pill! ring-1", CLI_BADGE[size])}
+        />
       )}
     </span>
   );

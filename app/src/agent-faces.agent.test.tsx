@@ -86,14 +86,20 @@ function renderAt(path: string) {
 }
 
 test("a tarefa mostra o rosto do preset no cabeçalho e acima de cada resposta, e o de quem entregou na linha de entrega", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({
+    language: "pt-BR",
+    cliFaces: { claude_code: { kind: "art", id: "fox" }, codex: { kind: "art", id: "robot" } },
+  }));
   renderAt(`/tasks/${parent.id}`);
   const conversation = await screen.findByRole("list", { name: "Conversa com o agent" });
   await waitFor(() => expect(conversation.querySelectorAll('[data-face="preset"]').length).toBeGreaterThan(0));
+  expect(conversation.querySelector('[data-face="preset"] [data-logo="logo-claude"]')).toBeTruthy();
   // Uma linha "Revisor" acima de cada resposta.
   expect(within(conversation).getAllByText("Revisor").length).toBeGreaterThanOrEqual(2);
   // A entrega veio do bot: o rosto dele no lugar do ícone da caixa de entrada.
   const row = screen.getByRole("button", { name: /O agent-vision entregou o resultado de uma subtarefa/ });
   await waitFor(() => expect(row.querySelector('[data-face="bot"]')).not.toBeNull());
+  expect(row.querySelector('[data-face="bot"] [data-logo="logo-codex"]')).toBeTruthy();
   fireEvent.click(row);
   expect(await screen.findByText("Resumo pronto.")).toBeTruthy();
   // E no cabeçalho da tarefa.
@@ -127,7 +133,7 @@ test("a árvore de delegação, o campo da conversa e a Comunicação mostram ro
   await waitFor(() => expect([...tree.querySelectorAll("[data-face]")].map((f) => f.getAttribute("data-face"))).toEqual(["preset", "bot"]));
   // O campo diz a CLI com o rosto dela.
   const field = screen.getByRole("textbox", { name: "Continuar a conversa" });
-  expect(field.closest("form")?.querySelector('[data-face="cli"]')).not.toBeNull();
+  expect(field.closest("form")?.querySelectorAll('[data-face="cli"] [data-logo]')).toHaveLength(1);
   // Na Comunicação, quem fala é a tarefa do bot: o rosto dela no lugar das iniciais.
   const view = await screen.findByRole("radiogroup", { name: "Visualização da tarefa" });
   fireEvent.click(within(view).getByRole("radio", { name: "Comunicação" }));
