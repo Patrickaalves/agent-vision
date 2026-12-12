@@ -80,6 +80,19 @@ fn db_time(text: &str) -> Option<u64> {
     u64::try_from(at.timestamp_millis()).ok().filter(|ms| *ms > 0)
 }
 
+/// Escolhe o workspace da conversa que melhor representa o projeto: prefere o que casa com o projeto
+/// cadastrado mais específico (caminho mais longo) e deixa a pasta auxiliar `agy-mcp` por último
+/// em caso de empate.
+fn pick_workspace<'a>(workspaces: &'a [String], roots: &Roots) -> Option<&'a str> {
+    let is_helper = |w: &str| Path::new(w).file_name().is_some_and(|n| n == "agy-mcp");
+    workspaces
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| Some((roots.best_root_len(w)?, !is_helper(w), std::cmp::Reverse(i), w.as_str())))
+        .max_by_key(|(len, non_helper, ord, _)| (*len, *non_helper, *ord))
+        .map(|(_, _, _, w)| w)
+}
+
 /// As conversas do banco dentro dos projetos, com o transcript de cada uma. Conversa sem transcript fica de fora
 /// (não há o que abrir). Banco ilegível conta em `unreadable`.
 pub(super) fn sessions(home: &Path, roots: &Roots, unreadable: &mut usize) -> Vec<(Session, PathBuf)> {
@@ -91,7 +104,7 @@ pub(super) fn sessions(home: &Path, roots: &Roots, unreadable: &mut usize) -> Ve
         Ok(rows) => rows
             .into_iter()
             .filter_map(|row| {
-                let cwd = row.workspaces.iter().find(|w| roots.contains(w))?.clone();
+                let cwd = pick_workspace(&row.workspaces, roots)?.to_owned();
                 let path = transcript(home, &row.id);
                 let modified = || path.metadata().and_then(|m| m.modified()).ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
@@ -310,5 +323,23 @@ mod tests {
         assert_eq!(session.updated_at_ms, 1_797_093_262_900);
         assert!(path.ends_with("brain/dentro/.system_generated/logs/transcript.jsonl"));
         assert_eq!(fs::read(&db).unwrap(), before);
+    }
+
+    #[test]
+    fn workspace_escolhe_o_projeto_mais_especifico_e_evita_agy_mcp() {
+        let nested = Roots::new(vec!["/home/eu".into(), "/home/eu/proj".into()]);
+        let workspaces = vec![
+            "/home/eu/.local/share/agent-vision/agy-mcp".into(),
+            "/home/eu/proj".into(),
+        ];
+        assert_eq!(pick_workspace(&workspaces, &nested), Some("/home/eu/proj"));
+
+        // Mesmo sem o subprojeto cadastrado, `agy-mcp` perde para outra pasta do mesmo projeto pai.
+        let parent_only = Roots::new(vec!["/home/eu".into()]);
+        assert_eq!(pick_workspace(&workspaces, &parent_only), Some("/home/eu/proj"));
+
+        // No empate entre workspaces normais, mantém a primeira ocorrência.
+        let same = vec!["/home/eu/a".into(), "/home/eu/b".into()];
+        assert_eq!(pick_workspace(&same, &parent_only), Some("/home/eu/a"));
     }
 }

@@ -249,6 +249,16 @@ impl Roots {
         inside_projects(cwd, &self.0)
     }
 
+    /// Tamanho da raiz cadastrada mais específica que contém `cwd`, para desempatar workspaces
+    /// quando um projeto fica dentro de outro (ex.: `/home/eu` e `/home/eu/proj`).
+    fn best_root_len(&self, cwd: &str) -> Option<usize> {
+        self.0
+            .iter()
+            .filter(|root| crate::paths::is_within(cwd, root))
+            .map(String::len)
+            .max()
+    }
+
     /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`
     /// (no Windows, `C:\Users\eu\x` vira `C--Users-eu-x`, na grafia de quem abriu a CLI: lá a comparação
     /// não diferencia maiúsculas). Subpastas viram o mesmo prefixo seguido de `-`; colisões são

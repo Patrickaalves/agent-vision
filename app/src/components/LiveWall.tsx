@@ -15,7 +15,8 @@ import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
-import { useRunningActivity, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
+import { useChats, useRunningActivity, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
+import { isUserChat } from "@/lib/chats";
 import { openExternal } from "@/lib/links";
 import { toolAction, toolDetail, activityItems, byStart, liveLines, minutesSince, type LiveLine } from "@/lib/live";
 import { logPatterns } from "@/lib/log-format";
@@ -97,7 +98,16 @@ export function LiveWall() {
   // Cartões que entram, saem e mudam de lugar conforme tarefas, sessões e serviços começam e terminam.
   const flipServices = useFlip<HTMLUListElement>();
   const flipAgents = useFlip<HTMLUListElement>();
-  const tasks = useTasks().data ?? [];
+  const boardTasks = useTasks().data ?? [];
+  const chats = (useChats().data ?? []).filter(isUserChat);
+  // Chats do usuário ficam fora de `useTasks` e fora das sessões locais (`skipped`); entram aqui junto
+  // com as tarefas para aparecerem enquanto trabalham e nas recém-terminadas.
+  const tasks = useMemo(() => {
+    const byId = new Map<string, Task>();
+    for (const task of boardTasks) byId.set(task.id, task);
+    for (const chat of chats) if (!byId.has(chat.id)) byId.set(chat.id, chat);
+    return [...byId.values()];
+  }, [boardTasks, chats]);
   const minutes = Number(useUserSettings().liveSessionMinutes);
   const sessionsQuery = useActiveSessions(minutes);
   // A sessão de uma tarefa do av já está no mural como a própria tarefa. O daemon manda da mais ativa para
@@ -452,7 +462,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
             {recent.map((task) => (
               <li key={task.id}>
                 <Link
-                  to="/tasks/$taskId"
+                  to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
                   params={{ taskId: task.id }}
                   className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm no-underline"
                 >
@@ -473,12 +483,13 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
   );
 }
 
-/** Selo que separa as tarefas do av das sessões abertas direto na CLI. */
-function SourceBadge({ session }: { session?: boolean }) {
+/** Selo que separa as tarefas e chats do av das sessões abertas direto na CLI. */
+function SourceBadge({ kind = "task" }: { kind?: "task" | "chat" | "session" }) {
   const { t } = useTranslation();
+  const label = kind === "session" ? t("live.badgeSession") : kind === "chat" ? t("live.badgeChat") : t("live.badgeTask");
   return (
     <span className="border-line text-muted-fg rounded-pill border px-2 py-px text-xs whitespace-nowrap">
-      {session ? t("live.badgeSession") : t("live.badgeTask")}
+      {label}
     </span>
   );
 }
@@ -811,7 +822,7 @@ function SessionCard({ session, now, focused, roomy, compact, pin, projectName, 
             <time className="text-muted-fg text-xs tabular-nums" dateTime={session.last_event_at}>
               {idle < 1 ? t("live.justNow") : t("live.minutesAgo", { count: idle })}
             </time>
-          ) : !session.desktop && <SourceBadge session />}
+          ) : !session.desktop && <SourceBadge kind="session" />}
           {session.phase === "background" && (
             <span
               title={t("live.sessionBackgroundHint", { count: backgroundCount(session) })}
@@ -899,11 +910,15 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, compact, pin
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <TaskMark task={task} metadata showName size="md" status={task.status} />
         <TaskCli task={task} />
-        <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-[1_1_9rem] truncate text-sm font-medium no-underline hover:underline">
+        <Link
+          to={task.chat ? "/chat/$taskId" : "/tasks/$taskId"}
+          params={{ taskId: task.id }}
+          className="min-w-0 flex-[1_1_9rem] truncate text-sm font-medium no-underline hover:underline"
+        >
           {taskTitle(task)}
         </Link>
         <span className="text-muted-fg max-w-48 truncate text-xs">{[projectName ?? basename(task.cwd), task.model_used ?? task.model].filter(Boolean).join(" · ")}</span>
-        <SourceBadge />
+        <SourceBadge kind={task.chat ? "chat" : "task"} />
         {waitsForYou(task) ? <WaitReason task={task} /> : <StatusBadge status={task.status} />}
         <StallBadge task={task} />
         <QuestionBadge task={task} />
