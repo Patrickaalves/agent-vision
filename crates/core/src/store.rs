@@ -2435,6 +2435,7 @@ impl Store {
             let children = children.remove(&(agent_name, id.clone())).unwrap_or_default();
             let last_event_at = children.iter().map(|c| c.last_event_at).fold(at, DateTime::max);
             out.push(ActiveSession {
+                desktop: None,
                 agent,
                 id,
                 cwd,

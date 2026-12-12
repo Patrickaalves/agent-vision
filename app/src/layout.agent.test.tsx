@@ -155,22 +155,23 @@ test("a tarefa criada por um plugin mostra a origem nos detalhes", async () => {
 });
 
 test("personalizar a visão geral esconde, move pelo teclado e restaura os blocos", async () => {
+  vi.spyOn(api, "agents").mockResolvedValue([{ kind: "codex", binary: "codex", label: "", available: false, path: null }]);
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
-  expect(screen.getByRole("region", { name: "Projetos" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Repositórios" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Agora" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
   const zone = (name: string) => within(editor.getByRole("list", { name }));
-  expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Resumo"]);
-  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(7);
+  expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Em que vamos trabalhar?", "Resumo do trabalho"]);
+  expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(6);
   expect(zone("Coluna lateral").getByText("Repositórios")).toBeTruthy();
 
-  // Esconder Projetos.
-  fireEvent.click(editor.getByRole("button", { name: "Mostrar Projetos" }));
-  expect(editor.getByRole("button", { name: "Mostrar Projetos" }).getAttribute("aria-pressed")).toBe("false");
-  expect(savedHome().hidden).toEqual(["projects"]);
+  // Esconder Agora.
+  fireEvent.click(editor.getByRole("button", { name: "Mostrar Agora" }));
+  expect(editor.getByRole("button", { name: "Mostrar Agora" }).getAttribute("aria-pressed")).toBe("false");
+  expect(savedHome().hidden).toEqual(["now"]);
 
   // Agents para a coluna principal: Espaço pega, seta para a esquerda muda de área, Espaço solta.
   const agents = zone("Coluna lateral").getByText("Agents").closest<HTMLElement>("[role=listitem]")!;
@@ -181,24 +182,24 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Agents"));
   fireEvent.keyDown(document.activeElement!, { key: " " });
   await waitFor(() => expect(savedHome().zones.main).toContain("agents"));
-  expect(savedHome().zones.side).toEqual(["projects", "bots", "repoStatus", "limits", "commsPending", "agentStats"]);
+  expect(savedHome().zones.side).toEqual(["bots", "repoStatus", "limits", "commsPending", "agentStats"]);
 
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
   await screen.findByRole("region", { name: "Agents" });
-  expect(screen.queryByRole("region", { name: "Projetos" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Agora" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
   fireEvent.click(await screen.findByRole("button", { name: "Restaurar padrão" }));
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
-  expect(await screen.findByRole("region", { name: "Projetos" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Agora" })).toBeTruthy();
   expect(localStorage.getItem("av.layout.home")).toBe("null");
 });
 
 test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que faltam", () => {
   const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: ["limits"] }, hidden: ["stats", "y"] });
-  expect(layout.zones.top).toEqual(["agents", "stats"]);
-  expect(layout.zones.main).toEqual(["chat", "quickDelegate", "active", "attention", "plannedWork", "recent"]);
-  expect(layout.zones.side).toEqual(["limits", "projects", "bots", "repoStatus", "commsPending", "agentStats"]);
-  expect(layout.hidden).toEqual(["stats"]);
-  expect(readHomeLayout("lixo").zones.top).toEqual(["stats"]);
+  expect(layout.zones.top).toEqual(["agents", "chat", "overview"]);
+  expect(layout.zones.main).toEqual(["now", "recent"]);
+  expect(layout.zones.side).toEqual(["limits", "bots", "repoStatus", "commsPending", "agentStats"]);
+  expect(layout.hidden).toEqual([]);
+  expect(readHomeLayout("lixo").zones.top).toEqual(["chat", "overview"]);
 });

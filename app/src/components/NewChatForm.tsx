@@ -43,13 +43,15 @@ export function useFolders(): Folder[] {
   return folders;
 }
 
-export function NewChatForm({ onStarted, projectId, heading, className }: {
+export function NewChatForm({ onStarted, projectId, heading, className, showOptions = true, input }: {
   onStarted: (task: Task) => void;
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
   /** Título acima do campo; sem ele, a dica de que chats ficam fora do quadro. */
   heading?: ReactNode;
   className?: string;
+  showOptions?: boolean;
+  input?: { prompt: string; setPrompt: (value: string) => void };
 }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
@@ -68,7 +70,8 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
   };
   // `null`: segue o padrão do projeto da pasta, senão a preferência do app (como o Delegar).
   const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
-  const [prompt, setPrompt] = useState("");
+  const [draftPrompt, setDraftPrompt] = useState("");
+  const { prompt, setPrompt } = input ?? { prompt: draftPrompt, setPrompt: setDraftPrompt };
   const [error, setError] = useState<string | null>(null);
   const [options, setOptions] = useState<TurnOptions>({});
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
@@ -119,7 +122,7 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
   return (
     <form
       aria-label={t("panel.newChat")}
-      className={cx("mx-auto flex w-full max-w-4xl flex-col gap-2", className ?? "h-full overflow-y-auto p-4")}
+      className={cx("mx-auto flex w-full flex-col gap-2", className ?? "h-full max-w-4xl overflow-y-auto p-4")}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -142,7 +145,7 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
         }
         end={
           <>
-            <TurnOptionsButton
+            {showOptions && <TurnOptionsButton
               agent={agentOk ? agent : null}
               base={{ autonomy, model: null, effort: null }}
               options={options}
@@ -152,7 +155,7 @@ export function NewChatForm({ onStarted, projectId, heading, className }: {
                 setAgent(next);
                 setOptions(turn);
               }}
-            />
+            />}
             <SendButton disabled={!canSend} label={t("panel.chatSend")} title={t("task.composer.sendHint")} />
           </>
         }

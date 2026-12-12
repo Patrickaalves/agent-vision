@@ -79,7 +79,7 @@ children: Array<ActiveChild>, phase?: SessionPhase | null,
 /**
  * Quantos subagents rodavam em segundo plano no fim do último turno; só com `phase` em `background`.
  */
-background_subagents?: number | null, };
+background_subagents?: number | null, desktop?: ClaudeDesktop | null, };
 
 /**
  * Uma execução marcada na agenda (`GET /api/schedules/agenda`).
@@ -577,6 +577,8 @@ export type ClaudeAccountsSetting = {
  * dá apelidos; `false`: as pastas são exatamente `folders` (além da principal, sempre presente).
  */
 automatic: boolean, folders: Array<ClaudeFolder>, };
+
+export type ClaudeDesktop = { model: string | null, effort: string | null, archived: boolean, };
 
 export type ClaudeFolder = { path: string, label?: string | null, };
 
@@ -1327,7 +1329,7 @@ task_id: string | null,
 /**
  * Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
  */
-account?: string, };
+account?: string, desktop?: ClaudeDesktop, };
 
 /**
  * Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.

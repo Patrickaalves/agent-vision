@@ -12,9 +12,9 @@ import { WaitReason } from "@/components/WaitReason";
 const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
 
 /** O que a execução faz agora, ou em que deu: separado da linha para só ele reagir a cada evento. */
-export function RowNow({ task }: { task: Task }) {
+export function RowNow({ task, compact = false }: { task: Task; compact?: boolean }) {
   const { t } = useTranslation();
-  const running = task.status === "running";
+  const running = task.status === "running" && !(compact && task.waiting === "permission");
   const reviewing = task.status === "review";
   const activity = currentActivity(useTaskActivity(task.id, running).data);
   const review = useTaskReview(task.id, reviewing, 30_000).data;
@@ -43,7 +43,7 @@ export function RowNow({ task }: { task: Task }) {
           <span className="text-failed">−{count(review.deletions)}</span>
         </p>
       )}
-      {isIdle(task.status) && task.summary && (
+      {!compact && isIdle(task.status) && task.summary && (
         <p className={cx("truncate", task.status === "failed" ? "text-failed" : "text-muted-fg")} title={task.summary}>
           {task.summary}
         </p>

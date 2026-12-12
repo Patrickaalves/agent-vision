@@ -108,24 +108,38 @@ async fn session_info(
     Path((agent, id)): Path<(av_core::model::AgentKind, String)>,
 ) -> ApiResult {
     let projects = project_paths(&s)?;
+    let reader = s.sessions.clone();
     let found = blocking(&s.manager, {
         let id = id.clone();
-        move |m| indexed_in_projects(m, agent, &id, &projects)
+        move |m| {
+            let Some(mut found) = indexed_in_projects(m, agent, &id, &projects)? else {
+                return Ok(None);
+            };
+            let desktop = if agent == AgentKind::ClaudeCode && found.parent.is_none() {
+                reader.desktop_for_indexed(&id, &mut found, &projects)
+            } else {
+                None
+            };
+            Ok(Some((found, desktop)))
+        }
     })
     .await?;
-    let Some(found) = found else {
+    let Some((found, desktop)) = found else {
         return Err(error(StatusCode::NOT_FOUND, "sessão ainda não indexada").into());
     };
-    Ok(Json(serde_json::json!({
+    let mut info = serde_json::json!({
         "id": id,
         "agent": agent,
         "title": found.title,
         "cwd": found.cwd,
         "updated_at_ms": found.mtime * 1000,
-        "archived": false,
+        "archived": desktop.as_ref().is_some_and(|d| d.archived),
         "parent": found.parent,
-    }))
-    .into_response())
+    });
+    if let Some(desktop) = desktop {
+        info["desktop"] = serde_json::json!(desktop);
+    }
+    Ok(Json(info).into_response())
 }
 
 /// Quem criou a sessão, os subagentes dela e as mensagens trocadas com outras sessões.
@@ -182,7 +196,16 @@ struct ActiveQuery {
 }
 
 async fn active_sessions(State(s): State<AppState>, Query(q): Query<ActiveQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.active_sessions(q.minutes.unwrap_or(5))).await)
+    let reader = s.sessions.clone();
+    respond(
+        blocking(&s.manager, move |m| {
+            let mut sessions = m.active_sessions(q.minutes.unwrap_or(5))?;
+            let projects: Vec<_> = m.projects()?.into_iter().map(|p| p.path).collect();
+            reader.label_active(&mut sessions, &projects);
+            Ok(sessions)
+        })
+        .await,
+    )
 }
 
 /// Indexa as sessões locais agora, sem esperar a próxima passada, num job (`sessions.scan`, decisão

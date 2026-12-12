@@ -295,6 +295,7 @@ impl Manager {
             }
             let (path, title) = indexed.map_or((None, None), |session| (Some(session.path), session.title));
             sessions.push(ActiveSession {
+                desktop: None,
                 agent: key.agent, id: key.id, cwd: Some(entry.cwd), title,
                 last_event_at: entry.at, phase: Some(entry.phase), started_at: entry.started,
                 background_subagents: (entry.phase == SessionPhase::Background).then_some(entry.background),

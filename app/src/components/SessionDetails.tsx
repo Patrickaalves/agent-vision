@@ -22,6 +22,8 @@ export function SessionDetails({ session, messages, onClose }: {
             value={<time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleString(i18n.resolvedLanguage, { dateStyle: "short", timeStyle: "short" })}</time>}
             wide
           />
+          {session.desktop?.model && <Meta label={t("task.model")} value={session.desktop.model} mono />}
+          {session.desktop?.effort && <Meta label={t("delegate.effort")} value={session.desktop.effort} />}
           <Meta label={t("session.id")} value={session.id} mono wide />
         </>}
         usageLabel={t("session.usage")}

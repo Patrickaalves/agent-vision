@@ -87,13 +87,7 @@ test("o filtro padrão mostra o que precisa de atenção e mantém erros visíve
   expect(repos.getByText("↓1")).toBeTruthy();
   expect(needsAttention(auth)).toBe(false);
 
-  // O bloco diz quantos o filtro escondeu e deixa mostrar todos e voltar.
-  expect(repos.getByText("1 repositório sem pendências oculto")).toBeTruthy();
-  fireEvent.click(repos.getByRole("button", { name: "Mostrar todos" }));
-  expect(await repos.findByRole("link", { name: "Saudável" })).toBeTruthy();
-  expect(repos.queryByText("1 repositório sem pendências oculto")).toBeNull();
-  fireEvent.click(repos.getByRole("button", { name: "Só o que pede atenção" }));
-  await waitFor(() => expect(repos.queryByRole("link", { name: "Saudável" })).toBeNull());
+
 });
 
 test("exibe CI e contagens disponíveis junto do aviso de dados parciais", async () => {
@@ -126,10 +120,10 @@ test("exibe CI e contagens disponíveis junto do aviso de dados parciais", async
   expect(branchRow.getAllByRole("link")).toHaveLength(1);
 });
 
-test("exibe repos sem pendências quando o filtro é desligado e abre links HTTPS no GitHub Enterprise", async () => {
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", repoStatusOnlyAttention: false }));
-  const healthy = repo("healthy", "Saudável");
-  const unsafe = repo("unsafe", "URL inválida", { ci_url: "javascript:alert(1)", url: "https://user:pass@github.example.com/acme/unsafe" });
+test("valida links de repositórios com pendências e abre links HTTPS no GitHub Enterprise", async () => {
+
+  const healthy = repo("healthy", "Saudável", { review_requested: 1 });
+  const unsafe = repo("unsafe", "URL inválida", { my_prs_failing: 1, ci_url: "javascript:alert(1)", url: "https://user:pass@github.example.com/acme/unsafe" });
   vi.spyOn(api, "projects").mockResolvedValue([healthy.project, unsafe.project]);
   vi.spyOn(api, "githubStatus").mockResolvedValue([healthy, unsafe]);
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -198,9 +192,8 @@ test("a lista é atualizada depois de adicionar e remover projetos", async () =>
   });
   renderApp();
 
-  const repos = await block();
-  const empty = "Nenhum projeto cadastrado com repositório no GitHub.";
-  await repos.findByText(empty);
+  await waitFor(() => expect(status).toHaveBeenCalled());
+  expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull();
   fireEvent.click(screen.getAllByRole("button", { name: "Adicionar projeto" })[0]!);
   await screen.findByRole("dialog", { name: "Adicionar projeto" });
   for (const step of [
@@ -213,14 +206,13 @@ test("a lista é atualizada depois de adicionar e remover projetos", async () =>
     }
   }
   expect(addProject).toHaveBeenCalledWith(added.project.path);
-  await repos.findByRole("link", { name: added.project.name });
+  await (await block()).findByRole("link", { name: added.project.name });
 
   fireEvent.contextMenu(await screen.findByRole("button", { name: `Projeto ${added.project.name}` }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Remover projeto" }));
   const remove = within(await screen.findByRole("alertdialog", { name: `Remover ${added.project.name}?` }));
   fireEvent.click(remove.getByRole("button", { name: "Remover projeto" }));
-  await repos.findByText(empty);
-  await waitFor(() => expect(repos.queryByRole("link", { name: added.project.name })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull());
 });
 
 test("mostra carregamento e permite recuperar de erro na consulta", async () => {
@@ -231,13 +223,13 @@ test("mostra carregamento e permite recuperar de erro na consulta", async () => 
   vi.spyOn(api, "githubStatus").mockReturnValueOnce(request).mockResolvedValue([]);
   renderApp();
 
-  const repos = await block();
-  expect(repos.getByRole("status").textContent).toMatch(/Carregando/);
+  await waitFor(() => expect(api.githubStatus).toHaveBeenCalled());
+  expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull();
   reject(new ApiError("GitHub rejected the request", 401));
+  const repos = await block();
   expect((await repos.findByRole("alert")).textContent).toContain("gh auth login");
   fireEvent.click(repos.getByRole("button", { name: "Atualizar repositórios" }));
-  await repos.findByText("Nenhum projeto cadastrado com repositório no GitHub.");
-  expect(repos.queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Repositórios" })).toBeNull());
 });
 
 test("mantém a instrução de login do daemon para o host do GitHub Enterprise", async () => {

@@ -58,8 +58,8 @@ import { pointerFocusProps } from "@/lib/pointer-focus";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { useTaskWorkspace } from "@/lib/task-workspace";
 import { useTaskDetailsOpen } from "@/lib/layout";
-import { AgentChip, StatusBadge } from "./StatusBadge";
-import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
+import { StatusBadge } from "./StatusBadge";
+import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { TaskWorkTrail } from "./WorkTrail";
 import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
@@ -396,8 +396,8 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <div className="px-4 pt-4">
                 {/* Quem fez e de onde veio: saiu do cabeçalho para a conversa ganhar altura. */}
                 <div className="text-muted-fg flex flex-wrap items-center gap-2 text-sm">
-                  <TaskFace task={task} size="sm" />
-                  <AgentChip agent={task.agent} />
+                  <TaskFace task={task} metadata size="sm" />
+                  <TaskCli task={task} />
                   {task.role && (
                     <span className="capitalize">
                       <span className="sr-only">{t("task.role")}: </span>

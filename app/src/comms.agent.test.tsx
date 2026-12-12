@@ -422,6 +422,7 @@ test("a visão geral avisa das mensagens que falharam, não chegaram ou não for
   ]);
   const router = renderAt("/");
 
+  fireEvent.click(await screen.findByRole("button", { name: "Mensagens pendentes entre agents" }));
   const block = await screen.findByRole("region", { name: "Mensagens pendentes entre agents" });
   await waitFor(() => expect(within(block).getAllByRole("listitem")).toHaveLength(3));
   expect(pending).toHaveBeenCalledWith(3);
@@ -443,6 +444,7 @@ test("sem mensagens pendentes, o bloco da visão geral fica vazio", async () => 
   setup();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderAt("/");
+  fireEvent.click(await screen.findByRole("button", { name: "Mensagens pendentes entre agents" }));
   const block = await screen.findByRole("region", { name: "Mensagens pendentes entre agents" });
   expect(await within(block).findByText("Nenhuma mensagem pendente entre agents.")).toBeTruthy();
 });

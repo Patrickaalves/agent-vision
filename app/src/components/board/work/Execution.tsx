@@ -4,7 +4,7 @@ import { isSettled, type Task } from "@/api";
 import { StallBadge } from "@/components/StallBadge";
 import { QuestionBadge } from "@/components/QuestionBadge";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
-import { TaskMark } from "@/components/TaskFace";
+import { TaskCli, TaskMark } from "@/components/TaskFace";
 import { WaitReason } from "@/components/WaitReason";
 import { useNow } from "@/hooks/use-now";
 import { currentActivity } from "@/lib/board";
@@ -35,6 +35,7 @@ export function Execution({ id, className }: { id: string; className?: string })
   return (
     <div className={cx("bg-muted/60 flex min-w-0 flex-col gap-1 rounded-md px-2 py-1.5 text-xs", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <TaskMark task={task} metadata />
         <Link
           to="/tasks/$taskId"
           params={{ taskId: task.id }}
@@ -42,10 +43,9 @@ export function Execution({ id, className }: { id: string; className?: string })
           title={t("boardWork.openExecution")}
           className="relative z-1 flex items-center gap-2 no-underline hover:underline"
         >
-          <AgentChip agent={task.agent} />
+          <TaskCli task={task} />
           <StatusBadge status={task.status} />
         </Link>
-        <TaskMark task={task} />
         <span className="ms-auto"><When task={task} /></span>
       </div>
       <WaitReason task={task} />

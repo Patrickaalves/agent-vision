@@ -151,7 +151,7 @@ test("a paleta encontra itens planejados e abre o Plano no item", async () => {
 
 test("a tela inicial lista o planejamento que espera revisão", async () => {
   const router = renderApp("/");
-  const block = await screen.findByRole("region", { name: "Planejamento esperando você" });
+  const block = await screen.findByRole("region", { name: "Agora" });
   const row = await within(block).findByText("Ranking por relevância");
   expect(within(block).queryByText("Montar o índice")).toBeNull();
   fireEvent.click(row);

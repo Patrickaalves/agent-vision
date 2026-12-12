@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { MinusIcon, XIcon, type LucideIcon, CircleAlertIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, type AgentKind, type TaskStatus } from "@/api";
@@ -109,13 +109,13 @@ export function StatusDot({
   );
 }
 
-export function AgentChip({ agent }: { agent: AgentKind }) {
+export function AgentChip({ agent, icon }: { agent: AgentKind; icon?: ReactNode }) {
   return (
     <span
       data-brand={AGENT_BRAND[agent]}
       className="text-brand border-brand/40 bg-brand/10 inline-flex items-center gap-1.5 rounded-pill border px-2 py-px text-xs font-medium whitespace-nowrap"
     >
-      <span aria-hidden className="bg-brand size-1.5 rounded-pill" />
+      {icon ?? <span aria-hidden className="bg-brand size-1.5 rounded-pill" />}
       {AGENT_LABEL[agent]}
     </span>
   );

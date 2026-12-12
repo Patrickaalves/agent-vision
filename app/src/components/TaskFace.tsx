@@ -1,6 +1,6 @@
 /**
  * O rosto de quem trabalha numa tarefa (`lib/agent-faces.ts`): o do bot que a abriu, senão o do preset, senão o da
- * CLI. Com rosto de bot ou preset, um ponto na cor da marca no canto diz a CLI. Decorativo: o nome vem escrito ao lado.
+ * CLI. Nos bots e presets, a identificação da CLI segue a preferência de Aparência. Decorativo: o nome vem escrito ao lado.
  *
  *   <TaskFace task={task} size="sm" />      // tarefa: bot, preset ou CLI
  *   <AgentFace agent="codex" size="xs" />   // só a CLI (seletores, assistente de configuração)
@@ -11,13 +11,13 @@
  *   (para com a preferência de movimento).
  */
 import type { ReactNode } from "react";
-import type { AgentKind, Task, TaskStatus } from "@/api";
-import { cliFace, taskFace, type Face } from "@/lib/agent-faces";
+import { AGENT_SHORT_LABEL, AGENT_LABEL, type AgentKind, type Task, type TaskStatus } from "@/api";
+import { CLI_FACE, cliFace, taskFace, type Face } from "@/lib/agent-faces";
 import { taskOrigin } from "@/lib/bot-origin";
-import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, usePresets } from "@/lib/daemon";
 import { useUserSettings } from "@/lib/settings-context";
+import { AgentChip } from "./StatusBadge";
 import { BotMark } from "./bots/BotOrigin";
 import { EntityAvatar, type AvatarSize } from "./EntityAvatar";
 
@@ -32,12 +32,12 @@ const RING: Record<TaskStatus, string> = {
   cancelled: "ring-cancelled",
 };
 
-const DOT: Record<AvatarSize, string> = {
-  xs: "size-1.5",
-  sm: "size-2",
-  md: "size-2.5",
-  lg: "size-3",
-  xl: "size-4",
+const CLI_BADGE: Record<AvatarSize, string> = {
+  xs: "size-3!",
+  sm: "size-3.5!",
+  md: "size-4!",
+  lg: "size-5!",
+  xl: "size-7!",
 };
 
 type FaceTask = Pick<Task, "agent" | "preset_id" | "meta">;
@@ -50,7 +50,9 @@ function useTaskFace(task: FaceTask): Face | null {
   return settings.agentFaces ? taskFace(task, presets, bots, settings.cliFaces) : null;
 }
 
-export function TaskFace({ task, size = "sm", status, className }: {
+export function TaskFace({ task, size = "sm", status, className, metadata, showName }: {
+  metadata?: boolean;
+  showName?: boolean;
   task: FaceTask;
   size?: AvatarSize;
   /** O estado para o anel (com a preferência ligada). */
@@ -60,7 +62,40 @@ export function TaskFace({ task, size = "sm", status, className }: {
   const ring = useUserSettings().faceStatusRing;
   const face = useTaskFace(task);
   if (!face) return null;
-  return <Shown face={face} agent={task.agent} size={size} status={ring ? status : undefined} className={className} />;
+  return (
+    <>
+      <Shown face={face} agent={task.agent} size={size} status={ring ? status : undefined} className={className} />
+      {showName && face.kind !== "cli" && <span className="ms-1 max-w-36 truncate text-sm font-medium">{face.name}</span>}
+      {!metadata && face.kind !== "cli" && <CliIcon agent={task.agent} />}
+    </>
+  );
+}
+
+function CliIcon({ agent, overlay, decorative }: { agent: AgentKind; overlay?: AvatarSize; decorative?: boolean }) {
+  const mode = useUserSettings().cliIdentity;
+  if (mode !== (overlay ? "overlay" : "beside")) return null;
+  return (
+    <span title={AGENT_LABEL[agent]} className={cx("inline-flex shrink-0 self-center", overlay && "absolute -right-0.5 -bottom-0.5")}>
+      {!overlay && !decorative && <span className="sr-only">{AGENT_LABEL[agent]}</span>}
+      <EntityAvatar avatar={CLI_FACE[agent]} name={AGENT_LABEL[agent]} size="xs"
+        className={overlay ? CLI_BADGE[overlay] : "size-3.5!"} />
+    </span>
+  );
+}
+
+/** Nas linhas que já têm metadados, a identificação ocupa o lugar do selo da CLI. */
+export function TaskCli({ task, variant = "chip" }: {
+  task: FaceTask;
+  variant?: "chip" | "plain" | "short" | "icon";
+}) {
+  const face = useTaskFace(task);
+  const mode = useUserSettings().cliIdentity;
+  if (variant === "icon") return face && face.kind !== "cli" ? <CliIcon agent={task.agent} /> : null;
+  const label = (variant === "short" ? AGENT_SHORT_LABEL : AGENT_LABEL)[task.agent];
+  if (face && (face.kind === "cli" || mode !== "beside")) return <span className="sr-only">{label}</span>;
+  const icon = face ? <CliIcon agent={task.agent} decorative /> : undefined;
+  if (variant !== "chip") return <span className="inline-flex shrink-0 items-center gap-1">{icon}{label}</span>;
+  return <AgentChip agent={task.agent} icon={icon} />;
 }
 
 /** Rosto e nome de quem responde, numa linha discreta acima da resposta. */
@@ -72,6 +107,7 @@ export function TaskFaceLine({ task, status }: { task: FaceTask; status?: TaskSt
     <div className="text-muted-fg mb-2 flex min-w-0 items-center gap-1.5 text-xs">
       <Shown face={face} agent={task.agent} size="xs" status={ring ? status : undefined} />
       <span className="min-w-0 truncate font-medium">{face.name}</span>
+      {face.kind !== "cli" && <CliIcon agent={task.agent} />}
     </div>
   );
 }
@@ -80,7 +116,9 @@ export function TaskFaceLine({ task, status }: { task: FaceTask; status?: TaskSt
  * A marca de uma tarefa em linhas densas (lateral, tabela, quadro, mural): com os rostos ligados, o rosto dela (o do bot
  * leva a origem no `title`, como o `BotMark`); a tarefa agendada ainda mostra o relógio ao lado. Desligados, o `BotMark`.
  */
-export function TaskMark({ task, className, status, size = "xs" }: {
+export function TaskMark({ task, className, status, size = "xs", metadata, showName }: {
+  metadata?: boolean;
+  showName?: boolean;
   task: Pick<Task, "agent" | "preset_id" | "meta">;
   className?: string;
   status?: TaskStatus;
@@ -88,7 +126,7 @@ export function TaskMark({ task, className, status, size = "xs" }: {
 }) {
   const faces = useUserSettings().agentFaces;
   if (!faces) return <BotMark task={task} className={className} />;
-  const face = <TaskFace task={task} size={size} status={status} />;
+  const face = <TaskFace task={task} size={size} status={status} metadata={metadata} showName={showName} />;
   if (taskOrigin(task)?.botId) return <BotMark task={task} className={className} face={face} />;
   return (
     <span className={cx("inline-flex shrink-0 items-center gap-1", className)}>
@@ -124,7 +162,7 @@ function Shown({ face, agent, size, status, className }: {
   className?: string;
 }) {
   return (
-    <span aria-hidden data-face={face.kind} className={cx("relative inline-flex shrink-0", className)}>
+    <span aria-hidden title={face.name} data-face={face.kind} className={cx("relative inline-flex shrink-0", className)}>
       <EntityAvatar
         avatar={face.avatar}
         name={face.name}
@@ -135,10 +173,7 @@ function Shown({ face, agent, size, status, className }: {
           status === "running" && "animate-pulse motion-reduce:animate-none",
         )}
       />
-      {face.kind !== "cli" && (
-        <span data-brand={AGENT_BRAND[agent]}
-          className={cx("bg-brand ring-bg absolute -right-0.5 -bottom-0.5 rounded-pill ring-1", DOT[size])} />
-      )}
+      {face.kind !== "cli" && <CliIcon agent={agent} overlay={size} />}
     </span>
   );
 }

@@ -1,31 +1,33 @@
 # Visão geral
 
-A tela em que o app abre (`#/`, **Início**): o que está rodando, o que precisa de atenção, o custo do
-dia, os projetos, as CLIs instaladas e os blocos de resumo. Todos os blocos podem ser movidos ou
-escondidos.
+A tela **Início** (`#/`) adapta as colunas à largura disponível entre os painéis. Em **Personalizar**,
+você pode mover ou esconder os blocos.
 
 ## Blocos
 
-- **Resumo** do dia, **Em andamento** (o que está rodando), **Precisa de atenção** (as falhas que ainda
-  não foram reenviadas, com a causa provável e o botão de reenviar, e as tarefas concluídas numa worktree
-  ainda aberta, aguardando revisão, com o botão que abre a revisão das mudanças; cada linha diz o motivo, e
-  as falhas vêm antes das revisões, as mais recentes primeiro), **Concluídas** (o que terminou há pouco), **Projetos** e
-  **Agents** (quais CLIs estão instaladas).
-- **Novo chat**: começa uma conversa com o agent na pasta escolhida; o primeiro envio abre a [tela de chat](chat.md).
-- **Delegar rápido**: envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
+- **Resumo do trabalho** mostra os totais de tarefas em execução e concluídas do cabeçalho e quantos
+  itens aparecem em **Sua atenção**. Com o custo de hoje ligado, as barras mostram o gasto dos últimos
+  sete dias, incluindo hoje. Passe o mouse para ver cada valor ou abra [Uso](uso.md).
+- **Agora** reúne duas listas. **Sua atenção** prioriza pedidos de permissão, falhas ainda sem reenvio,
+  perguntas, entregas retidas, revisões e decisões de planejamento. **Ver pedido** e **Responder** abrem
+  a tarefa. **Revisar** abre as mudanças da worktree e **Reenviar** cria uma nova tentativa.
+  **Em andamento** mostra a fila e a atividade mais recente das outras tarefas, com acesso ao mural ao vivo.
+- **Concluídas recentemente** mostra até cinco tarefas pelo horário de término, sem repetir as que
+  aguardam revisão ou resposta. **Agents** aparece quando falta alguma CLI.
+- **Perguntar** começa uma conversa na pasta escolhida e abre a [tela de chat](chat.md). Trocar entre
+  **Perguntar** e **Delegar** mantém o texto. O botão de ajustes mostra as opções extras do modo ativo.
+- **Delegar** envia um pedido direto da visão geral (`Ctrl+Enter`), com o agent e a autonomia
   padrão das Configurações, no último projeto usado (o seletor ao lado troca o projeto). A chave
   **Autonomia total nesta tarefa** manda só o próximo envio com autonomia `full` (sem sandbox nem
-  aprovações) e desliga sozinha depois dele, como no Delegar. **Mais opções** abre o diálogo completo
+  aprovações) e desliga sozinha depois dele, como no Delegar. Em **Mais opções**, **Delegar tarefa** abre o diálogo completo
   ([Delegar tarefa](delegar.md)) já com o pedido digitado e o projeto escolhido, e limpa o campo do pedido
   rápido; a autonomia total não vai junto.
-- **Desempenho dos agents**: nos últimos 30 dias, a taxa **Sem falha**, o custo médio e o tempo médio por
+- Em **Desempenho dos agents**, alterne entre **Agents** e **Modelos** para comparar, nos últimos 30 dias, a taxa **Sem falha**, o custo médio e o tempo médio por
   tarefa de cada agent e dos cinco modelos mais usados. A taxa é a parte das tarefas não canceladas que
   não falhou: as canceladas ficam fora da conta (a linha mostra quantas foram) e o aceite da entrega não
   entra. Com todas canceladas, a taxa fica em traço.
 - **Limites do plano**: ver abaixo.
 - **Mensagens pendentes entre agents**: ver abaixo.
-- **Planejamento esperando você**: itens planejados em revisão ou esperando uma decisão
-  ([Planejamento](planejamento.md)).
 - **Repositórios**: o estado do GitHub dos projetos (ver abaixo).
 - **Bots e agendamentos**: ver abaixo.
 - **Primeiros passos**: o que ficou pendente do assistente de configuração (CLI, projeto, padrões de
@@ -76,7 +78,7 @@ ou indique-o em `GH_HOST` (mais em [GitHub](../integracoes/github.md)).
 
 ## Bots e agendamentos
 
-O bloco acompanha os [bots](bots.md) e os [agendamentos](agendamentos.md) sem sair da visão geral:
+Recolhido, o bloco mostra o próximo agendamento e quanto falta. Aberto, acompanha os [bots](bots.md) e os [agendamentos](agendamentos.md) sem sair da visão geral:
 
 - **Próximos agendamentos**: os três ligados que rodam primeiro, cada um com o rosto do alvo (o avatar do bot
   ou do preset, ou a pasta do projeto), a recorrência em frase e quanto falta ("em 20 min"). O nome abre
@@ -99,9 +101,8 @@ uma.
 
 ## Personalizar
 
-**Personalizar** move ou esconde qualquer bloco: os blocos (resumo, em andamento, precisa de atenção,
-concluídas, projetos e agents, além dos citados acima) podem ser escondidos e arrastados entre o topo,
-a coluna principal e a lateral.
+Arraste os blocos entre o topo, a coluna principal e a lateral ou altere a visibilidade de cada
+um. **Sua atenção** e **Em andamento** se movem juntas no bloco **Agora**.
 
 - Com o mouse, arraste o bloco.
 - Pelo teclado, Espaço pega, as setas movem e Espaço solta.

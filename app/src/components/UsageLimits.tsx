@@ -25,15 +25,23 @@ function resetLabel(iso: string, now: number, t: TFunction): string {
 
 const LEVEL_CLASS = { ok: "bg-brand", warning: "bg-queued", blocked: "bg-failed" } as const;
 
-/** Bloco da visão geral: as janelas de limite de cada agent com plano por assinatura. */
-export function UsageLimitsPanel() {
+/** Na Início aparecem só as janelas em alerta. A tela Uso mostra o plano inteiro. */
+export function UsageLimitsPanel({ alertsOnly = false }: { alertsOnly?: boolean }) {
   const { t } = useTranslation();
   const limits = useLimits();
   const now = useNow(60_000);
-  const list = limits.data ?? [];
+  const all = limits.data ?? [];
+  const warn = Number(useUserSettings().limitWarnPercent);
+  const list = alertsOnly
+    ? all.map((entry) => ({
+        ...entry,
+        limits: entry.limits.filter((limit) => limitView(limit, warn, now).level !== "ok"),
+      })).filter((entry) => entry.limits.length > 0)
+    : all;
   // Apelidos das contas do Claude Code (Configurações → Contas).
   const agents = useAgents().data;
   const labels = new Map((agents?.find((a) => a.kind === "claude_code")?.accounts ?? []).flatMap((a) => (a.label ? [[a.name, a.label] as const] : [])));
+  if (alertsOnly && !list.length) return null;
   return (
     <section aria-label={t("limits.title")} className="min-w-0">
       <h2 className="text-sm font-semibold">{t("limits.title")}</h2>
@@ -48,7 +56,7 @@ export function UsageLimitsPanel() {
       ) : (
         <ul className="mt-2 flex flex-col gap-1.5">
           {list.map((entry) => (
-            <AgentLimitsRow key={`${entry.agent}:${entry.account ?? ""}`} entry={entry} account={accountLabel(list, entry, labels)} now={now} />
+            <AgentLimitsRow key={`${entry.agent}:${entry.account ?? ""}`} entry={entry} account={accountLabel(all, entry, labels)} now={now} />
           ))}
         </ul>
       )}

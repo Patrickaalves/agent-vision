@@ -73,3 +73,20 @@ test("a tela da sessão mostra a mensagem nova quando o daemon avisa que a sess�
   expect(screen.getByText("Primeira resposta.").querySelector("[data-sd-animate]")).toBeNull();
   expect(conversation).toHaveBeenLastCalledWith("codex", "s1");
 });
+
+test("a sessão do Desktop mostra origem, modelo e esforço mesmo arquivada", async () => {
+  vi.mocked(api.sessions).mockResolvedValue({
+    sessions: [{ ...sessionDefaults, agent: "claude_code", id: "s1", title: "Título do Desktop", cwd: project.path,
+      updated_at_ms: Date.now(), archived: true, desktop: { model: "opus", effort: "medium", archived: true } }],
+    unreadable: 0,
+  });
+  vi.spyOn(api, "sessionConversation").mockResolvedValue([said("Tudo certo.")]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/sessions/claude_code/s1"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  expect(await screen.findByRole("heading", { name: "Título do Desktop" })).toBeTruthy();
+  expect(screen.getAllByText("Claude Desktop").length).toBeGreaterThan(0);
+  expect(screen.getByText("Sessão arquivada")).toBeTruthy();
+  expect(await screen.findByText("medium")).toBeTruthy();
+  expect(screen.getAllByText("opus").length).toBeGreaterThan(0);
+});

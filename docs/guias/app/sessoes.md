@@ -4,6 +4,22 @@ As conversas que você teve com o Claude Code, o Codex e o Oh My Pi fora do app,
 cadastrados. O daemon só lê o histórico das CLIs; o app deixa ler, buscar, exportar, continuar e abrir
 essas sessões no terminal (`#/sessions/<agent>/<id>`).
 
+## Claude Desktop
+
+Uma conversa do Claude Desktop aparece com o selo **Claude Desktop** quando o Claude Code
+grava o histórico local em um projeto cadastrado e o identificador e a pasta da sessão
+coincidem com os metadados do Desktop. O título do Desktop, quando disponível, passa a valer
+na lateral, na busca, na própria sessão e no [Ao vivo](ao-vivo.md). Passe o mouse sobre o selo
+para conferir o modelo, o esforço e se a conversa está arquivada.
+
+O daemon consulta em modo de leitura a pasta `Claude/claude-code-sessions` na configuração
+do usuário (`$XDG_CONFIG_HOME` ou `~/.config` no Linux e `%APPDATA%` no Windows).
+Esse formato é interno do Claude. Se faltar o arquivo ou o formato mudar, a sessão continua
+disponível com os dados da CLI. A associação preserva os critérios de atividade do mural.
+
+Conversas executadas só na nuvem ficam fora do histórico local. Para acompanhar uma nova
+conversa de projeto, escolha **Work locally** no Claude e use uma pasta cadastrada no agent-vision.
+
 ## Na lateral
 
 A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ver
