@@ -18,7 +18,7 @@ gravadas), porque o `--mode plan` não bloqueia escrita no modo sem terminal (co
 | `--autonomy`    | Antigravity                                                                                 |
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `read-only`     | `--settings '{"permissions":{"deny":["write_file(*)","command(*)"]}}'`: nega escrita e shell |
-| `edit` (padrão) | `--mode accept-edits`; comandos só os da lista do preset (sem regra, a CLI nega sem ninguém para aprovar) |
+| `edit` (padrão) | `--mode accept-edits`; sem lista no preset, `deny: ["command(*)"]`; com lista, só os dela no `allow` |
 | `ask`           | recusado no envio                                                                           |
 | `full`          | `--dangerously-skip-permissions` (`permission_mode: always-proceed`)                        |
 
@@ -26,8 +26,13 @@ Com o MCP do daemon, toda autonomia ganha `mcp(agent_vision/*)` no `allow`: sem 
 MCP no modo sem terminal. O servidor chega pela pasta `<dados>/agy-mcp` (`--add-dir`), cujo
 `.agents/mcp_config.json` abre a ponte stdio `av mcp task`; o endereço e o token da tarefa ficam só no ambiente
 (`AV_MCP_URL` e `AV_MCP_TOKEN`), porque os cabeçalhos desse arquivo não expandem variáveis. Sem o `av` no `PATH` do
-daemon, a tarefa roda sem o MCP. Uma ação negada sem regra encerra o turno (`denied_actions` no `result`) e aparece
-como erro na tarefa; uma negada por regra `deny` volta ao agent como erro da ferramenta, e o turno continua.
+daemon, a tarefa roda sem o MCP.
+
+Uma ação negada por regra `deny` volta ao agent como erro da ferramenta, e o turno continua, como no Claude Code e
+no Codex: por isso o `edit` sem lista nega todo comando por regra. Uma negada sem regra (`denied_actions` no
+`result`) encerra o turno ali e aparece como erro no log, mas o turno só conta como falha quando o `status` não é
+`SUCCESS`. Com a lista do preset, o `edit` leva só o `allow`: não foi conferido se um `allow` mais específico
+(`command(gh)`) vence o `deny` de `command(*)` (PENDENTE), então um comando fora da lista cai na negação sem regra.
 
 - No Codex, ao retomar uma sessão (`exec resume`, que não aceita `-s`), a sandbox vai por config:
   `-c sandbox_mode="read-only"` ou `"workspace-write"`. O `full` usa a mesma opção nos dois casos.

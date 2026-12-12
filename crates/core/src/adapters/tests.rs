@@ -910,13 +910,20 @@ mod agy {
         let review = TaskSpec { review_of: Some(uuid::Uuid::nil()), commands: vec!["cargo".into()], ..spec(Autonomy::ReadOnly) };
         let args = build_invocation(&review, "agy".into(), &Turn::first(&review)).args;
         assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(cargo)"], "deny": ["write_file(*)"] } }));
-        // Edição: aceita as edições e libera só os comandos da lista.
+        // Edição sem lista: todo comando negado por regra, que volta ao agent como erro da ferramenta (o turno segue).
+        let plain = spec(Autonomy::Edit);
+        let args = build_invocation(&plain, "agy".into(), &Turn::first(&plain)).args;
+        assert!(args.windows(2).any(|w| w == ["--mode", "accept-edits"]), "{args:?}");
+        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "deny": ["command(*)"] } }));
+        // `ask` cai em `edit`.
+        let ask = spec(Autonomy::Ask);
+        assert_eq!(settings(&build_invocation(&ask, "agy".into(), &Turn::first(&ask)).args).unwrap(), json!({ "permissions": { "deny": ["command(*)"] } }));
+        // Com lista: só o `allow`, sem o `deny` (não conferido se o `allow` mais específico venceria).
         let edit = TaskSpec { commands: vec!["gh".into(), "az".into()], ..spec(Autonomy::Edit) };
         let args = build_invocation(&edit, "agy".into(), &Turn::first(&edit)).args;
-        assert!(args.windows(2).any(|w| w == ["--mode", "accept-edits"]), "{args:?}");
         assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(gh)", "command(az)"] } }));
-        let plain = spec(Autonomy::Edit);
-        assert!(settings(&build_invocation(&plain, "agy".into(), &Turn::first(&plain)).args).is_none());
+        let any = TaskSpec { commands: vec!["*".into()], ..spec(Autonomy::Edit) };
+        assert_eq!(settings(&build_invocation(&any, "agy".into(), &Turn::first(&any)).args).unwrap(), json!({ "permissions": { "allow": ["command(*)"] } }));
         // Tudo liberado.
         let full = spec(Autonomy::Full);
         let args = build_invocation(&full, "agy".into(), &Turn::first(&full)).args;
@@ -1015,8 +1022,22 @@ mod agy {
     }
 
     #[test]
+    fn edicao_com_comando_negado_segue_e_conclui() {
+        // `fixtures/agy_edit_denied.jsonl` foi montada (não capturada) no formato real da 1.5.30: uma tarefa `edit`
+        // sem lista tenta `cargo test`, a regra `deny` nega, e o agent continua e termina.
+        let (events, state) = events(include_str!("fixtures/agy_edit_denied.jsonl"));
+        assert!(state.tally.unknown.is_empty(), "{:?}", state.tally.unknown);
+        assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { id: Some(id), is_error: true, output, .. }
+            if id == "step-2" && output.contains("Permission denied for command(cargo test)"))));
+        assert!(events.iter().any(|e| matches!(e, EventKind::ToolResult { id: Some(id), is_error: false, .. } if id == "step-3")));
+        assert!(!events.iter().any(|e| matches!(e, EventKind::Error { .. })));
+        assert!(matches!(events.last(), Some(EventKind::Result { is_error: false, stop: None, text: Some(t), .. })
+            if t == "Editei a.txt; o cargo test foi negado."));
+    }
+
+    #[test]
     fn negacao_sem_regra_e_erro_viram_eventos_claros() {
-        // Montadas a partir das notas: `denied_actions` encerra o turno.
+        // Montadas a partir das notas: `denied_actions` encerra o turno, mas com `SUCCESS` ele não conta como falha.
         let (events, state) = events(concat!(
             r#"{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}],"usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":0}}}"#,
             "\n",
@@ -1025,8 +1046,8 @@ mod agy {
             r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"plan_update"}}"#,
         ));
         assert_eq!(events[0], EventKind::Error { message: "o Antigravity negou sem ninguém para aprovar: command (Bash)".into() });
-        assert!(matches!(&events[1], EventKind::Result { is_error: true, stop: Some(StopReason::Error), .. }));
-        assert!(matches!(&events[2], EventKind::Result { is_error: true, text: Some(t), .. } if t == "cota esgotada"));
+        assert!(matches!(&events[1], EventKind::Result { is_error: false, stop: None, .. }), "{:?}", events[1]);
+        assert!(matches!(&events[2], EventKind::Result { is_error: true, stop: Some(StopReason::Error), text: Some(t), .. } if t == "cota esgotada"));
         assert_eq!(state.tally.unknown.get("step_update/plan_update"), Some(&1), "passo de tipo novo aparece no formato dos logs");
         let agy = of(AgentKind::Agy);
         assert_eq!(agy.parse_stderr(r#"AGY_ERROR: {"message":"falha do modelo"}"#.into()), EventKind::Error { message: "falha do modelo".into() });

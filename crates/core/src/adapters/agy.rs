@@ -170,13 +170,19 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
         Autonomy::ReadOnly => {
             args.extend(["--settings".into(), settings(Vec::new(), vec!["write_file(*)".into(), "command(*)".into()], has_mcp)]);
         }
-        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`. Os comandos
-        // fora da lista ficam com a regra da CLI: sem terminal, ninguém aprova o que ela pergunta.
+        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
+        //
+        // Comando sem regra é negado sem terminal e a negação (`denied_actions`) encerra o turno; negado por regra
+        // `deny`, ele volta ao agent como erro da ferramenta e o turno segue (conferido na 1.5.30), como no Claude
+        // Code e no Codex. Sem lista no preset, então, todo comando vai negado por regra (`command(*)`).
+        //
+        // PENDENTE (Antigravity): não foi conferido se um `allow` mais específico (`command(gh)`) vence o
+        // `deny` de `command(*)`. Para não bloquear os comandos do preset, com lista vai só o `allow`, e um comando
+        // fora dela cai na negação sem regra: o turno acaba ali, mas não conta como falha (ver `parse_agy`).
         Autonomy::Edit | Autonomy::Ask => {
             args.extend(["--mode".into(), "accept-edits".into()]);
-            if has_mcp || !commands.is_empty() {
-                args.extend(["--settings".into(), settings(commands, Vec::new(), has_mcp)]);
-            }
+            let deny = if commands.is_empty() { vec!["command(*)".to_owned()] } else { Vec::new() };
+            args.extend(["--settings".into(), settings(commands, deny, has_mcp)]);
         }
         Autonomy::Full => {
             args.push("--dangerously-skip-permissions".into());
@@ -311,14 +317,15 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
         Some("result") => {
             let result = &v["result"];
             let status = result["status"].as_str().unwrap_or("SUCCESS");
-            // Ação negada sem regra: a CLI encerra o turno ali, e o motivo vira um erro claro.
+            // Ação negada sem regra: a CLI encerra o turno ali, e o motivo vira um erro claro no log. O turno só conta
+            // como falha pelo `status`: a negação é do agent, como no Claude Code e no Codex.
             let denied = denied_actions(result);
             if !denied.is_empty() {
                 out.push(EventKind::Error {
                     message: format!("o Antigravity negou sem ninguém para aprovar: {}", denied.join(", ")),
                 });
             }
-            let is_error = status != "SUCCESS" || !denied.is_empty();
+            let is_error = status != "SUCCESS";
             let response = result["response"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
             let error = result["error"]["message"].as_str().or_else(|| result["error"].as_str()).map(str::to_owned);
             out.push(EventKind::Result {
@@ -329,7 +336,7 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 tokens: agy_tokens(&result["usage"]),
                 model: None,
                 stop: match status {
-                    "SUCCESS" if denied.is_empty() => None,
+                    "SUCCESS" => None,
                     "CANCELLED" | "CANCELED" | "ABORTED" => Some(StopReason::Aborted),
                     _ => Some(StopReason::Error),
                 },
