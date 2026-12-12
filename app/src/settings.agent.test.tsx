@@ -1170,9 +1170,18 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(dialog.getByRole("switch", { name: "Estado no rosto" }));
   await waitFor(() => expect(loadUserSettings().faceStatusRing).toBe(true));
 
+  for (const logo of ["claude", "codex", "omp"]) {
+    expect(dialog.getByText("Rostos das CLIs").closest("fieldset")?.querySelector(`[data-logo="logo-${logo}"]`)).toBeTruthy();
+  }
   // O rosto do Codex: escolher uma arte grava só ele.
   const codex = dialog.getByText("Codex", { selector: "span" }).parentElement!;
   fireEvent.click(within(codex).getByRole("button", { name: "Trocar o avatar" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Google Antigravity" }));
+  await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "logo-agy" } }));
+  expect(codex.querySelector('[data-logo="logo-agy"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Usar o padrão" }));
+  await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({}));
+  expect(codex.querySelector('[data-logo="logo-codex"]')).toBeTruthy();
   fireEvent.click(await screen.findByRole("radio", { name: "Gato" }));
   await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "cat" } }));
 

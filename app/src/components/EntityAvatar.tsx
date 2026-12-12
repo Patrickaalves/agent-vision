@@ -14,7 +14,7 @@ import type { CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Avatar } from "@/api";
 import { useObjectUrl } from "@/lib/attachments";
-import { AVATAR_ICONS, artSvg, avatarHue, defaultAvatar, shownAvatar } from "@/lib/avatars";
+import { AVATAR_ICONS, agentLogo, artSvg, avatarHue, defaultAvatar, shownAvatar } from "@/lib/avatars";
 import { cx } from "@/lib/cx";
 
 export type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl";
@@ -58,6 +58,19 @@ function Painted({ avatar, size, className }: { avatar: Avatar; size: AvatarSize
     return (
       <span aria-hidden data-av-avatar="icon" data-neutral={avatar.color === "slate" ? "" : undefined} style={style} className={className}>
         <Icon aria-hidden className={GLYPH[size]} />
+      </span>
+    );
+  }
+  const logo = avatar.kind === "art" ? agentLogo(avatar.id) : undefined;
+  if (logo) {
+    return (
+      <span aria-hidden data-av-avatar="logo" data-logo={logo.id} className={className}>
+        {logo.id === "logo-codex" ? (
+          <span data-brand="openai" className="bg-brand size-full mask-contain mask-center mask-no-repeat"
+            style={{ maskImage: `url("${logo.src}")` }} />
+        ) : (
+          <img alt="" draggable={false} className="size-full object-contain" src={logo.src} />
+        )}
       </span>
     );
   }

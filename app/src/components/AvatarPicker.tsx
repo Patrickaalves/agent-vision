@@ -20,6 +20,7 @@ import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { api, type Avatar } from "@/api";
 import {
+  AGENT_LOGOS,
   AVATAR_ART,
   AVATAR_COLOR_NAMES,
   AVATAR_ICONS,
@@ -73,7 +74,7 @@ export function AvatarPicker({ value, onChange, name, preview = true }: AvatarPi
             onValueChange={(id) => typeof id === "string" && onChange({ kind: "art", id })}
             className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1"
           >
-            {AVATAR_ART.map((art) => (
+            {[...AGENT_LOGOS, ...AVATAR_ART].map((art) => (
               <label key={art.id} className={TILE} title={t(`avatar.art.${art.id}`)}>
                 <Radio value={art.id} aria-label={t(`avatar.art.${art.id}`)} className="sr-only" />
                 <EntityAvatar avatar={{ kind: "art", id: art.id }} name={art.id} size="md" className="size-10" />
