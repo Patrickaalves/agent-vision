@@ -117,7 +117,7 @@ av run [opções] <AGENT> <PROMPT>...
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `<AGENT>` | sim | claude, codex, omp ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no coordinated, também o nome do preset Tech lead). |
+| `<AGENT>` | sim | claude, codex, omp, agy ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no coordinated, também o nome do preset Tech lead). |
 | `<PROMPT>...` | sim | Instruções para o agent. |
 
 | Opção | Padrão | Descrição |
@@ -372,7 +372,7 @@ av models [opções] <AGENT>
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `<AGENT>` | sim | claude, codex ou omp. |
+| `<AGENT>` | sim | claude, codex, omp ou agy. |
 
 | Opção | Padrão | Descrição |
 |---|---|---|
@@ -816,7 +816,7 @@ Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem
 av mcp [subcomando]
 ```
 
-Subcomandos: `av mcp status`, `av mcp install`, `av mcp uninstall`, `av mcp clis`, `av mcp skill`.
+Subcomandos: `av mcp status`, `av mcp install`, `av mcp uninstall`, `av mcp task`, `av mcp clis`, `av mcp skill`.
 
 ### `av mcp status`
 
@@ -832,7 +832,7 @@ av mcp status [opções]
 
 ### `av mcp install`
 
-Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só instala ou atualiza a skill. Sem agent: as três que existirem.
+Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code, Codex e Antigravity pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só instala ou atualiza a skill. Sem agent: todas as que existirem.
 
 ```sh
 av mcp install [AGENTS]...
@@ -840,11 +840,11 @@ av mcp install [AGENTS]...
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `[AGENTS]...` | não | claude_code, codex ou omp. |
+| `[AGENTS]...` | não | claude_code, codex, omp ou agy. |
 
 ### `av mcp uninstall`
 
-Tira o servidor `agent-vision` das CLIs. Sem agent: das três.
+Tira o servidor `agent-vision` das CLIs. Sem agent: de todas.
 
 ```sh
 av mcp uninstall [AGENTS]...
@@ -852,7 +852,15 @@ av mcp uninstall [AGENTS]...
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `[AGENTS]...` | não | claude_code, codex ou omp. |
+| `[AGENTS]...` | não | claude_code, codex, omp ou agy. |
+
+### `av mcp task`
+
+Ponte stdio para o MCP de uma tarefa: o Antigravity, que não aceita servidor MCP no argv, a abre pelo `mcp_config.json` que o daemon grava. Repassa cada mensagem a `AV_MCP_URL` (só endereço local) com o token de `AV_MCP_TOKEN`, os dois herdados do ambiente da tarefa.
+
+```sh
+av mcp task
+```
 
 ### `av mcp clis`
 

@@ -58,7 +58,8 @@ fn deltas(agent: AgentKind, list: &[Reading], models: &[Option<String>], pricing
                 (Some(delta), pair[1].tokens)
             }
             AgentKind::Codex => (None, Some(pair[1].tokens?.checked_sub(pair[0].tokens?)?)),
-            AgentKind::Omp => return None,
+            // O Antigravity chegou já com `Result.cumulative`: não há uso antigo a recalcular.
+            AgentKind::Omp | AgentKind::Agy => return None,
         });
     }
     Some(out)

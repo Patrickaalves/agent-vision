@@ -160,7 +160,9 @@ preenchida com o que já existe. Cada palavra digitada vira um prefixo obrigató
 ### Índice das sessões locais
 
 O daemon lê o histórico das CLIs (`~/.claude` e as outras contas do Claude Code, `~/.codex`,
-`~/.omp/agent`), só dentro dos projetos cadastrados e **somente leitura**. Para não reler arquivos
+`~/.omp/agent` e `~/.gemini/antigravity-cli`), só dentro dos projetos cadastrados e **somente leitura**. Do
+Antigravity, a lista sai do `conversation_summaries.db` (SQLite aberto só para leitura) e a conversa, do
+`brain/<id>/.system_generated/logs/transcript.jsonl`. Para não reler arquivos
 grandes a cada consulta, ele mantém um índice:
 
 - `session_files`: um arquivo de sessão por linha, com tamanho, data de modificação, até onde já foi

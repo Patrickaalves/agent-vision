@@ -149,6 +149,7 @@ export const LOGIN_COMMANDS: Record<AgentKind, string> = {
   claude_code: "claude auth login",
   codex: "codex login",
   omp: "omp login",
+  agy: "agy login",
 };
 
 /** O login de uma conta do Claude Code que não é a do daemon vai com a pasta dela (`CLAUDE_CONFIG_DIR`). */

@@ -1,7 +1,7 @@
 # Instalação
 
 O agent-vision é um orquestrador local de agents de IA: delega tarefas para as CLIs que você já usa
-(**Claude Code**, **Codex** e **Oh My Pi**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
+(**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
 desktop. Esta página lista o que precisa estar instalado e como compilar e instalar a CLI e o app.
 
 ## Requisitos
@@ -10,13 +10,13 @@ desktop. Esta página lista o que precisa estar instalado e como compilar e inst
 | ----- | -------- |
 | Rust (stable) | compilar o daemon, a CLI e o shell do app |
 | Node + pnpm | compilar o frontend do app |
-| `claude`, `codex` e/ou `omp` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma das três |
+| `claude`, `codex`, `omp` e/ou `agy` no `PATH`, com login feito | os agents que recebem as tarefas; basta uma delas |
 | `webkit2gtk-4.1` (só Linux) | o app desktop (Arch/Manjaro: `sudo pacman -S webkit2gtk-4.1`) |
 | Visual Studio Build Tools com C++ (só Windows) | compilar no Windows (o libgit2 e o SQLite são compilados junto); o app usa o WebView2, que já vem no Windows 10 e 11 |
 | `gh` logado (opcional) | integração com o GitHub |
 | `az` com a extensão `azure-devops`, logado (opcional) | integração com o Azure DevOps |
 
-Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CODEX_BIN` ou `AV_OMP_BIN`
+Se uma CLI não estiver no `PATH`, aponte o binário com `AV_CLAUDE_BIN`, `AV_CODEX_BIN`, `AV_OMP_BIN` ou `AV_AGY_BIN`
 (veja [Ambiente](../referencia/ambiente.md)). `av agents` mostra quais CLIs o daemon encontrou.
 
 As integrações estão em [GitHub](../guias/integracoes/github.md) e
@@ -24,7 +24,7 @@ As integrações estão em [GitHub](../guias/integracoes/github.md) e
 
 ## CLIs dos agents
 
-Basta uma das três, instalada e com login. O assistente de configuração do app mostra o que o daemon
+Basta uma delas, instalada e com login. O assistente de configuração do app mostra o que o daemon
 encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeiros-passos)).
 
 | CLI | Instalar | Entrar | Como o app confere o login |
@@ -32,6 +32,11 @@ encontra e o login de cada uma (ver [App desktop](../guias/app/README.md#primeir
 | Claude Code (`claude`) | `npm install -g @anthropic-ai/claude-code` | `claude auth login` | `claude auth status --json`, em cada conta |
 | Codex (`codex`) | `npm install -g @openai/codex` | `codex login` | `codex login status` |
 | Oh My Pi (`omp`) | pelas instruções do projeto Oh My Pi | `omp login` | não confere: a CLI não tem comando de status de login |
+| Antigravity (`agy`, a partir da 1.5.30) | pelas instruções do Google Antigravity | `agy login` | `agy login --status` (sai com 0 com login) |
+
+O Antigravity recebe as ferramentas do agent-vision por uma ponte stdio (`av mcp task`): o `av` precisa estar no
+`PATH` do daemon (o `av daemon` já usa o próprio executável). Sem ele, as tarefas do `agy` rodam sem delegar nem
+alcançar conexões e skills.
 
 O daemon roda esses comandos de status só quando o assistente pede, guarda só se há login e de que tipo
 (assinatura ou chave de API) e nunca lê os arquivos de credencial das CLIs.

@@ -300,7 +300,7 @@ async fn terminal_da_tarefa_abre_um_turno_e_soma_o_uso_da_sessao() {
 echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     ));
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
     let task = wait_terminal(&mgr, task.id).await;
     assert_eq!(task.session_id.as_deref(), Some("s1"));
@@ -337,7 +337,7 @@ async fn cancelar_a_tarefa_avisa_o_terminal_aberto() {
 echo '{"type":"system","subtype":"init","session_id":"s2","model":"fake"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     ));
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy") });
     let task = mgr.submit(spec()).unwrap();
     wait_terminal(&mgr, task.id).await;
     let turn = mgr.begin_terminal_turn(task.id).unwrap().unwrap();
@@ -1967,7 +1967,7 @@ echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\"
     mgr.set_session_homes(av_core::sessions::Homes {
         claude: vec![home.path().to_owned()],
         codex: home.path().join("codex"),
-        omp: home.path().join("omp"),
+        omp: home.path().join("omp"), agy: home.path().join("agy"),
     });
     for (session, mode) in [("sess-code", "1"), ("sess-comum", "0")] {
         let task = mgr.continue_session(spec(), session.into()).unwrap();
@@ -3761,7 +3761,7 @@ async fn indexador_de_sessoes_soma_o_uso_aos_poucos_e_deixa_de_fora_as_das_taref
     let project = project_dir.display().to_string();
     // No JSON, escapado (as `\` do Windows).
     let project_json = serde_json::to_string(&project).unwrap();
-    let homes = av_core::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
+    let homes = av_core::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") };
 
     // Claude: uma sessão do usuário e uma de tarefa do av (mesmo id da sessão da tarefa).
     let encoded: String = project.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
@@ -3922,7 +3922,7 @@ async fn limites_do_claude_ficam_separados_por_conta() {
     // Limites gravados antes de existir conta: passam para a conta principal.
     store.set_setting("usage_limits", r#"[{"agent":"claude_code","limits":[],"updated_at":"2026-11-01T00:00:00Z"}]"#).unwrap();
     let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.add_project(&project, None).unwrap();
     mgr.scan_sessions().await.unwrap();
 
@@ -3934,7 +3934,7 @@ async fn limites_do_claude_ficam_separados_por_conta() {
     ]);
 
     // A lista de sessões diz de que conta é cada uma.
-    let reader = av_core::sessions::SessionReader::new(Some(av_core::sessions::Homes { claude: vec![main, work], codex: root.join("codex"), omp: root.join("omp") }));
+    let reader = av_core::sessions::SessionReader::new(Some(av_core::sessions::Homes { claude: vec![main, work], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") }));
     let list = serde_json::to_value(reader.list(vec![project])).unwrap();
     let mut seen: Vec<_> = list["sessions"].as_array().unwrap().iter().map(|s| (s["id"].as_str().unwrap().to_owned(), s["account"].as_str().unwrap().to_owned())).collect();
     seen.sort();
@@ -3952,7 +3952,7 @@ async fn limites_do_statusline_entram_na_conta_do_arquivo() {
     )
     .unwrap();
     let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.join(".claude"), root.join(".claude-work")], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![root.join(".claude"), root.join(".claude-work")], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.set_limits_dir(root.join("limits"));
     // Sem projeto nenhum: os limites do statusline não dependem das sessões.
     mgr.scan_sessions().await.unwrap();
@@ -3983,7 +3983,7 @@ config=$(printf '%s' "$CLAUDE_CONFIG_DIR" | sed 's/\\/\\\\/g')
 printf '{"type":"result","subtype":"success","is_error":false,"result":"config=%s"}\n' "$config""#,
     );
     let mgr = manager(claude);
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
 
     // Conta que o daemon não conhece, ou em outra CLI: recusa no envio.
     assert!(mgr.submit(TaskSpec { account: Some("outra".into()), ..spec() }).is_err());
@@ -4021,7 +4021,7 @@ async fn contas_do_claude_escolhidas_nas_configuracoes() {
     let store = Store::in_memory().unwrap();
     let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
     // Detecção automática achou a principal e a `.claude-work`; a `contas/claude2` fica de fora.
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main.clone(), work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.add_project(&project, None).unwrap();
     let auto = mgr.claude_accounts();
     assert!(auto.automatic);
@@ -4073,7 +4073,7 @@ async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
     std::fs::create_dir_all(&main).unwrap();
     std::fs::create_dir_all(&work).unwrap();
     let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::new()).unwrap();
-    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp") });
+    mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.set_limits_dir(root.join("limits"));
     assert!(mgr.set_claude_statusline("outra", true).is_err());
     // No Windows o statusline não é instalado (`av_core::statusline`): recusa sem gravar nada.
@@ -4920,6 +4920,29 @@ echo "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":$total,\"cached_i
     let done = wait_terminal(&mgr, task.id).await;
     assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
     assert_eq!(done.usage_by_model.iter().map(|u| u.tokens.input).sum::<u64>(), 150);
+}
+
+/// Antigravity falso: o `result` informa o total da conversa, como a CLI real (`num_turns` conta os turnos), e o
+/// prompt chega pelo stdin como uma mensagem `stream-json`.
+#[tokio::test]
+async fn tokens_acumulados_do_antigravity_contam_uma_vez() {
+    let dir = tempfile::tempdir().unwrap();
+    let agy = av_fake_cli::sh(&dir.path().join("agy"), r#"read line
+case "$line" in *'"event":"user"'*) ;; *) echo "stdin inesperado: $line" >&2; exit 3 ;; esac
+case "$*" in *--conversation*) total=150 ;; *) total=100 ;; esac
+echo '{"event":"init","conversation_id":"conv-acumula","init":{"cwd":"/p","tools":[],"permission_mode":"request-review"}}'
+echo '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"feito","usage":{"input_tokens":5,"output_tokens":10,"cache_read_tokens":0}}}'
+echo "{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-acumula\",\"status\":\"SUCCESS\",\"response\":\"feito\",\"usage\":{\"input_tokens\":$total,\"output_tokens\":10,\"cache_read_tokens\":0}}}""#);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Agy, agy), (AgentKind::Omp, PathBuf::from("/nao/existe/omp"))])).unwrap();
+    let task = mgr.submit(TaskSpec { agent: AgentKind::Agy, ..spec() }).unwrap();
+    let first = wait_terminal(&mgr, task.id).await;
+    assert!(first.status.succeeded(), "{:?}", first.failure);
+    assert_eq!(first.session_id.as_deref(), Some("conv-acumula"));
+    assert_eq!(first.summary.as_deref(), Some("feito"));
+    assert_eq!(first.tokens.unwrap().input, 100);
+    mgr.send_message(task.id, "e agora?".into()).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!((done.tokens.unwrap().input, done.tokens.unwrap().output), (150, 10));
 }
 
 #[tokio::test]

@@ -1,12 +1,12 @@
 //! Liga as CLIs do usuário ao agent-vision (decisão 0013): registra o `av mcp` como servidor MCP
-//! `agent-vision` no Claude Code, no Codex e no Oh My Pi, para as sessões do terminal receberem as
+//! `agent-vision` no Claude Code, no Codex, no Oh My Pi e no Antigravity, para as sessões do terminal receberem as
 //! conexões e skills.
 //!
 //! Regras:
 //!
 //! - **Só a pedido do usuário** (botão no app ou `av mcp install`). É a segunda exceção à regra de não
 //!   escrever nas pastas das CLIs (decisão 0008), como o statusline.
-//! - **Pela própria CLI quando ela tem o comando:** `claude mcp add --scope user` e `codex mcp add`. O Oh
+//! - **Pela própria CLI quando ela tem o comando:** `claude mcp add --scope user`, `codex mcp add` e `agy mcp add`. O Oh
 //!   My Pi não tem: o `mcp.json` dele ganha (ou perde) só a entrada `agent-vision`, com backup do arquivo
 //!   anterior ao lado (`mcp.json.av-backup`) e gravação atômica.
 //! - **Ler o estado é só leitura** (`~/.claude.json`, `config.toml`, `mcp.json`).
@@ -65,6 +65,9 @@ pub struct Places {
     pub claude_skills: PathBuf,
     pub codex_skills: PathBuf,
     pub omp_skills: PathBuf,
+    /// O `mcp_config.json` global do Antigravity (`~/.gemini/config`), lido para o estado; quem grava é o `agy mcp`.
+    pub agy_mcp: PathBuf,
+    pub agy_skills: PathBuf,
 }
 
 impl Places {
@@ -87,6 +90,8 @@ impl Places {
             claude_skills: claude_dir.join("skills"),
             codex_skills: codex_home.join("skills"),
             omp_skills: omp_home.join("skills"),
+            agy_mcp: home.join(".gemini").join("config").join("mcp_config.json"),
+            agy_skills: home.join(".gemini").join("config").join("skills"),
         }
     }
 
@@ -96,6 +101,7 @@ impl Places {
             AgentKind::ClaudeCode => &self.claude_skills,
             AgentKind::Codex => &self.codex_skills,
             AgentKind::Omp => &self.omp_skills,
+            AgentKind::Agy => &self.agy_skills,
         }
     }
 }
@@ -104,6 +110,16 @@ fn describe(command: &Value, args: &Value) -> Option<String> {
     let command = command.as_str()?;
     let args: Vec<&str> = args.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     Some(std::iter::once(command).chain(args).collect::<Vec<_>>().join(" "))
+}
+
+/// O `av` que as CLIs vão abrir: o próprio executável quando o daemon é o `av daemon`; senão o `av` do PATH.
+pub fn av_binary() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    // `file_stem`: no Windows o executável é `av.exe`.
+    if exe.file_stem().is_some_and(|n| n == "av") {
+        return Some(exe);
+    }
+    which::which("av").ok()
 }
 
 /// O programa existe: pelo caminho, ou no PATH.
@@ -133,7 +149,12 @@ pub fn claude_status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<Pat
     }
 }
 
-/// O estado das três CLIs (o Claude Code na conta de `places`). `programs` diz qual binário foi achado
+/// A entrada `agent-vision` no `mcp_config.json` global do Antigravity.
+fn agy_entry(places: &Places) -> Option<Value> {
+    read_json(&places.agy_mcp).map(|doc| doc["mcpServers"][SERVER_NAME].clone()).filter(|v| !v.is_null())
+}
+
+/// O estado das CLIs (o Claude Code na conta de `places`). `programs` diz qual binário foi achado
 /// para cada uma.
 pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) -> Vec<CliLink> {
     let codex = std::fs::read_to_string(&places.codex_config)
@@ -172,6 +193,22 @@ pub fn status(places: &Places, programs: &dyn Fn(AgentKind) -> Option<PathBuf>) 
             skill: skill(AgentKind::Omp),
             skill_path: skill_path(AgentKind::Omp),
             session_hooks: Some(crate::cli_hooks::installed(places, AgentKind::Omp)),
+        },
+        {
+            let agy = agy_entry(places);
+            CliLink {
+                agent: AgentKind::Agy,
+                account: None,
+                available: programs(AgentKind::Agy).is_some(),
+                linked: agy.is_some(),
+                command: agy.as_ref().and_then(|v| describe(&v["command"], &v["args"])),
+                config: places.agy_mcp.display().to_string(),
+                command_found: found(agy.as_ref()),
+                skill: skill(AgentKind::Agy),
+                skill_path: skill_path(AgentKind::Agy),
+                // PENDENTE (Antigravity): o `hooks.json` do `agy` tem outro formato; os hooks de sessão ainda não vão.
+                session_hooks: None,
+            }
         },
     ]
 }
@@ -246,10 +283,12 @@ fn edit_omp(path: &Path, change: impl FnOnce(&mut serde_json::Map<String, Value>
 pub fn link(agent: AgentKind, places: &Places, program: Option<&Path>, av: &Path) -> anyhow::Result<()> {
     let av = av.display().to_string();
     match agent {
-        AgentKind::ClaudeCode | AgentKind::Codex => {
+        AgentKind::ClaudeCode | AgentKind::Codex | AgentKind::Agy => {
             let program = program.ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
-            // Troca a entrada que existir (o `add` recusa nome repetido).
-            let _ = unlink(agent, places, Some(program));
+            // Troca a entrada que existir (o `add` recusa nome repetido). O `agy mcp add` já atualiza.
+            if agent != AgentKind::Agy {
+                let _ = unlink(agent, places, Some(program));
+            }
             match agent {
                 AgentKind::ClaudeCode => run(agent, places, program, &["mcp", "add", "--scope", "user", SERVER_NAME, "--", &av, "mcp"]),
                 _ => run(agent, places, program, &["mcp", "add", SERVER_NAME, "--", &av, "mcp"]),
@@ -264,7 +303,9 @@ pub fn link(agent: AgentKind, places: &Places, program: Option<&Path>, av: &Path
 /// Tira o `agent-vision` da CLI `agent`.
 pub fn unlink(agent: AgentKind, places: &Places, program: Option<&Path>) -> anyhow::Result<()> {
     match agent {
-        AgentKind::ClaudeCode | AgentKind::Codex => {
+        // Sem a entrada, o `agy mcp remove` falharia: não há o que tirar.
+        AgentKind::Agy if !agy_entry(places).is_some() => Ok(()),
+        AgentKind::ClaudeCode | AgentKind::Codex | AgentKind::Agy => {
             let program = program.ok_or_else(|| anyhow::anyhow!("`{}` não foi encontrado no PATH do daemon", agent.binary()))?;
             match agent {
                 AgentKind::ClaudeCode => run(agent, places, program, &["mcp", "remove", "--scope", "user", SERVER_NAME]),
@@ -304,12 +345,25 @@ mod tests {
             claude_skills: dir.path().join("skills/claude"),
             codex_skills: dir.path().join("skills/codex"),
             omp_skills: dir.path().join("skills/omp"),
+            agy_mcp: dir.path().join("gemini/config/mcp_config.json"),
+            agy_skills: dir.path().join("skills/agy"),
         };
         let claude = fake_cli(dir.path(), "claude");
         let codex = fake_cli(dir.path(), "codex");
+        let agy = fake_cli(dir.path(), "agy");
         let av = Path::new("/usr/local/bin/av");
         link(AgentKind::ClaudeCode, &places, Some(&claude), av).unwrap();
         link(AgentKind::Codex, &places, Some(&codex), av).unwrap();
+        // O Antigravity pelo `agy mcp add`, que atualiza a entrada sem tirar antes; sem a entrada, desligar não roda a CLI.
+        link(AgentKind::Agy, &places, Some(&agy), av).unwrap();
+        unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().trim(), "- mcp add agent-vision -- /usr/local/bin/av mcp");
+        std::fs::create_dir_all(dir.path().join("gemini/config")).unwrap();
+        std::fs::write(&places.agy_mcp, r#"{"mcpServers":{"agent-vision":{"command":"/usr/local/bin/av","args":["mcp"]}}}"#).unwrap();
+        let agy_link = status(&places, &|_| None).into_iter().find(|l| l.agent == AgentKind::Agy).unwrap();
+        assert!(agy_link.linked && agy_link.command.as_deref() == Some("/usr/local/bin/av mcp"));
+        unlink(AgentKind::Agy, &places, Some(&agy)).unwrap();
+        assert!(std::fs::read_to_string(dir.path().join("agy.log")).unwrap().ends_with("- mcp remove agent-vision\n"));
         let claude_log = std::fs::read_to_string(dir.path().join("claude.log")).unwrap();
         assert!(claude_log.contains("mcp add --scope user agent-vision -- /usr/local/bin/av mcp"), "{claude_log}");
         assert!(claude_log.starts_with("- mcp remove"), "troca a entrada que existir, na pasta padrão: {claude_log}");

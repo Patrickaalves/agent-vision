@@ -17,3 +17,10 @@ test("a marca do modelo vem do provedor, do prefixo do id ou do agent", () => {
   expect(modelBrand("codex", null)).toBe("openai");
   expect(modelBrand("omp", null)).toBe("other");
 });
+
+test("no Antigravity a marca vem do nome do modelo, que pode ser Gemini ou Claude", () => {
+  expect(modelBrand("agy", "gemini-4-neon-high")).toBe("google");
+  expect(modelBrand("agy", "claude-opus-5-5-low")).toBe("anthropic");
+  expect(modelBrand("agy", "orchestrator-x")).toBe("google");
+  expect(modelBrand("agy", null)).toBe("google");
+});

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para as CLIs **Claude
-Code** (`claude`), **Codex** (`codex`) e **Oh My Pi** (`omp`), guarda tudo em SQLite e mostra o
+Code** (`claude`), **Codex** (`codex`), **Oh My Pi** (`omp`) e **Antigravity** (`agy`), guarda tudo em SQLite e mostra o
 andamento ao vivo pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop (Tauri + React).
 
 A documentação de uso, da API e das variáveis de ambiente está em `docs/` (índice em `docs/README.md`);
@@ -103,6 +103,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
   em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
+  O Antigravity, que só aceita MCP por arquivo, recebe o servidor pela pasta `<dados>/agy-mcp` (`--add-dir`), com a
+  ponte stdio `av mcp task` (`crates/cli/src/mcp.rs`), que herda endereço e token do ambiente: nada de segredo no arquivo.
   Uma tarefa só alcança as próprias subtarefas; autonomia nunca maior que a do pai (`Manager::delegate`).
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
@@ -119,7 +121,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `cli_config.rs`: lê, **sem gravar**, os servidores MCP configurados nas CLIs para importar. Segredo escrito
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
-  `mcp add` da própria CLI, e no Oh My Pi pelo `mcp.json` com backup.
+  `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
 - `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
   cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
 - `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com

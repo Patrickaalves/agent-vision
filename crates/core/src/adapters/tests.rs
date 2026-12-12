@@ -25,7 +25,7 @@ pub(crate) mod tests {
 
     #[test]
     fn terminal_recebe_o_mcp_da_tarefa_com_o_token_so_no_ambiente() {
-        let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()),
+        let o = Orchestration { url: "http://127.0.0.1:7317/mcp/abc".into(), omp_extension: Some("/x/ext.ts".into()), agy_dir: None,
             token: "segredo".into(), delegate: true };
         for agent in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp] {
             let (args, env) = interactive_tools(agent, &o);
@@ -96,7 +96,7 @@ pub(crate) mod tests {
     fn orquestracao_chega_a_cada_cli_do_jeito_dela() {
         let orchestration = Orchestration {
             url: "http://127.0.0.1:7317/mcp/abc".into(),
-            omp_extension: Some("/tmp/av.ts".into()),
+            omp_extension: Some("/tmp/av.ts".into()), agy_dir: None,
             token: "token-da-tarefa".into(),
             delegate: true,
         };
@@ -201,7 +201,7 @@ pub(crate) mod tests {
         let orchestration = Orchestration {
             url: "http://127.0.0.1:7317/mcp/t".into(),
             token: "t".into(),
-            omp_extension: None,
+            omp_extension: None, agy_dir: None,
             delegate: false,
         };
         let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
@@ -253,7 +253,7 @@ pub(crate) mod tests {
         let orchestration = Orchestration {
             url: "http://127.0.0.1:7317/mcp/t".into(),
             token: "t".into(),
-            omp_extension: None,
+            omp_extension: None, agy_dir: None,
             delegate: false,
         };
         let with_mcp = |s: &TaskSpec| Turn { orchestration: Some(orchestration.clone()), ..Turn::first(s) };
@@ -850,5 +850,197 @@ mod login_tests {
         assert_eq!(plan(updated), [item("ler", S::Completed), item("mudar", S::InProgress), item("testar", S::Pending)]);
         let done = r#"{"type":"item.completed","item":{"id":"i1","type":"todo_list","items":[{"text":"ler","completed":true}]}}"#;
         assert_eq!(plan(done), [item("ler", S::Completed)]);
+    }
+}
+
+/// Antigravity (`agy` 1.5.30). `fixtures/agy1.jsonl` é a saída real de dois turnos seguidos da mesma conversa
+/// (`--conversation`), capturada num HOME temporário e sem caminhos, ids nem conta; a lista de ferramentas do `init`
+/// foi encurtada. As linhas de `denied_actions`, `status: ERROR` e `AGY_ERROR` abaixo foram montadas a partir das
+/// notas de teste da CLI (não capturadas).
+mod agy {
+    use super::*;
+    use crate::model::{Cumulative, StopReason, TokenUsage};
+
+    fn spec(autonomy: Autonomy) -> TaskSpec {
+        TaskSpec { autonomy, ..tests::spec(AgentKind::Agy) }
+    }
+
+    fn orchestration() -> Orchestration {
+        Orchestration {
+            url: "http://127.0.0.1:7317/mcp/abc".into(),
+            omp_extension: None,
+            agy_dir: Some("/dados/agy-mcp".into()),
+            token: "token-da-tarefa".into(),
+            delegate: true,
+        }
+    }
+
+    fn settings(args: &[String]) -> Option<Value> {
+        let at = args.iter().position(|a| a == "--settings")?;
+        Some(serde_json::from_str(&args[at + 1]).unwrap())
+    }
+
+    #[test]
+    fn prompt_vai_pelo_stdin_em_stream_json_com_a_funcao_no_primeiro_turno() {
+        let s = spec(Autonomy::Edit);
+        let inv = build_invocation(&s, "agy".into(), &Turn::first(&s));
+        assert!(inv.args.windows(2).any(|w| w == ["--input-format", "stream-json"]));
+        assert!(inv.args.windows(2).any(|w| w == ["--output-format", "stream-json"]));
+        assert!(!inv.args.iter().any(|a| a == "-p" || a.contains("faça algo")), "{:?}", inv.args);
+        let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
+        assert_eq!(line["event"], "user");
+        let content = line["message"]["content"].as_str().unwrap();
+        assert!(content.contains("revisor") && content.ends_with("--faça algo"), "{content}");
+
+        let resumed = Turn { resume: Some("conv-9".into()), ..Turn::first(&s) };
+        let inv = build_invocation(&s, "agy".into(), &resumed);
+        assert!(inv.args.windows(2).any(|w| w == ["--conversation", "conv-9"]));
+        let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
+        assert_eq!(line["message"]["content"], "--faça algo", "a função só abre o primeiro turno");
+    }
+
+    #[test]
+    fn autonomia_vira_modo_e_regras_de_permissao() {
+        // Só leitura: o `--mode plan` não bloqueia escrita, então vai por `deny`.
+        let ro = spec(Autonomy::ReadOnly);
+        let args = build_invocation(&ro, "agy".into(), &Turn::first(&ro)).args;
+        assert!(!args.iter().any(|a| a == "plan" || a == "--dangerously-skip-permissions"), "{args:?}");
+        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "deny": ["write_file(*)", "command(*)"] } }));
+        // Revisão com comandos: os do preset, sem gravar.
+        let review = TaskSpec { review_of: Some(uuid::Uuid::nil()), commands: vec!["cargo".into()], ..spec(Autonomy::ReadOnly) };
+        let args = build_invocation(&review, "agy".into(), &Turn::first(&review)).args;
+        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(cargo)"], "deny": ["write_file(*)"] } }));
+        // Edição: aceita as edições e libera só os comandos da lista.
+        let edit = TaskSpec { commands: vec!["gh".into(), "az".into()], ..spec(Autonomy::Edit) };
+        let args = build_invocation(&edit, "agy".into(), &Turn::first(&edit)).args;
+        assert!(args.windows(2).any(|w| w == ["--mode", "accept-edits"]), "{args:?}");
+        assert_eq!(settings(&args).unwrap(), json!({ "permissions": { "allow": ["command(gh)", "command(az)"] } }));
+        let plain = spec(Autonomy::Edit);
+        assert!(settings(&build_invocation(&plain, "agy".into(), &Turn::first(&plain)).args).is_none());
+        // Tudo liberado.
+        let full = spec(Autonomy::Full);
+        let args = build_invocation(&full, "agy".into(), &Turn::first(&full)).args;
+        assert!(args.contains(&"--dangerously-skip-permissions".to_string()) && settings(&args).is_none());
+    }
+
+    #[test]
+    fn modelo_e_esforco_so_o_que_a_cli_aceita() {
+        let s = TaskSpec { model: Some("gemini-4-neon-high".into()), effort: Some("xhigh".into()), ..spec(Autonomy::Edit) };
+        let args = build_invocation(&s, "agy".into(), &Turn::first(&s)).args;
+        assert!(args.windows(2).any(|w| w == ["--model", "gemini-4-neon-high"]));
+        assert!(args.windows(2).any(|w| w == ["--effort", "xhigh"]));
+        let s = TaskSpec { effort: Some("turbo".into()), ..spec(Autonomy::Edit) };
+        assert!(!build_invocation(&s, "agy".into(), &Turn::first(&s)).args.contains(&"--effort".to_string()));
+    }
+
+    #[test]
+    fn mcp_pela_pasta_extra_com_o_token_so_no_ambiente() {
+        for autonomy in [Autonomy::ReadOnly, Autonomy::Edit, Autonomy::Full] {
+            let s = spec(autonomy);
+            let inv = build_invocation(&s, "agy".into(), &Turn { orchestration: Some(orchestration()), ..Turn::first(&s) });
+            assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dados/agy-mcp"]), "{autonomy:?}: {:?}", inv.args);
+            assert!(!inv.args.iter().any(|a| a.contains("token-da-tarefa")), "token no argv: {:?}", inv.args);
+            assert!(inv.env.contains(&(MCP_TOKEN_ENV.to_owned(), "token-da-tarefa".to_owned())));
+            assert!(inv.env.contains(&(crate::orchestration::OMP_URL_ENV.to_owned(), "http://127.0.0.1:7317/mcp/abc".to_owned())));
+            let allow = settings(&inv.args).unwrap()["permissions"]["allow"].clone();
+            assert_eq!(allow[0], "mcp(agent_vision/*)", "{autonomy:?}: sem regra, a CLI nega o MCP");
+        }
+        // Sem a pasta (o daemon não achou o `av`), a tarefa roda sem o MCP.
+        let s = spec(Autonomy::Edit);
+        let o = Orchestration { agy_dir: None, ..orchestration() };
+        let inv = build_invocation(&s, "agy".into(), &Turn { orchestration: Some(o.clone()), ..Turn::first(&s) });
+        assert!(!inv.args.contains(&"--add-dir".to_string()) && inv.env.is_empty());
+        assert_eq!(interactive_tools(AgentKind::Agy, &o), (Vec::new(), Vec::new()));
+        // O terminal recebe a mesma pasta e a regra do MCP; o token, só no ambiente.
+        let (args, env) = interactive_tools(AgentKind::Agy, &orchestration());
+        assert!(args.windows(2).any(|w| w == ["--add-dir", "/dados/agy-mcp"]));
+        assert!(args.iter().all(|a| !a.contains("token-da-tarefa")) && env.iter().any(|(k, _)| k == MCP_TOKEN_ENV));
+        // O arquivo leva só o comando da ponte: nada de endereço nem token.
+        let config = crate::adapters::agy::mcp_config(std::path::Path::new("/usr/bin/av"));
+        assert_eq!(config["mcpServers"]["agent_vision"], json!({ "command": "/usr/bin/av", "args": ["mcp", "task"], "timeoutSeconds": 600 }));
+    }
+
+    #[test]
+    fn anexos_vao_pelo_caminho_com_a_pasta_no_workspace() {
+        let s = spec(Autonomy::Edit);
+        let turn = Turn {
+            attachments: vec![Attachment { name: "a.png".into(), path: "/dados/attachments/t/a.png".into(), mime: "image/png".into() }],
+            ..Turn::first(&s)
+        };
+        let inv = build_invocation(&s, "agy".into(), &turn);
+        assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dados/attachments/t"]));
+        let line: Value = serde_json::from_str(inv.stdin.trim_end()).unwrap();
+        assert!(line["message"]["content"].as_str().unwrap().contains("- /dados/attachments/t/a.png"));
+    }
+
+    fn events(jsonl: &str) -> (Vec<EventKind>, ParseState) {
+        let mut state = ParseState::default();
+        let events = jsonl.lines().flat_map(|line| parse_line(AgentKind::Agy, line, &mut state)).collect();
+        (events, state)
+    }
+
+    #[test]
+    fn le_o_stream_real_de_dois_turnos() {
+        let (events, state) = events(include_str!("fixtures/agy1.jsonl"));
+        assert!(state.tally.unknown.is_empty(), "{:?}", state.tally.unknown);
+        assert_eq!(events[0], EventKind::SessionStarted { session_id: "id-agy-1".into(), model: None, commands: Vec::new() });
+        let calls: Vec<_> = events.iter().filter_map(|e| match e {
+            EventKind::ToolCall { id, name, input, .. } => Some((id.clone().unwrap(), name.clone(), input.clone())),
+            _ => None,
+        }).collect();
+        assert_eq!(calls[0], ("step-5".into(), "read_file".into(), json!({ "Path": "/projeto/nota.txt" })));
+        assert_eq!(calls[1], ("step-7".into(), "run_command".into(), json!({ "CommandLine": "ls" })));
+        assert_eq!(calls.len(), 4);
+        let results: Vec<_> = events.iter().filter_map(|e| match e {
+            EventKind::ToolResult { id, output, is_error, .. } => Some((id.clone().unwrap(), output.clone(), *is_error)),
+            _ => None,
+        }).collect();
+        assert_eq!(results[0], ("step-5".into(), "1 lines, 9 bytes".into(), false));
+        assert!(results[1].1.contains("nota.txt") && !results[1].2);
+        // A regra `deny` vira erro da ferramenta, e o turno continua.
+        assert!(results[2].2 && results[2].1.contains("Permission denied for command(ls)"), "{:?}", results[2]);
+        // Os pedaços da resposta saem acumulados, e a resposta inteira no fim do passo.
+        assert!(events.contains(&EventKind::Partial { thinking: false, text: "Conteúdo de [nota.txt](file:///".into() }) || events.iter().any(|e| matches!(e, EventKind::Partial { text, .. } if text.starts_with("Conteúdo de [nota.txt]"))));
+        assert!(events.contains(&EventKind::Message { text: "Conteúdo de [nota.txt](file:///projeto/nota.txt): `linha um`\n\nSaída do `ls`: `nota.txt`".into() }));
+        assert!(events.contains(&EventKind::Context { used: Some(2138 + 8297 + 75), window: None }));
+        let results: Vec<_> = events.iter().filter(|e| matches!(e, EventKind::Result { .. })).collect();
+        let EventKind::Result { text, is_error, tokens, cumulative, duration_ms, stop, .. } = results[0] else { unreachable!() };
+        assert_eq!(text.as_deref(), Some("Conteúdo de [nota.txt](file:///projeto/nota.txt): `linha um`\n\nSaída do `ls`: `nota.txt`"));
+        assert!(!is_error && stop.is_none());
+        assert_eq!(*duration_ms, Some(44_220));
+        // O `usage` do `result` é o total da conversa (`num_turns` 2): o `Runner` desconta pela `Task.meter`.
+        assert_eq!(*tokens, Some(TokenUsage { input: 16_727 + 24_076, output: 344, cached: 24_076, cache_write: 0 }));
+        assert_eq!(*cumulative, Cumulative { cost: false, tokens: true });
+        assert!(matches!(results[1], EventKind::Result { tokens: Some(t), .. } if t.output == 952));
+    }
+
+    #[test]
+    fn negacao_sem_regra_e_erro_viram_eventos_claros() {
+        // Montadas a partir das notas: `denied_actions` encerra o turno.
+        let (events, state) = events(concat!(
+            r#"{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"","num_turns":1,"denied_actions":[{"action":"command","display_name":"Bash"}],"usage":{"input_tokens":10,"output_tokens":2,"cache_read_tokens":0}}}"#,
+            "\n",
+            r#"{"event":"result","result":{"conversation_id":"c","status":"ERROR","error":{"message":"cota esgotada"}}}"#,
+            "\n",
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"plan_update"}}"#,
+        ));
+        assert_eq!(events[0], EventKind::Error { message: "o Antigravity negou sem ninguém para aprovar: command (Bash)".into() });
+        assert!(matches!(&events[1], EventKind::Result { is_error: true, stop: Some(StopReason::Error), .. }));
+        assert!(matches!(&events[2], EventKind::Result { is_error: true, text: Some(t), .. } if t == "cota esgotada"));
+        assert_eq!(state.tally.unknown.get("step_update/plan_update"), Some(&1), "passo de tipo novo aparece no formato dos logs");
+        let agy = of(AgentKind::Agy);
+        assert_eq!(agy.parse_stderr(r#"AGY_ERROR: {"message":"falha do modelo"}"#.into()), EventKind::Error { message: "falha do modelo".into() });
+        assert_eq!(agy.parse_stderr("AGY_ERROR: sem json".into()), EventKind::Error { message: "sem json".into() });
+        assert!(matches!(agy.parse_stderr("aviso".into()), EventKind::Stderr { .. }));
+    }
+
+    #[test]
+    fn status_de_login_le_so_o_tipo() {
+        let agy = of(AgentKind::Agy);
+        assert_eq!(agy.login_status_args(), Some(&["login", "--status"][..]));
+        assert_eq!(agy.parse_login_status(true, "Signed in as ana@example.com (Google OAuth).\n"), Some((LoginState::LoggedIn, Some(LoginMethod::Subscription))));
+        assert_eq!(agy.parse_login_status(true, "Signed in as x (API key)."), Some((LoginState::LoggedIn, Some(LoginMethod::ApiKey))));
+        assert_eq!(agy.parse_login_status(false, "Not signed in."), Some((LoginState::LoggedOut, None)));
+        assert_eq!(agy.parse_login_status(true, "outra coisa"), None);
     }
 }

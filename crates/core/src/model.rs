@@ -10,16 +10,19 @@ pub enum AgentKind {
     ClaudeCode,
     Codex,
     Omp,
+    /// Google Antigravity (CLI `agy`).
+    Agy,
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 3] = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
+    pub const ALL: [AgentKind; 4] = [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp, AgentKind::Agy];
 
     pub fn as_str(self) -> &'static str {
         match self {
             AgentKind::ClaudeCode => "claude_code",
             AgentKind::Codex => "codex",
             AgentKind::Omp => "omp",
+            AgentKind::Agy => "agy",
         }
     }
 
@@ -28,6 +31,7 @@ impl AgentKind {
             AgentKind::ClaudeCode => "Claude Code",
             AgentKind::Codex => "Codex",
             AgentKind::Omp => "Oh My Pi",
+            AgentKind::Agy => "Antigravity",
         }
     }
 
@@ -36,6 +40,7 @@ impl AgentKind {
             AgentKind::ClaudeCode => "claude",
             AgentKind::Codex => "codex",
             AgentKind::Omp => "omp",
+            AgentKind::Agy => "agy",
         }
     }
 }
@@ -48,7 +53,8 @@ impl std::str::FromStr for AgentKind {
             "claude_code" | "claude-code" | "claude" => Ok(AgentKind::ClaudeCode),
             "codex" => Ok(AgentKind::Codex),
             "omp" | "oh-my-pi" => Ok(AgentKind::Omp),
-            other => Err(format!("agent desconhecido: {other} (use claude, codex ou omp)")),
+            "agy" | "antigravity" => Ok(AgentKind::Agy),
+            other => Err(format!("agent desconhecido: {other} (use claude, codex, omp ou agy)")),
         }
     }
 }

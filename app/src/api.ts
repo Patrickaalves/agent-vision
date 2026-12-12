@@ -1957,6 +1957,7 @@ export const AGENT_LABEL: Record<AgentKind, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
   omp: "Oh My Pi",
+  agy: "Antigravity",
 };
 
 /** Nome curto para espaços estreitos (filtro de sessões da barra lateral). */
@@ -1964,6 +1965,7 @@ export const AGENT_SHORT_LABEL: Record<AgentKind, string> = {
   claude_code: "Claude",
   codex: "Codex",
   omp: "OMP",
+  agy: "Agy",
 };
 
 export function isAgentKind(value: unknown): value is AgentKind {

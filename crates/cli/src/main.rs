@@ -57,7 +57,7 @@ enum Command {
     Agents,
     /// Delega uma tarefa a um agent.
     Run {
-        /// claude, codex, omp ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no
+        /// claude, codex, omp, agy ou o nome de um preset (veja `av presets`). Com --mode, a CLI (no
         /// coordinated, também o nome do preset Tech lead).
         agent: String,
         /// Instruções para o agent.
@@ -185,7 +185,7 @@ enum Command {
     },
     /// Lista os modelos que a CLI de um agent aceita em `--model`.
     Models {
-        /// claude, codex ou omp.
+        /// claude, codex, omp ou agy.
         agent: AgentKind,
         /// Consulta a CLI de novo em vez de usar o catálogo guardado pelo daemon.
         #[arg(short, long)]
@@ -457,18 +457,22 @@ enum McpAction {
         #[arg(long)]
         cwd: Option<std::path::PathBuf>,
     },
-    /// Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code e Codex
-    /// pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só
-    /// instala ou atualiza a skill. Sem agent: as três que existirem.
+    /// Liga as CLIs ao agent-vision: registra `av mcp` como o servidor `agent-vision` (Claude Code, Codex e
+    /// Antigravity pelo `mcp add` delas; Oh My Pi no `mcp.json`, com backup) e instala a skill. Numa já ligada, só
+    /// instala ou atualiza a skill. Sem agent: todas as que existirem.
     Install {
-        /// claude_code, codex ou omp.
+        /// claude_code, codex, omp ou agy.
         agents: Vec<String>,
     },
-    /// Tira o servidor `agent-vision` das CLIs. Sem agent: das três.
+    /// Tira o servidor `agent-vision` das CLIs. Sem agent: de todas.
     Uninstall {
-        /// claude_code, codex ou omp.
+        /// claude_code, codex, omp ou agy.
         agents: Vec<String>,
     },
+    /// Ponte stdio para o MCP de uma tarefa: o Antigravity, que não aceita servidor MCP no argv, a abre pelo
+    /// `mcp_config.json` que o daemon grava. Repassa cada mensagem a `AV_MCP_URL` (só endereço local) com o token
+    /// de `AV_MCP_TOKEN`, os dois herdados do ambiente da tarefa.
+    Task,
     /// Mostra se cada CLI está ligada ao agent-vision e se a skill dele está instalada.
     Clis,
     /// Imprime a skill do agent-vision, para instalar em outra CLI (`av mcp skill > .../agent-vision/SKILL.md`).
@@ -729,7 +733,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     presets
                         .iter()
                         .find(|p| p.name.eq_ignore_ascii_case(&agent))
-                        .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp) nem um preset"))?,
+                        .with_context(|| format!("`{agent}` não é um agent (claude, codex, omp, agy) nem um preset"))?,
                 ),
             };
             let spec = TaskSpec {
@@ -1388,6 +1392,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             } else {
                 print!("{}", render::hub_status_text(&status));
             }
+        }
+        Command::Mcp { action: Some(McpAction::Task) } => {
+            return mcp::serve_task().await.map(|()| ExitCode::SUCCESS);
         }
         Command::Mcp { action: Some(McpAction::Skill) } => print!("{}", av_core::cli_skill::text()),
         Command::Mcp { action: Some(McpAction::Clis) } => {

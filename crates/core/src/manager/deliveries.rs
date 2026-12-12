@@ -550,7 +550,7 @@ mod tests {
     fn revisao_nao_responde_ao_pai_e_so_leitura_nao_liga_o_mcp_so_pelo_aviso() {
         let mgr = manager();
         let _ = mgr.inner.orchestration.set(crate::adapters::Orchestration {
-            url: "http://127.0.0.1:1/mcp".into(), omp_extension: None, token: String::new(), delegate: false,
+            url: "http://127.0.0.1:1/mcp".into(), omp_extension: None, agy_dir: None, token: String::new(), delegate: false,
         });
         let parent = task(TaskStatus::Running, None);
         mgr.inner.store.save_task(&parent).unwrap();

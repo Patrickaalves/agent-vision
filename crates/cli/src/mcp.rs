@@ -1,4 +1,4 @@
-//! `av mcp`: o servidor MCP (stdio) que o Claude Code, o Codex e o Oh My Pi abrem nas sessões do
+//! `av mcp`: o servidor MCP (stdio) que o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem nas sessões do
 //! terminal (decisão 0013). Cada mensagem JSON-RPC da entrada vira um `POST /api/hub/mcp` com a pasta
 //! da sessão; a resposta vai para a saída, uma por linha.
 //!
@@ -25,6 +25,10 @@
 //!   uma linha inteira por vez.
 //! - Daemon fora do ar: sobe como o resto da CLI; se não der, cada pedido recebe um erro JSON-RPC com o
 //!   motivo.
+//! - **`av mcp task` é outra coisa:** a ponte de uma tarefa do Antigravity, que só aceita servidor MCP por arquivo
+//!   ([`serve_task`]). Ela não usa o token mestre nem sobe o daemon: repassa ao `/mcp/<id>` da tarefa
+//!   (`AV_MCP_URL`) com o token dela (`AV_MCP_TOKEN`), os dois herdados do ambiente que o daemon deu ao `agy`. O
+//!   endereço só vale em host local, para o token não sair da máquina.
 
 use std::sync::Arc;
 
@@ -191,9 +195,99 @@ pub async fn serve(client: Client) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// O endereço do MCP da tarefa, só `http://` em host local (o token vai junto).
+fn task_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("{} inválido: {e}", av_core::orchestration::OMP_URL_ENV))?;
+    let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1"));
+    if url.scheme() != "http" || !local {
+        return Err(format!("{} precisa ser um endereço http local", av_core::orchestration::OMP_URL_ENV));
+    }
+    Ok(url)
+}
+
+/// `av mcp task`: repassa cada mensagem da entrada ao MCP da tarefa (ver o topo do arquivo) até a entrada fechar.
+pub async fn serve_task() -> anyhow::Result<()> {
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let target: Result<(reqwest::Url, String), String> = match (env(av_core::orchestration::OMP_URL_ENV), env(av_core::adapters::MCP_TOKEN_ENV)) {
+        (Some(url), Some(token)) => task_url(&url).map(|url| (url, token)),
+        _ => Err(format!(
+            "fora de uma tarefa: faltam {} e {}",
+            av_core::orchestration::OMP_URL_ENV,
+            av_core::adapters::MCP_TOKEN_ENV
+        )),
+    };
+    if let Err(e) = &target {
+        eprintln!("av mcp task: {e}");
+    }
+    let http = reqwest::Client::new();
+    let out = Arc::new(Mutex::new(tokio::io::stdout()));
+    let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let mut pending = tokio::task::JoinSet::new();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            write_line(&out, &json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "JSON inválido" } }).to_string()).await;
+            continue;
+        };
+        let (http, out, target) = (http.clone(), out.clone(), target.clone());
+        pending.spawn(async move {
+            let id = message.get("id").filter(|id| !id.is_null()).cloned();
+            let reply = match target {
+                Err(e) => Err(e),
+                Ok((url, token)) => forward(&http, url, &token, line).await,
+            };
+            match (reply, id) {
+                (Ok(Some(text)), _) => write_line(&out, &text).await,
+                (Ok(None), _) | (Err(_), None) => {}
+                (Err(e), Some(id)) => {
+                    let error = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": format!("agent-vision: {e}") } });
+                    write_line(&out, &error.to_string()).await;
+                }
+            }
+        });
+    }
+    while pending.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// Um POST ao MCP da tarefa; `None` quando ele não responde nada (notificação, `202`).
+async fn forward(http: &reqwest::Client, url: reqwest::Url, token: &str, body: String) -> Result<Option<String>, String> {
+    let resp = http
+        .post(url)
+        .bearer_auth(token)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
+        .body(body)
+        // O `wait` segura a chamada por até 600 s, o prazo do `mcp_config.json`.
+        .timeout(std::time::Duration::from_secs(660))
+        .send()
+        .await
+        .map_err(|e| format!("o daemon não respondeu: {e}"))?;
+    if resp.status() == reqwest::StatusCode::ACCEPTED {
+        return Ok(None);
+    }
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("o daemon respondeu {status}: {}", text.chars().take(300).collect::<String>()));
+    }
+    Ok(Some(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ponte_da_tarefa_so_fala_com_endereco_local() {
+        assert!(task_url("http://127.0.0.1:7317/mcp/abc").is_ok());
+        assert!(task_url("http://localhost:7317/mcp/abc").is_ok());
+        assert!(task_url("https://127.0.0.1/mcp").is_err());
+        assert!(task_url("http://exemplo.com/mcp/abc").is_err());
+        assert!(task_url("http://127.0.0.1.exemplo.com/mcp").is_err());
+    }
 
     #[cfg(unix)]
     #[test]

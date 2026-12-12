@@ -271,6 +271,8 @@ pub fn extract(agent: AgentKind, row: &Value, at: Option<DateTime<Utc>>, state: 
         AgentKind::ClaudeCode => claude::line(row, at, &mut state.claude, out),
         AgentKind::Codex => codex::line(row, at, &mut state.codex, out),
         AgentKind::Omp => omp::line(row, at, &mut state.omp, out),
+        // PENDENTE (Antigravity): o transcript do `agy` não tem subagentes conferidos; nada a extrair.
+        AgentKind::Agy => {}
     }
 }
 
@@ -281,6 +283,7 @@ pub fn sidecar(agent: AgentKind, transcript: &std::path::Path, parent: &str) -> 
         AgentKind::ClaudeCode => vec![claude::sidecar(transcript, parent)],
         AgentKind::Codex => codex::sidecar(transcript, parent),
         AgentKind::Omp => omp::sidecar(transcript, parent),
+        AgentKind::Agy => Vec::new(),
     }
 }
 
@@ -308,6 +311,7 @@ impl DeliveryReader {
                 self.child = omp::child_header(row).unwrap_or(self.child);
                 row["type"] == "message" && omp::delivery(&row["message"], self.child).is_some()
             }
+            AgentKind::Agy => false,
         }
     }
 }
@@ -793,6 +797,7 @@ pub fn session_view(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
         AgentKind::ClaudeCode => {}
         AgentKind::Codex => codex::resolve(source, id, &own, &mut view)?,
         AgentKind::Omp => omp::resolve(source, id, &own, &mut view)?,
+        AgentKind::Agy => {}
     }
     view.messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
     Ok(view)

@@ -1,7 +1,7 @@
 # agent-vision
 
 Orquestrador local de agents de IA. Delega tarefas para as CLIs de agents que você já usa
-(**Claude Code**, **Codex** e **Oh My Pi**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
+(**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**) e acompanha tudo ao vivo pela CLI `av`, pela API ou pelo app
 desktop.
 
 ```

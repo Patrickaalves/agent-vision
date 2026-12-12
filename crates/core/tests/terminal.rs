@@ -34,6 +34,10 @@ fn exchange(agent: AgentKind, session: &str, ask: &str, answer: &str, total: u64
             format!(r#"{{"type":"message","timestamp":"{ts}","message":{{"role":"user","content":"{ask}"}}}}"#),
             format!(r#"{{"type":"message","timestamp":"{ts}","message":{{"role":"assistant","model":"m","provider":"p","content":[{{"type":"text","text":"{answer}"}}],"usage":{{"input":2,"output":10,"cacheRead":0,"cacheWrite":0,"cost":{{"total":0.01}}}}}}}}"#),
         ],
+        AgentKind::Agy => vec![
+            format!(r#"{{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"{ts}","content":"<USER_REQUEST>\n{ask}\n</USER_REQUEST>"}}"#),
+            format!(r#"{{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"{ts}","model":"m","input_tokens":2,"cache_read_tokens":0,"output_tokens":10,"content":"{answer}"}}"#),
+        ],
     }
 }
 
@@ -45,11 +49,13 @@ async fn setup(agent: AgentKind, store: Store) -> Setup {
         AgentKind::ClaudeCode => root.path().join(format!(".claude/projects/-p/{id}.jsonl")),
         AgentKind::Codex => root.path().join(format!("codex/sessions/2026/11/29/rollout-x-{id}.jsonl")),
         AgentKind::Omp => root.path().join(format!("omp/sessions/-p/x_{id}.jsonl")),
+        // A lista do Antigravity vem do banco dele: o teste abaixo não o cobre.
+        AgentKind::Agy => root.path().join(format!("agy/brain/{id}/.system_generated/logs/transcript.jsonl")),
     };
     append(&file, &exchange(agent, id, "pergunta antiga", "resposta antiga", 1000));
     let mgr = Manager::with_binaries(store, HashMap::from([(agent, bin)])).unwrap();
     mgr.set_session_homes(av_core::sessions::Homes {
-        claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp"),
+        claude: vec![root.path().join(".claude")], codex: root.path().join("codex"), omp: root.path().join("omp"), agy: root.path().join("agy"),
     });
     let spec: TaskSpec = serde_json::from_value(serde_json::json!({
         "agent": agent, "prompt": "oi", "cwd": root.path(), "autonomy": "edit"

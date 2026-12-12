@@ -1,6 +1,6 @@
 ---
 name: agent-vision
-description: Delega trabalho a outros agents (Claude Code, Codex, Oh My Pi) pelo agent-vision, por MCP ou pela CLI `av`, e acompanha, revisa e mescla o resultado. Use quando o usuário pedir para delegar, mandar para outro agent, usar o AV ou o agent-vision, pedir revisão de outro agent, comparar agents, agendar uma tarefa, ou perguntar o que está rodando no AV e quanto custou.
+description: Delega trabalho a outros agents (Claude Code, Codex, Oh My Pi, Antigravity) pelo agent-vision, por MCP ou pela CLI `av`, e acompanha, revisa e mescla o resultado. Use quando o usuário pedir para delegar, mandar para outro agent, usar o AV ou o agent-vision, pedir revisão de outro agent, comparar agents, agendar uma tarefa, ou perguntar o que está rodando no AV e quanto custou.
 ---
 
 # agent-vision

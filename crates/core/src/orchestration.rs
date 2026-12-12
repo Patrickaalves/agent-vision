@@ -96,7 +96,7 @@ pub const TOOLS: &[Tool] = &[
                 "Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: \
                  ele já traz agent, modelo, autonomia e instruções.",
             ),
-            param("agent", ParamKind::Text, false, "claude, codex ou omp. Obrigatório sem `preset`."),
+            param("agent", ParamKind::Text, false, "claude, codex, omp ou agy. Obrigatório sem `preset`."),
             param("prompt", ParamKind::Text, true, "Instruções completas para a subtarefa."),
             param("role", ParamKind::Text, false, "Função do agent, quando não há preset (revisor, implementador...)."),
             param("model", ParamKind::Text, false, "Modelo. Vazio usa o padrão da CLI."),
@@ -372,7 +372,7 @@ pub fn terminal_tools() -> Vec<Value> {
                 if tool.name == "list_agents" {
                     properties.insert("agent".into(), json!({
                         "type": "string",
-                        "description": "claude, codex ou omp: devolve só este agent, com todos os modelos e esforços.",
+                        "description": "claude, codex, omp ou agy: devolve só este agent, com todos os modelos e esforços.",
                     }));
                 }
             }

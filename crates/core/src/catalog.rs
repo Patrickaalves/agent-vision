@@ -28,6 +28,15 @@ pub(crate) async fn models(kind: AgentKind, program: &Path) -> Result<Vec<ModelI
                 let payload: Value = serde_json::from_slice(&stdout)?;
                 omp_catalog(&payload)
             }
+            AgentKind::Agy => {
+                command.arg("models").stdin(Stdio::null()).stdout(Stdio::piped());
+                let mut child = crate::process::spawn_agent(&mut command)?;
+                let mut stdout = Vec::new();
+                tokio::io::AsyncReadExt::read_to_end(&mut child.stdout.take().context("stdout")?, &mut stdout).await?;
+                let status = child.wait().await?;
+                ensure!(status.success(), "Antigravity saiu com {status}");
+                Ok(agy_catalog(&String::from_utf8_lossy(&stdout)))
+            }
         }
     })
     .await
@@ -272,6 +281,41 @@ pub fn codex_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPric
     })
 }
 
+/// Antigravity: `agy models` lista um modelo por linha, `id<TAB>nome` (1.5.30), depois de um aviso
+/// (`Fetching available models...`) sem tab. O esforço faz parte do id (`gemini-4-neon-high`).
+fn agy_catalog(text: &str) -> Vec<ModelInfo> {
+    text.lines()
+        .filter_map(|line| {
+            let (id, name) = line.split_once('\t')?;
+            let (id, name) = (id.trim(), name.trim());
+            (!id.is_empty() && !id.contains(' ')).then(|| ModelInfo {
+                id: id.to_owned(),
+                name: if name.is_empty() { id.to_owned() } else { name.to_owned() },
+                description: None,
+                provider: None,
+                default: false,
+                efforts: Vec::new(),
+                default_effort: None,
+                price: None,
+            })
+        })
+        .collect()
+}
+
+/// Preço de um modelo do Antigravity, que atende o Gemini e o Claude com o esforço no fim do id
+/// (`gemini-4-neon-high`, `claude-opus-5-5-low`): o Claude pela tabela da Anthropic e o Gemini pelo provedor `google`
+/// do catálogo do Oh My Pi, com o id inteiro ou sem o esforço.
+pub fn agy_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
+    let base = ["-low", "-medium", "-high", "-xhigh"].iter().find_map(|s| model.strip_suffix(s)).unwrap_or(model);
+    if base.starts_with("claude-") {
+        return claude_price_in(omp_models, base).or_else(|| builtin_anthropic_price(base));
+    }
+    [model, base].iter().find_map(|m| {
+        let id = format!("google/{m}");
+        omp_models.iter().find(|x| x.provider.as_deref() == Some("google") && x.id == id).and_then(|x| x.price)
+    })
+}
+
 /// Preço de um modelo do Claude no catálogo do Oh My Pi.
 pub fn claude_price_in(omp_models: &[ModelInfo], model: &str) -> Option<ModelPrice> {
     let id = format!("anthropic/{model}");
@@ -437,6 +481,19 @@ mod tests {
         codex_config_defaults(&mut models, &json!({"model": "meu-modelo"}));
         let defaults: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.default)).collect();
         assert_eq!(defaults, [("meu-modelo", true), ("gpt-6.2-sol", false), ("gpt-6.2-astra", false)]);
+    }
+
+    #[test]
+    fn antigravity_le_id_e_nome_da_lista_e_acha_o_preco_sem_o_esforco() {
+        let models = agy_catalog("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n\n");
+        assert_eq!(models.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [
+            ("gemini-4-neon-high", "Gemini 4 Neon (High)"),
+            ("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"),
+        ]);
+        assert_eq!(agy_price_in(&[], "claude-opus-5-5-low"), builtin_anthropic_price("claude-opus-5-5"));
+        let price = ModelPrice { input: 1.0, output: 2.0, cached: None, cache_write: None };
+        let google = ModelInfo { id: "google/gemini-4-neon".into(), provider: Some("google".into()), price: Some(price), ..models[0].clone() };
+        assert_eq!(agy_price_in(&[google], "gemini-4-neon-high"), Some(price));
     }
 
     #[test]

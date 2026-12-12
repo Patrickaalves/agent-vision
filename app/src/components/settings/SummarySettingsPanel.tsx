@@ -14,7 +14,7 @@ import { useSaveSummarySettings, useSummaryKey, useSummarySettings } from "@/lib
 type Kind = SummarySettings["provider"]["kind"];
 type CredKind = "none" | "stored" | "env" | "command";
 const KINDS: Kind[] = ["cli", "openai", "anthropic"];
-const AGENTS: AgentKind[] = ["claude_code", "codex", "omp"];
+const AGENTS: AgentKind[] = ["claude_code", "codex", "omp", "agy"];
 const NUMBERS = [
   { key: "max_tokens", min: 500, max: 32000 },
   { key: "timeout_secs", min: 30, max: 1800 },

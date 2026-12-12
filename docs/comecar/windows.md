@@ -7,7 +7,7 @@ Linux; o resto da documentação vale igual.
 
 ## Instalar
 
-1. Instale e faça o login das CLIs dos agents no Windows (`claude`, `codex` e/ou `omp`; ver
+1. Instale e faça o login das CLIs dos agents no Windows (`claude`, `codex`, `omp` e/ou `agy`; ver
    [CLIs dos agents](instalacao.md#clis-dos-agents)), e do `gh` e do `az`, se for usar as integrações.
 2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Ele
    traz o daemon: ao abrir, usa um daemon que já responda em `127.0.0.1:7317` ou sobe o embutido, que termina
@@ -64,6 +64,9 @@ projeto no disco do Windows (`C:\...`).
 - No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:
   a tarefa fica na sessão com que o terminal abriu. O Claude Code segue.
 - Sessões locais em que a CLI gravou a pasta como `/c/...` ou `file:///C:/...` podem não casar com o projeto.
+- O **Antigravity** (`agy`) não foi conferido no Windows: invocação, ponte do MCP (`av mcp task`), sessões
+  locais e login seguem o que vale no Linux, sem teste ali. O terminal de uma tarefa dele também não segue uma
+  conversa nova aberta dentro da CLI.
 - **Ligar as CLIs** e as integrações com o GitHub e o Azure DevOps podem abrir uma janela de console por um
   instante.
 

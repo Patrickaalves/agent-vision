@@ -480,6 +480,7 @@ impl Manager {
         roots.push(SkillRoot::user("codex", homes.codex.join("skills")));
         if let Some(home) = crate::paths::home() {
             roots.push(SkillRoot::user("agents", home.join(".agents").join("skills")));
+            roots.push(SkillRoot::user("agy", home.join(".gemini").join("config").join("skills")));
         }
         roots.push(SkillRoot::user("omp", homes.omp.join("skills")));
         for project in self.projects()? {
@@ -780,7 +781,7 @@ mod tests {
         let claude = dir.path().join("claude");
         std::fs::create_dir_all(claude.join("skills/deploy")).unwrap();
         std::fs::write(claude.join("skills/deploy/SKILL.md"), "---\ndescription: Faz o deploy.\n---\n").unwrap();
-        m.set_session_homes(crate::sessions::Homes { claude: vec![claude.clone()], codex: dir.path().join("codex"), omp: dir.path().join("omp") });
+        m.set_session_homes(crate::sessions::Homes { claude: vec![claude.clone()], codex: dir.path().join("codex"), omp: dir.path().join("omp"), agy: dir.path().join("agy") });
 
         let skill = m.import_skill("claude", "deploy", None, None).unwrap();
         let source = skill.source.clone().unwrap();

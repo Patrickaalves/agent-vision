@@ -16,6 +16,7 @@ const KNOWN: { id: string; brand: Brand }[] = [
   { id: "claude", brand: "anthropic" },
   { id: "codex", brand: "openai" },
   { id: "omp", brand: "omp" },
+  { id: "agy", brand: "google" },
   { id: "agents", brand: "other" },
 ];
 

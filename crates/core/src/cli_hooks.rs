@@ -45,12 +45,15 @@ pub struct SessionSignal {
 /// Teto da contagem de [`SessionSignal::background_subagents`], que vem de fora.
 pub const BACKGROUND_LIMIT: u32 = 999;
 
-fn path(places: &Places, agent: AgentKind) -> PathBuf {
-    match agent {
+/// Onde ficam os hooks da CLI; `None` na que ainda não os recebe.
+fn path(places: &Places, agent: AgentKind) -> Option<PathBuf> {
+    Some(match agent {
         AgentKind::ClaudeCode => places.claude_skills.with_file_name("settings.json"),
         AgentKind::Codex => places.codex_config.with_file_name("hooks.json"),
         AgentKind::Omp => places.omp_mcp.with_file_name("extensions").join("agent-vision-session.ts"),
-    }
+        // PENDENTE (Antigravity): o `agy` 1.5.30 não tem hooks de sessão conferidos.
+        AgentKind::Agy => return None,
+    })
 }
 
 /// Hook nosso: o comando com o carimbo no fim ou, na forma `args` (Claude Code no Windows), o `session-hook`
@@ -65,7 +68,8 @@ fn owned(hook: &Value) -> bool {
 const CLAUDE_ARGS: bool = cfg!(windows);
 
 pub fn installed(places: &Places, agent: AgentKind) -> bool {
-    let Ok(file) = std::fs::read_to_string(path(places, agent)) else { return false };
+    let Some(path) = path(places, agent) else { return false };
+    let Ok(file) = std::fs::read_to_string(path) else { return false };
     if agent == AgentKind::Omp {
         return file.starts_with(OMP_STAMP);
     }
@@ -93,7 +97,12 @@ pub fn set(places: &Places, agent: AgentKind, target: Option<(&Path, &str, &Path
             agent.label()
         );
     }
-    let path = path(places, agent);
+    let Some(path) = path(places, agent) else {
+        if target.is_none() {
+            return Ok(());
+        }
+        bail!("os hooks de sessão ainda não existem para {}", agent.label());
+    };
     let old = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() && !meta.is_symlink() => Some(std::fs::read_to_string(&path)?),
         Ok(_) => bail!("{} não é um arquivo regular", path.display()),
@@ -202,7 +211,10 @@ mod tests {
         });
         let target = Some((Path::new("/tmp/av com 'aspas'"), "127.0.0.1:7317", Path::new("/tmp/av.db")));
         for agent in AgentKind::ALL {
-            let path = path(&places, agent);
+            let Some(path) = path(&places, agent) else {
+                assert!(set(&places, agent, target).is_err());
+                continue;
+            };
             if agent != AgentKind::Omp {
                 write_atomic(&path, &serde_json::to_vec(&foreign).unwrap()).unwrap();
             }
