@@ -4,12 +4,12 @@
 import type { AgentKind, Avatar, Task } from "@/api";
 import { AGENT_LABEL } from "@/api";
 
-/** Rosto padrão de cada CLI: uma arte do app num tom perto do da marca. Nunca o logo do fornecedor. */
+/** Rosto padrão de cada CLI: ícone oficial, substituível em Aparência. */
 export const CLI_FACE: Readonly<Record<AgentKind, Avatar>> = {
-  claude_code: { kind: "art", id: "fox" },
-  codex: { kind: "art", id: "robot" },
-  omp: { kind: "art", id: "octopus" },
-  agy: { kind: "art", id: "planet" },
+  claude_code: { kind: "art", id: "logo-claude" },
+  codex: { kind: "art", id: "logo-codex" },
+  omp: { kind: "art", id: "logo-omp" },
+  agy: { kind: "art", id: "logo-agy" },
 };
 
 type Named = { id: string; name: string; avatar?: Avatar | null };

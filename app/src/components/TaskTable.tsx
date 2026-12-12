@@ -19,9 +19,9 @@ import {
 } from "@/lib/task-table";
 import { defaultCsvSeparator } from "@/lib/usage-csv";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { AgentChip, BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
+import { BrandDot, STATUS_BG, StatusBadge } from "./StatusBadge";
 import { EntityAvatar } from "./EntityAvatar";
-import { TaskMark } from "./TaskFace";
+import { TaskCli, TaskMark } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -238,7 +238,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
             <tr key={task.id} data-flip-id={task.id} className="border-line hover:bg-muted/40 border-b transition-colors">
               <td className="max-w-80 py-1.5">
                 <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="block truncate">{taskTitle(task)}</Link>
-                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)} <TaskMark task={task} /></span>
+                <span className="text-muted-fg flex items-center gap-1.5 font-mono text-xs">{shortId(task.id)}</span>
               </td>
               <td className="text-muted-fg py-1.5 text-xs">{dateTime(task.created_at)}</td>
               <td className="py-1.5">
@@ -247,7 +247,12 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
                   <span className="text-failed block text-xs">{t(`failure.${task.failure}.title`)}</span>
                 )}
               </td>
-              <td className="py-1.5"><AgentChip agent={task.agent} /></td>
+              <td className="py-1.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <TaskMark task={task} metadata />
+                  <TaskCli task={task} />
+                </span>
+              </td>
               <td className="py-1.5 tabular-nums">{duration(task, now)}</td>
               <td className="py-1.5 tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</td>
             </tr>

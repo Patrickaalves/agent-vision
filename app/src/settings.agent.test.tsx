@@ -1167,12 +1167,26 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
 
   expect(await dialog.findByText("Rostos dos agents")).toBeTruthy();
+  expect(loadUserSettings().cliIdentity).toBe("beside");
+  await run(option("Identificação da CLI", "Sobreposto ao avatar"));
+  expect(loadUserSettings().cliIdentity).toBe("overlay");
+  await run(option("Identificação da CLI", "Oculto"));
+  expect(loadUserSettings().cliIdentity).toBe("hidden");
   fireEvent.click(dialog.getByRole("switch", { name: "Estado no rosto" }));
   await waitFor(() => expect(loadUserSettings().faceStatusRing).toBe(true));
 
+  for (const logo of ["claude", "codex", "omp"]) {
+    expect(dialog.getByText("Rostos das CLIs").closest("fieldset")?.querySelector(`[data-logo="logo-${logo}"]`)).toBeTruthy();
+  }
   // O rosto do Codex: escolher uma arte grava só ele.
   const codex = dialog.getByText("Codex", { selector: "span" }).parentElement!;
   fireEvent.click(within(codex).getByRole("button", { name: "Trocar o avatar" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Google Antigravity" }));
+  await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "logo-agy" } }));
+  expect(codex.querySelector('[data-logo="logo-agy"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Usar o padrão" }));
+  await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({}));
+  expect(codex.querySelector('[data-logo="logo-codex"]')).toBeTruthy();
   fireEvent.click(await screen.findByRole("radio", { name: "Gato" }));
   await waitFor(() => expect(loadUserSettings().cliFaces).toEqual({ codex: { kind: "art", id: "cat" } }));
 
@@ -1183,7 +1197,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
 
   localStorage.setItem("av.settings", JSON.stringify({
     agentFaces: "sim",
-    cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
+    cliIdentity: "invalid", cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
   }));
-  expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliFaces: { codex: { kind: "art", id: "cat" } } });
+  expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliIdentity: "beside", cliFaces: { codex: { kind: "art", id: "cat" } } });
 });

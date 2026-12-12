@@ -30,6 +30,7 @@ export const layoutStorage: ResizableStorage = {
 
 export const HOME_BLOCKS = [
   "chat",
+  "overview",
   "now",
   "recent",
   "bots",
@@ -52,7 +53,7 @@ export interface HomeLayout {
 
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   zones: {
-    top: ["chat"],
+    top: ["chat", "overview"],
     main: ["now", "recent"],
     side: ["bots", "repoStatus", "limits", "commsPending", "agentStats", "agents"],
   },

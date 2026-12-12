@@ -1,3 +1,4 @@
+import { DesktopBadge } from "./DesktopBadge";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -51,7 +52,7 @@ import { FILTERS, type Filter } from "@/router-search";
 import { AddProjectDialog } from "./AddProjectDialog";
 import { ProjectIcon } from "./ProjectIcon";
 import { AgentChip, BrandDot, StatusDot } from "./StatusBadge";
-import { TaskMark } from "./TaskFace";
+import { TaskCli, TaskMark } from "./TaskFace";
 import { LabelList } from "./TaskLabels";
 
 /** Filtros da lateral guardados em `av.sidebar`, somados ao filtro de estado da URL. */
@@ -638,10 +639,12 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
               className="aria-current:border-primary h-auto w-full justify-start rounded-lg px-2.5 py-1.5 text-left font-normal"
             >
               <SidebarRow
-                mark={<><StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} className="mt-1.5" /><span className="sr-only">{t(`task.status.${chat.status}`)}: </span></>}
+                mark={<TaskMark task={chat} metadata />}
                 title={taskName(chat)}
                 meta={<>
-                  <span className="shrink-0">{AGENT_SHORT_LABEL[chat.agent]}</span>{" "}
+                  <StatusDot status={chat.status} title={t(`task.status.${chat.status}`)} />
+                  <span className="sr-only">{t(`task.status.${chat.status}`)}: </span>
+                  <TaskCli task={chat} variant="short" />{" "}
                   <span className="ml-auto shrink-0 tabular-nums">
                     {isSettled(chat.status) ? <Ago iso={chat.created_at} /> : <TaskDuration task={chat} />}
                   </span>
@@ -795,7 +798,7 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
       )}
     >
       <SidebarRow
-        mark={<><StatusDot status={t.status} title={translate(`task.status.${t.status}`)} className="mt-1.5" /><span className="sr-only">{translate(`task.status.${t.status}`)}: </span></>}
+        mark={<TaskMark task={t} metadata />}
         title={<>
           {t.pinned && (
             <>
@@ -813,10 +816,10 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
           {t.status === "blocked" && <span className="text-blocked ps-4 text-xs">{translate("task.status.blocked")} </span>}
           {t.status === "waiting" && <WaitingProgress progress={progress} />}{" "}
         </>}
-        metaClassName="ps-4"
         meta={<>
-        <TaskMark task={t} className="-my-0.5" />{" "}
-        <span className="shrink-0">{AGENT_LABEL[t.agent]}</span>{" "}
+        <StatusDot status={t.status} title={translate(`task.status.${t.status}`)} />
+        <span className="sr-only">{translate(`task.status.${t.status}`)}: </span>
+        <TaskCli task={t} variant="plain" />{" "}
         {t.role && <span className="min-w-0 truncate capitalize">{t.role}</span>}{" "}
         {/* Aninhada, a subtarefa já está sob a linha "↳ N subtarefas"; o selo só vale solta (filtros). */}
         {t.parent_id && !nested && (
@@ -933,14 +936,15 @@ function SessionCardBody({ session, live, stats, models }: {
   const { t } = useTranslation();
   const { sessionDetails } = useUserSettings();
   const card = sessionCard(sessionDetails, live, stats);
-  const modelName = card.model && models(session.agent, card.model);
+  const model = card.model ?? (sessionDetails === "full" ? session.desktop?.model : null);
+  const modelName = model && models(session.agent, model);
   const date = new Date(session.updated_at_ms).toISOString();
   const tip = card.stats && sessionTip(card.stats, t);
   // A dica repete o modelo e as mensagens, que podem não caber na linha.
   const title = [modelName, card.messages != null && t("sidebar.sessionMessages", { count: card.messages }), tip].filter(Boolean).join(" · ");
-  const detailed = card.model != null || card.messages != null;
+  const detailed = model != null || card.messages != null;
   // Parada, a linha de dados é uma só; o que tem estado ou selo pode quebrar, como sempre.
-  const oneLine = detailed && !card.phase && !session.archived && !session.task_id;
+  const oneLine = detailed && !session.desktop && !card.phase && !session.archived && !session.task_id;
   return (
     <span title={title || undefined} className="flex min-w-0 flex-col">
       <SidebarRow
@@ -952,7 +956,7 @@ function SessionCardBody({ session, live, stats, models }: {
           {tip && <span className="sr-only"> {tip}</span>}
         </>}
         meta={<>
-        {detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
+        {session.desktop ? <DesktopBadge desktop={session.desktop} /> : detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
         {session.archived && <span>{t("sidebar.archivedSession")}</span>}
         {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
         {/* Numa linha só, o que não cabe quebra para a linha de baixo da caixa, que é cortada: some inteiro, na

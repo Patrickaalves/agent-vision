@@ -108,6 +108,7 @@ pub(super) fn sessions(home: &Path, roots: &Roots, unreadable: &mut usize) -> Ve
                     task_id: None,
                     account: None,
                     parent: row.parent,
+                    desktop: None,
                 };
                 Some((session, path))
             })

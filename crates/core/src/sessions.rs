@@ -14,6 +14,8 @@
 //! pastas ficam em `SharedHomes`, a mesma instância no `Manager` e no `SessionReader` do daemon;
 //! `Manager::set_claude_accounts` troca as pastas e apaga do índice o que era das contas que saíram.
 //!
+//! - `desktop` complementa a lista e a busca com metadados locais do Claude Desktop. A origem e o
+//!   título não mudam o arquivo que o leitor abre, nem o índice de uso.
 //! - As sessões filhas, fora da lista, abrem pelo arquivo do índice (`indexed_conversation`).
 //! - Mensagens de outros agents que a CLI não grava como texto (Codex `agent_message`, Oh My Pi
 //!   `irc:incoming` e `async-result`) entram na conversa no envelope `<agent-message from kind encrypted>`,
@@ -39,6 +41,8 @@ use crate::store::{MARK_END, MARK_START};
 mod agy;
 mod codex_edits;
 pub use agy::{agy_home, agy_turn};
+mod desktop;
+pub use desktop::ClaudeDesktop;
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
 
 #[derive(Serialize, ts_rs::TS)]
@@ -56,6 +60,9 @@ pub struct Session {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     account: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    desktop: Option<ClaudeDesktop>,
     /// Subagente do Codex: a sessão a que pertence ([`crate::comms::codex::owner`]).
     #[serde(skip)]
     parent: Option<String>,
@@ -393,6 +400,7 @@ fn read_session(
         cwd: None,
         updated_at_ms,
         archived,
+        desktop: None,
         task_id: None,
         account: None,
         parent: None,
@@ -1521,6 +1529,8 @@ impl SessionList {
 pub struct SessionReader {
     homes: SharedHomes,
     paths: Mutex<SessionPaths>,
+    desktop_dir: Option<PathBuf>,
+    desktop: Mutex<desktop::Cache>,
 }
 
 impl SessionReader {
@@ -1531,7 +1541,12 @@ impl SessionReader {
     /// Lê as pastas de um estado compartilhado (o do [`crate::Manager`]), que muda quando o usuário
     /// troca as contas do Claude Code nas Configurações.
     pub fn shared(homes: SharedHomes) -> Self {
-        Self { homes, paths: Mutex::default() }
+        Self {
+            homes,
+            paths: Mutex::default(),
+            desktop_dir: crate::paths::claude_desktop_sessions(),
+            desktop: Mutex::default(),
+        }
     }
 
     fn homes(&self) -> Option<Homes> {
@@ -1543,7 +1558,9 @@ impl SessionReader {
         let Some(homes) = &self.homes() else {
             return SessionList::default();
         };
-        let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &Roots::new(projects));
+        let roots = Roots::new(projects);
+        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
+        self.label_sessions(&mut list.sessions, &roots.0);
         *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
         list
     }
@@ -1562,7 +1579,9 @@ impl SessionReader {
         let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
         };
-        let (list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &Roots::new(projects));
+        let roots = Roots::new(projects);
+        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
+        self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
         for session in list.sessions.into_iter().take(SEARCH_MAX_SESSIONS) {
@@ -1904,6 +1923,7 @@ mod tests {
             cwd: None,
             updated_at_ms: 0,
             archived: false,
+            desktop: None,
             task_id: None,
             account: None,
             parent: None,

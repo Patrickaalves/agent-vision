@@ -562,6 +562,8 @@ pub struct ActiveSession {
     /// Quantos subagents rodavam em segundo plano no fim do último turno; só com `phase` em `background`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background_subagents: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<crate::sessions::ClaudeDesktop>,
     /// Arquivo da sessão, para ler as últimas linhas; não sai na API.
     #[serde(skip)]
     pub path: Option<String>,

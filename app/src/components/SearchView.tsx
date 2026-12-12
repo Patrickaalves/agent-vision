@@ -1,3 +1,4 @@
+import { DesktopBadge } from "./DesktopBadge";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -98,7 +99,7 @@ export function SearchView({ q }: { q: string }) {
                   className="border-line hover:bg-muted flex flex-col gap-2 rounded-lg border px-4 py-3 text-sm no-underline"
                 >
                   <span className="flex flex-wrap items-center gap-2">
-                    <AgentChip agent={session.agent} />
+                    {session.desktop ? <DesktopBadge desktop={session.desktop} /> : <AgentChip agent={session.agent} />}
                     <span className="min-w-0 flex-1 truncate font-medium">{/* Título vazio (`""`) também é sem título. */}
                     {session.title || t("search.sessions.untitled")}</span>
                     {session.cwd && <span className="text-muted-fg truncate text-xs">{projectName(projects, session.cwd)}</span>}

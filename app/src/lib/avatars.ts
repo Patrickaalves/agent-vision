@@ -33,8 +33,24 @@ import {
   WrenchIcon,
   ZapIcon,
 } from "lucide-react";
+import claude from "@/assets/agents/claude.svg";
+import codex from "@/assets/agents/codex.svg";
+import omp from "@/assets/agents/omp.png";
+import agy from "@/assets/agents/agy.png";
 import type { Avatar } from "@/api";
 import { nameHash } from "./project-color";
+
+// As marcas são escolhas explícitas. Não entram no sorteio por nome de bots e presets.
+export const AGENT_LOGOS = [
+  { id: "logo-claude", src: claude },
+  { id: "logo-codex", src: codex },
+  { id: "logo-omp", src: omp },
+  { id: "logo-agy", src: agy },
+] as const;
+
+export function agentLogo(id: string) {
+  return AGENT_LOGOS.find((logo) => logo.id === id);
+}
 
 export interface AvatarArt {
   id: string;
@@ -139,7 +155,7 @@ export function defaultAvatar(name: string): Extract<Avatar, { kind: "art" }> {
 /** O avatar que se mostra: o escolhido, se o app o conhece, senão a arte padrão do nome. Imagem passa sempre. */
 export function shownAvatar(avatar: Avatar | null | undefined, name: string): Avatar {
   if (!avatar) return defaultAvatar(name);
-  if (avatar.kind === "art" && !artSvg(avatar.id)) return defaultAvatar(name);
+  if (avatar.kind === "art" && !artSvg(avatar.id) && !agentLogo(avatar.id)) return defaultAvatar(name);
   // `hasOwn`: um nome como `constructor` (o daemon aceita qualquer slug) não pode cair no protótipo do objeto.
   if (avatar.kind === "icon" && (!Object.hasOwn(AVATAR_ICONS, avatar.icon) || !Object.hasOwn(AVATAR_COLORS, avatar.color))) {
     return defaultAvatar(name);

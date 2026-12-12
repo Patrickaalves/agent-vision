@@ -250,13 +250,16 @@ export function useLimits() {
   return useQuery({ queryKey: keys.limits, queryFn: api.limits, staleTime: Infinity });
 }
 
-export function useTaskActivity(id: string, enabled: boolean) {
-  return useQuery({
+export function taskActivityQuery(id: string) {
+  return queryOptions({
     queryKey: keys.activity(id),
     queryFn: () => api.recentEvents(id, ACTIVITY_TAIL),
-    enabled,
     retry: false,
   });
+}
+
+export function useTaskActivity(id: string, enabled: boolean) {
+  return useQuery({ ...taskActivityQuery(id), enabled });
 }
 
 /** Busca de texto no daemon; vazia não consulta. Mantém o resultado anterior enquanto digita. */

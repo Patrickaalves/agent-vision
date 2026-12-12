@@ -21,7 +21,7 @@ import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef, type Task } from "@/api";
-import { TaskFace } from "./TaskFace";
+import { TaskCli, TaskFace } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
 import {
   buildCommsTree,
@@ -395,7 +395,7 @@ function MessageItem({ message, names, short, continued }: {
       className={cx("flex gap-2", mine && "flex-row-reverse", continued ? "mt-1" : "mt-3 first:mt-0")}
     >
       <div className="w-8 shrink-0">
-        {!continued && faceTask && <TaskFace task={faceTask} size="md" />}
+        {!continued && faceTask && <TaskFace task={faceTask} size="md" metadata />}
         {!continued && !faceTask && (
           <Avatar className="size-8 overflow-hidden rounded-pill">
             <AvatarFallback
@@ -411,6 +411,7 @@ function MessageItem({ message, names, short, continued }: {
         <div className={cx("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm", mine && "flex-row-reverse", continued && "sr-only")}>
           <span className="inline-flex min-w-0 items-baseline gap-1.5">
             <Speaker node={message.from} name={message.from_name} names={names} short={short} />
+            {faceTask && <TaskCli task={faceTask} variant="icon" />}
             <ArrowRightIcon aria-hidden className="text-muted-fg size-3 shrink-0 self-center" />
             <span className="sr-only"> {t("comms.to")} </span>
             <span style={chatColor(to)} className="inline-flex min-w-0">

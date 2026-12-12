@@ -1,3 +1,4 @@
+import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
@@ -95,7 +96,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   return (
     <section aria-labelledby="session-title" className="grid min-h-0 min-w-0 grid-rows-[minmax(0,max-content)_minmax(min(20%,4rem),1fr)]">
       <ConversationHeader
-        lead={<AgentChip agent={session.agent} />}
+        lead={session.desktop ? <DesktopBadge desktop={session.desktop} /> : <AgentChip agent={session.agent} />}
         title={
           <h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {session.title || t("session.untitled")}

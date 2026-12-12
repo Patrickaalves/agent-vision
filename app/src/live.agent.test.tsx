@@ -1,8 +1,9 @@
+import { createAgent } from "@ui-sdk/react/agent";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type ActiveSession, type Service, type Task, type TaskEvent } from "@/api";
+import { api, type ActiveSession, type Project, type Service, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 import { activeSessionDefaults, taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -15,10 +16,10 @@ const sub: Task = { ...base, id: "bbbbbbbb-2222-3333-4444-555555555555", prompt:
 const done: Task = { ...base, id: "cccccccc-2222-3333-4444-555555555555", prompt: "já terminou", status: "completed" };
 const ev = (task: string, seq: number, e: object) => ({ task_id: task, seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
-function setup(tasks: Task[], sessions: ActiveSession[] = []) {
+function setup(tasks: Task[], sessions: ActiveSession[] = [], projects: Project[] = []) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
-  vi.spyOn(api, "projects").mockResolvedValue([]);
+  vi.spyOn(api, "projects").mockResolvedValue(projects);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "activeSessions").mockResolvedValue([]);
   vi.spyOn(api, "activity").mockResolvedValue([]);
@@ -473,4 +474,75 @@ test("os hooks atualizam o estado de uma sessão no mural", async () => {
     act(() => socket.emit({ kind: "sessions_changed", data: [{ agent: session.agent, id: session.id }] }));
     expect(await card.findByText(label)).toBeTruthy();
   }
+});
+
+test("prioriza a sessão rodando, compacta as esperas e permite fixar, filtrar e trocar de visão", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const local: ActiveSession = {
+    ...activeSessionDefaults, agent: "codex", id: "a", cwd: "/p", title: "Primeira", phase: "waiting",
+    last_event_at: new Date().toISOString(), started_at: new Date().toISOString(),
+  };
+  setup([], [local, { ...local, id: "b", title: "Segunda" }, { ...local, id: "c", phase: "running", title: "Em curso" }]);
+  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
+  const cards = () => Array.from(wall.children).map((c) => c.getAttribute("aria-label"));
+  expect(cards()).toEqual(["Em curso", "Primeira", "Segunda"]);
+  expect(wall.querySelectorAll("[data-compact]")).toHaveLength(2);
+  fireEvent.click(within(wall).getByRole("button", { name: "Fixar Primeira" }));
+  expect(cards()[0]).toBe("Primeira");
+  expect(wall.querySelectorAll("[data-compact]")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /Executando 1/ }));
+  expect(cards()).toEqual(["Em curso"]);
+  fireEvent.click(screen.getByRole("radio", { name: "Lista" }));
+  expect(wall.firstElementChild?.hasAttribute("data-compact")).toBe(true);
+  expect(JSON.parse(localStorage.getItem("av.live.view")!)).toBe("list");
+  fireEvent.click(screen.getByRole("button", { name: /Alertas 0/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+  expect(await screen.findByRole("button", { name: "Desafixar Primeira" })).toBeTruthy();
+});
+
+test("expande os comandos agrupados, formata Markdown e foca pela linha do tempo", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const at = new Date().toISOString();
+  setup([], [{
+    ...activeSessionDefaults, agent: "codex", id: "s", title: "Conferência", cwd: "/p", last_event_at: at,
+    recent: [
+      { kind: "agent", text: "Vou **validar** agora.", at },
+      { kind: "tool", text: "Read /app/src/main.ts", at },
+      { kind: "tool", text: "Bash pnpm vitest run", at },
+    ],
+  }]);
+  const card = within(await screen.findByRole("listitem", { name: "Conferência" }));
+  expect(card.getByText("validar").closest(".av-markdown")).toBeTruthy();
+  fireEvent.click(card.getByRole("button", { name: /Executando testes/ }));
+  expect(await card.findByText("Read /app/src/main.ts")).toBeTruthy();
+  const history = within(screen.getByRole("region", { name: "Linha do tempo" }));
+  fireEvent.click(history.getAllByRole("button")[0]);
+  expect(screen.getByRole("listitem", { name: "Conferência" }).className).toContain("h-full");
+});
+
+test("combina projeto e agent sem perder a tarefa ao limpar os filtros", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  setup([base, { ...base, id: "fora", cwd: "/fora", prompt: "Outro projeto" }, { ...base, id: "claude", agent: "claude_code", prompt: "Outro agent" }], [], [{ id: "p1", name: "Projeto A", path: "/p", created_at: base.created_at }]);
+  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
+  const agent = createAgent();
+  const result = await agent.act({ steps: [
+    { ref: "Todos os projetos", action: "setValue", args: ["p1"] },
+    { ref: "Todos os agents", action: "setValue", args: ["codex"] },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(wall.children).toHaveLength(1));
+  expect(within(wall).getByText("migrar o banco")).toBeTruthy();
+});
+
+test("o selo do Claude Desktop continua visível ao aguardar e a sessão tem um cartão só", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  setup([], [{ ...activeSessionDefaults, id: "desktop", agent: "claude_code", cwd: "/p", phase: "waiting",
+    title: "Preparar ambiente", last_event_at: new Date().toISOString(), model: "opus",
+    desktop: { model: "opus", effort: "medium", archived: false } }]);
+  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
+  expect(wall.children).toHaveLength(1);
+  const card = within(within(wall).getByRole("listitem", { name: "Preparar ambiente" }));
+  expect(card.getByText("Claude Desktop")).toBeTruthy();
+  expect(card.getByText("medium")).toBeTruthy();
+  expect(card.getByText("Aguardando prompt")).toBeTruthy();
 });
