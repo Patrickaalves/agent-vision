@@ -88,11 +88,18 @@ function renderApp() {
   return router;
 }
 
+async function delegateOptions() {
+  const box = within(await screen.findByRole("region", { name: "Em que vamos trabalhar?" }));
+  fireEvent.click(box.getByRole("radio", { name: "Delegar" }));
+  fireEvent.click(box.getByRole("button", { name: "Mais opções" }));
+  return box;
+}
+
 test("delegar rápido envia com o agent padrão, no último projeto usado, e abre a tarefa", async () => {
   localStorage.setItem("av.lastProject", JSON.stringify("p2"));
   const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
   const router = renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  const quick = await delegateOptions();
   await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("lib"));
   expect(quick.getByText("Codex")).toBeTruthy();
   expect(quick.getByText("Somente leitura")).toBeTruthy();
@@ -123,7 +130,7 @@ test("delegar rápido envia com o agent padrão, no último projeto usado, e abr
 test("delegar rápido troca de projeto pelo seletor e mostra o erro do daemon", async () => {
   const submit = vi.spyOn(api, "submit").mockRejectedValue(new ApiError("falhou no daemon", 500));
   renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  const quick = await delegateOptions();
   await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
   {
     const result = await agent.act({
@@ -142,7 +149,7 @@ test("delegar rápido troca de projeto pelo seletor e mostra o erro do daemon", 
 test("delegar rápido com o toggle Total envia com autonomia total e avisa", async () => {
   const submit = vi.spyOn(api, "submit").mockResolvedValue(created);
   renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  const quick = await delegateOptions();
   await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
   const toggle = quick.getByRole("switch", { name: "Autonomia total nesta tarefa" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -159,15 +166,15 @@ test("delegar rápido com o toggle Total envia com autonomia total e avisa", asy
 
 test("mais opções abre o diálogo completo de delegar", async () => {
   renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
-  await waitFor(() => expect((quick.getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(quick.getByRole("button", { name: "Mais opções" }));
+  const quick = await delegateOptions();
+  await waitFor(() => expect((quick.getByRole("button", { name: "Delegar tarefa" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(quick.getByRole("button", { name: "Delegar tarefa" }));
   expect(await screen.findByRole("dialog", { name: "Delegar tarefa" })).toBeTruthy();
 });
 
 test("mais opções leva o pedido e o projeto do delegar rápido para o diálogo e limpa o campo", async () => {
   renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  const quick = await delegateOptions();
   await waitFor(() => expect(quick.getByRole("combobox", { name: "Projeto" }).textContent).toContain("app"));
   {
     const result = await agent.act({
@@ -180,7 +187,7 @@ test("mais opções leva o pedido e o projeto do delegar rápido para o diálogo
   }
   // A autonomia total do envio rápido não passa para o diálogo.
   fireEvent.click(quick.getByRole("switch", { name: "Autonomia total nesta tarefa" }));
-  fireEvent.click(quick.getByRole("button", { name: "Mais opções" }));
+  fireEvent.click(quick.getByRole("button", { name: "Delegar tarefa" }));
 
   const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
   expect(dialog.getByDisplayValue("corrija o teste")).toBeTruthy();
@@ -193,7 +200,7 @@ test("com o agent padrão ausente, o delegar rápido não envia e aponta para ma
   vi.spyOn(api, "agents").mockResolvedValue([{ kind: "codex", label: "", binary: "codex", path: null, available: false }]);
   const submit = vi.spyOn(api, "submit");
   renderApp();
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
+  const quick = await delegateOptions();
   await quick.findByText("Codex não está instalado. Escolha outro agent em Mais opções.");
   await act(async () => {
     await agent.act({ steps: [{ ref: "Pedido rápido", action: "setValue", args: ["algo"] }] });
@@ -201,7 +208,7 @@ test("com o agent padrão ausente, o delegar rápido não envia e aponta para ma
   expect((quick.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.keyDown(quick.getByRole("textbox", { name: "Pedido rápido" }), { key: "Enter", ctrlKey: true });
   expect(submit).not.toHaveBeenCalled();
-  expect((quick.getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((quick.getByRole("button", { name: "Delegar tarefa" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("desempenho dos agents mostra a taxa sem falha (canceladas fora), custo e tempo médios por agent e por modelo", async () => {
@@ -232,13 +239,13 @@ test("desempenho dos agents mostra a taxa sem falha (canceladas fora), custo e t
 
 test("os blocos novos aparecem no personalizar e podem ser escondidos", async () => {
   renderApp();
-  await screen.findByRole("region", { name: "Delegar rápido" });
+  await screen.findByRole("region", { name: "Em que vamos trabalhar?" });
   fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
-  expect(editor.getByText("Delegar rápido")).toBeTruthy();
+  expect(editor.getByText("Em que vamos trabalhar?")).toBeTruthy();
   fireEvent.click(editor.getByRole("button", { name: "Mostrar Desempenho dos agents" }));
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
-  await screen.findByRole("region", { name: "Delegar rápido" });
+  await screen.findByRole("region", { name: "Em que vamos trabalhar?" });
   expect(screen.queryByRole("region", { name: "Desempenho dos agents" })).toBeNull();
   expect(JSON.parse(localStorage.getItem("av.layout.home")!).hidden).toEqual(["agentStats"]);
 });
@@ -270,8 +277,7 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
   const retry = vi.spyOn(api, "retry").mockResolvedValue(created);
   renderApp();
 
-  const attention = within(await screen.findByRole("region", { name: "Precisa de atenção" }));
-  expect(attention.getByText("Tarefas que falharam e ainda não foram reenviadas, e concluídas aguardando revisão.")).toBeTruthy();
+  const attention = within(await screen.findByRole("region", { name: "Agora" }));
   const rows = await attention.findAllByRole("listitem");
   expect(rows).toHaveLength(2);
   // A falha vem antes da revisão, mesmo sendo mais antiga.
@@ -286,4 +292,29 @@ test("precisa de atenção mostra falhas e revisões pendentes com o motivo e a 
   fireEvent.click(within(rows[1]).getByRole("button", { name: "Revisar mudanças de ajuste o layout" }));
   expect(await screen.findByRole("dialog", { name: "Mudanças desta tarefa" })).toBeTruthy();
   await waitFor(() => expect(reviewSpy).toHaveBeenCalledWith(review.id));
+});
+
+test("a entrada conserva o texto ao trocar de modo e esconde as opções extras", async () => {
+  renderApp();
+  const box = within(await screen.findByRole("region", { name: "Em que vamos trabalhar?" }));
+  fireEvent.input(box.getByRole("textbox"), { target: { value: "Confira este teste" } });
+  fireEvent.click(box.getByRole("radio", { name: "Delegar" }));
+  expect(box.getAllByRole("textbox")).toHaveLength(1);
+  expect((box.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Confira este teste");
+  expect(box.queryByRole("combobox", { name: "Projeto" })).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Agora" })).getByText("Nada pendente")).toBeTruthy();
+});
+
+test("concluídas mostra as cinco últimas pelo fim e abre o histórico filtrado", async () => {
+  vi.spyOn(api, "tasks").mockResolvedValue(Array.from({ length: 6 }, (_, i) => ({
+    ...created, id: String(i), prompt: `Tarefa ${i}`, status: "completed", summary: "**resultado**",
+    finished_at: `2026-11-2${i}T10:00:00Z`,
+  })));
+  renderApp();
+  const recent = within(await screen.findByRole("region", { name: "Concluídas recentemente" }));
+  await recent.findByText("Tarefa 5");
+  expect(recent.getAllByRole("listitem")).toHaveLength(5);
+  expect(recent.queryByText("Tarefa 0")).toBeNull();
+  expect(recent.queryByText("**resultado**")).toBeNull();
+  expect(recent.getByRole("link", { name: "Ver todas" }).getAttribute("href")).toContain("/tasks?status=");
 });

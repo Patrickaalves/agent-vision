@@ -384,14 +384,14 @@ test("o botão do cabeçalho abre o painel na janela toda e fecha no segundo cli
   expect(fullscreen.getAttribute("aria-pressed")).toBe("true");
   // A lateral de projetos continua; o painel toma o lugar da tela atual, que fica escondida.
   expect(screen.getByRole("complementary", { name: "Projetos" }).closest("[inert]")).toBeNull();
-  expect(screen.queryByRole("region", { name: "Resumo" })).toBeNull();
-  expect(screen.getByRole("region", { name: "Resumo", hidden: true }).closest("[hidden]")).not.toBeNull();
+  expect(screen.queryByRole("region", { name: "Agora" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Agora", hidden: true }).closest("[hidden]")).not.toBeNull();
 
   // Volta para a barra embaixo e de novo para a janela toda.
   fireEvent.click(within(region).getByRole("button", { name: "Voltar para o painel embaixo" }));
   const docked = await screen.findByRole("region", { name: "Painel" });
   expect(within(docked).getByRole("button", { name: "Ocupar a janela" })).toBeTruthy();
-  expect(screen.getByRole("region", { name: "Resumo" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Agora" })).toBeTruthy();
   expect(fullscreen.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(within(docked).getByRole("button", { name: "Ocupar a janela" }));
   expect(await screen.findByRole("button", { name: "Voltar para o painel embaixo" })).toBeTruthy();

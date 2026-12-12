@@ -174,33 +174,22 @@ function renderApp(path: string) {
 
 const visible = () => agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
 
-test("a tela inicial resume o dia e separa o que está rodando do que precisa de atenção", async () => {
+test("a tela inicial reúne o que está rodando e o que precisa de atenção", async () => {
   const router = renderApp("/");
   await screen.findByRole("heading", { name: "Visão geral" });
   await screen.findByText("conectado");
 
-  const stats = within(screen.getByRole("region", { name: "Resumo" }));
-  const stat = (label: string) => within(stats.getByText(label).parentElement!);
-  expect(stat("Em execução").getByText("1")).toBeTruthy();
-  expect(stat("Em execução").getByText("2 na fila")).toBeTruthy();
-  expect(stat("Concluídas hoje").getByText("4")).toBeTruthy();
-  expect(stat("Concluídas hoje").getByText("9 no total")).toBeTruthy();
-  expect(stat("Falhas hoje").getByText("2")).toBeTruthy();
-  // O custo de hoje vem do uso agregado de hoje (a linha de ontem fica de fora).
-  expect(await stat("Custo hoje").findByText("em 2 tarefas")).toBeTruthy();
-  expect(stat("Custo hoje").getByText(/0,75/)).toBeTruthy();
-
-  const active = within(screen.getByRole("region", { name: "Em andamento" }));
-  expect(active.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.queryByRole("region", { name: "Resumo" })).toBeNull();
+  const active = within(screen.getByRole("region", { name: "Agora" }));
   expect(active.getByRole("link", { name: "Abrir migrador" })).toBeTruthy();
   // O botão de parar usa o ícone de parar, não um quadrado vazio que parece caixa de seleção.
   const stop = active.getByRole("button", { name: "Cancelar migrador" });
   expect(stop.querySelector("svg.lucide-circle-stop")).toBeTruthy();
   expect(stop.querySelector("svg.lucide-square")).toBeNull();
 
-  const attention = within(screen.getByRole("region", { name: "Precisa de atenção" }));
+  const attention = active;
   // A falha não reenviada e a concluída com a worktree aberta, à espera de revisão.
-  expect(attention.getAllByRole("listitem")).toHaveLength(2);
+  expect(attention.getAllByRole("listitem")).toHaveLength(3);
   expect(attention.getByText("Limite de uso atingido. os testes quebraram")).toBeTruthy();
   expect(attention.getByRole("button", { name: "Revisar mudanças de isolada" })).toBeTruthy();
   expect(attention.queryByText("antiga")).toBeNull();
@@ -212,9 +201,8 @@ test("a tela inicial resume o dia e separa o que está rodando do que precisa de
   expect(cli.getByText("instalado")).toBeTruthy();
   expect(cli.getByText("não encontrado (codex)")).toBeTruthy();
 
-  fireEvent.click(within(screen.getByRole("region", { name: "Projetos" })).getByRole("link", { name: "Quadro de projeto" }));
-  await screen.findByRole("heading", { name: "Quadro" });
-  expect(router.state.location.pathname).toBe("/board/p1");
+  fireEvent.click(recent.getByRole("link", { name: "Ver todas" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/tasks"));
 });
 
 test("o custo de hoje conta o consumo de hoje, mesmo de tarefa criada ontem, e acompanha a conversa ao vivo", async () => {
@@ -223,9 +211,7 @@ test("o custo de hoje conta o consumo de hoje, mesmo de tarefa criada ontem, e a
   const resumed = makeTask("retomada", "running", { created_at: yesterday, started_at: yesterday, cost_usd: 2 });
   tasks = [...initialTasks, resumed];
   renderApp("/");
-  const stats = within(await screen.findByRole("region", { name: "Resumo" }));
-  const stat = (label: string) => within(stats.getByText(label).parentElement!);
-  expect(await stat("Custo hoje").findByText("em 2 tarefas")).toBeTruthy();
+  await screen.findByText(/0,75/, { selector: "span[title]" });
   await screen.findByText("conectado");
   // Só a consulta do dia (o desempenho dos agents também relê o uso das tarefas, com outro período).
   const calls = () => vi.mocked(api.usage).mock.calls.filter(([days, source]) => days === 1 && (!source || source === "tasks")).length;
@@ -236,8 +222,7 @@ test("o custo de hoje conta o consumo de hoje, mesmo de tarefa criada ontem, e a
   // O turno de hoje grava US$ 1 de uso e o daemon publica a tarefa com o custo novo.
   usageRows = [...initialUsage, usageRow(0, 1, 1)];
   act(() => socket.onmessage?.({ data: JSON.stringify({ kind: "task_updated", data: { ...resumed, title: "renomeada", cost_usd: 3 } }) }));
-  expect(await stat("Custo hoje").findByText("em 3 tarefas")).toBeTruthy();
-  expect(stat("Custo hoje").getByText(/1,75/)).toBeTruthy();
+  await screen.findByText(/1,75/, { selector: "span[title]" });
   expect(calls()).toBe(before + 1);
 });
 

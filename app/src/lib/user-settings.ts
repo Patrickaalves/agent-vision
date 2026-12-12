@@ -208,7 +208,6 @@ export type UserSettings = {
   commsPendingDays: CommsPendingDays;
   /** Mensagens ligadas por texto e horário (sem a chave da CLI) na aba Comunicação. */
   commsShowInferred: boolean;
-  repoStatusOnlyAttention: boolean;
   repoStatusRefreshMinutes: RepoStatusRefreshMinutes;
   /** Janela de ajuda do assistente (code-index). */
   helpBot: boolean;
@@ -360,7 +359,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionActivity: "recent",
   commsPendingDays: "7",
   commsShowInferred: true,
-  repoStatusOnlyAttention: true,
   repoStatusRefreshMinutes: 5,
   helpBot: true,
   toolWindowStripes: true,
@@ -511,7 +509,6 @@ export function loadUserSettings(): UserSettings {
     sessionActivity: oneOf(SESSION_ACTIVITY, values.sessionActivity, d.sessionActivity),
     commsPendingDays: oneOf(COMMS_PENDING_DAYS, values.commsPendingDays, d.commsPendingDays),
     commsShowInferred: bool(values.commsShowInferred, d.commsShowInferred),
-    repoStatusOnlyAttention: bool(values.repoStatusOnlyAttention, d.repoStatusOnlyAttention),
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),

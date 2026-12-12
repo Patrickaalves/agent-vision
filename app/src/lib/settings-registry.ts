@@ -371,9 +371,6 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "accounts", block: "claudeDefault", label: "settings.claudeAccount", description: "settings.claudeAccountDescription",
   },
 
-  onOff("repoStatusOnlyAttention", {
-    section: "integrations", block: "repos", label: "settings.repoStatusOnlyAttention", description: "settings.repoStatusOnlyAttentionDescription",
-  }),
   {
     id: "repoStatusRefreshMinutes", kind: "choice", keys: ["repoStatusRefreshMinutes"], control: "select",
     section: "integrations", block: "repos", label: "settings.repoStatusRefreshMinutes", description: "settings.repoStatusRefreshMinutesDescription",

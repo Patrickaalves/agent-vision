@@ -29,20 +29,15 @@ export const layoutStorage: ResizableStorage = {
 };
 
 export const HOME_BLOCKS = [
-  "stats",
   "chat",
-  "quickDelegate",
-  "active",
-  "attention",
+  "now",
   "recent",
-  "projects",
   "bots",
   "repoStatus",
   "agentStats",
   "agents",
   "limits",
   "commsPending",
-  "plannedWork",
 ] as const;
 export type HomeBlock = (typeof HOME_BLOCKS)[number];
 
@@ -57,9 +52,9 @@ export interface HomeLayout {
 
 export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   zones: {
-    top: ["stats"],
-    main: ["chat", "quickDelegate", "active", "attention", "plannedWork", "recent"],
-    side: ["projects", "bots", "repoStatus", "limits", "commsPending", "agentStats", "agents"],
+    top: ["chat"],
+    main: ["now", "recent"],
+    side: ["bots", "repoStatus", "limits", "commsPending", "agentStats", "agents"],
   },
   hidden: [],
 };

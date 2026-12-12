@@ -129,6 +129,7 @@ afterEach(() => {
 test("o bloco Bots e agendamentos mostra os três próximos agendamentos em ordem, com o alvo e quanto falta", async () => {
   setupDaemon();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   const upcoming = within(await block.findByRole("list", { name: "Próximos agendamentos" }));
   const rows = upcoming.getAllByRole("listitem");
@@ -145,6 +146,7 @@ test("o bloco Bots e agendamentos mostra os três próximos agendamentos em orde
 test("a execução de bot rodando aparece com o avatar do bot, o estado ao vivo e o link da tarefa", async () => {
   setupDaemon();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   expect(await block.findByText("1 rodando")).toBeTruthy();
   const runs = within(await block.findByRole("list", { name: "Execuções de bots" }));
@@ -161,6 +163,7 @@ test("a execução de bot rodando aparece com o avatar do bot, o estado ao vivo 
 test("os atalhos pedem a um bot e abrem um novo agendamento", async () => {
   setupDaemon();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   const { seen, stop } = commands();
   fireEvent.click(await block.findByRole("button", { name: "Pedir a um bot…" }));
@@ -172,6 +175,7 @@ test("os atalhos pedem a um bot e abrem um novo agendamento", async () => {
 test("sem bots nem agendamentos, o bloco explica em uma frase e leva a Novo bot", async () => {
   setupDaemon({ bots: [], list: [], all: [] });
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   expect(await block.findByText(/Nenhum bot ou agendamento ainda/)).toBeTruthy();
   expect(block.queryByRole("button", { name: "Pedir a um bot…" })).toBeNull();
@@ -187,6 +191,7 @@ test("enquanto o resumo dos bots carrega, o bloco espera: nem 'nenhum bot' nem '
   let resolve: (value: BotSummary[]) => void = () => undefined;
   vi.spyOn(api, "botSummaries").mockReturnValue(new Promise((done) => { resolve = done; }));
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   await waitFor(() => expect(api.schedules).toHaveBeenCalled());
   expect(await block.findByText("Carregando bots…")).toBeTruthy();
@@ -200,6 +205,7 @@ test("se o resumo dos bots falha, o bloco avisa em vez de dar os agendamentos de
   setupDaemon();
   vi.spyOn(api, "botSummaries").mockRejectedValue(new Error("falhou"));
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   const block = within(await screen.findByRole("region", { name: "Bots e agendamentos" }));
   expect(await block.findByText("Não foi possível ler os bots e os agendamentos.")).toBeTruthy();
   expect(block.queryByText(/Bot removido/)).toBeNull();
@@ -208,6 +214,7 @@ test("se o resumo dos bots falha, o bloco avisa em vez de dar os agendamentos de
 test("Personalizar esconde o bloco Bots e agendamentos", async () => {
   setupDaemon();
   renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Bots e agendamentos" }));
   await screen.findByRole("region", { name: "Bots e agendamentos" });
   fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
@@ -215,7 +222,7 @@ test("Personalizar esconde o bloco Bots e agendamentos", async () => {
   fireEvent.click(editor.getByRole("button", { name: "Mostrar Bots e agendamentos" }));
   expect(readHomeLayout(JSON.parse(localStorage.getItem("av.layout.home") ?? "null")).hidden).toEqual(["bots"]);
   fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
-  await screen.findByRole("region", { name: "Projetos" });
+  await screen.findByRole("region", { name: "Agora" });
   expect(screen.queryByRole("region", { name: "Bots e agendamentos" })).toBeNull();
 });
 

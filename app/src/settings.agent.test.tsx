@@ -148,9 +148,9 @@ test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos 
 // nenhum juntar ações demais.
 const option = (ref: string, label: string) => {
   const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
-  const item = controls.find((entry) => entry.label === ref)?.items?.find((item) => item.label === label);
-  expect(item, `${ref}: ${label}`).toBeDefined();
-  return { ref, action: "setValue" as const, args: [item!.label] };
+  const control = controls.find((entry) => entry.label === ref && entry.items?.some((item) => item.label === label));
+  expect(control, `${ref}: ${label}`).toBeDefined();
+  return { ref: control!.ref, action: "setValue" as const, args: [label] };
 };
 const run = async (step: Parameters<typeof agent.act>[0]["steps"][number]) => {
   const result = await agent.act({ steps: [step] });
@@ -284,12 +284,12 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
 });
 
 test("preferências inválidas de repositórios voltam ao padrão", () => {
-  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: true, repoStatusRefreshMinutes: 5 });
-  localStorage.setItem("av.settings", JSON.stringify({ repoStatusOnlyAttention: "false", repoStatusRefreshMinutes: -1 }));
-  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: true, repoStatusRefreshMinutes: 5 });
+  expect(loadUserSettings()).toMatchObject({ repoStatusRefreshMinutes: 5 });
+  localStorage.setItem("av.settings", JSON.stringify({ repoStatusRefreshMinutes: -1 }));
+  expect(loadUserSettings()).toMatchObject({ repoStatusRefreshMinutes: 5 });
 });
 
-test("a aba Integrações grava na hora o filtro e o intervalo de repositórios", async () => {
+test("a aba Integrações grava na hora o intervalo de repositórios", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "integrationSettings").mockResolvedValue({
@@ -304,7 +304,6 @@ test("a aba Integrações grava na hora o filtro e o intervalo de repositórios"
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
   for (const step of [
-    { ref: "Mostrar só repositórios que precisam de atenção", action: "setChecked", args: [false] },
     { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
     {
@@ -312,7 +311,7 @@ test("a aba Integrações grava na hora o filtro e o intervalo de repositórios"
       expect(result.ok, result.error?.message).toBe(true);
     }
   }
-  expect(loadUserSettings()).toMatchObject({ repoStatusOnlyAttention: false, repoStatusRefreshMinutes: 15 });
+  expect(loadUserSettings()).toMatchObject({ repoStatusRefreshMinutes: 15 });
 });
 
 test("autonomia total como padrão mostra o aviso e restaurar volta só a linha ou a seção", async () => {
@@ -734,7 +733,7 @@ test("contagem no título da janela segue a preferência", async () => {
   await waitFor(() => expect(document.title).toBe("(2 ▶) agent-vision"));
 });
 
-test("a principal que espera subtarefas conta como em execução no título, no cabeçalho e na Home", async () => {
+test("a principal que espera subtarefas conta como em execução no título e no cabeçalho", async () => {
   setupDaemon();
   vi.mocked(api.taskCounts).mockResolvedValue({ ...taskCountsDefaults, queued: 5, waiting: 2, blocked: 1, completed: 3, review: 1, failed: 4 });
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
@@ -743,7 +742,7 @@ test("a principal que espera subtarefas conta como em execução no título, no 
   const stat = screen.getByTitle("2 aguardando subtarefas · 1 com entrega retida");
   expect(stat.textContent).toBe("3 em execução");
   expect(stat.parentElement!.textContent).toContain("4 concluídas4 falhas");
-  expect(screen.getByText("5 na fila · 2 aguardando subtarefas · 1 com entrega retida")).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Resumo" })).toBeNull();
   expect(vi.mocked(api.taskCounts).mock.calls.every(([filter]) => filter?.roots)).toBe(true);
 });
 

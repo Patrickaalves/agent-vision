@@ -96,9 +96,9 @@ const limits: AgentLimits[] = [
 
 afterEach(() => vi.unstubAllGlobals());
 
-function renderApp() {
+function renderApp(path = "/") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
@@ -110,7 +110,7 @@ function renderApp() {
 
 test("limites do plano mostram o uso de cada janela e o horário do reset", async () => {
   vi.spyOn(api, "limits").mockResolvedValue(limits);
-  renderApp();
+  renderApp("/usage");
   const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
   const claude = within(await panel.findByRole("listitem", { name: "Claude Code" }));
   const five = claude.getByRole("meter", { name: "5 horas" });
@@ -143,7 +143,7 @@ test("cada conta do Claude Code tem os próprios limites", async () => {
     { agent: "claude_code", account: "claude", updated_at: at, limits: [{ window: "five_hour", used_percent: 55, resets_at: inHours(2), status: "allowed" }] },
     { agent: "claude_code", account: "claude-work", updated_at: at, limits: [{ window: "five_hour", used_percent: 10, resets_at: inHours(2), status: "allowed" }] },
   ]);
-  renderApp();
+  renderApp("/usage");
   const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
   const main = within(await panel.findByRole("listitem", { name: "Claude Code · claude" }));
   expect(main.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("55");
@@ -166,15 +166,22 @@ test("cada conta do Claude Code tem os próprios limites", async () => {
 
 test("sem limites informados, o bloco explica de onde eles vêm", async () => {
   vi.spyOn(api, "limits").mockResolvedValue([]);
-  renderApp();
+  renderApp("/usage");
   const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
   expect(await panel.findByText(/Nenhum limite informado ainda/)).toBeTruthy();
 });
 
+async function delegateOptions() {
+  const box = within(await screen.findByRole("region", { name: "Em que vamos trabalhar?" }));
+  fireEvent.click(box.getByRole("radio", { name: "Delegar" }));
+  fireEvent.click(box.getByRole("button", { name: "Mais opções" }));
+  return box;
+}
+
 async function openDelegate() {
-  const quick = within(await screen.findByRole("region", { name: "Delegar rápido" }));
-  await waitFor(() => expect((quick.getByRole("button", { name: "Mais opções" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(quick.getByRole("button", { name: "Mais opções" }));
+  const quick = await delegateOptions();
+  await waitFor(() => expect((quick.getByRole("button", { name: "Delegar tarefa" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(quick.getByRole("button", { name: "Delegar tarefa" }));
   return within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
 }
 
@@ -206,4 +213,12 @@ test("com o aviso desligado, o delegar só avisa do limite atingido", async () =
   const dialog = await openDelegate();
   expect(await dialog.findByText(/^Codex atingiu o limite semanal\. Renova (hoje|em)/)).toBeTruthy();
   expect(dialog.queryByText(/já usou/)).toBeNull();
+});
+
+test("a Início mostra só as janelas em alerta", async () => {
+  vi.spyOn(api, "limits").mockResolvedValue(limits);
+  renderApp();
+  const panel = within(await screen.findByRole("region", { name: "Limites do plano" }));
+  expect(panel.getAllByRole("meter")).toHaveLength(1);
+  expect(panel.getByRole("meter", { name: "5 horas" }).getAttribute("aria-valuenow")).toBe("85");
 });
