@@ -240,15 +240,7 @@ async fn cli_links(State(s): State<AppState>) -> Response {
     }
 }
 
-/// O `av` que as CLIs vão abrir: o próprio executável quando o daemon é o `av daemon`; senão o `av` do PATH.
-fn av_binary() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    // `file_stem`: no Windows o executável é `av.exe`.
-    if exe.file_stem().is_some_and(|n| n == "av") {
-        return Some(exe);
-    }
-    which::which("av").ok()
-}
+use av_core::cli_link::av_binary;
 
 /// A conta do Claude Code (`?account=claude-work`); sem ela, a principal.
 #[derive(serde::Deserialize, Default)]

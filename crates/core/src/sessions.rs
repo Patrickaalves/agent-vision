@@ -1,4 +1,4 @@
-//! Sessões locais das CLIs (Claude Code, Codex, Oh My Pi), lidas do histórico que cada uma
+//! Sessões locais das CLIs (Claude Code, Codex, Oh My Pi, Antigravity), lidas do histórico que cada uma
 //! guarda em disco. **Somente leitura** e só dentro dos projetos cadastrados: nada aqui escreve
 //! nessas pastas nem lê sessões de outros diretórios.
 //!
@@ -8,7 +8,8 @@
 //!
 //! Lê `~/.claude` (ou `CLAUDE_CONFIG_DIR`) e as outras contas do Claude (`Homes.claude`: a principal
 //! primeiro, depois `AV_CLAUDE_HOMES` ou as `~/.claude-*` com `projects`; a conta é o nome da pasta,
-//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`; `~` é
+//! [`claude_account`], e vai em `Session.account`), `~/.codex` (ou `CODEX_HOME`), `~/.omp/agent` e
+//! `~/.gemini/antigravity-cli` (o Antigravity, que guarda a lista num SQLite: ver [`agy`]); `~` é
 //! [`crate::paths::home`] (no Windows, `%USERPROFILE%`, onde as três CLIs guardam as mesmas pastas). As
 //! pastas ficam em `SharedHomes`, a mesma instância no `Manager` e no `SessionReader` do daemon;
 //! `Manager::set_claude_accounts` troca as pastas e apaga do índice o que era das contas que saíram.
@@ -37,7 +38,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use crate::model::AgentKind as Agent;
 use crate::store::{MARK_END, MARK_START};
 
+mod agy;
 mod codex_edits;
+pub use agy::{agy_home, agy_turn};
 mod desktop;
 pub use desktop::ClaudeDesktop;
 pub(crate) use codex_edits::{annotate_codex_edits, has_codex_edits};
@@ -246,6 +249,16 @@ impl Roots {
         inside_projects(cwd, &self.0)
     }
 
+    /// Tamanho da raiz cadastrada mais específica que contém `cwd`, para desempatar workspaces
+    /// quando um projeto fica dentro de outro (ex.: `/home/eu` e `/home/eu/proj`).
+    fn best_root_len(&self, cwd: &str) -> Option<usize> {
+        self.0
+            .iter()
+            .filter(|root| crate::paths::is_within(cwd, root))
+            .map(String::len)
+            .max()
+    }
+
     /// O Claude Code guarda cada diretório em `projects/<caminho com não alfanuméricos trocados por ->`
     /// (no Windows, `C:\Users\eu\x` vira `C--Users-eu-x`, na grafia de quem abriu a CLI: lá a comparação
     /// não diferencia maiúsculas). Subpastas viram o mesmo prefixo seguido de `-`; colisões são
@@ -264,7 +277,7 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
     let (id_key, title_key) = match agent {
         Agent::ClaudeCode => ("sessionId", "display"),
         Agent::Codex => ("id", "thread_name"),
-        Agent::Omp => return HashMap::new(),
+        Agent::Omp | Agent::Agy => return HashMap::new(),
     };
     let rows = match records(path) {
         Ok(rows) => rows,
@@ -380,6 +393,8 @@ fn read_session(
             Some((_, id)) if !id.is_empty() => id,
             _ => return Ok(None),
         },
+        // A lista do Antigravity vem do banco dele (`agy::sessions`), não dos arquivos.
+        Agent::Agy => return Ok(None),
     };
     let updated_at_ms = path
         .metadata()?
@@ -453,6 +468,7 @@ fn read_session(
                 }
                 _ => {}
             },
+            Agent::Agy => {}
         }
         if session.cwd.is_some() && session.title.is_some() {
             break;
@@ -467,7 +483,7 @@ fn read_session(
     Ok(Some(session))
 }
 
-fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
+fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, agy: &Path, roots: &Roots) -> (SessionList, SessionPaths) {
     let mut list = SessionList::default();
     if roots.0.is_empty() {
         return (list, HashMap::new());
@@ -511,6 +527,9 @@ fn collect_sessions(claude: &[PathBuf], codex: &Path, omp: &Path, roots: &Roots)
                 Err(_) => list.unreadable += 1,
             }
         }
+    }
+    for (session, path) in agy::sessions(agy, roots, &mut list.unreadable) {
+        sessions.insert((Agent::Agy, session.id.clone()), (session, path));
     }
     let mut paths = HashMap::with_capacity(sessions.len());
     list.sessions.reserve(sessions.len());
@@ -580,7 +599,7 @@ pub fn first_timestamp(path: &Path, cwd: Option<&str>, projects: &[String]) -> O
     File::open(path).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
     head.split(|b| *b == b'\n').find_map(|line| {
         let row: Value = serde_json::from_slice(line).ok()?;
-        let ts = row["timestamp"].as_str()?;
+        let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str())?;
         chrono::DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&chrono::Utc))
     })
 }
@@ -762,11 +781,13 @@ pub(crate) struct ConversationParser<'a> {
     child: bool,
     deliveries: crate::comms::DeliveryReader,
     events: Vec<ConversationEvent>,
+    /// Chamadas do Antigravity que ainda esperam a saída, na ordem (o transcript não liga uma à outra por id).
+    pending: std::collections::VecDeque<String>,
 }
 
 impl<'a> ConversationParser<'a> {
     pub(crate) fn new(agent: Agent, id: &'a str, child: bool) -> Self {
-        Self { agent, id, child, deliveries: crate::comms::DeliveryReader::default(), events: Vec::new() }
+        Self { agent, id, child, deliveries: crate::comms::DeliveryReader::default(), events: Vec::new(), pending: Default::default() }
     }
 
     pub(crate) fn finish(self) -> Vec<ConversationEvent> {
@@ -775,7 +796,8 @@ impl<'a> ConversationParser<'a> {
 
     pub(crate) fn push(&mut self, row: &Value) {
         let (agent, id, child) = (self.agent, self.id, self.child);
-        let ts = row["timestamp"].as_str();
+        // O Antigravity grava o horário em `created_at`.
+        let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str());
         let delivery = self.deliveries.is_delivery(agent, row);
         let timestamp = |kind| ConversationEvent {
             ts: ts.map(str::to_owned),
@@ -879,6 +901,11 @@ impl<'a> ConversationParser<'a> {
                         self.events.push(timestamp(kind));
                     }
                 }
+            }
+            Agent::Agy => {
+                let mut kinds = Vec::new();
+                agy::push(row, &mut self.pending, &mut kinds);
+                self.events.extend(kinds.into_iter().map(timestamp));
             }
             _ => {}
         }
@@ -1254,7 +1281,7 @@ pub(crate) fn parse_codex_limits(v: &Value) -> Option<Vec<crate::model::UsageLim
 }
 
 /// Pastas de histórico das CLIs: as do Claude Code (uma por conta, ver [`Homes::from_env`]),
-/// `~/.codex` (ou `CODEX_HOME`) e `~/.omp/agent`.
+/// `~/.codex` (ou `CODEX_HOME`), `~/.omp/agent` e `~/.gemini/antigravity-cli`.
 #[derive(Debug, Clone)]
 pub struct Homes {
     /// Pastas de configuração do Claude Code, uma por conta. A primeira é a que o daemon (e as
@@ -1262,6 +1289,8 @@ pub struct Homes {
     pub claude: Vec<PathBuf>,
     pub codex: PathBuf,
     pub omp: PathBuf,
+    /// `~/.gemini/antigravity-cli` ([`agy_home`]).
+    pub agy: PathBuf,
 }
 
 impl Homes {
@@ -1279,6 +1308,7 @@ impl Homes {
             claude: claude_homes(primary, others),
             codex: dir("CODEX_HOME", home.join(".codex")),
             omp: home.join(".omp").join("agent"),
+            agy: home.join(".gemini").join("antigravity-cli"),
         })
     }
 }
@@ -1322,6 +1352,7 @@ pub fn session_file(homes: &Homes, agent: Agent, id: &str, claude_home: Option<&
             let suffix = format!("_{id}.jsonl");
             find(&homes.omp.join("sessions"), 1, &|n| n.ends_with(&suffix))
         }
+        Agent::Agy => Some(agy::transcript(&homes.agy, id)).filter(|path| path.is_file()),
     }
 }
 
@@ -1347,7 +1378,8 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
     // varrer os handles do sistema (`NtQuerySystemInformation`). O caminho viável é o inverso: perguntar ao
     // Restart Manager (`RmGetList`) quem mantém abertos os arquivos de sessão mais novos e conferir se é o
     // processo ou um filho dele (Toolhelp32). Até lá, no Windows só o Claude Code acha a sessão do processo.
-    if cfg!(windows) {
+    // PENDENTE (Antigravity): o `agy` não mantém o transcript aberto; a sessão do processo não sai do `/proc`.
+    if cfg!(windows) || agent == Agent::Agy {
         return None;
     }
     let root = fs::canonicalize(if agent == Agent::Codex { homes.codex.join("sessions") } else { homes.omp.join("sessions") }).ok()?;
@@ -1434,7 +1466,7 @@ pub struct IndexableSession {
 /// As sessões das CLIs dentro de `projects` (as mesmas que a lista de sessões mostra) e, logo
 /// depois de cada uma, os subagentes dela, que a lista não mostra.
 pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<IndexableSession> {
-    let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &Roots::new(projects));
+    let (list, mut paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &Roots::new(projects));
     let mut out = Vec::with_capacity(list.sessions.len() + list.children.len());
     // Subagentes do Codex: a lista já os separou pelo `session_meta` de cada rollout.
     let mut codex_children: HashMap<String, Vec<Session>> = HashMap::new();
@@ -1455,6 +1487,8 @@ pub fn indexable_sessions(homes: &Homes, projects: Vec<String>) -> Vec<Indexable
                 found.into_iter().filter_map(|c| indexable(c, &mut paths)).collect()
             }
             Agent::Omp => crate::comms::omp::children(&path, &s.id, s.cwd.as_deref()),
+            // Subconversas do Antigravity (`parent_conversation_id`) já vêm na lista de filhas, abaixo.
+            Agent::Agy => Vec::new(),
         };
         out.push(IndexableSession { agent: s.agent, id: s.id, path, cwd: s.cwd, title: s.title, parent: None });
         out.extend(children);
@@ -1535,7 +1569,7 @@ impl SessionReader {
             return SessionList::default();
         };
         let roots = Roots::new(projects);
-        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &roots);
+        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
         self.label_sessions(&mut list.sessions, &roots.0);
         *self.paths.lock().unwrap_or_else(|e| e.into_inner()) = paths;
         list
@@ -1556,7 +1590,7 @@ impl SessionReader {
             return Vec::new();
         };
         let roots = Roots::new(projects);
-        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &roots);
+        let (mut list, paths) = collect_sessions(&homes.claude, &homes.codex, &homes.omp, &homes.agy, &roots);
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
@@ -1777,7 +1811,7 @@ mod folder_tests {
         let (app, sub, cadastrado, home) = (dir("app"), dir("app/sub"), dir("cadastrado"), dir("casa"));
         dir("app/.git");
         let sumiu = root.join("sumiu").display().to_string();
-        let homes = Homes { claude: vec![root.join(".claude")], codex: root.join(".codex"), omp: root.join(".omp") };
+        let homes = Homes { claude: vec![root.join(".claude")], codex: root.join(".codex"), omp: root.join(".omp"), agy: root.join(".agy") };
         fs::create_dir_all(&homes.claude[0]).unwrap();
         // Os caminhos entram no JSON escapados (as `\` do Windows).
         let j = |path: &str| serde_json::to_string(path).unwrap();
@@ -2159,12 +2193,12 @@ mod tests {
         let reader = SessionReader::new(Some(Homes {
             claude: vec![root.join("claude")],
             codex: root.join("codex"),
-            omp: root.join("omp"),
+            omp: root.join("omp"), agy: root.join("agy"),
         }));
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "outside-omp").unwrap().is_none());
         assert!(reader.conversation(vec!["/projeto".into()], Agent::Omp, "omp-id").unwrap().is_some());
         assert!(SessionReader::new(None).list(vec!["/projeto".into()]).sessions.is_empty());
-        let homes = |roots| collect_sessions(&[root.join("claude")], &root.join("codex"), &root.join("omp"), &Roots::new(roots));
+        let homes = |roots| collect_sessions(&[root.join("claude")], &root.join("codex"), &root.join("omp"), &root.join("agy"), &Roots::new(roots));
         let (none, _) = homes(Vec::new());
         assert!(none.sessions.is_empty());
         let (output, paths) = homes(vec!["/projeto/".into()]);
@@ -2237,7 +2271,7 @@ mod tests {
         let reader = SessionReader::new(Some(Homes {
             claude: vec![root.join("claude")],
             codex: root.join("codex"),
-            omp: root.join("omp"),
+            omp: root.join("omp"), agy: root.join("agy"),
         }));
         let search = |query: &str, limit| {
             serde_json::to_value(reader.search(vec!["/projeto".into(), "/outro2".into()], query, limit)).unwrap()

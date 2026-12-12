@@ -1,7 +1,7 @@
 # Documentação do agent-vision
 
 O agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para as CLIs **Claude Code**
-(`claude`), **Codex** (`codex`) e **Oh My Pi** (`omp`), guarda tudo em SQLite e mostra o andamento ao vivo
+(`claude`), **Codex** (`codex`), **Oh My Pi** (`omp`) e **Antigravity** (`agy`), guarda tudo em SQLite e mostra o andamento ao vivo
 pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop.
 
 As páginas estão divididas pelo que você quer fazer: **começar** do zero, seguir um **guia** para uma

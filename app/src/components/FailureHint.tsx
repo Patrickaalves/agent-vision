@@ -6,7 +6,7 @@ import type { AgentKind, Task } from "@/api";
 import { runCommand } from "@/lib/commands";
 import { useRetryTask } from "@/lib/daemon";
 
-const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp" };
+const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
 /** Numa tarefa que falhou por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
 export function FailureHint({ task }: { task: Task }) {

@@ -99,6 +99,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_CLAUDE_BIN` | `claude` no PATH | CLI do Claude Code. | sim (CLIs de agents) |
 | `AV_CODEX_BIN` | `codex` no PATH | CLI do Codex. | sim (CLIs de agents) |
 | `AV_OMP_BIN` | `omp` no PATH | CLI do Oh My Pi. | sim (CLIs de agents) |
+| `AV_AGY_BIN` | `agy` no PATH | CLI do Google Antigravity. | sim (CLIs de agents) |
 | `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
@@ -140,7 +141,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | -------- | ------ | --------- |
 | `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | vazio | Servidor e token do code-index, que vencem o arquivo do `code-index login` (ver [code-index](../guias/integracoes/code-index.md)). |
 | `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
-| `HOME` (Unix), `USERPROFILE` (Windows) | do sistema | A pasta do usuário (o `~` desta página), de onde saem `~/.claude`, `~/.codex`, `~/.omp/agent` e `~/.config/gh` (no Windows, o `gh` usa `%APPDATA%\GitHub CLI`). Vazia vale como ausente. No Windows o daemon não lê `HOME` (costuma vir do Git Bash, como `/c/Users/...`): sem `USERPROFILE`, usa a pasta do perfil que o sistema informa, a mesma das CLIs. Regra única em `crates/core/src/paths.rs`. |
+| `HOME` (Unix), `USERPROFILE` (Windows) | do sistema | A pasta do usuário (o `~` desta página), de onde saem `~/.claude`, `~/.codex`, `~/.omp/agent`, `~/.gemini` (Antigravity) e `~/.config/gh` (no Windows, o `gh` usa `%APPDATA%\GitHub CLI`). Vazia vale como ausente. No Windows o daemon não lê `HOME` (costuma vir do Git Bash, como `/c/Users/...`): sem `USERPROFILE`, usa a pasta do perfil que o sistema informa, a mesma das CLIs. Regra única em `crates/core/src/paths.rs`. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |

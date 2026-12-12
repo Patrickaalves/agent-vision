@@ -100,7 +100,7 @@ accounts?: Array<AccountInfo>, };
 /**
  * CLI de agent que o orquestrador sabe dirigir.
  */
-export type AgentKind = "claude_code" | "codex" | "omp";
+export type AgentKind = "claude_code" | "codex" | "omp" | "agy";
 
 /**
  * Últimos limites de uso informados por um agent (`GET /api/limits`).

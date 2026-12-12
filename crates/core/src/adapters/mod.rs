@@ -15,6 +15,7 @@
 //!   chama direto, e a leitura dos eventos continua sendo a deste trait.
 
 pub mod claude;
+pub(crate) mod agy;
 pub(crate) mod codex;
 mod omp;
 
@@ -79,6 +80,9 @@ pub struct Orchestration {
     pub url: String,
     /// Extensão que expõe as mesmas ferramentas no Oh My Pi, que não aceita MCP por execução.
     pub omp_extension: Option<PathBuf>,
+    /// Pasta com o `.agents/mcp_config.json` que leva a ponte `av mcp task` ao Antigravity (`--add-dir`), que
+    /// também não aceita MCP no argv. `None` sem o `av` para a ponte.
+    pub agy_dir: Option<PathBuf>,
     /// Token desta tarefa no `/mcp/{id}`, criado quando o turno abre. Vai para a CLI só pela
     /// variável [`MCP_TOKEN_ENV`], nunca no argv (que qualquer usuário da máquina lê no `ps`).
     pub token: String,
@@ -86,7 +90,7 @@ pub struct Orchestration {
     pub delegate: bool,
 }
 
-/// Variável de ambiente com o token da tarefa no servidor MCP do daemon (as três CLIs).
+/// Variável de ambiente com o token da tarefa no servidor MCP do daemon (todas as CLIs).
 pub const MCP_TOKEN_ENV: &str = "AV_MCP_TOKEN";
 
 /// Marca toda CLI que o daemon abre para um agent, com ou sem MCP: é por ela que o `av mcp` da configuração
@@ -269,6 +273,7 @@ pub fn of(agent: AgentKind) -> &'static dyn Adapter {
         AgentKind::ClaudeCode => &claude::ClaudeCode,
         AgentKind::Codex => &codex::Codex,
         AgentKind::Omp => &omp::Omp,
+        AgentKind::Agy => &agy::Agy,
     }
 }
 
@@ -290,6 +295,8 @@ pub struct ParseState {
     pub tally: crate::formats::Tally,
     /// Bloco da resposta sendo gerado: se é raciocínio e o texto acumulado.
     partial: Option<(bool, String)>,
+    /// Passo atual, nas CLIs que numeram os passos do turno (o `step_index` do Antigravity).
+    step: Option<u64>,
 }
 
 impl ParseState {

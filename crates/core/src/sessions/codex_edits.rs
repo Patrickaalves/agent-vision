@@ -177,7 +177,7 @@ mod tests {
         let homes = Homes {
             claude: vec![],
             codex: home,
-            omp: temp.path().join("omp"),
+            omp: temp.path().join("omp"), agy: temp.path().join("agy"),
         };
         annotate_codex_edits(&homes, "session", &[], &mut events);
         assert!(file_change(&mut events[0]).unwrap()[0]["added"].is_null());

@@ -264,6 +264,7 @@ mod tests {
             claude: vec![claude],
             codex: root.join("codex"),
             omp: root.join("omp"),
+            agy: root.join("agy"),
         }));
         let desktop = root.join("desktop");
         let account = desktop

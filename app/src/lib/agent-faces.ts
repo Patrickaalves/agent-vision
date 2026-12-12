@@ -9,6 +9,7 @@ export const CLI_FACE: Readonly<Record<AgentKind, Avatar>> = {
   claude_code: { kind: "art", id: "logo-claude" },
   codex: { kind: "art", id: "logo-codex" },
   omp: { kind: "art", id: "logo-omp" },
+  agy: { kind: "art", id: "logo-agy" },
 };
 
 type Named = { id: string; name: string; avatar?: Avatar | null };

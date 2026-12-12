@@ -125,6 +125,8 @@ impl Manager {
                 .and_then(|omp| crate::catalog::claude_price_in(&omp, model))
                 .or_else(|| crate::catalog::builtin_anthropic_price(model))
                 .or_else(benchmark_price),
+            // O Antigravity não informa custo: estima pelo preço do Gemini.
+            AgentKind::Agy => omp.and_then(|omp| crate::catalog::agy_price_in(&omp, model)).or_else(|| crate::catalog::agy_price_in(&[], model)).or_else(benchmark_price),
             // O Oh My Pi grava o custo; não precisa de preço.
             AgentKind::Omp => None,
         }

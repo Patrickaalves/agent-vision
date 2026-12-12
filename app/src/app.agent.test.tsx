@@ -106,6 +106,7 @@ beforeEach(() => {
       model("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", { provider: "anthropic" }),
       model("openai-codex/gpt-6.2-sol", "GPT-6.2-Sol", { provider: "openai-codex" }),
     ],
+    agy: [model("gemini-4-neon-high", "Gemini 4 Neon (High)")],
   })[kind]);
 });
 

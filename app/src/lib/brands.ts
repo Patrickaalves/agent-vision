@@ -35,6 +35,7 @@ export const AGENT_BRAND: Record<AgentKind, Brand> = {
   claude_code: "anthropic",
   codex: "openai",
   omp: "omp",
+  agy: "google",
 };
 
 const PROVIDER_PATTERNS: [RegExp, Brand][] = [
@@ -73,11 +74,15 @@ export function providerBrand(provider: string | null | undefined): Brand {
 
 /**
  * Marca do modelo de uma tarefa ou sugestão: o provedor informado, o prefixo `provedor/` do id
- * (Oh My Pi) ou, sem isso, a marca do próprio agent.
+ * (Oh My Pi), o nome do modelo no Antigravity (que atende Gemini e Claude) ou, sem isso, a marca do próprio agent.
  */
 export function modelBrand(agent: AgentKind, model: string | null | undefined, provider?: string | null): Brand {
   if (provider) return providerBrand(provider);
   const prefix = model?.includes("/") ? model.split("/")[0] : null;
   if (prefix) return providerBrand(prefix);
+  if (agent === "agy" && model) {
+    const brand = providerBrand(model);
+    if (brand !== "other") return brand;
+  }
   return agent === "omp" ? "other" : AGENT_BRAND[agent];
 }

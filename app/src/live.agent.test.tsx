@@ -546,3 +546,32 @@ test("o selo do Claude Desktop continua visível ao aguardar e a sessão tem um 
   expect(card.getByText("medium")).toBeTruthy();
   expect(card.getByText("Aguardando prompt")).toBeTruthy();
 });
+
+test("chats ativos e recém-terminados do Antigravity aparecem no mural com link para o chat", async () => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const activeChat: Task = {
+    ...base,
+    id: "dddddddd-2222-3333-4444-555555555555",
+    agent: "agy",
+    chat: true,
+    prompt: "o que este projeto faz?",
+    status: "running",
+  };
+  const finishedChat: Task = {
+    ...activeChat,
+    id: "eeeeeeee-2222-3333-4444-555555555555",
+    prompt: "conversa concluída",
+    status: "completed",
+    finished_at: new Date().toISOString(),
+  };
+  setup([]);
+  vi.spyOn(api, "tasks").mockImplementation(async (_limit, _before, filter) =>
+    filter?.chat ? [activeChat, finishedChat] : [],
+  );
+  const wall = await screen.findByRole("list", { name: "Mural ao vivo" });
+  const card = within(within(wall).getByRole("listitem", { name: "o que este projeto faz?" }));
+  expect(card.getByText("Chat")).toBeTruthy();
+  expect(card.getByRole("link", { name: "o que este projeto faz?" }).getAttribute("href")).toContain(`/chat/${activeChat.id}`);
+  const recent = within(await screen.findByRole("list", { name: "Terminadas há pouco" }));
+  expect(recent.getByRole("link", { name: /conversa concluída/ }).getAttribute("href")).toContain(`/chat/${finishedChat.id}`);
+});

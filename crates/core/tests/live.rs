@@ -1152,7 +1152,7 @@ async fn ask_sem_sessao_viva_livre_roda_por_turno_sem_prompt_e_avisa() {
 fn with_account(s: &Live) -> String {
     let home = s.dir.path().join("claude-home");
     std::fs::create_dir_all(&home).unwrap();
-    s.mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: s.dir.path().join("codex"), omp: s.dir.path().join("omp") });
+    s.mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: s.dir.path().join("codex"), omp: s.dir.path().join("omp"), agy: s.dir.path().join("agy") });
     s.mgr.claude_accounts().accounts[0].name.clone()
 }
 

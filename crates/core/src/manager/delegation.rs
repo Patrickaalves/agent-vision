@@ -20,12 +20,35 @@ impl Manager {
         if let Err(e) = &written {
             tracing::warn!("sem orquestração no Oh My Pi: falha ao gravar {}: {e}", path.display());
         }
+        let agy_dir = self.write_agy_mcp_dir();
         let _ = self.inner.orchestration.set(Orchestration {
             url: url.trim_end_matches('/').to_owned(),
             omp_extension: written.is_ok().then_some(path),
+            agy_dir,
             token: String::new(),
             delegate: false,
         });
+    }
+
+    /// O Antigravity também não aceita servidor MCP no argv: ele lê `.agents/mcp_config.json` das pastas do
+    /// workspace, e a tarefa ganha esta com `--add-dir`. O servidor é a ponte `av mcp task`, que herda endereço e
+    /// token do ambiente, então o arquivo é um só para todas as tarefas e não leva segredo. Sem o `av`, nada.
+    fn write_agy_mcp_dir(&self) -> Option<std::path::PathBuf> {
+        let Some(av) = crate::cli_link::av_binary() else {
+            tracing::warn!("sem orquestração no Antigravity: o `av` não foi encontrado para a ponte do MCP");
+            return None;
+        };
+        let dir = self.inner.worktrees.with_file_name("agy-mcp");
+        let config = crate::adapters::agy::mcp_config(&av);
+        let written = std::fs::create_dir_all(dir.join(".agents"))
+            .and_then(|()| std::fs::write(dir.join(".agents").join("mcp_config.json"), serde_json::to_vec_pretty(&config).unwrap_or_default()));
+        match written {
+            Ok(()) => Some(dir),
+            Err(e) => {
+                tracing::warn!("sem orquestração no Antigravity: falha ao gravar {}: {e}", dir.display());
+                None
+            }
+        }
     }
 
     /// A árvore de delegação da tarefa: a raiz e tudo o que saiu dela, da mais antiga à mais nova.

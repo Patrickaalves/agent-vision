@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Task } from "@/api";
+import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
@@ -43,14 +43,23 @@ export function useFolders(): Folder[] {
   return folders;
 }
 
-export function NewChatForm({ onStarted, projectId, heading, className, showOptions = true, input }: {
+export interface NewChatHeadingContext {
+  agent: AgentKind;
+  agentOk: boolean;
+  project: Project | null;
+  folder: Folder | undefined;
+}
+
+export function NewChatForm({ onStarted, projectId, heading, className, showOptions = true, prominent = false, input }: {
   onStarted: (task: Task) => void;
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
   /** Título acima do campo; sem ele, a dica de que chats ficam fora do quadro. */
-  heading?: ReactNode;
+  heading?: ReactNode | ((ctx: NewChatHeadingContext) => ReactNode);
   className?: string;
   showOptions?: boolean;
+  /** Destaque do campo quando o formulário é o centro da tela (ex.: `#/chat`). */
+  prominent?: boolean;
   input?: { prompt: string; setPrompt: (value: string) => void };
 }) {
   const { t } = useTranslation();
@@ -132,11 +141,14 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}
     >
-      {heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>}
+      {typeof heading === "function"
+        ? heading({ agent, agentOk, project: project ?? null, folder })
+        : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>)}
       <MessageBox
         draft={draft}
         label={t("panel.chatPrompt")}
         error={shownError}
+        prominent={prominent}
         start={
           <>
             <AttachButton draft={draft} />
@@ -173,7 +185,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
           placeholder={t("panel.chatPlaceholder")}
-          className={MESSAGE_FIELD}
+          className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
         />
       </MessageBox>
       {bot.hint}

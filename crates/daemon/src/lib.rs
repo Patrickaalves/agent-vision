@@ -853,12 +853,14 @@ mod tests {
         manager.set_session_homes(av_core::sessions::Homes {
             claude: vec![dir.path().join("claude")],
             codex: dir.path().join("codex"),
-            omp: dir.path().join("omp"),
+            omp: dir.path().join("omp"), agy: dir.path().join("agy"),
         });
         manager.add_project(project.to_str().unwrap(), None).unwrap();
         let app = router(manager.clone(), &Config::for_tests());
-        // No Windows o Codex recusa os hooks de sessão (`av_core::cli_hooks`).
-        for agent in av_core::AgentKind::ALL.into_iter().filter(|a| cfg!(unix) || *a != av_core::AgentKind::Codex) {
+        // No Windows o Codex recusa os hooks de sessão (`av_core::cli_hooks`), e o Antigravity ainda não os tem.
+        for agent in av_core::AgentKind::ALL.into_iter()
+            .filter(|a| (cfg!(unix) || *a != av_core::AgentKind::Codex) && *a != av_core::AgentKind::Agy)
+        {
             let id = format!("sessao-{}", agent.as_str());
             let signal = |event, cwd: &std::path::Path| {
                 Some(json!({ "agent": agent, "event": event, "cwd": cwd, "session_id": id }))

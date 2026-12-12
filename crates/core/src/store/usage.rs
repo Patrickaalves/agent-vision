@@ -619,6 +619,7 @@ impl SessionPricing {
             AgentKind::Codex => crate::catalog::codex_price_in(&self.catalog, model)
                 .or_else(|| crate::catalog::builtin_openai_price(model))
                 .or_else(benchmark_price),
+            AgentKind::Agy => crate::catalog::agy_price_in(&self.catalog, model).or_else(benchmark_price),
             // O Oh My Pi grava o custo; não precisa de preço.
             AgentKind::Omp => None,
         })

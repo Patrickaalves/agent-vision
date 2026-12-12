@@ -11,7 +11,7 @@ acontece ao fechar o app, por exemplo) e para quem vai mexer no código.
 > (abra no navegador a partir de um clone; todos os diagramas em [`docs/diagramas`](../diagramas/README.md)).
 
 O agent-vision é um orquestrador local de agents de IA. Ele não fala com nenhum modelo diretamente:
-delega tarefas para as CLIs de agents que você já usa (**Claude Code**, **Codex** e **Oh My Pi**),
+delega tarefas para as CLIs de agents que você já usa (**Claude Code**, **Codex**, **Oh My Pi** e **Antigravity**),
 lê a saída delas, guarda tudo em SQLite e mostra o andamento ao vivo pela CLI `av`, pela API ou pelo
 app desktop.
 
@@ -114,7 +114,8 @@ flowchart LR
   (variável `AV_MCP_TOKEN` na CLI); o id no caminho diz quem chama e o token confirma. Por ele os agents
   delegam subtarefas, esperam e leem o resultado; ver [Orquestração](../guias/orquestracao.md) e a
   [referência MCP](../referencia/mcp.md). O Oh My Pi, que não aceita servidor MCP por execução, recebe
-  as mesmas ferramentas por uma extensão.
+  as mesmas ferramentas por uma extensão; o Antigravity, por um `mcp_config.json` numa pasta extra do workspace,
+  que abre a ponte stdio `av mcp task` (o token vai só no ambiente).
 - **Plugins:** o hospedeiro (`crates/daemon/src/plugins/host.rs`) abre cada plugin ligado e aprovado,
   sempre dentro do sandbox, e conversa com ele por JSON-RPC na entrada e na saída padrão. O plugin chama a
   API pelo mesmo canal (`api`): o hospedeiro repassa o pedido ao roteador do daemon, dentro do processo, com
@@ -122,7 +123,7 @@ flowchart LR
   direção, o hospedeiro entrega o feed de mudanças (`changes`, com cursor por plugin) e repassa as
   ferramentas do plugin às tarefas cujo preset o lista. Ver [Plugins](../guias/plugins.md) e
   [Plugins: manifesto e protocolo](../referencia/plugins.md).
-- **Histórico das CLIs:** o daemon lê as sessões locais do Claude Code, do Codex e do Oh My Pi,
+- **Histórico das CLIs:** o daemon lê as sessões locais do Claude Code, do Codex, do Oh My Pi e do Antigravity,
   somente leitura e só dentro dos projetos cadastrados.
 - **Saída para fora:** só o daemon sai da máquina, e só pelo que você configurou: as CLIs `gh` e `az`
   (que já têm o login), o servidor do code-index e o webhook. O core não tem rede. Ver
@@ -190,7 +191,7 @@ Toda a diferença entre as CLIs fica em `crates/core/src/adapters/`, em duas fun
   retomar, o endpoint de orquestração e quanto ainda resta do teto de custo). É ali que a autonomia
   vira as flags de cada CLI ([Autonomia](../referencia/autonomia.md)), que modelo, esforço e função
   entram, e que o endpoint MCP é injetado (`--mcp-config` no Claude Code,
-  `-c mcp_servers.agent_vision.*` no Codex, `--extension` + `AV_MCP_URL` no Oh My Pi). A mesma função
+  `-c mcp_servers.agent_vision.*` no Codex, `--extension` + `AV_MCP_URL` no Oh My Pi, `--add-dir` com a ponte `av mcp task` no Antigravity). A mesma função
   gera a prévia do envio (o comando que o app mostra antes de delegar).
 - **`parse_line(agent, linha, estado)`** lê uma linha do JSONL da CLI e devolve zero ou mais
   `EventKind` normalizados: `session_started`, `message`, `thinking`, `tool_call`, `tool_result`,
@@ -211,7 +212,7 @@ Do outro lado, o `Runner` (`crates/core/src/manager/runner.rs`) trata os eventos
 
 Cada turno é um processo novo da CLI (no Claude Code, o processo vivo da tarefa, quando há:
 [sessão viva](ciclo-da-tarefa.md#sessão-viva-do-claude-code)). Continuar a conversa (`POST /tasks/{id}/messages`) abre a CLI
-de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex); o custo exibido
+de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` no Codex, `--conversation` no Antigravity); o custo exibido
 é a soma dos turnos. Para acrescentar uma CLI, veja [Adicionar um agent](../contribuir/adicionar-agent.md).
 
 ## O WebSocket só atualiza o cache

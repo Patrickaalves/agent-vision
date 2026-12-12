@@ -142,7 +142,7 @@ function groups(
   return [...[...registered.values()].sort(byName), ...visibleOutside.sort(byName)];
 }
 
-const SESSION_FILTERS = ["all", "claude_code", "codex", "omp"] as const;
+const SESSION_FILTERS = ["all", "claude_code", "codex", "omp", "agy"] as const;
 // Etiquetas nunca têm espaço (`normalizeLabel`), então este valor não colide com nenhuma.
 const ALL_LABELS = "all labels";
 
@@ -922,7 +922,9 @@ type ModelNames = (agent: AgentKind, id: string) => string;
 function useModelNames(agents: ReadonlySet<AgentKind>): ModelNames {
   const codex = useModels("codex", agents.has("codex")).data;
   const omp = useModels("omp", agents.has("omp")).data;
-  return (agent, id) => modelLabel(id, agent === "codex" ? codex : agent === "omp" ? omp : undefined);
+  const agy = useModels("agy", agents.has("agy")).data;
+  const catalog = { codex, omp, agy } as const;
+  return (agent, id) => modelLabel(id, agent === "claude_code" ? undefined : catalog[agent]);
 }
 
 function SessionCardBody({ session, live, stats, models }: {

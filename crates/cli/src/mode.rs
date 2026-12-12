@@ -51,7 +51,7 @@ pub fn plan<'a>(mode: Mode, agent: &str, worktree: bool, all: &'a [Preset]) -> a
     let cli = agent.parse::<AgentKind>().ok();
     if mode != Mode::Coordinated {
         let agent = cli.with_context(|| {
-            format!("com este --mode, o agent é a CLI (claude, codex ou omp), e não `{agent}`; para usar um preset, tire o --mode")
+            format!("com este --mode, o agent é a CLI (claude, codex, omp ou agy), e não `{agent}`; para usar um preset, tire o --mode")
         })?;
         let review_with = if mode == Mode::Review { Some(builtin(presets::REVIEWER, "Revisor")?) } else { None };
         return Ok(Plan {
@@ -66,7 +66,7 @@ pub fn plan<'a>(mode: Mode, agent: &str, worktree: bool, all: &'a [Preset]) -> a
     }
     let lead = builtin(presets::TECH_LEAD, "Tech lead")?;
     if cli.is_none() && !lead.name.eq_ignore_ascii_case(agent) {
-        bail!("com --mode coordinated, o agent é a CLI (claude, codex ou omp) ou `{}`, e não `{agent}`", lead.name);
+        bail!("com --mode coordinated, o agent é a CLI (claude, codex, omp ou agy) ou `{}`, e não `{agent}`", lead.name);
     }
     let agent = cli.unwrap_or(lead.agent);
     let same = agent == lead.agent;

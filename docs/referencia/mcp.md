@@ -41,7 +41,7 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `preset` | string | não | Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: ele já traz agent, modelo, autonomia e instruções. |
-| `agent` | string | não | claude, codex ou omp. Obrigatório sem `preset`. |
+| `agent` | string | não | claude, codex, omp ou agy. Obrigatório sem `preset`. |
 | `prompt` | string | sim | Instruções completas para a subtarefa. |
 | `role` | string | não | Função do agent, quando não há preset (revisor, implementador...). |
 | `model` | string | não | Modelo. Vazio usa o padrão da CLI. |

@@ -148,6 +148,7 @@ As skills (**Configurações → Skills → Importar das CLIs**, ou `av skills i
 | Claude Code | `~/.claude/skills` (de cada conta), as pastas `skills` dos plugins instalados (`plugins/installed_plugins.json`) e `.claude/skills` dos projetos cadastrados |
 | Codex | `$CODEX_HOME/skills` |
 | Oh My Pi | `~/.omp/agent/skills` |
+| Antigravity | `~/.gemini/config/skills` |
 | Pasta compartilhada | `~/.agents/skills` (lida pelo Codex e pelo Oh My Pi) e `.agents/skills` dos projetos cadastrados |
 
 Importar copia a pasta para a biblioteca, sem links simbólicos, até 200 arquivos e 5 MiB, e guarda de onde
@@ -187,6 +188,8 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
   `CLAUDE_CONFIG_DIR` dela; a pasta padrão liga sem a variável. `av mcp uninstall claude_code` só mexe nas contas
   em que há o que tirar.
 - **Codex:** `codex mcp add agent-vision -- <av> mcp`.
+- **Antigravity:** `agy mcp add agent-vision -- <av> mcp`, que grava no `~/.gemini/config/mcp_config.json` (lido
+  para mostrar o estado). Os hooks de sessão ainda não chegam a ele.
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 

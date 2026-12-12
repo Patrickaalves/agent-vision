@@ -1,29 +1,155 @@
 // O chat como tela principal: começar uma conversa (`#/chat`) e continuar uma (`#/chat/<id>`). É o mesmo chat do
 // painel inferior, com a largura toda; o painel continua servindo às conversas laterais.
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "@tanstack/react-router";
-import { useTask } from "@/lib/daemon";
+import { Link, useNavigate } from "@tanstack/react-router";
+import {
+  ArrowUpRightIcon,
+  BugIcon,
+  CompassIcon,
+  FlaskConicalIcon,
+  GitCompareArrowsIcon,
+  MessageSquareIcon,
+} from "lucide-react";
+import { useNow } from "@/hooks/use-now";
+import { useChats, useProjects, useTask } from "@/lib/daemon";
+import { relative } from "@/lib/format";
 import { useChatDetailsOpen } from "@/lib/layout";
+import { projectOf } from "@/lib/projects";
+import { taskName } from "@/lib/task-name";
 import { ChatDetails } from "./ChatDetails";
 import { ChatView } from "./ChatView";
 import { NewChatForm } from "./NewChatForm";
+import { StatusDot } from "./StatusBadge";
+import { AgentFace, TaskMark } from "./TaskFace";
+
+const SUGGESTIONS = [
+  { key: "architecture", icon: CompassIcon },
+  { key: "changes", icon: GitCompareArrowsIcon },
+  { key: "bug", icon: BugIcon },
+  { key: "tests", icon: FlaskConicalIcon },
+] as const;
+
+const RECENT_LIMIT = 4;
 
 export function NewChatScreen({ projectId }: { projectId?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [prompt, setPrompt] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chats = useChats().data ?? [];
+  const projects = useProjects().data ?? [];
+  const now = useNow(60_000);
+
+  const focusedProject = projectId ? projects.find((p) => p.id === projectId) : undefined;
+  const projectChats = focusedProject ? chats.filter((c) => projectOf(c.cwd, projects)?.id === focusedProject.id) : [];
+  const recentChats = (projectChats.length > 0 ? projectChats : chats).slice(0, RECENT_LIMIT);
+
+  const pickSuggestion = (text: string) => {
+    setPrompt(text);
+    requestAnimationFrame(() => {
+      const textarea = containerRef.current?.querySelector("textarea");
+      if (!textarea) return;
+      textarea.focus();
+      textarea.setSelectionRange(text.length, text.length);
+    });
+  };
+
   return (
-    <section aria-label={t("chat.screen")} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain">
-      <NewChatForm
-        projectId={projectId}
-        className="my-auto p-4 md:p-8"
-        heading={
-          <header className="mb-2 flex flex-col items-center gap-1 text-center">
-            <h1 className="text-xl font-semibold">{t("chat.newTitle")}</h1>
-            <p className="text-muted-fg text-sm">{t("chat.newHint")}</p>
-          </header>
-        }
-        onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
-      />
+    <section
+      aria-label={t("chat.screen")}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain"
+      style={{
+        backgroundImage:
+          "radial-gradient(ellipse 65% 42% at 50% 0%, color-mix(in oklch, var(--ui-primary) 7%, transparent), transparent 72%)",
+      }}
+    >
+      <div
+        ref={containerRef}
+        className="mx-auto my-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-8 md:px-8 md:py-12"
+      >
+        <div className="flex flex-col gap-4">
+          <NewChatForm
+            projectId={projectId}
+            prominent
+            className="max-w-none p-0"
+            input={{ prompt, setPrompt }}
+            heading={({ agent, agentOk }) => (
+              <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
+                {agentOk && (
+                  <div className="mb-0.5 flex items-center justify-center">
+                    <AgentFace
+                      agent={agent}
+                      size="lg"
+                      fallback={
+                        <span className="border-line bg-muted/60 text-primary flex size-10 items-center justify-center rounded-xl border">
+                          <MessageSquareIcon aria-hidden className="size-5" />
+                        </span>
+                      }
+                    />
+                  </div>
+                )}
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("chat.newTitle")}</h1>
+                <p className="text-muted-fg max-w-lg text-sm">{t("chat.newHint")}</p>
+              </header>
+            )}
+            onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
+          />
+
+          <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
+            {SUGGESTIONS.map(({ key, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => pickSuggestion(t(`chat.suggest.${key}Prompt`))}
+                className="border-line bg-bg/60 text-muted-fg hover:border-muted-fg/40 hover:bg-muted hover:text-fg focus-visible:outline-primary inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2"
+              >
+                <Icon aria-hidden className="size-3.5 shrink-0" />
+                <span>{t(`chat.suggest.${key}`)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {recentChats.length > 0 && (
+          <section aria-label={t("chat.recent")} className="flex flex-col gap-2.5">
+            <h2 className="text-muted-fg px-0.5 text-xs font-medium tracking-wide uppercase">
+              {t("chat.recent")}
+            </h2>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {recentChats.map((chat) => {
+                const project = projectOf(chat.cwd, projects);
+                const when = relative(chat.finished_at ?? chat.started_at ?? chat.created_at, now);
+                return (
+                  <li key={chat.id} className="min-w-0">
+                    <Link
+                      to="/chat/$taskId"
+                      params={{ taskId: chat.id }}
+                      search={(s) => s}
+                      className="border-line hover:border-muted-fg/40 hover:bg-muted/60 group flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 no-underline transition-colors"
+                    >
+                      <TaskMark task={chat} size="sm" status={chat.status} className="mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-fg truncate text-sm font-medium">{taskName(chat)}</p>
+                        <p className="text-muted-fg mt-1 flex items-center gap-1.5 text-xs">
+                          <StatusDot status={chat.status} />
+                          {project && <span className="truncate">{project.name}</span>}
+                          {project && <span aria-hidden>·</span>}
+                          <span className="shrink-0 tabular-nums">{when}</span>
+                        </p>
+                      </div>
+                      <ArrowUpRightIcon
+                        aria-hidden
+                        className="text-muted-fg mt-0.5 size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                      />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
     </section>
   );
 }

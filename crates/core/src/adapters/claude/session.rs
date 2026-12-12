@@ -978,7 +978,7 @@ mod tests {
             let at = inv.args.iter().position(|a| a == "--settings").unwrap();
             serde_json::from_str(&inv.args[at + 1]).unwrap()
         };
-        let o = crate::adapters::Orchestration { url: "http://x/mcp/a".into(), omp_extension: None, token: "t".into(), delegate: true };
+        let o = crate::adapters::Orchestration { url: "http://x/mcp/a".into(), omp_extension: None, agy_dir: None, token: "t".into(), delegate: true };
         let s = TaskSpec { autonomy: Autonomy::Ask, ..spec(AgentKind::ClaudeCode) };
         let first = Turn { orchestration: Some(o), ..Turn::first(&s) };
         let ask = invocation(&s, "claude".into(), &first);
@@ -1034,7 +1034,7 @@ mod tests {
 
         // O MCP com outro token não reabre; com outro endereço, sim.
         let mcp = |url: &str, token: &str| Turn {
-            orchestration: Some(crate::adapters::Orchestration { url: url.into(), omp_extension: None, token: token.into(), delegate: true }),
+            orchestration: Some(crate::adapters::Orchestration { url: url.into(), omp_extension: None, agy_dir: None, token: token.into(), delegate: true }),
             ..first.clone()
         };
         let with_mcp = next(&s, &mcp("http://127.0.0.1:7317/mcp/a", "t1"));

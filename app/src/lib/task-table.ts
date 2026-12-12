@@ -56,7 +56,7 @@ export function filterTasks(tasks: Task[], text: string, period: TablePeriod, no
 export const NO_PROJECT = "none";
 
 export const TABLE_STATUSES: readonly TaskStatus[] = ["queued", "running", "waiting", "blocked", "review", "completed", "failed", "cancelled"];
-export const TABLE_AGENTS: readonly AgentKind[] = ["claude_code", "codex", "omp"];
+export const TABLE_AGENTS: readonly AgentKind[] = ["claude_code", "codex", "omp", "agy"];
 
 /** Recorte da tela Tarefas; listas vazias e campos ausentes não filtram. */
 export interface TableFilters {

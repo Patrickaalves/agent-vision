@@ -466,6 +466,7 @@ fn resume_args(agent: AgentKind, session_id: Option<&str>) -> Vec<&str> {
         (_, None) => vec![],
         (AgentKind::ClaudeCode | AgentKind::Omp, Some(id)) => vec!["--resume", id],
         (AgentKind::Codex, Some(id)) => vec!["resume", id],
+        (AgentKind::Agy, Some(id)) => vec!["--conversation", id],
     }
 }
 

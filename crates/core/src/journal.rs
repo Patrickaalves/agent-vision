@@ -1018,6 +1018,10 @@ mod tests {
             AgentKind::ClaudeCode => json!({ "type": role, "sessionId": "s", "isSidechain": false, "message": message }),
             AgentKind::Codex => json!({ "type": "response_item", "payload": message }),
             AgentKind::Omp => json!({ "type": "message", "message": message }),
+            AgentKind::Agy => {
+                let kind = if role == "user" { "USER_INPUT" } else { "PLANNER_RESPONSE" };
+                json!({ "type": kind, "content": if role == "user" { format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>") } else { text.to_owned() } })
+            }
         }
     }
 

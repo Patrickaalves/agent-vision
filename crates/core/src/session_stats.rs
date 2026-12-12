@@ -136,7 +136,8 @@ impl Parsed {
 }
 
 fn timestamp(row: &Value) -> Option<DateTime<Utc>> {
-    let ts = row["timestamp"].as_str()?;
+    // O Antigravity grava o horário em `created_at`.
+    let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str())?;
     DateTime::parse_from_rfc3339(ts).ok().map(|t| t.with_timezone(&Utc))
 }
 
@@ -265,6 +266,7 @@ pub(crate) fn parse_lines_with(agent: AgentKind, text: &str, state: &mut ParseSt
             AgentKind::ClaudeCode => (claude_row(&row, at, state, &mut out), CLAUDE_IGNORED),
             AgentKind::Codex => (codex_row(&row, at, state, &mut out), CODEX_IGNORED),
             AgentKind::Omp => (omp_row(&row, at, state, &mut out), OMP_IGNORED),
+            AgentKind::Agy => (agy_row(&row, at, state, &mut out), AGY_IGNORED),
         };
         for sample in &mut out.usage[before..] { sample.end = end; }
         out.tally.line(unhandled, ignored);
@@ -452,6 +454,45 @@ fn omp_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: 
             }
         }
         _ => return Some(format!("message/{}", crate::formats::type_name(&message["role"]))),
+    }
+    None
+}
+
+/// Tipos do transcript do Antigravity (`brain/<id>/.system_generated/logs/transcript.jsonl`) que não trazem uso.
+const AGY_IGNORED: &[&str] = &[
+    // O pedido do usuário e o aviso do sistema no começo do turno: o uso vem da resposta do modelo.
+    "USER_INPUT",
+    "SYSTEM_MESSAGE",
+];
+
+/// Lê uma linha do transcript do Antigravity: o `PLANNER_RESPONSE` traz modelo, tokens do passo e as chamadas de
+/// ferramenta; o `GENERIC` é a saída de uma ferramenta (com `status: ERROR` quando falhou).
+fn agy_row(row: &Value, at: Option<DateTime<Utc>>, state: &mut ParseState, out: &mut Parsed) -> Option<String> {
+    match row["type"].as_str() {
+        Some("PLANNER_RESPONSE") => {
+            let at = at?;
+            if let Some(model) = model_name(&row["model"]) {
+                state.model = Some(model);
+            }
+            let model = state.model.clone();
+            let bucket = out.bucket(at, model.as_deref());
+            for call in row["tool_calls"].as_array().into_iter().flatten() {
+                bucket.tool(call["name"].as_str().unwrap_or("tool"));
+            }
+            bucket.messages += 1;
+            let tokens = crate::adapters::agy::agy_tokens(row);
+            if let Some(tokens) = tokens {
+                bucket.tokens = bucket.tokens + tokens;
+                out.measurement(at, state, None, Some(tokens), None);
+            }
+        }
+        Some("GENERIC") => {
+            if row["status"] == "ERROR" {
+                let model = state.model.clone();
+                out.bucket(at?, model.as_deref()).tool_errors += 1;
+            }
+        }
+        _ => return Some(crate::formats::type_name(&row["type"])),
     }
     None
 }
@@ -994,6 +1035,17 @@ mod tests {
         assert_eq!(bucket.tools, HashMap::from([("read".to_owned(), 1)]));
     }
 
+    #[test]
+    fn antigravity_soma_tokens_ferramentas_e_erros_do_transcript() {
+        let text = include_str!("adapters/fixtures/agy_transcript.jsonl");
+        let parsed = parse_lines(AgentKind::Agy, text, &mut ParseState::default());
+        assert!(parsed.tally.unknown.is_empty(), "{:?}", parsed.tally.unknown);
+        let bucket = &parsed.buckets[&("2026-12-12T16".to_owned(), "gemini-4-neon-high".to_owned())];
+        assert_eq!(bucket.tokens, TokenUsage { input: 23_671 + 50_061, output: 952, cached: 50_061, cache_write: 0 });
+        assert_eq!((bucket.tool_calls, bucket.tool_errors), (4, 2));
+        assert_eq!(bucket.tools.get("run_command"), Some(&2));
+    }
+
     /// Pasta `~/.claude` falsa com o projeto `/av-comms/proj`: a sessão A cria um subagente e manda
     /// uma mensagem para a sessão B, que a recebe no meio do turno e lê.
     fn claude_home() -> (std::path::PathBuf, crate::sessions::Homes) {
@@ -1026,7 +1078,7 @@ mod tests {
             row("bbbb", r#""type":"queue-operation","operation":"remove","timestamp":"2026-11-25T01:00:04Z","reason":"absorbed_mid_turn","deliveryId":"d-1""#),
         ];
         std::fs::write(dir.join("bbbb.jsonl"), b.join("\n") + "\n").unwrap();
-        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![root.join("claude")], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") };
         (root, homes)
     }
 
@@ -1267,7 +1319,7 @@ mod historico_uso {
         };
         let original = line("a", "2025-02-03T12:11:00Z", 10) + &line("b", "2025-02-04T12:11:00Z", 20);
         std::fs::write(&path, &original).unwrap();
-        let homes = crate::sessions::Homes { claude: vec![home], codex: tmp.path().join("codex"), omp: tmp.path().join("omp") };
+        let homes = crate::sessions::Homes { claude: vec![home], codex: tmp.path().join("codex"), omp: tmp.path().join("omp"), agy: tmp.path().join("agy") };
         let projects = vec!["/av-hist/proj".to_owned()];
         let db = tmp.path().join("av.db");
         let store = crate::Store::open(&db).unwrap();
