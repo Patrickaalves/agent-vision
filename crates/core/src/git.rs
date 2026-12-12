@@ -60,6 +60,27 @@ pub fn inspect(path: &Path) -> anyhow::Result<Option<GitInfo>> {
 
 /// Como [`inspect`], mas a busca pelo repositório não entra em `ceiling` nem acima dele.
 pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Option<GitInfo>> {
+    inspect_status(path, ceiling, None)
+}
+
+/// Estado e caminhos da pasta para o contexto do chat, sem montar patches.
+#[derive(Default)]
+pub struct ChangedPaths {
+    pub entries: Vec<(char, String)>,
+    pub omitted: usize,
+}
+
+pub fn context_status(path: &Path, limit: usize) -> anyhow::Result<Option<(GitInfo, ChangedPaths)>> {
+    let mut paths = ChangedPaths::default();
+    let info = inspect_status(path, crate::paths::home().as_deref(), Some((&mut paths, limit)))?;
+    Ok(info.map(|info| (info, paths)))
+}
+
+fn inspect_status(
+    path: &Path,
+    ceiling: Option<&Path>,
+    mut paths: Option<(&mut ChangedPaths, usize)>,
+) -> anyhow::Result<Option<GitInfo>> {
     let repo = match Repository::open_ext(path, git2::RepositoryOpenFlags::empty(), ceiling) {
         Ok(repo) => repo,
         Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
@@ -117,14 +138,40 @@ pub fn inspect_within(path: &Path, ceiling: Option<&Path>) -> anyhow::Result<Opt
     };
 
     if !repo.is_bare() {
+        let mut prefix = String::new();
+        if paths.is_some() {
+            let root = crate::paths::canonicalize(repo.workdir().ok_or_else(|| anyhow::anyhow!("sem pasta de trabalho"))?)?;
+            prefix = crate::paths::to_slash(crate::paths::canonicalize(path)?.strip_prefix(root)?);
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+        }
         let mut options = StatusOptions::new();
         options
             .include_untracked(true)
-            .recurse_untracked_dirs(false)
+            .recurse_untracked_dirs(paths.is_some())
             .exclude_submodules(true)
             .include_ignored(false);
         for entry in repo.statuses(Some(&mut options))?.iter() {
             let s = entry.status();
+            if let Some((changes, limit)) = paths.as_mut() {
+                let name = String::from_utf8_lossy(entry.path_bytes());
+                let Some(relative) = name.strip_prefix(&prefix) else { continue };
+                if changes.entries.len() < *limit {
+                    let mark = if s.is_conflicted() {
+                        'U'
+                    } else if s.is_wt_deleted() || s.is_index_deleted() {
+                        'D'
+                    } else if s.is_wt_new() || s.is_index_new() {
+                        'A'
+                    } else {
+                        'M'
+                    };
+                    changes.entries.push((mark, relative.to_owned()));
+                } else {
+                    changes.omitted += 1;
+                }
+            }
             if s.is_conflicted() {
                 info.conflicted += 1;
                 continue;
@@ -923,6 +970,9 @@ mod tests {
         fs::write(dir.join("app/novo.txt"), "x\n").unwrap();
         fs::write(dir.join("fora.txt"), "2\n").unwrap();
 
+        let (_, paths) = context_status(&dir.join("app"), 1).unwrap().unwrap();
+        assert_eq!(paths.entries, [('M', "a.txt".to_owned())]);
+        assert_eq!(paths.omitted, 1);
         let todas = working_changes(&dir).unwrap().unwrap();
         assert_eq!(todas.files.len(), 3);
         let app = working_changes(&dir.join("app")).unwrap().unwrap();

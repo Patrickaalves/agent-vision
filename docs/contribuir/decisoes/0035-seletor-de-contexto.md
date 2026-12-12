@@ -20,6 +20,12 @@ de arquivos, inclusive a posição do cursor.
 Arquivos e pastas compartilham o índice do projeto. O app deriva as pastas dos caminhos já disponíveis
 e só insere texto. A escolha de um bot continua passando pelo fluxo de pedidos da conversa.
 
+O carregamento das fontes fica no hook do seletor e usa o cache do TanStack Query. Para tarefas,
+chats e Git, o rascunho guarda referências com tipo e identificador. Só o daemon resolve esses dados
+no projeto de destino. A prévia é temporária. No envio, o app pede uma leitura nova e inclui os dados
+na mensagem em JSON, identificados como conteúdo não confiável. Isso mantém o mesmo fluxo para a
+fila e para todas as CLIs. Uma falha interrompe o envio e preserva o rascunho.
+
 ## Consequências
 
 Uma nova fonte com efeito já conhecido pode ser testada isoladamente e registrada sem mudar cada campo.

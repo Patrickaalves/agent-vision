@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Command, CommandEmpty, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from "@ui-sdk/react/command";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { AtSignIcon, FileIcon, FolderIcon } from "lucide-react";
 import type { Bot } from "@/api";
-import { useProjectFileIndex } from "@/lib/daemon";
-import { contextGroups } from "@/lib/context/registry";
-import { projectFolders } from "@/lib/context/folders";
+import { useContextSources } from "@/hooks/use-context-sources";
+import type { ContextOption } from "@/lib/context/registry";
+import { contextIcon } from "./ContextChips";
 import { EntityAvatar } from "./EntityAvatar";
 
 export function ContextPicker({
@@ -18,6 +18,7 @@ export function ContextPicker({
   onPick,
   bots,
   onPickBot,
+  conversation,
 }: {
   projectId: string | undefined;
   /** Só o ícone `@` (a caixa de mensagem); o rótulo continua para leitores de tela. */
@@ -27,22 +28,18 @@ export function ContextPicker({
   onOpenChange: (open: boolean) => void;
   onPick: (path: string) => void;
   bots?: Bot[];
+  conversation?: { taskId?: string; add: (option: ContextOption) => void };
   onPickBot?: (bot: Bot) => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const index = useProjectFileIndex(projectId, open);
-  const files = index.data?.files;
-  const folders = useMemo(() => files ? projectFolders(files) : [], [files]);
-  const availableBots = onPickBot ? bots : undefined;
-  const groups = useMemo(() => open ? contextGroups({
-    files: files ?? [], folders, bots: availableBots,
-  }, query) : [], [files, folders, availableBots, query, open]);
+  const { groups, truncated, empty } = useContextSources(projectId, open, query, onPickBot ? bots : undefined, conversation);
   const pick = (value: string) => {
     for (const group of groups) {
       const choice = group.items.find(item => item.value === value)?.choice;
       if (!choice) continue;
       if (choice.kind === "bot") onPickBot?.(choice.bot);
+      else if (choice.kind === "context") conversation?.add(choice.option);
       else onPick(choice.path);
       return;
     }
@@ -68,8 +65,7 @@ export function ContextPicker({
           className="flex min-h-0 flex-col gap-2">
           <CommandInput aria-label={t("delegate.searchReferences")} placeholder={t("delegate.searchReferencesPlaceholder")} />
           <CommandEmpty className="text-muted-fg p-2 text-sm">
-            {/* Sem projeto a busca de arquivos fica desligada e o Query continua `pending` para sempre. */}
-            {projectId && index.isPending ? t("delegate.filesLoading") : index.isError ? t("delegate.filesError") : t("delegate.noReferences")}
+            {empty}
           </CommandEmpty>
           <CommandList className="max-h-72 overflow-y-auto">
             {groups.map(({ id, label, items }) => (
@@ -83,6 +79,16 @@ export function ContextPicker({
                         <EntityAvatar avatar={bot.avatar} name={bot.name} size="xs" />
                         <span className="min-w-0 truncate text-sm">{bot.name}</span>
                         {bot.description && <span className="text-muted-fg min-w-0 truncate text-xs">{bot.description}</span>}
+                      </CommandItem>
+                    );
+                  }
+                  if (choice.kind === "context") {
+                    const { option } = choice;
+                    const Icon = contextIcon(option);
+                    return (
+                      <CommandItem key={value} value={value} label={option.label}>
+                        <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
+                        <span className="min-w-0 truncate text-sm">{option.label}</span>
                       </CommandItem>
                     );
                   }
@@ -100,7 +106,7 @@ export function ContextPicker({
             ))}
           </CommandList>
         </Command>
-        {index.data?.truncated && <p className="text-muted-fg text-xs">{t("delegate.filesTruncated")}</p>}
+        {truncated && <p className="text-muted-fg text-xs">{t("delegate.filesTruncated")}</p>}
       </PopoverContent>
     </Popover>
   );

@@ -13,6 +13,7 @@ import { basename } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TurnOptions } from "@/lib/task-chat";
+import { useContextDraft } from "./ContextChips";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, TurnOptionsButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
 import { AgentFace } from "./TaskFace";
@@ -97,14 +98,19 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const [engaged, setEngaged] = useState(false);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt, engaged);
-  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots);
+  const context = useContextDraft(project?.id);
+  const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const liveSessions = useLiveLimits(agent === "claude_code" && engaged).sessions;
-  const canSend = !!folder && agentOk && prompt.trim() !== "" && !submit.isPending && !draft.uploading;
+  const canSend = !!folder && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !draft.uploading;
 
   const send = async () => {
     if (!canSend || !folder) return;
     setError(null);
+    if (bot.asked && context.hasItems) {
+      setError(t("context.bot"));
+      return;
+    }
     if (bot.asked && draft.ready.length > 0) {
       setError(t("bots.mention.noAttachments"));
       return;
@@ -112,7 +118,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
     try {
       const task = await submit.mutateAsync({
         agent,
-        prompt: bot.opening,
+        prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
         cwd: folder.path,
         autonomy,
         chat: true,
@@ -120,6 +126,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
         ...(options.effort ? { effort: options.effort } : {}),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      context.clear();
       await bot.ask(task);
       onStarted(task);
     } catch (e) {
@@ -172,7 +179,9 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
           </>
         }
       >
+        {context.chips}
         <Textarea
+          readOnly={context.busy}
           autoResize
           submitShortcut="enter"
           value={prompt}

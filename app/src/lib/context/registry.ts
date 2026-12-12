@@ -1,8 +1,9 @@
-import type { Bot } from "@/api";
+import type { Bot, ContextRef } from "@/api";
 import { matchScore, rankFiles } from "@/lib/file-match";
 
-type Scope = { files: string[]; folders: string[]; bots?: Bot[] };
-type Choice = { kind: "bot"; bot: Bot } | { kind: "path"; path: string };
+export type ContextOption = { ref: ContextRef; label: string; chat?: boolean };
+type Scope = { files: string[]; folders: string[]; bots?: Bot[]; options?: ContextOption[] };
+type Choice = { kind: "bot"; bot: Bot } | { kind: "path"; path: string } | { kind: "context"; option: ContextOption };
 
 type Source = {
   id: string;
@@ -10,11 +11,22 @@ type Source = {
   search: (scope: Scope, query: string) => Choice[];
 };
 
+export function contextKey(ref: ContextRef) {
+  return ref.kind === "task" ? ref.id : ref.kind;
+}
+
 function reference(path: string): Choice {
   return { kind: "path", path };
 }
 
-// Em empate, preserve a prioridade dos arquivos. Bots continuam no início.
+function contextSource(id: string, accepts: (option: ContextOption) => boolean): Source {
+  return {
+    id,
+    label: "context." + id,
+    search: ({ options }) => (options ?? []).filter(accepts).map(option => ({ kind: "context", option })),
+  };
+}
+
 const sources: Source[] = [
   {
     id: "bots",
@@ -27,30 +39,39 @@ const sources: Source[] = [
   {
     id: "files",
     label: "bots.mention.files",
-    search: ({ files }, query) => rankFiles(files, query).map(reference),
+    search: ({ files, options }, query) => rankFiles(files, query, options && !query.trim() ? 4 : 50).map(reference),
   },
+  contextSource("git", option => option.ref.kind === "git"),
   {
     id: "folders",
     label: "delegate.folders",
     search: ({ folders }, query) => rankFiles(folders, query, query.trim() ? 5 : 3).map(reference),
   },
+  contextSource("tasks", option => option.ref.kind === "task" && !option.chat),
+  contextSource("chats", option => !!option.chat),
 ];
+
+function key(choice: Choice) {
+  switch (choice.kind) {
+    case "bot": return choice.bot.id;
+    case "path": return choice.path;
+    case "context": return contextKey(choice.option.ref);
+  }
+}
 
 export function contextGroups(scope: Scope, query: string) {
   const q = query.trim().toLowerCase();
   const groups = sources.map(({ id, label, search }) => ({
     id,
     label,
-    items: search(scope, query).map(choice => ({
-      value: id + ":" + (choice.kind === "bot" ? choice.bot.id : choice.path),
-      choice,
-    })),
+    items: search(scope, query).map(choice => ({ value: id + ":" + key(choice), choice })),
   })).filter(group => group.items.length > 0);
 
-  // Enter escolhe a primeira opção. Compare o melhor caminho de cada grupo.
+  // Enter escolhe a primeira opção. Em empate, a ordem é a do registro.
   function priority({ items }: (typeof groups)[number]) {
     const first = items[0].choice;
     if (first.kind === "bot") return Number.MAX_VALUE;
+    if (first.kind === "context") return q && first.option.label.toLowerCase().includes(q) ? 300 : 0;
     return q ? matchScore(first.path, q) ?? 0 : 0;
   }
   return groups.sort((a, b) => priority(b) - priority(a));

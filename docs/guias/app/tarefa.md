@@ -96,7 +96,7 @@ O que cada parte mostra:
   também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto, e tudo no Oh My Pi, vai pelo
   caminho e a CLI lê o arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
   outros, como cartão com o nome.
-- **@** cita um arquivo ou uma pasta do projeto, como em [Delegar](delegar.md). Para pedir ajuda a um
+- **@** cita [arquivos e pastas](delegar.md) ou inclui [contexto do Git, tarefas e conversas](chat.md#contexto-na-mensagem). Para pedir ajuda a um
   [bot](bots.md), escolha o nome dele no mesmo menu.
 - **Modelo e esforço** (com o agent parado): o botão ao lado de enviar mostra o que vale ("Sonnet 5.5 ·
   Alto", ou **Padrão** quando é o da CLI). O menu dele escolhe o **modelo** e, num submenu, o **esforço**

@@ -16,6 +16,24 @@ O começo tem o campo, **Quem responde** (o agent), **Onde o chat roda** (a past
 das Configurações. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos, `@` de arquivos e pastas, modelo e esforço.
 
+## Contexto na mensagem
+
+No chat novo, na conversa do projeto ou numa tarefa aberta, digite `@` ou clique em **Inserir referência**.
+Além de [arquivos e pastas](delegar.md) e [bots](bots.md), em projetos cadastrados você pode escolher:
+
+- **Alterações do Git** para consultar a branch, o último commit e os caminhos alterados, sem anexar o conteúdo dos arquivos.
+- **Tarefas** e **Conversas** para citar o pedido e o resultado de outro trabalho do mesmo projeto.
+  O menu busca por título, texto do pedido ou início do ID entre os 100 trabalhos principais mais recentes do projeto.
+  A própria conversa fica de fora.
+
+Cada referência de contexto aparece acima do texto. Clique nela para ver a prévia ou no **×** para remover.
+Você pode combinar até cinco referências por mensagem. Trocar de projeto limpa a seleção.
+Os pedidos a bots usam o fluxo próprio deles e exigem remover essas referências antes de enviar.
+
+Ao enviar, o app consulta o daemon de novo e inclui o contexto na mensagem que o agent recebe e que fica
+no histórico. Se a consulta falhar, confira as referências e tente de novo. Para uma mensagem na fila, vale
+o contexto do momento em que ela entrou na fila.
+
 ## Detalhes da conversa
 
 O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o
