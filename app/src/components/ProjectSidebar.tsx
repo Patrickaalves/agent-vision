@@ -1,3 +1,4 @@
+import { DesktopBadge } from "./DesktopBadge";
 import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -931,14 +932,15 @@ function SessionCardBody({ session, live, stats, models }: {
   const { t } = useTranslation();
   const { sessionDetails } = useUserSettings();
   const card = sessionCard(sessionDetails, live, stats);
-  const modelName = card.model && models(session.agent, card.model);
+  const model = card.model ?? (sessionDetails === "full" ? session.desktop?.model : null);
+  const modelName = model && models(session.agent, model);
   const date = new Date(session.updated_at_ms).toISOString();
   const tip = card.stats && sessionTip(card.stats, t);
   // A dica repete o modelo e as mensagens, que podem não caber na linha.
   const title = [modelName, card.messages != null && t("sidebar.sessionMessages", { count: card.messages }), tip].filter(Boolean).join(" · ");
-  const detailed = card.model != null || card.messages != null;
+  const detailed = model != null || card.messages != null;
   // Parada, a linha de dados é uma só; o que tem estado ou selo pode quebrar, como sempre.
-  const oneLine = detailed && !card.phase && !session.archived && !session.task_id;
+  const oneLine = detailed && !session.desktop && !card.phase && !session.archived && !session.task_id;
   return (
     <span title={title || undefined} className="flex min-w-0 flex-col">
       <SidebarRow
@@ -950,7 +952,7 @@ function SessionCardBody({ session, live, stats, models }: {
           {tip && <span className="sr-only"> {tip}</span>}
         </>}
         meta={<>
-        {detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
+        {session.desktop ? <DesktopBadge desktop={session.desktop} /> : detailed ? <ShortAgentChip agent={session.agent} /> : <AgentChip agent={session.agent} />}{" "}
         {session.archived && <span>{t("sidebar.archivedSession")}</span>}
         {session.task_id && <TaskSessionBadge taskId={session.task_id} />}
         {/* Numa linha só, o que não cabe quebra para a linha de baixo da caixa, que é cortada: some inteiro, na

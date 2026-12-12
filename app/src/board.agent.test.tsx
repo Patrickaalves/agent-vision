@@ -195,7 +195,8 @@ test("a tela inicial reúne o que está rodando e o que precisa de atenção", a
   expect(attention.queryByText("antiga")).toBeNull();
 
   const recent = within(screen.getByRole("region", { name: "Concluídas recentemente" }));
-  expect(recent.getAllByRole("listitem")).toHaveLength(4);
+  expect(recent.getAllByRole("listitem")).toHaveLength(3);
+  expect(recent.queryByText("isolada")).toBeNull();
 
   const cli = within(screen.getByRole("region", { name: "Agents" }));
   expect(cli.getByText("instalado")).toBeTruthy();

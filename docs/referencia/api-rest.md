@@ -324,6 +324,11 @@ lidas, e sempre só leitura.
 | GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós. |
 | GET | `/api/comms/pending?days=` | Mensagens entre agents dos últimos N dias (padrão 7) que falharam, não chegaram ou chegaram e não foram lidas, da mais nova à mais velha (`status` `failed`, `sent` ou `delivered`). |
 
+As sessões do Claude Code em `/api/sessions`, `/api/sessions/search` (campo `session`),
+`/api/sessions/active` e `/api/sessions/{agent}/{id}/info` podem incluir o objeto opcional
+`desktop`, com `model` e `effort` (texto ou `null`) e `archived` (booleano). Quando disponível,
+o título do [Claude Desktop](../guias/app/sessoes.md#claude-desktop) substitui o da CLI em `title`.
+
 ### `/api/sessions/active`
 
 Cada sessão traz o último modelo (`model`), o começo (`started_at`), até 5 linhas recentes

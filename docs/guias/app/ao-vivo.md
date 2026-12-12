@@ -5,9 +5,23 @@ tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebS
 mostra os jobs em segundo plano (resumos, panoramas e as outras operações da [Atividade](atividade.md)),
 que dá para desligar em **Configurações → Tarefas**.
 
-Os cartões não trocam de lugar com a atividade: tarefas vêm da mais nova para a mais antiga, e sessões,
-serviços e os subagentes dentro de uma sessão, na ordem em que começaram. Um cartão novo entra sem
-mexer nos outros; quem está ativo agora se vê pelo ponto de atividade e pela hora no rodapé.
+## Visualização e filtros
+
+Em **Grade**, as tarefas e sessões fixadas vêm primeiro, seguidas pelos alertas e pelas execuções.
+As esperas e sessões encerradas aparecem compactas em **Todos**. A ordem dentro de cada grupo se
+mantém enquanto chegam mensagens. O alfinete fixa a tarefa ou sessão enquanto você estiver no mural.
+
+- **Lista** reduz os cartões a linhas compactas. O app guarda a preferência entre Lista e Grade em
+  `av.live.view`. Para abrir o histórico de um cartão, use o botão de [foco](#foco-e-faixas).
+- Combine projeto e agent com **Executando**, **Aguardando**, **Serviços** ou **Alertas**. Os números
+  contam cartões dos projetos e agents selecionados. Uma sessão sem estado confirmado aparece em
+  **Todos**. **Executando** inclui as sessões em segundo plano. **Aguardando** inclui a fila e os
+  pedidos de permissão. Os serviços têm filtro próprio e ficam fora da seleção de um agent específico.
+- **Alertas** reúne pedidos de permissão, perguntas, entregas retidas, tarefas sem atividade acima do
+  limite e sessões cuja última linha é um erro. Um alerta pode também aparecer em outro filtro.
+- Com até três cartões de tarefas ou sessões na grade, a **Linha do tempo** reúne os oito eventos mais
+  recentes com horário conhecido. Clique em um evento para focar o cartão. Sem filtros e com até três
+  cartões no mural, aparecem também as cinco últimas tarefas concluídas ou com falha.
 
 ## Estado das sessões do terminal
 
@@ -126,9 +140,10 @@ cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
 ## Cartões
 
 - **Tarefas**: um cartão por tarefa rodando ou na fila, com as últimas mensagens, ferramentas e erros do
-  agent, mais tempo e custo. A fala do agent vem em destaque, com uma barra na lateral; seus pedidos, num
-  balão; as chamadas de ferramenta seguidas, num bloco apagado, uma por linha com o nome e o resumo
-  cortado (o texto inteiro fica na dica). Linhas novas entram com o efeito de **Entrada do texto**.
+  agent, tempo, tokens e custo quando disponíveis. As mensagens usam Markdown. Chamadas consecutivas
+  de ferramentas ficam em um bloco com a ação mais recente, identificada pelo nome e pelo comando.
+  Abra o bloco para ler os detalhes disponíveis no histórico do mural. O número de chamadas se refere
+  às linhas recentes, sem contar a sessão inteira.
   **Atividade por cartão no Ao vivo** (Configurações → Tarefas: 12, 24 ou 40 linhas; padrão 24) diz
   quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
   há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
@@ -163,7 +178,7 @@ ajudante.
 ## Serviços
 
 Os **serviços com processo** (preparando, iniciando, rodando, pronto ou parando) ficam numa faixa
-própria no topo do mural, um cartão cada:
+própria abaixo das tarefas e sessões, um cartão cada:
 
 - nome, estado, porta (com link), tempo no ar, memória e CPU do grupo de processos (ver
   [Consumo de recursos](../../referencia/consumo-de-recursos.md)), PID e projeto;
@@ -172,7 +187,7 @@ própria no topo do mural, um cartão cada:
   pacote e mensagem; contexto e thread ficam só na janela Serviços), com o stack trace recolhido na
   entrada do erro (a exceção e quantas linhas vieram depois).
 
-Com poucos cartões, eles crescem para ocupar a tela. **Configurações → Aparência → Mostrar o consumo dos
+A altura acompanha o conteúdo até o limite de rolagem. **Configurações → Aparência → Mostrar o consumo dos
 serviços** desliga a memória e a CPU. A janela Serviços em si está em [Serviços](../servicos.md).
 
 ## Foco e faixas

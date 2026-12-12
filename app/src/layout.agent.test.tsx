@@ -155,6 +155,7 @@ test("a tarefa criada por um plugin mostra a origem nos detalhes", async () => {
 });
 
 test("personalizar a visão geral esconde, move pelo teclado e restaura os blocos", async () => {
+  vi.spyOn(api, "agents").mockResolvedValue([{ kind: "codex", binary: "codex", label: "", available: false, path: null }]);
   renderApp();
   await screen.findByRole("heading", { name: "Visão geral" });
   expect(screen.getByRole("region", { name: "Agora" })).toBeTruthy();
@@ -163,7 +164,7 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
   fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
   const editor = within(await screen.findByRole("group", { name: "Layout da visão geral" }));
   const zone = (name: string) => within(editor.getByRole("list", { name }));
-  expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Em que vamos trabalhar?"]);
+  expect(zone("Topo").getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Em que vamos trabalhar?", "Resumo do trabalho"]);
   expect(zone("Coluna lateral").getAllByRole("listitem")).toHaveLength(6);
   expect(zone("Coluna lateral").getByText("Repositórios")).toBeTruthy();
 
@@ -196,9 +197,9 @@ test("personalizar a visão geral esconde, move pelo teclado e restaura os bloco
 
 test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que faltam", () => {
   const layout = readHomeLayout({ zones: { top: ["agents", "x", "agents"], side: ["limits"] }, hidden: ["stats", "y"] });
-  expect(layout.zones.top).toEqual(["agents", "chat"]);
+  expect(layout.zones.top).toEqual(["agents", "chat", "overview"]);
   expect(layout.zones.main).toEqual(["now", "recent"]);
   expect(layout.zones.side).toEqual(["limits", "bots", "repoStatus", "commsPending", "agentStats"]);
   expect(layout.hidden).toEqual([]);
-  expect(readHomeLayout("lixo").zones.top).toEqual(["chat"]);
+  expect(readHomeLayout("lixo").zones.top).toEqual(["chat", "overview"]);
 });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -25,7 +25,7 @@ import {
   SlidersHorizontalIcon,
   CircleStopIcon,
 } from "lucide-react";
-import { AGENT_LABEL, isSettled, succeeded, type Project, type Task } from "@/api";
+import { AGENT_LABEL, type Project, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
@@ -40,15 +40,21 @@ import { RepoStatusBlock } from "./RepoStatusBlock";
 import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
-import { useAgents, useModelName, useProjects, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
+import { useAgents, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
-import { cost, duration, elapsed, relative } from "@/lib/format";
+import { count, cost, duration, elapsed, fromNow, relative } from "@/lib/format";
+import { upcomingSchedules } from "@/lib/bots-home";
+import { nextRunOf } from "@/lib/schedules";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
-import { taskTitle, useTaskActions } from "@/lib/task-actions";
-import { inReview } from "@/lib/board";
+import { useTaskActions } from "@/lib/task-actions";
+import { homeTasks, homeTitle } from "@/lib/home-tasks";
+import { RowNow } from "./board/executions/RowNow";
+import { waitsForYou } from "./WaitReason";
+import { HomeOverview } from "./HomeOverview";
+import { plainText } from "@/lib/work-item-list";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ReviewDialog } from "./ReviewDialog";
@@ -71,96 +77,82 @@ export function Dashboard() {
   const list = tasks.data ?? [];
 
   const costMode = useCostDisplay();
-  const active = list
-    .filter((task) => !isSettled(task.status))
-    .sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
-  const retried = new Set(list.map((task) => task.retry_of));
-  // Falhas não reenviadas e concluídas à espera de revisão (a mesma regra da coluna do quadro).
-  // As falhas vêm antes, para uma fila de revisões não escondê-las; cada grupo, mais recente primeiro.
-  const finishedAt = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
-  const newest = (a: Task, b: Task) => finishedAt(b) - finishedAt(a);
-  const attention = [
-    ...list.filter((task) => task.status === "failed" && !retried.has(task.id)).sort(newest),
-    ...list.filter(inReview).sort(newest),
-  ];
+  const { active, attention, recent } = useMemo(() => homeTasks(tasks.data ?? []), [tasks.data]);
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const reviewing = reviewingId ? list.find((task) => task.id === reviewingId) : undefined;
-  const recent = list.filter((task) => succeeded(task.status));
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
+    overview: <HomeOverview attention={attention.length + planned.length} />,
     chat: <HomeComposer projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel alertsOnly />,
     commsPending: <FoldedWidget title={t("home.commsPending")}><CommsPendingPanel /></FoldedWidget>,
     repoStatus: <RepoStatusBlock />,
-    bots: <FoldedWidget title={t("home.bots")}><BotsHomeBlock tasks={list} /></FoldedWidget>,
+    bots: <HomeSchedules tasks={list} />,
     now: (
-      <>
-        <Panel title={t("home.now")} empty={t("home.nothingPending")}>
+      <section aria-label={t("home.now")} className="flex flex-col gap-6">
+        <Panel title={t("home.attention")}>
           {[
-            ...attention.map((task) =>
-              inReview(task) ? (
+            ...attention.map((task) => {
+              const title = homeTitle(task);
+              const failed = task.status === "failed";
+              const review = task.status === "review" && !task.asking && task.worktree;
+              return (
                 <TaskRow
                   key={task.id}
                   task={task}
                   projects={projects}
-                  reason={<span className="text-primary font-medium">{t("home.attentionReason.review")}</span>}
-                  line={task.summary ?? (task.role ? task.prompt : null)}
-                  time={relative(task.finished_at ?? task.created_at, now)}
-                  action={
-                    <Button
-                      aria-label={t("home.review", { title: taskTitle(task) })}
-                      title={t("review.open")}
-                      onClick={() => setReviewingId(task.id)}
-                    >
-                      <GitBranchIcon aria-hidden />
+                  time={relative(task.finished_at ?? task.started_at ?? task.created_at, now)}
+                  reason={review ? <span className="text-primary">{t("home.attentionReason.review")}</span>
+                    : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
+                    : waitsForYou(task) || task.asking ? false : undefined}
+                  action={review ? (
+                    <Button aria-label={t("home.review", { title })} onClick={() => setReviewingId(task.id)}>
+                      <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
                     </Button>
-                  }
-                />
-              ) : (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  projects={projects}
-                  reason={<span className="text-failed font-medium">{t("home.attentionReason.failed")}</span>}
-                  line={task.failure ? `${t(`failure.${task.failure}.title`)} ${task.summary ?? ""}`.trim() : task.summary ?? (task.role ? task.prompt : null)}
-                  time={relative(task.finished_at ?? task.created_at, now)}
-                  action={
-                    <Button
-                      aria-label={t("home.retry", { title: taskTitle(task) })}
-                      title={t("task.retry")}
-                      onClick={() => actions.retry(task)}
-                    >
-                      <RotateCcwIcon aria-hidden />
+                  ) : failed ? (
+                    <Button aria-label={t("home.retry", { title })} onClick={() => actions.retry(task)}>
+                      <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
                     </Button>
-                  }
+                  ) : (
+                    <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
+                      {t(waitsForYou(task) ? "home.permission" : task.asking ? "home.reply" : "home.inspect")}
+                      <ArrowRightIcon aria-hidden />
+                    </Button>
+                  )}
                 />
-              ),
-            ),
+              );
+            }),
             ...planned.map((item) => <PlannedWorkRow key={`work-${item.id}`} item={item} projects={projects} />),
-            ...active.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                projects={projects}
-                line={task.role ? task.prompt : null}
-                time={duration(task, now)}
-                action={
-                  <Button
-                    aria-label={t("home.cancel", { title: taskTitle(task) })}
-                    title={t("task.cancel")}
-                    data-agent-confirm={t("task.cancelConfirm")}
-                    onClick={() => actions.cancel(task)}
-                    className="text-failed"
-                  >
-                    <CircleStopIcon aria-hidden />
-                  </Button>
-                }
-              />
-            )),
           ]}
         </Panel>
+        <Panel title={t("home.active")} live>
+          {active.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              projects={projects}
+              time={duration(task, now)}
+              action={
+                <Button
+                  aria-label={t("home.cancel", { title: homeTitle(task) })}
+                  title={t("task.cancel")}
+                  data-agent-confirm={t("task.cancelConfirm")}
+                  onClick={() => actions.cancel(task)}
+                  className="text-failed"
+                >
+                  <CircleStopIcon aria-hidden />
+                </Button>
+              }
+            />
+          ))}
+        </Panel>
+        {!active.length && !attention.length && !planned.length && tasks.isSuccess && (
+          <p className="text-muted-fg flex items-center gap-2 text-sm">
+            <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
+          </p>
+        )}
         {reviewing?.worktree && (
           <ReviewDialog
             task={reviewing}
@@ -169,24 +161,24 @@ export function Dashboard() {
             onOpenChange={(open) => !open && setReviewingId(null)}
           />
         )}
-      </>
+      </section>
     ),
-    recent: (
+    recent: recent.length > 0 && (
       <section aria-label={t("home.recent")}>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{t("home.recent")}</h2>
-          <Link to="/tasks" search={{ status: "completed,review" }} className="text-xs">{t("home.viewAll")}</Link>
+          <h2 className="text-base font-semibold">{t("home.recent")}</h2>
+          <Link to="/tasks" search={{ status: "completed" }} className="text-muted-fg text-xs no-underline hover:underline">{t("home.viewAll")}</Link>
         </div>
-        {recent.length ? <FlipList>{recent.sort(newest).slice(0, ROWS).map((task) => (
+        <FlipList>{recent.slice(0, ROWS).map((task) => (
           <li key={task.id} data-flip-id={task.id} className="border-line flex items-center gap-3 border-b py-1.5">
-            <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} title={taskTitle(task)} className="min-w-0 flex-1 truncate text-sm">{taskTitle(task)}</Link>
+            <Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} title={task.title || task.prompt} className="min-w-0 flex-1 truncate text-sm no-underline hover:underline">{homeTitle(task)}</Link>
             <StatusBadge status={task.status} />
             <span className="text-muted-fg text-xs tabular-nums">{costText(taskParts(task), costMode) ?? "—"}</span>
           </li>
-        ))}</FlipList> : <p className="text-muted-fg text-sm">{t("home.recentEmpty")}</p>}
+        ))}</FlipList>
       </section>
     ),
-    agents: (
+    agents: agents.some((agent) => !agent.available) && (
       <Panel title={t("home.agents")}>
         {agents.map((agent) => (
           <li key={agent.kind} className="border-line flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm">
@@ -206,6 +198,7 @@ export function Dashboard() {
     ),
   };
   const titles: Record<HomeBlock, string> = {
+    overview: t("home.overview"),
     chat: t("chat.newTitle"),
     now: t("home.now"),
     agentStats: t("home.perf"),
@@ -225,11 +218,11 @@ export function Dashboard() {
   );
 
   return (
-    <section className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 p-4 md:p-8">
+    <section className="@container/home min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
+      <div className="mx-auto flex max-w-[100rem] flex-col gap-6 p-4 @3xl/home:p-6 @6xl/home:px-8">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold">{t("home.title")}</h1>
+            <h1 className="text-2xl font-semibold">{t("home.title")}</h1>
             <p className="text-muted-fg mt-1 text-sm">{t(editing ? "home.layout.hint" : "home.subtitle")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -248,7 +241,7 @@ export function Dashboard() {
             </Button>
             {!editing && <DailySummaryDialog />}
             {!editing && (
-              <Button render={<Link to="/board" search={(s) => s} />}>
+              <Button className="border-transparent bg-transparent no-underline shadow-none" render={<Link to="/board" search={(s) => s} />}>
                 {t("home.seeAll")} <ArrowRightIcon aria-hidden />
               </Button>
             )}
@@ -265,7 +258,7 @@ export function Dashboard() {
               <div
                 className={cx(
                   "grid items-start gap-6",
-                  main.length > 0 && side.length > 0 && "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+                  main.length > 0 && side.length > 0 && "@min-[56rem]/home:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]",
                 )}
               >
                 {main.length > 0 && <div className="flex min-w-0 flex-col gap-6">{main.map(place)}</div>}
@@ -322,7 +315,7 @@ function LayoutEditor({
             aria-label={zoneName(zone)}
             className="border-line bg-muted/40 flex flex-col gap-1 rounded-xl border p-2"
           >
-            <h2 className="px-1 text-sm font-semibold">{zoneName(zone)}</h2>
+            <h2 className="px-1 text-base font-semibold">{zoneName(zone)}</h2>
             <p className="text-muted-fg px-1 text-xs">{t(`home.layout.zoneHint.${zone}`)}</p>
             <BlocksList
               value={zone}
@@ -371,6 +364,25 @@ function LayoutEditor({
   );
 }
 
+function HomeSchedules({ tasks }: { tasks: Task[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const now = useNow(30_000);
+  const next = upcomingSchedules(useSchedules().data ?? [], 1)[0];
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger>{t("home.bots")}</CollapsibleTrigger>
+      {!open && next && (
+        <div className="text-muted-fg mt-1 flex items-center justify-between gap-2 text-xs">
+          <span className="truncate">{next.name}</span>
+          <span className="shrink-0">{fromNow(nextRunOf(next)!, now)}</span>
+        </div>
+      )}
+      <CollapsiblePanel><BotsHomeBlock tasks={tasks} /></CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
 function FoldedWidget({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Collapsible>
@@ -387,18 +399,21 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
   const [expanded, setExpanded] = useState(false);
   const [prompt, setPrompt] = useState("");
   return (
-    <section aria-label={t("chat.newTitle")} className="border-line flex flex-col gap-3 rounded-xl border p-4">
+    <section aria-label={t("chat.newTitle")} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{t("chat.newTitle")}</h2>
         <SegmentedControl aria-label={t("home.mode")} value={mode} onValueChange={(v) => v && setMode(v)}>
           <SegmentedControlIndicator />
           <SegmentedControlItem value="ask">{t("quickAsk.ask")}</SegmentedControlItem>
           <SegmentedControlItem value="delegate">{t("delegate.submit")}</SegmentedControlItem>
         </SegmentedControl>
+        <Button aria-label={t("home.quick.more")} title={t("home.quick.more")} aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)} className="text-muted-fg hover:text-fg aria-expanded:bg-muted size-8 border-transparent bg-transparent p-0 shadow-none">
+          <SlidersHorizontalIcon aria-hidden />
+        </Button>
       </div>
       <div hidden={mode !== "ask"}>
         <NewChatForm
-          className="p-0"
+          className="max-w-none p-0"
           heading={false}
           showOptions={expanded && mode === "ask"}
           input={{ prompt, setPrompt }}
@@ -408,9 +423,6 @@ function HomeComposer({ projects, offline }: { projects: Project[]; offline: boo
       <div hidden={mode !== "delegate"}>
         <QuickDelegate projects={projects} offline={offline} prompt={prompt} setPrompt={setPrompt} expanded={expanded} />
       </div>
-      <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="self-start">
-        <SlidersHorizontalIcon aria-hidden /> {t("home.quick.more")}
-      </Button>
     </section>
   );
 }
@@ -486,7 +498,9 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
       <Field disabled={disabled}>
         <FieldLabel className="sr-only">{t("home.quick.prompt")}</FieldLabel>
         <Textarea
-          rows={3}
+          autoResize
+          className="max-h-48 min-h-20"
+          rows={2}
           value={prompt}
           disabled={disabled}
           placeholder={t("home.quick.placeholder")}
@@ -502,31 +516,31 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
         {error && <FieldError match>{error}</FieldError>}
       </Field>
       <div className="flex flex-wrap items-center gap-2">
+        <Select
+          value={projectId}
+          disabled={disabled}
+          onValueChange={(value) => setChosen(typeof value === "string" ? value : null)}
+          items={projects.map((p) => ({ value: p.id, label: p.name }))}
+          placeholder={t("delegate.chooseProject")}
+        >
+          <SelectTrigger aria-label={t("delegate.project")} className="max-w-56 min-w-0 justify-between">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {projects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="text-muted-fg flex items-center gap-1.5 text-xs">
+          <AgentFace agent={settings.agent} size="xs" />
+          <AgentChip agent={settings.agent} />
+          <span className={cx(full && "text-failed font-medium")}>{t(`delegate.autonomy.${autonomy}`)}</span>
+        </span>
         {expanded && (
           <>
-            <Select
-              value={projectId}
-              disabled={disabled}
-              onValueChange={(value) => setChosen(typeof value === "string" ? value : null)}
-              items={projects.map((p) => ({ value: p.id, label: p.name }))}
-              placeholder={t("delegate.chooseProject")}
-            >
-              <SelectTrigger aria-label={t("delegate.project")} className="max-w-56 min-w-0 justify-between">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-muted-fg flex items-center gap-1.5 text-xs">
-              <AgentFace agent={settings.agent} size="xs" />
-              <AgentChip agent={settings.agent} />
-              <span className={cx(full && "text-failed font-medium")}>{t(`delegate.autonomy.${autonomy}`)}</span>
-            </span>
             <label className="text-muted-fg flex items-center gap-1.5 text-xs">
               <Switch checked={full} disabled={disabled} onCheckedChange={setFull} aria-label={t("home.quick.full")}>
                 <SwitchThumb />
@@ -553,11 +567,15 @@ const PERF_DAYS = 30;
 /** Taxa sem falha (canceladas fora), custo e duração médios por agent e pelos modelos mais usados no último mês. */
 function AgentPerformance() {
   const { t } = useTranslation();
+  const [view, setView] = useState("agents");
   const usage = useUsage(PERF_DAYS);
   const stats = agentStats(usage.data ?? [], undefined, useCostDisplay());
   return (
     <section aria-label={t("home.perf")} className="min-w-0">
-      <h2 className="text-sm font-semibold">{t("home.perf")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{t("home.perf")}</h2>
+        <Link to="/usage" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.analysis")}</Link>
+      </div>
       <p className="text-muted-fg mt-0.5 text-xs">{t("home.perf.hint", { count: PERF_DAYS })}</p>
       {usage.isError ? (
         <p role="alert" className="text-failed mt-2 text-sm">
@@ -569,20 +587,23 @@ function AgentPerformance() {
         </p>
       ) : (
         <>
-          <ul aria-label={t("home.perf.byAgent")} className="mt-2 flex flex-col gap-1.5">
-            {stats.agents.map((stat) => (
-              <PerfRow key={stat.key} stat={stat} label={AGENT_LABEL[stat.agent]} face={<AgentFace agent={stat.agent} size="xs" fallback={<BrandDot brand={modelBrand(stat.agent, stat.model)} />} />} />
-            ))}
-          </ul>
-          {stats.models.length > 0 && (
-            <>
-              <h3 className="text-muted-fg mt-3 text-xs font-medium">{t("home.perf.byModel")}</h3>
-              <ul aria-label={t("home.perf.byModel")} className="mt-1.5 flex flex-col gap-1.5">
-                {stats.models.map((stat) => (
-                  <ModelPerfRow key={stat.key} stat={stat} />
-                ))}
-              </ul>
-            </>
+          <SegmentedControl className="mt-3" aria-label={t("home.perf")} value={view} onValueChange={(v) => v && setView(v)}>
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="agents">{t("home.agents")}</SegmentedControlItem>
+            <SegmentedControlItem value="models">{t("home.models")}</SegmentedControlItem>
+          </SegmentedControl>
+          {view === "agents" ? (
+            <ul aria-label={t("home.perf.byAgent")} className="mt-2 flex flex-col gap-1.5">
+              {stats.agents.map((stat) => (
+                <PerfRow key={stat.key} stat={stat} label={AGENT_LABEL[stat.agent]} face={<AgentFace agent={stat.agent} size="xs" fallback={<BrandDot brand={modelBrand(stat.agent, stat.model)} />} />} />
+              ))}
+            </ul>
+          ) : (
+            <ul aria-label={t("home.perf.byModel")} className="mt-1.5 flex flex-col gap-1.5">
+              {stats.models.map((stat) => (
+                <ModelPerfRow key={stat.key} stat={stat} />
+              ))}
+            </ul>
           )}
         </>
       )}
@@ -601,7 +622,7 @@ function PerfRow({ stat, label, agent, face }: { stat: AgentStat; label: string;
   const { t } = useTranslation();
   const brand = modelBrand(stat.agent, stat.model);
   return (
-    <li aria-label={label} className="border-line flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm">
+    <li aria-label={label} className="border-line flex flex-col gap-1.5 border-b py-2 text-sm last:border-0">
       <div className="flex min-w-0 items-center gap-2">
         {face ?? <BrandDot brand={brand} />}
         <span className="min-w-0 truncate font-medium">{label}</span>
@@ -643,21 +664,25 @@ function PerfFigure({ label, value }: { label: string; value: string }) {
 
 function Panel({
   title,
-  empty,
+  live,
   children,
 }: {
   title: string;
-  empty?: string;
+  live?: boolean;
   children: ReactNode[];
 }) {
+  const { t } = useTranslation();
+  if (!children.length) return null;
   return (
     <section aria-label={title} className="min-w-0">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {children.length === 0 ? (
-        empty && <p className="text-muted-fg mt-1 text-sm">{empty}</p>
-      ) : (
-        <FlipList>{children}</FlipList>
-      )}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          {title}
+          <span className="bg-muted text-muted-fg rounded-pill px-2 text-xs tabular-nums">{count(children.length)}</span>
+        </h2>
+        {live && <Link to="/live" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.live")}</Link>}
+      </div>
+      <FlipList>{children}</FlipList>
     </section>
   );
 }
@@ -671,43 +696,54 @@ function FlipList({ children }: { children: ReactNode[] }) {
 function TaskRow({
   task,
   projects,
-  line,
   time,
   action,
   reason,
 }: {
   task: Task;
   projects: Project[];
-  line: string | null;
   time: string;
   action: ReactNode;
   reason?: ReactNode;
 }) {
   const { t } = useTranslation();
   const project = projectOf(task.cwd, projects);
+  const price = costText(taskParts(task), useCostDisplay());
+  const title = homeTitle(task);
+  const summary = task.summary && plainText(task.summary);
   return (
-    <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors">
-      <StatusDot status={task.status} />
-      <div className="min-w-0 flex-1">
+    <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
+      <TaskMark task={task} />
+      <div className="min-w-0 flex-[1_1_13rem]">
         <Link
           to="/tasks/$taskId"
           params={{ taskId: task.id }}
           search={(s) => s}
-          aria-label={t("home.open", { title: taskTitle(task) })}
+          title={task.title || task.prompt}
+          aria-label={t("home.open", { title })}
           className={cx("block truncate text-sm font-medium no-underline after:absolute after:inset-0", task.role && "capitalize")}
         >
-          {taskTitle(task)}
+          {title}
         </Link>
-        {line && <p className="text-muted-fg truncate text-xs">{line}</p>}
-        <p className="text-muted-fg mt-1 flex items-center gap-2 text-xs">
-          <TaskMark task={task} />
+        {task.status === "failed" ? (
+          <p className="text-failed truncate text-xs">
+            {[task.failure && t(`failure.${task.failure}.title`), summary].filter(Boolean).join(" ")}
+          </p>
+        ) : (
+          <RowNow task={task} compact />
+        )}
+        {task.asking && summary && <p className="text-muted-fg truncate text-xs">{summary}</p>}
+        <p className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+          <StatusDot status={task.status} />
           <AgentChip agent={task.agent} />
           {project && <span className="truncate">{project.name}</span>}
+          {task.worktree && <span className="max-w-48 truncate font-mono" title={task.worktree.branch}>{task.worktree.branch}</span>}
+          {price && <span className="tabular-nums">{price}</span>}
           <span className="shrink-0">{reason ?? t(`task.status.${task.status}`)}</span>
           <span className="ml-auto shrink-0 tabular-nums">{time}</span>
         </p>
       </div>
-      {action && <div className="relative z-1 flex shrink-0 items-center">{action}</div>}
+      {action && <div className="relative z-1 ms-auto flex shrink-0 items-center">{action}</div>}
     </li>
   );
 }

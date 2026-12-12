@@ -178,3 +178,14 @@ fn key(path: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// Configuração do Claude Desktop no perfil do usuário.
+pub(crate) fn claude_desktop_sessions() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("APPDATA").map(PathBuf::from)
+        .filter(|p| p.is_absolute()).or_else(|| home().map(|p| p.join("AppData/Roaming")))?;
+    #[cfg(unix)]
+    let dir = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .filter(|p| p.is_absolute()).or_else(|| home().map(|p| p.join(".config")))?;
+    Some(dir.join("Claude/claude-code-sessions"))
+}

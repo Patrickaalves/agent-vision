@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { activityItems, byStart, lineKeys, liveLines } from "@/lib/live";
+import { activityItems, byStart, lineKeys, liveLines, toolAction, toolDetail } from "@/lib/live";
 
 const ev = (seq: number, e: object) => ({ task_id: "t", seq, ts: "2026-11-24T00:00:00Z", ...e }) as TaskEvent;
 
@@ -73,4 +73,14 @@ describe("byStart", () => {
     const busy = { ...item("y", "2026-11-28T10:00:00Z"), last_event_at: "2026-11-28T11:00:00Z" };
     expect([busy, quiet].sort(byStart).map((i) => i.id)).toEqual(["x", "y"]);
   });
+});
+
+test("identifica ações de ferramentas sem mostrar o script no resumo", () => {
+  expect(toolAction("exec await eval(load(''))('pnpm vitest run')")).toBe("test");
+  expect(toolAction("mcp__Claude_Browser__navigate http://localhost")).toBe("browser");
+  expect(toolAction("wait")).toBe("wait");
+  expect(toolAction("Bash pnpm typecheck")).toBe("types");
+  expect(toolDetail("apply_patch *** Update File: app/src/Dashboard.tsx")).toBe("Dashboard.tsx");
+  expect(toolDetail("exec const data = {}")).toBe("");
+  expect(toolDetail("ferramentaX argumento")).toBe("ferramentaX");
 });

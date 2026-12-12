@@ -122,7 +122,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   return (
     <form
       aria-label={t("panel.newChat")}
-      className={cx("mx-auto flex w-full max-w-4xl flex-col gap-2", className ?? "h-full overflow-y-auto p-4")}
+      className={cx("mx-auto flex w-full flex-col gap-2", className ?? "h-full max-w-4xl overflow-y-auto p-4")}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -139,7 +139,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
         error={shownError}
         start={
           <>
-            {showOptions && <AttachButton draft={draft} />}
+            <AttachButton draft={draft} />
             {mention.picker}
           </>
         }
@@ -177,7 +177,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
         />
       </MessageBox>
       {bot.hint}
-      {showOptions && <ComposerLine>
+      <ComposerLine>
         <LineSelect
           label={t("chat.agent")}
           value={agentOk ? agent : null}
@@ -200,7 +200,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
           onChange={setChosen}
         />
         <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />
-      </ComposerLine>}
+      </ComposerLine>
     </form>
   );
 }
