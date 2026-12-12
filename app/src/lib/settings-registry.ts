@@ -6,6 +6,7 @@ import { timeoutLabel } from "@/lib/timeout";
 import {
   SHAPES,
   ACTIVITY_INDICATORS,
+  CLI_IDENTITIES,
   CODE_FONT_SIZES,
   COMMS_PENDING_DAYS,
   COST_DISPLAYS,
@@ -199,6 +200,10 @@ export const SETTINGS: readonly SettingDef[] = [
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
   onOff("agentFaces", { section: "appearance", block: "faces", label: "settings.agentFaces", description: "settings.agentFacesDescription" }),
+  choice("cliIdentity", CLI_IDENTITIES, (v, t) => t(`settings.cliIdentity.${v}`), {
+    section: "appearance", block: "faces", label: "settings.cliIdentity", description: "settings.cliIdentityDescription",
+    disabledWhen: (s) => !s.agentFaces,
+  }),
   onOff("faceStatusRing", {
     section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
     disabledWhen: (s) => !s.agentFaces,

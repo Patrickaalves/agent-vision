@@ -32,6 +32,7 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
+export const CLI_IDENTITIES = ["beside", "overlay", "hidden"] as const;
 export const TEXT_ANIMATIONS = ["fade", "blur", "slide", "off"] as const;
 /** Como os blocos de chamadas de ferramenta da conversa começam. */
 export const TOOL_GROUPS = ["collapsed", "expanded"] as const;
@@ -165,6 +166,7 @@ export type UserSettings = {
   textCaret: boolean;
   /** Rosto de quem trabalha (bot, preset ou CLI) nas tarefas, na conversa e no mural (`components/TaskFace.tsx`). */
   agentFaces: boolean;
+  cliIdentity: (typeof CLI_IDENTITIES)[number];
   /** Anel na cor do estado em volta do rosto, que pulsa enquanto a tarefa roda. */
   faceStatusRing: boolean;
   /** Rosto escolhido para cada CLI; sem escolha, o padrão de `lib/agent-faces.ts`. */
@@ -332,6 +334,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   textAnimation: "fade",
   textCaret: true,
   agentFaces: true,
+  cliIdentity: "beside",
   faceStatusRing: false,
   cliFaces: {},
   toolGroups: "collapsed",
@@ -477,6 +480,7 @@ export function loadUserSettings(): UserSettings {
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
     textCaret: bool(values.textCaret, d.textCaret),
+    cliIdentity: oneOf(CLI_IDENTITIES, values.cliIdentity, d.cliIdentity),
     agentFaces: bool(values.agentFaces, d.agentFaces),
     faceStatusRing: bool(values.faceStatusRing, d.faceStatusRing),
     cliFaces: readCliFaces(values.cliFaces),

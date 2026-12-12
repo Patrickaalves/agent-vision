@@ -11,8 +11,8 @@ import { cx } from "@/lib/cx";
 import { useModelName } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import { taskTitle } from "@/lib/task-actions";
-import { AgentChip, StatusDot } from "@/components/StatusBadge";
-import { TaskMark } from "@/components/TaskFace";
+import { StatusDot } from "@/components/StatusBadge";
+import { TaskCli, TaskMark } from "@/components/TaskFace";
 import { LabelList } from "@/components/TaskLabels";
 import { CELL, taskSearch } from "./list-view";
 import { RowActions, type RowAction } from "./RowActions";
@@ -83,7 +83,10 @@ export const ExecutionRow = memo(function ExecutionRow({
         className="av-enter border-line hover:bg-muted/40 data-selected:bg-primary/5 data-cursor:outline-primary flex scroll-mt-16 flex-wrap items-start gap-x-3 border-b px-2 data-cursor:outline-2 @xl:flex-nowrap data-cursor:-outline-offset-2"
       >
         <div role="cell" className={cx(CELL.agent, cell)}>
-          <AgentChip agent={task.agent} />
+          <div className="flex items-center gap-1.5">
+            <TaskMark task={task} metadata />
+            <TaskCli task={task} />
+          </div>
           {model && <p className="text-muted-fg truncate" title={t("board.model")}>{model}</p>}
         </div>
         <div role="cell" className={cx(CELL.title, cell)}>
@@ -113,7 +116,6 @@ export const ExecutionRow = memo(function ExecutionRow({
               <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
             </Button>
             <StatusDot status={task.status} />
-            <TaskMark task={task} />
             <Link
               to="/tasks/$taskId"
               params={{ taskId: task.id }}

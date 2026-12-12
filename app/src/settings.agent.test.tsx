@@ -1167,6 +1167,11 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
 
   expect(await dialog.findByText("Rostos dos agents")).toBeTruthy();
+  expect(loadUserSettings().cliIdentity).toBe("beside");
+  await run(option("Identificação da CLI", "Sobreposto ao avatar"));
+  expect(loadUserSettings().cliIdentity).toBe("overlay");
+  await run(option("Identificação da CLI", "Oculto"));
+  expect(loadUserSettings().cliIdentity).toBe("hidden");
   fireEvent.click(dialog.getByRole("switch", { name: "Estado no rosto" }));
   await waitFor(() => expect(loadUserSettings().faceStatusRing).toBe(true));
 
@@ -1192,7 +1197,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
 
   localStorage.setItem("av.settings", JSON.stringify({
     agentFaces: "sim",
-    cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
+    cliIdentity: "invalid", cliFaces: { codex: { kind: "art", id: "cat" }, omp: { kind: "icon", icon: "bot" }, gemini: { kind: "art", id: "owl" }, claude_code: "fox" },
   }));
-  expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliFaces: { codex: { kind: "art", id: "cat" } } });
+  expect(loadUserSettings()).toMatchObject({ agentFaces: true, cliIdentity: "beside", cliFaces: { codex: { kind: "art", id: "cat" } } });
 });

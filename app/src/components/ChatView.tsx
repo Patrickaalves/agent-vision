@@ -21,8 +21,7 @@ import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskName } from "@/lib/task-name";
 import { useTaskWorkspace } from "@/lib/task-workspace";
-import { AgentChip } from "./StatusBadge";
-import { subtaskFace, TaskFace, TaskFaceLine } from "./TaskFace";
+import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { Transcript } from "./Transcript";
@@ -65,7 +64,7 @@ export function ChatView({ task, compact = false, details }: {
     <div className="grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
       <ConversationHeader
         dense
-        lead={<span className="flex items-center gap-1.5"><TaskFace task={task} size="sm" status={task.status} /><AgentChip agent={task.agent} /></span>}
+        lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
             <span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span>

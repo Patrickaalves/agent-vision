@@ -25,7 +25,7 @@ import { UpcomingSchedule } from "./bots/BotsHome";
 import { StatusBadge } from "./StatusBadge";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { WorkItemKind } from "./work-items/WorkItemKind";
-import { AgentFace, TaskMark } from "./TaskFace";
+import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 const ROW = "flex min-w-0 flex-col gap-1 px-3 py-2";
@@ -157,8 +157,8 @@ function TaskRow({ task }: { task: Task }) {
         <span className="truncate text-sm">{taskName(task)}</span>
         <span className="text-muted-fg flex items-center gap-2 text-xs">
           <StatusBadge status={task.status} />
-          <TaskMark task={task} />
-          <span>{AGENT_LABEL[task.agent]}</span>
+          <TaskMark task={task} metadata />
+          <TaskCli task={task} variant="plain" />
         </span>
       </Link>
     </li>

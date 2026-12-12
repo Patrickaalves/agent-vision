@@ -47,7 +47,7 @@ import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { AgentChip, StatusBadge } from "./StatusBadge";
-import { AgentFace, TaskFace, TaskMark } from "./TaskFace";
+import { AgentFace, TaskFace, TaskCli, TaskMark } from "./TaskFace";
 import { TaskWorkChip } from "./WorkTrail";
 import { CardNarration, NarratorButton, NarratorFeed, useLiveNarration } from "./LiveNarrator";
 import { waitText, waitsForYou, WaitReason } from "./WaitReason";
@@ -457,8 +457,8 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
                   className="hover:bg-muted flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm no-underline"
                 >
                   <StatusBadge status={task.status} />
-                  <TaskMark task={task} />
-                  <AgentChip agent={task.agent} />
+                  <TaskMark task={task} metadata showName />
+                  <TaskCli task={task} />
                   <span className="min-w-0 flex-1 truncate">{taskTitle(task)}</span>
                   <time dateTime={task.finished_at ?? task.created_at} className="text-muted-fg shrink-0 text-xs tabular-nums">
                     {relative(task.finished_at ?? task.created_at, now)}
@@ -674,7 +674,7 @@ function HelperRow({ flipId, state, meta, title, last, time, face, children }: {
   /** O rosto do ajudante (`TaskFace`), depois do ponto de estado. */
   face?: ReactNode;
   state: HelperState;
-  meta?: string | null;
+  meta?: ReactNode;
   title: string;
   last?: string;
   time: string;
@@ -698,7 +698,7 @@ function HelperPanel({ flipId, state, meta, title, time, lines, empty, face, chi
   flipId: string;
   face?: ReactNode;
   state: HelperState;
-  meta?: string | null;
+  meta?: ReactNode;
   title: string;
   time: string;
   lines: (Pick<LiveLine, "kind" | "text"> & { seq?: number; at?: string | null })[];
@@ -754,7 +754,7 @@ function SubtaskHelper({ task, now, panel }: { task: Task; now: number; panel?: 
   const link = (label: ReactNode) => (
     <Link to="/tasks/$taskId" params={{ taskId: task.id }} className={helperLink}>{label}</Link>
   );
-  const shared = { flipId: task.id, state, title, meta: AGENT_LABEL[task.agent], time: duration(task, now), face: <TaskFace task={task} size="xs" /> };
+  const shared = { flipId: task.id, state, title, meta: <TaskCli task={task} variant="plain" />, time: duration(task, now), face: <TaskFace task={task} size="xs" metadata /> };
   return panel ? (
     <HelperPanel {...shared} lines={lines} empty={waitText(task, t) ?? t("live.waiting")}>{link}</HelperPanel>
   ) : (
@@ -897,8 +897,8 @@ function LiveCard({ task, subtasks, narration, now, focused, roomy, compact, pin
   return (
     <li data-compact={compact || undefined} aria-label={taskTitle(task)} data-flip-id={`task:${task.id}`} className={cx(CARD, cardSize(focused, roomy, compact))}>
       <div className="border-line flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <TaskMark task={task} size="md" status={task.status} />
-        <AgentChip agent={task.agent} />
+        <TaskMark task={task} metadata showName size="md" status={task.status} />
+        <TaskCli task={task} />
         <Link to="/tasks/$taskId" params={{ taskId: task.id }} className="min-w-0 flex-[1_1_9rem] truncate text-sm font-medium no-underline hover:underline">
           {taskTitle(task)}
         </Link>

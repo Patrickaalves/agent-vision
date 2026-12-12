@@ -59,7 +59,7 @@ import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
 import { ReviewDialog } from "./ReviewDialog";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
-import { AgentFace, TaskMark } from "./TaskFace";
+import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 
 const ROWS = 5;
 
@@ -713,7 +713,7 @@ function TaskRow({
   const summary = task.summary && plainText(task.summary);
   return (
     <li data-flip-id={task.id} className="av-enter border-line hover:bg-muted relative flex flex-wrap items-center gap-3 rounded-lg border p-3 transition-colors">
-      <TaskMark task={task} />
+      <TaskMark task={task} metadata />
       <div className="min-w-0 flex-[1_1_13rem]">
         <Link
           to="/tasks/$taskId"
@@ -735,7 +735,7 @@ function TaskRow({
         {task.asking && summary && <p className="text-muted-fg truncate text-xs">{summary}</p>}
         <p className="text-muted-fg mt-1.5 flex flex-wrap items-center gap-2 text-xs">
           <StatusDot status={task.status} />
-          <AgentChip agent={task.agent} />
+          <TaskCli task={task} />
           {project && <span className="truncate">{project.name}</span>}
           {task.worktree && <span className="max-w-48 truncate font-mono" title={task.worktree.branch}>{task.worktree.branch}</span>}
           {price && <span className="tabular-nums">{price}</span>}

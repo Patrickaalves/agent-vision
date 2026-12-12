@@ -87,7 +87,7 @@ function renderAt(path: string) {
 
 test("a tarefa mostra o rosto do preset no cabeçalho e acima de cada resposta, e o de quem entregou na linha de entrega", async () => {
   localStorage.setItem("av.settings", JSON.stringify({
-    language: "pt-BR",
+    language: "pt-BR", cliIdentity: "overlay",
     cliFaces: { claude_code: { kind: "art", id: "fox" }, codex: { kind: "art", id: "robot" } },
   }));
   renderAt(`/tasks/${parent.id}`);
@@ -106,6 +106,17 @@ test("a tarefa mostra o rosto do preset no cabeçalho e acima de cada resposta, 
   expect(await screen.findByText("Resumo pronto.")).toBeTruthy();
   // E no cabeçalho da tarefa.
   expect(document.querySelectorAll("[data-face=\"preset\"]").length).toBeGreaterThan(within(conversation).getAllByText("Revisor").length - 1);
+});
+
+test.each(["beside", "hidden"])("a identificação da CLI no chat segue o modo %s", async (cliIdentity) => {
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", cliIdentity }));
+  renderAt(`/tasks/${parent.id}`);
+  const conversation = await screen.findByRole("list", { name: "Conversa com o agent" });
+  const [name] = await within(conversation).findAllByText("Revisor");
+  const row = name!.parentElement!;
+  expect(row.querySelector('[data-face="preset"]')).toBeTruthy();
+  expect(row.querySelector('[data-face="preset"] [data-logo]')).toBeNull();
+  expect(row.querySelectorAll('[data-logo="logo-claude"]')).toHaveLength(cliIdentity === "beside" ? 1 : 0);
 });
 
 test("com os rostos desligados, nada de rosto: fica o nome da CLI e o selo do bot", async () => {
