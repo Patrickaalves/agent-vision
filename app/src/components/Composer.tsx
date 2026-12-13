@@ -276,8 +276,7 @@ export function Composer({
           <div>
             <Button
               className="text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 text-xs shadow-none"
-              disabled={sending}
-              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {})}
+              onClick={() => void deliver(lastRequest.text, lastRequest.attachments, {}, () => {})} disabled={sending}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.composer.retry")}
             </Button>
@@ -304,8 +303,7 @@ export function Composer({
                 <Button
                   aria-label={t("task.composer.stop")}
                   title={t("task.composer.stopHint")}
-                  disabled={stopper.busy}
-                  onClick={() => void stopper.stop()}
+                  onClick={() => void stopper.stop()} disabled={stopper.busy}
                   className="text-failed size-8 shrink-0 p-0"
                 >
                   <SquareIcon aria-hidden className="size-3.5 fill-current" />
@@ -550,8 +548,7 @@ function QueueButton({ label, disabled, onClick, children }: { label: string; di
       className="text-muted-fg h-auto shrink-0 border-transparent bg-transparent p-0.5 shadow-none"
       aria-label={label}
       title={label}
-      disabled={disabled}
-      onClick={onClick}
+      onClick={onClick} disabled={disabled}
     >
       {children}
     </Button>

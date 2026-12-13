@@ -1,6 +1,6 @@
+import { ActionButton } from "./ActionButton";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
@@ -11,23 +11,13 @@ import { useAnnotateTask } from "@/lib/daemon";
 /** Fixar a tarefa no topo da lateral. */
 export function PinButton({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const annotate = useAnnotateTask();
   const pinned = !!task.pinned;
   return (
-    <Button
-      aria-pressed={pinned}
-      aria-label={t(pinned ? "task.unpin" : "task.pin")}
-      title={t(pinned ? "task.unpin" : "task.pin")}
-      disabled={annotate.isPending}
-      onClick={() =>
-        annotate.mutateAsync({ id: task.id, pinned: !pinned }).catch((e: Error) =>
-          toast.error(t("task.annotateError"), { description: e.message }),
-        )
-      }
-      className={pinned ? "text-primary" : "text-muted-fg"}
-    >
+    <ActionButton id={pinned ? "task.unpin" : "task.pin"} target={{ kind: "task", task }} pressed={pinned}
+      aria-label={t(pinned ? "task.unpin" : "task.pin")} hint={t(pinned ? "task.unpin" : "task.pin")}
+      className={pinned ? "text-primary" : "text-muted-fg"}>
       {pinned ? <PinOffIcon aria-hidden /> : <PinIcon aria-hidden />}
-    </Button>
+    </ActionButton>
   );
 }
 

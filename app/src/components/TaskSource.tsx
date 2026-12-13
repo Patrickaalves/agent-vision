@@ -43,14 +43,14 @@ export function TaskSource({ task }: { task: Task }) {
           <span className="flex min-w-0 items-center gap-1">
             <WorkItemLink source={source} className="flex-1" />
             {canPick && !picking && (
-              <Button aria-label={t("taskSource.change")} title={t("taskSource.change")} disabled={busy}
-                onClick={() => setPicking("source")} className={icon}>
+              <Button aria-label={t("taskSource.change")} title={t("taskSource.change")}
+                onClick={() => setPicking("source")} disabled={busy} className={icon}>
                 <PencilIcon aria-hidden className="size-3.5" />
               </Button>
             )}
             {!planned && (
-              <Button aria-label={t("workItems.unlink")} title={t("workItems.unlink")} disabled={busy}
-                onClick={() => void set(null)} className={icon}>
+              <Button aria-label={t("workItems.unlink")} title={t("workItems.unlink")}
+                onClick={() => void set(null)} disabled={busy} className={icon}>
                 <XIcon aria-hidden className="size-3.5" />
               </Button>
             )}
@@ -62,13 +62,11 @@ export function TaskSource({ task }: { task: Task }) {
               <li key={`${ref.provider} ${ref.id}`} className="flex min-w-0 items-center gap-1">
                 <WorkItemLink source={ref} className="text-muted-fg flex-1" />
                 {canPick && (
-                  <Button aria-label={t("taskSource.makeMain", { id: ref.id })} title={t("taskSource.makeMain", { id: ref.id })}
-                    disabled={busy} onClick={() => void set(ref)} className={icon}>
+                  <Button aria-label={t("taskSource.makeMain", { id: ref.id })} title={t("taskSource.makeMain", { id: ref.id })} onClick={() => void set(ref)} disabled={busy} className={icon}>
                     <ArrowUpIcon aria-hidden className="size-3.5" />
                   </Button>
                 )}
-                <Button aria-label={t("taskSource.removeRelated", { id: ref.id })} title={t("taskSource.removeRelated", { id: ref.id })}
-                  disabled={busy} onClick={() => void setRelated(ref, false)} className={icon}>
+                <Button aria-label={t("taskSource.removeRelated", { id: ref.id })} title={t("taskSource.removeRelated", { id: ref.id })} onClick={() => void setRelated(ref, false)} disabled={busy} className={icon}>
                   <XIcon aria-hidden className="size-3.5" />
                 </Button>
               </li>

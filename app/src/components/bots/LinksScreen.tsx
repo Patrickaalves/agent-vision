@@ -1,24 +1,23 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { ArrowRightIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
-import { ApiError, type BotLink, type LinkSummary } from "@/api";
+import type { BotLink, LinkSummary } from "@/api";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { LinkDialog } from "@/components/bots/LinkDialog";
 import { ProjectIcon } from "@/components/ProjectIcon";
 import { linkSentences, linkTitle } from "@/lib/bots";
-import { useDeleteLink, useLinks, useProjects } from "@/lib/daemon";
+import { useLinks, useProjects } from "@/lib/daemon";
 import { linkInputOf, projectName } from "@/lib/docbot";
 
 /** `#/links`: os vínculos entre projetos, cada um com o que permite em frases e os bots que o usam. */
 export function LinksScreen() {
   const { t } = useTranslation();
   const links = useLinks();
-  const [editing, setEditing] = useState<LinkSummary | null>(null);
+  // Criar é o formulário daqui; editar e apagar são ações do vínculo (`LinkActionHost`).
   const [creating, setCreating] = useState(false);
   const list = links.data ?? [];
   return (
@@ -39,39 +38,38 @@ export function LinksScreen() {
         <p className="text-muted-fg text-sm">{t("links.screen.empty")}</p>
       ) : (
         <ul aria-label={t("links.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(24rem,1fr))]">
-          {list.map((summary) => <LinkCard key={summary.link.id} summary={summary} onEdit={() => setEditing(summary)} />)}
+          {list.map((summary) => <LinkCard key={summary.link.id} summary={summary} />)}
         </ul>
       )}
-      <LinkDialog
-        open={creating || editing !== null}
-        editing={editing?.link ?? null}
-        usedBy={editing?.bots.map((b) => b.name)}
-        onClose={() => { setCreating(false); setEditing(null); }}
-      />
+      <LinkDialog open={creating} editing={null} onClose={() => setCreating(false)} />
     </BotsArea>
   );
 }
 
-function LinkCard({ summary, onEdit }: { summary: LinkSummary; onEdit: () => void }) {
+function LinkCard({ summary }: { summary: LinkSummary }) {
   const { t } = useTranslation();
   const projects = useProjects().data;
   const { link, bots } = summary;
   const title = linkTitle(link, projects);
-  const [deleting, setDeleting] = useState(false);
+  const target = { kind: "link" as const, summary };
+  const edit = t("links.action.edit", { name: title });
+  const remove = t("links.action.delete", { name: title });
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={onEdit}>{t("links.action.edit", { name: title })}</MenuItem>
-      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("links.action.delete", { name: title })}</MenuItem>
+      <ActionMenuItem id="link.edit" target={target}>{edit}</ActionMenuItem>
+      <ActionMenuItem id="link.delete" target={target}>{remove}</ActionMenuItem>
     </>}><li aria-label={title} className="border-line flex flex-col gap-2 rounded-lg border p-4">
       <div className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-semibold" title={title}>{title}</span>
           <LinkEnds link={link} />
         </div>
-        <Button aria-label={t("links.action.edit", { name: title })} title={t("links.action.edit", { name: title })} onClick={onEdit}>
+        <ActionButton id="link.edit" target={target} aria-label={edit} hint={edit}>
           <PencilIcon aria-hidden className="size-4" />
-        </Button>
-        <DeleteLink open={deleting} setOpen={setDeleting} link={link} title={title} bots={bots} />
+        </ActionButton>
+        <ActionButton id="link.delete" target={target} aria-label={remove} hint={remove}>
+          <Trash2Icon aria-hidden className="size-4" />
+        </ActionButton>
       </div>
       <ul className="text-muted-fg list-disc ps-5 text-xs">
         {linkSentences(t, linkInputOf(link), projects).map((sentence) => <li key={sentence}>{sentence}</li>)}
@@ -104,45 +102,5 @@ export function LinkEnds({ link }: { link: Pick<BotLink, "from_project" | "to_pr
       <ProjectIcon name={to} className="size-3.5" /> <span className="truncate">{to}</span>
       {link.role && <span className="border-line rounded-pill border px-1.5 leading-5">{link.role}</span>}
     </span>
-  );
-}
-
-function DeleteLink({ open, setOpen, link, title, bots }: { open: boolean; setOpen: (open: boolean) => void; link: BotLink; title: string; bots: LinkSummary["bots"] }) {
-  const { t } = useTranslation();
-  const remove = useDeleteLink();
-  const [error, setError] = useState<string | null>(null);
-  const usedBy = bots.length > 0 ? t("links.delete.usedBy", { bots: bots.map((b) => b.name).join(", ") }) : undefined;
-  const confirm = async () => {
-    setError(null);
-    try {
-      await remove.mutateAsync(link.id);
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof ApiError && e.code === "link_in_use"
-        ? t("links.inUse", { bots: bots.map((b) => b.name).join(", ") || e.message, count: Math.max(1, bots.length) })
-        : e instanceof Error ? e.message : t("links.deleteError"));
-    }
-  };
-  return (
-    <AlertDialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(null); }}>
-      <AlertDialogTrigger aria-label={t("links.action.delete", { name: title })} title={t("links.action.delete", { name: title })}>
-        <Trash2Icon aria-hidden className="size-4" />
-      </AlertDialogTrigger>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("links.delete.title", { name: title })}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">
-          {usedBy ?? t("links.delete.hint")}
-        </AlertDialogDescription>
-        {error && <p role="alert" className="text-failed text-sm">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
-          {/* Em uso, o agent-vision recusa: o botão fica desligado e a dica diz de quais bots tirar. */}
-          <Button onClick={() => void confirm()} disabled={remove.isPending || !!usedBy} title={usedBy} className="text-failed" data-agent-confirm={t("links.delete.title", { name: title })}>
-            {t("links.delete.confirm")}
-          </Button>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

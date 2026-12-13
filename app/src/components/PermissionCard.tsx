@@ -188,24 +188,23 @@ function ToolPermissionCard({ entry, taskId, docked }: { entry: PermissionEntry;
       <PreviewView preview={preview} tool={entry.tool} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" autoFocus={docked} disabled={closed} onClick={() => send({ decision: "allow" })}>
+        <Button data-variant="solid" autoFocus={docked} onClick={() => send({ decision: "allow" })} disabled={closed}>
           {t("permission.allow")}
         </Button>
         {offered.map(({ index, label }) => (
-          <Button key={index} disabled={closed} onClick={() => send({ decision: "allow", suggestion: index })}>
+          <Button key={index} onClick={() => send({ decision: "allow", suggestion: index })} disabled={closed}>
             {t(label.key, label.values)}
           </Button>
         ))}
         <Button
           className="text-failed"
-          disabled={closed}
-          onClick={() => send(reason ? { decision: "deny", message: reason } : { decision: "deny" })}
+          onClick={() => send(reason ? { decision: "deny", message: reason } : { decision: "deny" })} disabled={closed}
           title={docked && !reason ? t("permission.denyEsc") : undefined}
         >
           {t(reason ? "permission.denyWithMessage" : "permission.deny")}
         </Button>
         {!writing && (
-          <Button data-variant="ghost" className="text-muted-fg" disabled={closed} onClick={() => setWriting(true)}>
+          <Button data-variant="ghost" className="text-muted-fg" onClick={() => setWriting(true)} disabled={closed}>
             {t("permission.writeMessage")}
           </Button>
         )}

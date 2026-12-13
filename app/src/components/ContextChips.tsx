@@ -41,7 +41,7 @@ function ContextChip({ option, projectId, taskId, remove, busy }: {
           <p className="text-muted-fg text-xs">{t("context.refresh")}</p>
         </PopoverContent>
       </Popover>
-      <Button disabled={busy} className="text-muted-fg hover:text-fg p-1" aria-label={t("context.remove", { name: option.label })} onClick={remove}>
+      <Button className="text-muted-fg hover:text-fg p-1" aria-label={t("context.remove", { name: option.label })} onClick={remove} disabled={busy}>
         <XIcon aria-hidden className="size-3.5" />
       </Button>
     </span>

@@ -45,7 +45,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
   const listId = `plan-${item.id}`;
   return (
     <li>
-      <WorkMenu item={item} index={index} onItem={onItem}><div
+      <WorkMenu item={item} index={index}><div
         // O clique no espaço vazio da linha também abre; o teclado usa o botão do título.
         onClick={(event) => {
           const target = event.target as HTMLElement;
@@ -63,8 +63,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
             aria-label={t(open ? "boardPlan.collapse" : "boardPlan.expand", { title: item.title })}
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
-            disabled={!toggle}
-            onClick={() => toggle?.(item.id)}
+            onClick={() => toggle?.(item.id)} disabled={!toggle}
             className="text-muted-fg hover:text-fg flex size-5 shrink-0 items-center justify-center"
           >
             <ChevronRightIcon aria-hidden className={cx("size-3.5", open && "rotate-90")} />
@@ -92,7 +91,7 @@ export function PlanRow({ node, level, context }: { node: WorkTreeNode; level: n
           {item.status !== "accepted" && item.execution_id && <CurrentExecution id={item.execution_id} coordinates={item.kind !== "task"} />}
           {item.kind !== "task" && <RowProgress item={item} index={index} />}
           <RowStatus item={item} />
-          <WorkActions item={item} index={index} onItem={onItem} />
+          <WorkActions item={item} index={index} />
         </span>
       </div></WorkMenu>
       {open && (

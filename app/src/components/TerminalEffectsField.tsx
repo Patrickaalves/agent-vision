@@ -56,16 +56,14 @@ export function TerminalEffectsField({
                   <span className="text-muted-fg text-xs tabular-nums">{t("settings.terminalEffectStep", { step: index + 1 })}</span>
                   <Button
                     aria-label={t("settings.terminalEffectUp", { name })}
-                    disabled={index === 0}
-                    onClick={() => move(index, -1)}
+                    onClick={() => move(index, -1)} disabled={index === 0}
                     className="size-7 p-0"
                   >
                     <ArrowUpIcon aria-hidden="true" className="size-3.5" />
                   </Button>
                   <Button
                     aria-label={t("settings.terminalEffectDown", { name })}
-                    disabled={index === effects.length - 1}
-                    onClick={() => move(index, 1)}
+                    onClick={() => move(index, 1)} disabled={index === effects.length - 1}
                     className="size-7 p-0"
                   >
                     <ArrowDownIcon aria-hidden="true" className="size-3.5" />

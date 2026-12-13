@@ -28,8 +28,7 @@ export function CopyButton({ text, label, className }: { text: string; label: st
             toast.success(t("task.copied"));
           },
           (e: unknown) => toast.error(t("task.copyError"), { description: e instanceof Error ? e.message : undefined }),
-        )
-      }
+        )}
       className={cx("text-muted-fg h-auto border-transparent bg-transparent px-1 py-0.5 shadow-none", className)}
     >
       {copied ? (

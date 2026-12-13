@@ -73,10 +73,10 @@ export function CodeIndexSettings() {
       </Field>
       <ConnectionLine connection={saved.data.connection} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy || !draft.enabled} onClick={() => void run("test")}>
+        <Button onClick={() => void run("test")} disabled={busy || !draft.enabled}>
           <PlugZapIcon aria-hidden /> {t("codeIndexSettings.test")}
         </Button>
-        <Button disabled={busy || !dirty} onClick={() => void run("save")} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void run("save")} disabled={busy || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("codeIndexSettings.save")}
         </Button>
         {status && (

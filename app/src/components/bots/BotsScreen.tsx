@@ -1,7 +1,5 @@
-import { useState } from "react";
+import { ActionButton } from "../ActionButton";
 import { MenuItem } from "@ui-sdk/react/menu";
-import { useNavigate } from "@tanstack/react-router";
-import { DeleteBot, useBotPause } from "./BotActions";
 import { ActionMenu } from "../menus/ActionMenu";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -12,7 +10,7 @@ import { RecentRuns } from "@/components/bots/BotRuns";
 import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
 import { useBotSummaries, usePresets, useSchedules } from "@/lib/daemon";
@@ -51,7 +49,7 @@ export function BotsScreen() {
       title={t("bots.screen.title")}
       subtitle={t("bots.screen.subtitle")}
       actions={list.length > 0 && (
-        <Button onClick={() => runCommand("bot-wizard")} className={PRIMARY}>
+        <Button onClick={() => runAction("bots.new")} className={PRIMARY}>
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </Button>
       )}
@@ -76,9 +74,6 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   const now = useNow(60_000);
   // Campos novos do resumo podem faltar num daemon mais antigo.
   const { bot, last_run = null, next_schedule = null } = summary;
-  const [deleting, setDeleting] = useState(false);
-  const navigate = useNavigate();
-  const { save, toggle } = useBotPause(bot);
   const running = summary.running ?? 0;
   const pending = summary.pending ?? 0;
   const recent = summary.recent ?? [];
@@ -87,13 +82,9 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
   // Nenhum ligado, mas há gatilhos ou agendamentos desligados: dizer isso, não "só quando você pede".
   const allOff = (bot.triggers ?? []).length > 0 || schedules.some((s) => targetsBot(s, bot.id));
   return (
-    <ActionMenu target={{ kind: "bot", id: bot.id }} extra={<>
-      <MenuItem onSelect={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id }, search: { tab: "history" } })}>{t("bots.tab.history")}</MenuItem>
-      <MenuItem onSelect={() => runCommand("bot-wizard", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
-      <MenuItem disabled={save.isPending} onSelect={toggle}>{t(bot.paused ? "bots.action.resume" : "bots.action.pause")}</MenuItem>
-      <MenuItem className="text-failed" onSelect={() => setDeleting(true)}>{t("docbot.settings.delete", { name: bot.name })}</MenuItem>
-    </>}>
-      {deleting && <DeleteBot bot={bot} dismiss={() => setDeleting(false)} />}
+    <ActionMenu target={{ kind: "bot", id: bot.id, bot }} extra={
+      <MenuItem onSelect={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
+    }>
       <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
         <div className="flex items-start gap-4">
           <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
@@ -143,9 +134,7 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
           </dd>
         </dl>
         <div className="mt-auto flex flex-wrap gap-2">
-          <Button onClick={() => runCommand("bot-run", { botId: bot.id })}>
-            <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.card.ask", { name: bot.name })}</span>
-          </Button>
+          <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} label={t("bots.card.ask", { name: bot.name })} />
         </div>
       </li>
     </ActionMenu>
@@ -172,7 +161,7 @@ export function BotState({ paused, running, pending }: { paused: boolean; runnin
 
 /** O estado vazio: os modelos para começar (o passo a passo fica na ajuda "Como funciona", aberta sem bots). */
 function EmptyBots() {
-  return <TemplatePicker onPick={(template) => runCommand("bot-wizard", { template })} />;
+  return <TemplatePicker onPick={(template) => runAction("bots.new", { template })} />;
 }
 
 /** Os modelos do assistente, como botões grandes; também é o primeiro passo do Novo bot. */

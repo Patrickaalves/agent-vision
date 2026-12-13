@@ -47,7 +47,7 @@ export function BulkMessage({ tasks, disabled, onDone }: { tasks: Task[]; disabl
           onSubmit={() => void submit()}
           placeholder={t("board.bulk.messagePlaceholder")}
         />
-        <Button disabled={sending || !text.trim()} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void submit()} disabled={sending || !text.trim()} className="bg-primary text-primary-fg border-primary">
           {t("board.bulk.messageSend")}
         </Button>
       </PopoverContent>

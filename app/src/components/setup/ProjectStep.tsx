@@ -86,8 +86,7 @@ export function ProjectStep({ chosen, onChoose }: { chosen: Project | undefined;
                   </span>
                 </div>
                 <Button
-                  onClick={() => void addFolder(folder)}
-                  disabled={adding !== null}
+                  onClick={() => void addFolder(folder)} disabled={adding !== null}
                   aria-label={t("setup.project.addFolder", { path: folder.path })}
                   className="text-xs"
                 >

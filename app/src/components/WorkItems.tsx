@@ -22,7 +22,7 @@ import {
 import { toast } from "@ui-sdk/react/toast";
 import { ChevronDownIcon, CircleDotIcon, ClipboardListIcon, ExternalLinkIcon, ListChecksIcon, XIcon } from "lucide-react";
 import type { IntegrationProvider, WorkItem, WorkItemRef } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import type { DelegateWorkItem, SourceTasksSummary } from "@/lib/work-items";
 import { StatusDot } from "./StatusBadge";
 import { cx } from "@/lib/cx";
@@ -37,7 +37,7 @@ export function workItemNumber(item: Pick<WorkItem, "provider" | "id"> & { kind?
 
 /** Abre o Delegar com o projeto e o item já escolhidos. */
 export function delegateWorkItem(projectId: string, item: WorkItem) {
-  runCommand("delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
+  runAction("tasks.delegate", { kind: "work-item", projectId, item } satisfies DelegateWorkItem);
 }
 
 /** Quantas tarefas saíram do item, com a cor do estado (rodando, se alguma está ativa). */

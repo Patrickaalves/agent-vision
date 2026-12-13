@@ -131,10 +131,10 @@ export function QuestionCard({ entry, questions, taskId, docked = false }: {
       })}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" disabled={closed || !complete} onClick={() => send({ decision: "allow", answers })}>
+        <Button data-variant="solid" onClick={() => send({ decision: "allow", answers })} disabled={closed || !complete}>
           {t("question.send")}
         </Button>
-        <Button data-variant="ghost" className="text-muted-fg" disabled={closed} onClick={() => send({ decision: "deny" })}
+        <Button data-variant="ghost" className="text-muted-fg" onClick={() => send({ decision: "deny" })} disabled={closed}
           title={docked ? t("question.skipEsc") : undefined}>
           {t("question.skip")}
         </Button>

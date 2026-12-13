@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { BotMessageSquareIcon, CalendarClockIcon, LinkIcon, PlusIcon } from "lucide-react";
 import { DialogClose } from "@ui-sdk/react/dialog";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useBots } from "@/lib/daemon";
 
 /**
@@ -23,7 +23,7 @@ export function BotsPanel() {
         {bots.isSuccess && <p className="text-muted-fg text-sm">{t("bots.settings.count", { count })}</p>}
       </div>
       <div className="flex flex-wrap gap-2">
-        <DialogClose onClick={() => runCommand("bot-wizard")} className="bg-primary text-primary-fg border-primary">
+        <DialogClose onClick={() => runAction("bots.new")} className="bg-primary text-primary-fg border-primary">
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </DialogClose>
         <DialogClose onClick={() => open("/bots")}>

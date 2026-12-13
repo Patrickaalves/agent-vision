@@ -474,7 +474,7 @@ function NotifyPermission({ settings, disabled, label, description }: CustomProp
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span role="status" className={cx("text-xs", tone)}>{t(`settings.notifyPermission.${permission}`)}</span>
           {permission === "default" && (
-            <Button disabled={disabled} onClick={() => void requestSystemPermission().then(setPermission)}>
+            <Button onClick={() => void requestSystemPermission().then(setPermission)} disabled={disabled}>
               <BellIcon aria-hidden="true" />
               {t("settings.notifyPermissionAsk")}
             </Button>

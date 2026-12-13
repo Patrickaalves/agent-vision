@@ -1,5 +1,12 @@
+import { canRunService, type ServiceAction } from "./services";
+import { isTarget } from "./action-target";
 import {
   ActivityIcon,
+  HammerIcon,
+  PlayIcon,
+  SquareIcon,
+  RotateCwIcon,
+  PencilIcon,
   BookCheckIcon,
   BotIcon,
   BotMessageSquareIcon,
@@ -33,10 +40,26 @@ import {
   TableIcon,
   WandSparklesIcon,
 } from "lucide-react";
-import { defineActions, type ActionDef } from "@/lib/actions";
+import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
-import { runCommand } from "@/lib/commands";
 import { toolWindows } from "@/lib/tool-windows";
+import { TASK_ACTIONS } from "@/lib/actions/tasks";
+import { SESSION_ACTIONS } from "@/lib/actions/sessions";
+import { PROJECT_ACTIONS } from "@/lib/actions/projects";
+import { SCHEDULE_ACTIONS } from "@/lib/actions/schedules";
+import { BOT_ACTIONS } from "@/lib/actions/bots";
+import { PLANNED_ACTIONS } from "@/lib/actions/planned";
+import { WORK_ITEM_ACTIONS } from "@/lib/actions/work-items";
+import { LINK_ACTIONS } from "@/lib/actions/links";
+import { CONNECTION_ACTIONS } from "@/lib/actions/connections";
+import { SKILL_ACTIONS } from "@/lib/actions/skills";
+import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
+import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
+import { SERVICE_ACTIONS } from "@/lib/actions/services";
+import { PRESET_ACTIONS } from "@/lib/actions/presets";
+import { DOCBOT_ACTIONS } from "@/lib/actions/docbot";
+import { CLI_LINK_ACTIONS } from "@/lib/actions/cli-links";
+import { JOB_ACTIONS } from "@/lib/actions/jobs";
 
 /** O evento que `conversation.stop` manda ao campo da conversa em foco (`Composer` escuta). */
 export const STOP_EVENT = "av:conversation-stop";
@@ -50,8 +73,30 @@ const go = (id: string, to: string, def: Omit<ActionDef, "id" | "category" | "ru
   ...def,
 });
 
+function serviceHandler(action: ServiceAction): ActionDef["forTarget"] {
+  return (payload) => {
+    if (!isTarget(payload, "service") || !payload.source) return;
+    const { service, busy, perform } = payload.source;
+    return {
+      enabled: () => service.id === payload.id && canRunService(service, action, busy),
+      run: () => perform(action),
+    };
+  };
+}
+
+const botPayload = ({ payload, params }: ActionContext) => {
+  if (payload !== undefined && !isTarget(payload, "bot")) return payload;
+  const botId = payload?.id ?? params.botId;
+  return botId ? { botId } : undefined;
+};
+
+// Diálogos também recebem preenchimentos de projeto ou agendamento, sem o discriminante de um alvo.
+const acceptsBot = ({ payload }: ActionContext) => payload === undefined || isTarget(payload, "bot")
+  || (!!payload && typeof payload === "object" && !("kind" in payload));
+
 /** Ações do app; as do quadro só valem com ele montado (`Board` registra quem trata). */
 export const APP_ACTIONS: ActionDef[] = [
+  { id: "templates.variables", title: "templates.varsTitle", category: "tasks", contextual: true },
   go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
   go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
   go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
@@ -95,7 +140,6 @@ export const APP_ACTIONS: ActionDef[] = [
     always: true,
     allowIn: ["input"],
     palette: false,
-    run: () => runCommand("palette"),
   },
   {
     id: "help.setup",
@@ -104,7 +148,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: WandSparklesIcon,
     category: "help",
     keywords: ["setup", "onboarding", "assistente", "configurar", "wizard", "primeiros passos", "idioma", "language", "tema", "theme"],
-    run: () => runCommand("setup"),
   },
   {
     id: "help.shortcuts",
@@ -114,7 +157,6 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "help",
     keywords: ["keyboard", "hotkeys", "teclado"],
     keys: ["?"],
-    run: () => runCommand("shortcuts"),
   },
   {
     id: "tasks.delegate",
@@ -124,7 +166,6 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "tasks",
     keywords: ["new", "nova", "task"],
     keys: ["n"],
-    run: ({ payload }) => runCommand("delegate", payload),
   },
   {
     id: "tasks.stopAll",
@@ -132,7 +173,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: OctagonXIcon,
     category: "tasks",
     keywords: ["stop", "parar", "cancel", "cancelar"],
-    run: () => runCommand("stop-all"),
   },
   {
     id: "tasks.templates",
@@ -140,43 +180,52 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: LayoutTemplateIcon,
     category: "tasks",
     keywords: ["template", "modelo"],
-    run: () => runCommand("templates"),
   },
-  { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"], run: () => runCommand("presets") },
+  { id: "tasks.presets", title: "presets.title", icon: BotIcon, category: "tasks", keywords: ["preset"] },
+  {
+    id: "bots.edit", title: "bots.action.edit", category: "tasks", icon: PencilIcon, contextual: true,
+    menu: { kind: "bot", group: 0, order: 1 },
+    visible: ({ payload }) => isTarget(payload, "bot"),
+    run: (ctx) => runAction("bots.new", botPayload(ctx)),
+  },
   {
     id: "bots.new",
     title: "bots.action.new",
     icon: BotIcon,
     category: "tasks",
     keywords: ["bot", "novo", "new", "criar", "create", "automação"],
-    run: () => runCommand("bot-wizard"),
   },
   {
     // Na tela de um bot, o diálogo já começa nele.
     id: "bots.run",
+    menu: { kind: "bot", group: 0, order: 0, title: "bots.action.ask" },
+    visible: acceptsBot,
     title: "bots.action.runPalette",
     icon: SendIcon,
     category: "tasks",
     keywords: ["bot", "pedir", "ask", "run", "rodar", "executar"],
-    run: (ctx) => runCommand("bot-run", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+    input: botPayload,
   },
   {
     // Na tela de um bot, o agendamento já começa com ele como alvo.
     id: "schedules.new",
+    menu: { kind: "bot", group: 0, order: 2, title: "home.bots.newSchedule" },
+    visible: acceptsBot,
     title: "schedules.action.new",
     icon: CalendarPlusIcon,
     category: "tasks",
     keywords: ["schedule", "agendar", "agenda", "cron", "recorrência", "todo dia", "daily"],
-    run: (ctx) => runCommand("schedule-edit", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+    input: botPayload,
   },
   {
     // Na tela de um bot, o diálogo já começa nele.
     id: "docbot.analyze",
+    visible: acceptsBot,
     title: "docbot.analyze.action",
     icon: BookCheckIcon,
     category: "tasks",
     keywords: ["docs", "documentação", "documentation", "pr", "pull request", "bot", "lacuna", "gap"],
-    run: (ctx) => runCommand("docbot-analyze", ctx.params.botId ? { botId: ctx.params.botId } : undefined),
+    input: botPayload,
   },
   {
     // Esc no campo da conversa para o turno, como no Claude Desktop. O formulário em foco trata (`Composer`):
@@ -221,7 +270,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: SettingsIcon,
     category: "view",
     keywords: ["preferences", "preferências"],
-    run: () => runCommand("settings"),
   },
   {
     id: "view.toggleSidebar",
@@ -343,11 +391,11 @@ export const APP_ACTIONS: ActionDef[] = [
   // como no IntelliJ: valem também com o foco no log, onde as letras soltas vão para o processo.
   ...(
     [
-      ["services.start", "services.actionStart", ["shift+f10"]],
-      ["services.stop", "services.actionStop", ["mod+f2"]],
-      ["services.restart", "services.actionRestart", ["mod+f5"]],
+      ["services.start", "services.actionStart", ["shift+f10"], PlayIcon, "services.start", serviceHandler("start")],
+      ["services.stop", "services.actionStop", ["mod+f2"], SquareIcon, "services.stop", serviceHandler("stop")],
+      ["services.restart", "services.actionRestart", ["mod+f5"], RotateCwIcon, "services.restart", serviceHandler("restart")],
       // Sem tecla padrão: não sobra uma de função livre que faça sentido; o usuário escolhe em Atalhos.
-      ["services.prepare", "services.actionPrepare", []],
+      ["services.prepare", "services.actionPrepare", [], HammerIcon, "services.prepareOnly", serviceHandler("prepare")],
       // Só com o foco na janela Serviços: fora dela, Ctrl+F segue para quem estiver em foco.
       ["services.find", "services.actionFind", ["mod+f"]],
       // Sem tecla padrão: alternar o log compacto é raro e não há uma livre que lembre a ação.
@@ -355,8 +403,11 @@ export const APP_ACTIONS: ActionDef[] = [
       // Sem tecla padrão: recolher a lista é ocasional; o usuário escolhe em Atalhos.
       ["services.toggleList", "services.actionToggleList", []],
     ] as const
-  ).map(([id, title, keys]): ActionDef => ({
-    id,
+  ).map(([id, title, keys, icon, menuTitle, forTarget], order): ActionDef => ({
+    id, icon, forTarget,
+    visible: id === "services.prepare" ? ({ payload }) =>
+      payload === undefined || (isTarget(payload, "service") && !!payload.prepare) : undefined,
+    menu: menuTitle ? { kind: "service", group: 0, order, title: menuTitle } : undefined,
     title,
     category: "services",
     keys: [...keys],
@@ -377,4 +428,5 @@ export const APP_ACTIONS: ActionDef[] = [
   ).map(([id, title, keys]): ActionDef => ({ id, title, category: "board", keys: [...keys], scope: "board", palette: false })),
 ];
 
-defineActions(APP_ACTIONS);
+defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...DOCBOT_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);

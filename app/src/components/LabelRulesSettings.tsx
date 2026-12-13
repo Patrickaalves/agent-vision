@@ -106,13 +106,13 @@ export function LabelRulesSettings() {
         })}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={draft.length >= MAX_RULES} onClick={() => {
+        <Button onClick={() => {
           setDraft([...draft, { label: "", prompt_contains: null, project: null, agent: null }]);
           setStatus(null);
-        }}>
+        }} disabled={draft.length >= MAX_RULES}>
           <PlusIcon aria-hidden="true" /> {t("labelRules.add")}
         </Button>
-        <Button disabled={save.isPending || !dirty} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void submit()} disabled={save.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("labelRules.save")}
         </Button>
         {status && (

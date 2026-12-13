@@ -137,8 +137,7 @@ export function CloseGuard() {
           {!!pending?.drafts.length && (
             <Button
               className="bg-primary text-primary-fg border-primary"
-              disabled={saving}
-              onClick={() => void saveAndClose(pending.drafts)}
+              onClick={() => void saveAndClose(pending.drafts)} disabled={saving}
             >
               {t("closeGuard.saveAndClose")}
             </Button>

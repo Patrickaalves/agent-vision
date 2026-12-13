@@ -28,10 +28,11 @@ import { itemNumber } from "@/lib/work-item-sources";
 import { unseenItems, useMarkWorkItemSeen, useWorkWatch } from "@/lib/work-watch";
 import type { ItemSource } from "@/lib/work-items";
 import { WorkItemMarkdown } from "../WorkItemMarkdown";
-import { ProviderIcon, delegateWorkItem, workItemNumber } from "../WorkItems";
+import { ProviderIcon, workItemNumber } from "../WorkItems";
 import { RunList, RunTotals, useItemRuns } from "./WorkItemRuns";
 import { WorkItemKind } from "./WorkItemKind";
 import { StateMenu } from "./WorkItemState";
+import { ActionButton } from "../ActionButton";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-1 shadow-none";
 
@@ -105,14 +106,14 @@ export function WorkItemDetail({ projectId, provider, source, id, beside, onBack
               </ul>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm" onClick={() => delegateWorkItem(projectId, data)}>
+              <ActionButton id="workItem.delegate" target={{ kind: "work-item", projectId, provider, item: data }}
+                className="bg-primary text-primary-fg border-primary h-auto px-2.5 py-1 text-sm">
                 <SendIcon aria-hidden className="size-3.5" /> {t("workItems.delegate")}
-              </Button>
-              {data.url && (
-                <Button className="h-auto px-2.5 py-1 text-sm" onClick={() => open(data.url, t("workItems.openError"))}>
-                  <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
-                </Button>
-              )}
+              </ActionButton>
+              <ActionButton id="workItem.openInBrowser" target={{ kind: "work-item", projectId, provider, item: data }}
+                className="h-auto px-2.5 py-1 text-sm">
+                <ExternalLinkIcon aria-hidden className="size-3.5" /> {t("workItems.openInBrowser")}
+              </ActionButton>
               <StateMenu projectId={projectId} provider={provider} item={data} />
             </div>
           </header>

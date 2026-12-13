@@ -1,3 +1,5 @@
+import type { ActionTarget } from "./action-target";
+import i18n from "@/lib/i18n";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -22,7 +24,10 @@ export type ActionCategory = "go" | "view" | "tasks" | "help" | "board" | "windo
 /** Onde o foco está quando a tecla chega: campo de texto, editor (Monaco) ou terminal (xterm). */
 export type TargetKind = "input" | "editor" | "terminal";
 
+export type ActionSurface = "command" | "button" | "menu" | "palette" | "shortcut";
+
 export interface ActionContext {
+  surface: ActionSurface;
   pathname: string;
   params: Record<string, string>;
   /** Do foco para fora, terminando em `global`. */
@@ -36,6 +41,12 @@ export interface ActionContext {
 /** `false` diz que a ação não se aplica agora: a tecla segue para o próximo candidato (ou para a página). */
 export type ActionHandler = (ctx: ActionContext) => void | boolean;
 
+/** Chave i18n, ou chave e valores para interpolar. */
+export type ActionText = string | [key: string, values: Record<string, unknown>];
+
+const translate = (text: ActionText | undefined) =>
+  text === undefined ? undefined : typeof text === "string" ? i18n.t(text) : i18n.t(text[0], text[1]);
+
 export interface ActionDef {
   id: string;
   /** Chave i18n do nome (paleta e tela de atalhos). */
@@ -46,6 +57,7 @@ export interface ActionDef {
   description?: string;
   icon?: LucideIcon;
   category: ActionCategory;
+  input?: (ctx: ActionContext) => unknown;
   keywords?: string[];
   /** Atalhos padrão; o usuário muda em Configurações → Atalhos. */
   keys?: string[];
@@ -60,12 +72,23 @@ export interface ActionDef {
   palette?: boolean;
   /** Exige um alvo explícito. Não oferece atalho sem ele. */
   contextual?: boolean;
+  pluginMenu?: "task" | "project" | "session" | "file";
+  menu?: { kind: ActionTarget["kind"]; group: number; order: number; title?: string };
+  /** Nome que depende do alvo (encerrar ou reabrir, por exemplo); chave i18n ou, com `label`, texto. */
+  titleFor?: (ctx: ActionContext) => string | undefined;
+  destructive?: boolean;
+  /** O que um agent confirma antes de executar: chave i18n, ou chave e valores. */
+  confirm?: (ctx: ActionContext) => ActionText | undefined;
+  visible?: (ctx: ActionContext) => boolean;
+  // Um alvo explícito pode ter executor próprio mesmo com a janela de atalhos fechada.
+  forTarget?: (payload: unknown) => { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean } | undefined;
   run?: ActionHandler;
   enabled?: (ctx: ActionContext) => boolean;
 }
 
 const catalog = new Map<string, ActionDef>();
-const handlers = new Map<string, Array<{ run: ActionHandler; enabled?: (ctx: ActionContext) => boolean }>>();
+type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean };
+const handlers = new Map<string, Handler[]>();
 const listeners = new Set<() => void>();
 let version = 0;
 
@@ -79,21 +102,30 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
+/**
+ * O estado de quem trata mudou (uma mutação começou ou terminou): botões e menus abertos releem
+ * `enabled`/`visible`.
+ */
+export function invalidateActions() {
+  changed();
+}
+
 /** Acrescenta (ou substitui, pelo id) definições ao catálogo. */
 export function defineActions(defs: readonly ActionDef[]) {
   for (const def of defs) catalog.set(def.id, def);
   changed();
 }
 
-/** Registra uma contribuição só enquanto a autorização do plugin estiver ativa. */
-export function registerPluginAction(id: string, label: string) {
-  const def: ActionDef = { id, label, title: "plugins.title", palette: false, category: "view" };
-  defineActions([def]);
+/** Uma atualização de permissões troca todas as contribuições do host de uma vez. */
+export function registerPluginActions(actions: ActionDef[]) {
+  const added = actions.filter((def) => def.id.startsWith("plugin.") && !catalog.has(def.id));
+  if (!added.length) return () => {};
+  defineActions(added);
   return () => {
-    if (catalog.get(id) === def) {
-      catalog.delete(id);
-      changed();
+    for (const def of added) {
+      if (catalog.get(def.id) === def) catalog.delete(def.id);
     }
+    changed();
   };
 }
 
@@ -106,43 +138,47 @@ export function getAction(id: string): ActionDef | undefined {
 }
 
 /** O catálogo, atualizado quando algo é definido ou alguém passa a tratar uma ação. */
-export function useActionCatalog(): ActionDef[] {
+export function useActionCatalog(includeContextual = false): ActionDef[] {
   useSyncExternalStore(subscribe, () => version);
-  return actionCatalog();
+  return includeContextual ? [...catalog.values()] : actionCatalog();
 }
 
-function handlerOf(id: string) {
-  const stack = handlers.get(id);
-  if (stack?.length) return stack[stack.length - 1];
-  const def = catalog.get(id);
-  return def?.run ? { run: def.run, enabled: def.enabled } : undefined;
-}
-
-export function hasHandler(id: string): boolean {
-  return !!handlerOf(id);
+export function useResolvedAction(id: string, target: ActionTarget, surface: "button" | "menu") {
+  useSyncExternalStore(subscribe, () => version);
+  return resolveAction(id, target, surface);
 }
 
 /**
  * Trata a ação enquanto o componente está montado. O último a montar tem a vez (o editor em foco
  * pode assumir `editor.save`, por exemplo).
  */
-export function useActionHandler(id: string, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean) {
-  const latest = useRef({ run, enabled });
-  latest.current = { run, enabled };
+export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean,
+  visible?: (ctx: ActionContext) => boolean) {
+  const latest = useRef({ run, enabled, visible });
+  latest.current = { run, enabled, visible };
   const hasEnabled = !!enabled;
+  const hasVisible = !!visible;
   useEffect(() => {
-    const entry = {
+    if (!id) return;
+    const entry: Handler = {
       run: (ctx: ActionContext) => latest.current.run(ctx),
       enabled: hasEnabled ? (ctx: ActionContext) => latest.current.enabled?.(ctx) ?? true : undefined,
+      visible: hasVisible ? (ctx: ActionContext) => latest.current.visible?.(ctx) ?? true : undefined,
     };
     const stack = handlers.get(id) ?? [];
     handlers.set(id, [...stack, entry]);
     changed();
     return () => {
-      handlers.set(id, (handlers.get(id) ?? []).filter((e) => e !== entry));
+      const rest = (handlers.get(id) ?? []).filter((e) => e !== entry);
+      if (rest.length) handlers.set(id, rest);
+      else handlers.delete(id);
       changed();
     };
-  }, [id, hasEnabled]);
+  }, [id, hasEnabled, hasVisible]);
+}
+
+export function useDialogAction(id: string | null, open: (payload: unknown) => void, enabled?: () => boolean) {
+  useActionHandler(id, ({ payload }) => open(payload), enabled);
 }
 
 interface RouteSource {
@@ -176,22 +212,58 @@ export function scopesFrom(element: Element | null, pathname: string): Scope[] {
 
 export function actionContext(extra: Partial<ActionContext> = {}): ActionContext {
   const focused = document.activeElement instanceof Element ? document.activeElement : null;
-  return { ...route, scopes: scopesFrom(focused, route.pathname), ...extra };
+  return { ...route, surface: "command", scopes: scopesFrom(focused, route.pathname), ...extra };
 }
 
-/** Roda a ação pelo id (paleta, botões, `runCommand`). Devolve se alguém tratou. */
-export function runAction(id: string, payload?: unknown): boolean {
-  const handler = handlerOf(id);
-  if (!handler) return false;
-  const ctx = actionContext({ payload });
-  if (handler.enabled && !handler.enabled(ctx)) return false;
-  return handler.run(ctx) !== false;
+/** A definição e o componente montado podem restringir a ação. Nenhum libera o outro. */
+function evaluate(def: ActionDef, ctx: ActionContext) {
+  if (ctx.surface === "palette" && def.palette === false) return;
+  if (def.contextual && ctx.payload == null) return;
+  if (def.visible && !def.visible(ctx)) return;
+  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? handlers.get(def.id)?.at(-1);
+  // Quem trata também pode esconder: só ele sabe, por exemplo, se há com o que comparar.
+  if (handler?.visible && !handler.visible(ctx)) return;
+  const run = handler?.run ?? def.run;
+  const disabled = !run || def.enabled?.(ctx) === false || handler?.enabled?.(ctx) === false;
+  return { disabled, confirm: translate(def.confirm?.(ctx)), title: def.titleFor?.(ctx), run };
 }
 
-export function isActionEnabled(id: string, payload?: unknown): boolean {
-  const handler = handlerOf(id);
-  if (!handler) return false;
-  return !handler.enabled || handler.enabled(actionContext({ payload }));
+export function resolveAction(id: string, payload?: unknown, surface: ActionSurface = "command") {
+  const def = catalog.get(id);
+  if (!def) return;
+  const state = evaluate(def, actionContext({ payload, surface }));
+  if (!state) return;
+  return { id, def, disabled: state.disabled, confirm: state.confirm, destructive: def.destructive,
+    title: state.title ?? def.menu?.title ?? def.title, run: () => runAction(id, payload, surface) };
+}
+
+export function resolveTargetMenu(target: ActionTarget) {
+  return [...catalog.values()].flatMap(({ id, menu }) => {
+    if (!menu || menu.kind !== target.kind) return [];
+    const state = resolveAction(id, target, "menu");
+    return state ? [{ ...state, group: menu.group, order: menu.order }] : [];
+  }).sort((a, b) => a.group - b.group || a.order - b.order);
+}
+
+/** O menu do alvo, atualizado quando quem trata muda de estado (uma mutação termina, por exemplo). */
+export function useTargetMenu(target: ActionTarget) {
+  useSyncExternalStore(subscribe, () => version);
+  return resolveTargetMenu(target);
+}
+
+function dispatch(id: string, ctx: ActionContext): boolean {
+  const def = catalog.get(id);
+  const state = def && evaluate(def, ctx);
+  if (!state?.run || state.disabled) return false;
+  return state.run(def?.input ? { ...ctx, payload: def.input(ctx) } : ctx) !== false;
+}
+
+export function runAction(id: string, payload?: unknown, surface: ActionSurface = "command"): boolean {
+  return dispatch(id, actionContext({ payload, surface }));
+}
+
+export function isActionEnabled(id: string, payload?: unknown, surface: ActionSurface = "command"): boolean {
+  return resolveAction(id, payload, surface)?.disabled === false;
 }
 
 export function targetKind(target: EventTarget | null): TargetKind | null {
@@ -258,14 +330,11 @@ export function createDispatcher(getConfig: () => ShortcutConfig) {
     const { enabled } = getConfig();
     for (const binding of candidates) {
       const def = catalog.get(binding.action);
-      const handler = handlerOf(binding.action);
-      if (!def || !handler) continue;
+      if (!def) continue;
       if (!enabled && !def.always) continue;
       if (kind && !def.allowIn?.includes(kind)) continue;
       if (modal && !def.inDialog) continue;
-      if (handler.enabled && !handler.enabled(ctx)) continue;
-      if (handler.run(ctx) === false) continue;
-      return true;
+      if (dispatch(binding.action, ctx)) return true;
     }
     return false;
   };
@@ -282,7 +351,7 @@ export function createDispatcher(getConfig: () => ShortcutConfig) {
     const kind = targetKind(event.target);
     const modal = !!document.querySelector(MODAL);
     if (!modified && document.querySelector(POPUP)) return;
-    const ctx = actionContext({ event, scopes: scopesFrom(target, route.pathname) });
+    const ctx = actionContext({ surface: "shortcut", event, scopes: scopesFrom(target, route.pathname) });
     const all = bindings();
 
     const now = event.timeStamp || Date.now();

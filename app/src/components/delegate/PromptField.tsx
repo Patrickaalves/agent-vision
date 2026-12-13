@@ -65,10 +65,9 @@ export function PromptField({ projectId, prompt, onPromptChange, promptRef, hist
               aria-pressed={favorite}
               aria-label={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
               title={t(favorite ? "delegate.unfavorite" : "delegate.favorite")}
-              disabled={setFavorites.isPending}
               onClick={() => setFavorites.mutate(toggleFavorite(favorites, prompt), {
                 onError: (e) => toast.error(t("delegate.favoriteError"), { description: e.message }),
-              })}
+              })} disabled={setFavorites.isPending}
               className={ghostButton}
             >
               <StarIcon aria-hidden className={cx("size-3.5", favorite && "fill-current text-primary")} />

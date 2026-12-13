@@ -2,6 +2,7 @@
 // lista (`lib/daemon.ts`); mudança na pasta não é avisada: as mutações daqui e o botão Recarregar releem.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import { useLastError } from "@/lib/mutation-state";
 import { api, type ApiScope, type PluginInfo, type PluginManifest, type PluginPermissions } from "@/api";
 
 export const PLUGINS_KEY = ["plugins"] as const;
@@ -35,16 +36,34 @@ export function useEnablePlugin() {
   });
 }
 
+// Desligar, reiniciar e instalar rodam no `PluginAdminActionHost`; o cartão e o catálogo leem o erro daqui.
+const OP_KEY = ["plugin-op"] as const;
+const INSTALL_KEY = ["plugin-install"] as const;
+
 export function useDisablePlugin() {
   const update = useListUpdate();
-  return useMutation({ mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
+  return useMutation({ mutationKey: [...OP_KEY, "disable"], mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
 }
 
 /** Reinicia o processo de um plugin ligado (também o tira de "Caiu"); o daemon responde com o antigo encerrado. */
 export function useRestartPlugin() {
   const update = useListUpdate();
-  return useMutation({ mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
+  return useMutation({ mutationKey: [...OP_KEY, "restart"], mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
 }
+
+/** Instala um plugin do catálogo oficial, sem ligar. */
+export function useInstallOfficialPlugin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: INSTALL_KEY,
+    mutationFn: (id: string) => api.installOfficialPlugin(id),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+  });
+}
+
+/** A recusa do daemon na última operação pedida para o plugin, ou na última instalação, se falhou. */
+export const usePluginOpError = (id: string) => useLastError(OP_KEY, (variables) => variables === id);
+export const useInstallError = () => useLastError(INSTALL_KEY);
 
 export function usePluginConfig(id: string, enabled: boolean) {
   return useQuery({ queryKey: [...KEY, id, "config"], queryFn: () => api.pluginConfig(id), enabled, retry: false });

@@ -95,7 +95,7 @@ export function CompareView({ ids }: { ids: string[] }) {
         <h1 className="flex items-center gap-2 text-xl font-semibold">
           <ColumnsIcon aria-hidden className="text-muted-fg size-5" /> {t("compare.title")}
         </h1>
-        <Button disabled={columns.length >= MAX_COMPARE} onClick={() => setBlanks((n) => n + 1)}>
+        <Button onClick={() => setBlanks((n) => n + 1)} disabled={columns.length >= MAX_COMPARE}>
           <PlusIcon aria-hidden /> {t("compare.add")}
         </Button>
       </div>

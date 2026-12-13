@@ -39,10 +39,9 @@ export function BringMenu(props: BringProps) {
   return (
     <span className="inline-flex">
       <Button
-        disabled={busy}
         title={latest ? t("boardWork.adoptHint") : named(primary)}
         className="h-auto rounded-e-none px-2 py-0.5 text-xs"
-        onClick={() => (latest ? adopt(latest) : onBring(entry, kind))}
+        onClick={() => (latest ? adopt(latest) : onBring(entry, kind))} disabled={busy}
       >
         {primary}
       </Button>
@@ -68,13 +67,13 @@ export function BringItems({ entry, projects, target, executions, busy, onBring,
   const kind = entry.item.plan_kind ?? "task";
   const levels = [...new Set<PlannedWorkKind>([kind, "feature", "task"])];
   return <>
-    <MenuItem disabled={busy} value="delegate" onSelect={() => onBring(entry, "task", { delegate: true })}>{t("boardWork.bringDelegate")}</MenuItem>
+    <MenuItem value="delegate" onSelect={() => onBring(entry, "task", { delegate: true })} disabled={busy}>{t("boardWork.bringDelegate")}</MenuItem>
     {levels.map((level) => (
-      <MenuItem disabled={busy} key={level} value={level} onSelect={() => onBring(entry, level)}>{t(`boardWork.bring.${level}`)}</MenuItem>
+      <MenuItem key={level} value={level} onSelect={() => onBring(entry, level)} disabled={busy}>{t(`boardWork.bring.${level}`)}</MenuItem>
     ))}
     {executions.length > 0 && <MenuSeparator />}
     {executions.slice(0, 5).map(({ task, projectId }) => (
-      <MenuItem disabled={busy} key={task.id} value={`adopt:${task.id}`} onSelect={() => onBring(entry, "task", { adopt: task.id, projectId })}>
+      <MenuItem key={task.id} value={`adopt:${task.id}`} onSelect={() => onBring(entry, "task", { adopt: task.id, projectId })} disabled={busy}>
         {t("boardWork.adoptOf", {
           date: dayMonth(task.created_at),
           turns: t("workItems.turns", { count: task.turns }),

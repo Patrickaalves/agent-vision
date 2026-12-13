@@ -123,8 +123,7 @@ export function TaskLabels({ task }: { task: Task }) {
                 <Button
                   aria-label={t("task.labelRemove", { label })}
                   title={t("task.labelRemove", { label })}
-                  disabled={annotate.isPending}
-                  onClick={() => void save(labels.filter((l) => l !== label))}
+                  onClick={() => void save(labels.filter((l) => l !== label))} disabled={annotate.isPending}
                   className="text-muted-fg size-4 min-h-0 shrink-0 rounded-pill border-0 bg-transparent p-0 shadow-none"
                 >
                   <XIcon aria-hidden className="size-3" />

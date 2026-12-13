@@ -65,8 +65,8 @@ export function ReviewPanel() {
         <FileDiffIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
         <h2 className="truncate px-1 text-sm font-medium">{t("reviewQueue.title")}</h2>
         <div className="ms-auto flex shrink-0 items-center gap-1">
-          <Button aria-label={t("reviewQueue.refresh")} title={t("reviewQueue.refresh")} disabled={checks.isFetching}
-            onClick={() => void checks.refetch()} className={ghost}>
+          <Button aria-label={t("reviewQueue.refresh")} title={t("reviewQueue.refresh")}
+            onClick={() => void checks.refetch()} disabled={checks.isFetching} className={ghost}>
             <RefreshCwIcon aria-hidden className="size-3.5" />
           </Button>
           <ToolWindowMenu id="review" />
@@ -164,8 +164,8 @@ function ReviewRow({ task, item, onReview }: { task: Task; item: WorktreeCheck |
   return (
     <li aria-label={name} className="flex min-w-0 flex-col gap-1 px-2 py-1.5">
       <TaskLink task={task} extra={<>
-        {check && block === null && <MenuItem disabled={merge.isPending} onSelect={() => setMerging(true)}>{t("review.mergeInto", { branch })}</MenuItem>}
-        {block === "conflicts" && task.session_id && <MenuItem disabled={send.isPending} onSelect={() => setFixing(true)}>{t("reviewQueue.askFix")}</MenuItem>}
+        {check && block === null && <MenuItem onSelect={() => setMerging(true)} disabled={merge.isPending}>{t("review.mergeInto", { branch })}</MenuItem>}
+        {block === "conflicts" && task.session_id && <MenuItem onSelect={() => setFixing(true)} disabled={send.isPending}>{t("reviewQueue.askFix")}</MenuItem>}
       </>}>
         {check && (
           <span className="tabular-nums">

@@ -45,7 +45,7 @@ export function QuickAsk({ project }: { project: Project }) {
         <FieldDescription>{t("quickAsk.hint", { agent: AGENT_LABEL[agent] })}</FieldDescription>
       </Field>
       <div>
-        <Button disabled={!question.trim() || submit.isPending} onClick={() => void ask()}>{t("quickAsk.ask")}</Button>
+        <Button onClick={() => void ask()} disabled={!question.trim() || submit.isPending}>{t("quickAsk.ask")}</Button>
       </div>
       {error && <p role="alert" className="text-failed text-sm">{error}</p>}
       {task && (

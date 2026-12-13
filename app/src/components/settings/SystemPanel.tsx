@@ -354,8 +354,7 @@ export function ToolsSection({ active, editor = true, title }: { active: boolean
       <div className="flex items-center justify-between gap-2">
         <h3 id={headingId} className="text-sm font-medium">{title ?? t("settings.system.tools")}</h3>
         <Button
-          disabled={checking}
-          onClick={() => void tools.refetch()}
+          onClick={() => void tools.refetch()} disabled={checking}
           className="text-muted-fg h-auto gap-1.5 border-transparent bg-transparent px-1.5 py-0.5 text-xs shadow-none"
         >
           <RefreshCwIcon aria-hidden className={cx("size-3", checking && "animate-spin")} />
@@ -458,8 +457,7 @@ function AgentVersion({ kind, active }: { kind: AgentKind; active: boolean }) {
       <Button
         aria-label={t("settings.system.versionRecheck", { agent: AGENT_LABEL[kind] })}
         title={t("settings.system.versionRecheck", { agent: AGENT_LABEL[kind] })}
-        disabled={checking}
-        onClick={() => void recheck()}
+        onClick={() => void recheck()} disabled={checking}
         className="text-muted-fg h-auto border-transparent bg-transparent p-0.5 shadow-none"
       >
         <RefreshCwIcon aria-hidden className="size-3" />

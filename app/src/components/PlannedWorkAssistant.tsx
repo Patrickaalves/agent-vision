@@ -199,14 +199,14 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
       </div>
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {!agent && agentsQuery.isSuccess && !taskId && <p className="text-muted-fg text-sm">{t("plannedWork.assistant.noAgent")}</p>}
-      {restart && <Button disabled={requestPending} onClick={() => {
+      {restart && <Button onClick={() => {
         setTaskId("");
         setExchanges([]);
         attachments.take();
         historyKeys.reset();
         send.reset();
         submit.reset();
-      }}>{t("plannedWork.assistant.restart")}</Button>}
+      }} disabled={requestPending}>{t("plannedWork.assistant.restart")}</Button>}
       <form className="max-h-[60%] overflow-y-auto overscroll-contain"
         onSubmit={(event) => { event.preventDefault(); void ask(); }}
         onDragOver={attachments.onDragOver}

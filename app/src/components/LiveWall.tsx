@@ -1,3 +1,4 @@
+import { ActionButton } from "./ActionButton";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
@@ -15,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, RotateCwIcon, ScrollTextIcon, SendIcon, ServerIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, AlertTriangleIcon, BrainIcon, CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, HourglassIcon, WrenchIcon, Maximize2Icon, Minimize2Icon, RadioIcon, ScrollTextIcon, SendIcon, ServerIcon } from "lucide-react";
 import { AGENT_LABEL, isSettled, succeeded, type ActiveSession, type Project, type Service, type ServiceUsage, type Task } from "@/api";
 import { useChats, useRunningActivity, useProjects, useTaskActivity, useTasks } from "@/lib/daemon";
 import { isUserChat } from "@/lib/chats";
@@ -28,7 +29,7 @@ import {
   hasProcess,
   portUrl,
   selectService,
-  serviceControls,
+  type ServiceAction,
   usePendingServiceActions,
   useServiceAction,
   useServiceProfiles,
@@ -42,7 +43,7 @@ import { toolWindows } from "@/lib/tool-windows";
 import { useUserSettings } from "@/lib/settings-context";
 import { isRunning, useJobs } from "@/lib/jobs";
 import { JobItem } from "./JobItem";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { count, compactCount, basename, duration, elapsed, relative, shortId } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { taskTitle } from "@/lib/task-actions";
@@ -460,7 +461,7 @@ function LiveEmpty({ tasks, recentOnly }: { tasks: Task[]; recentOnly?: boolean 
         </span>
         <h2 className="text-base font-semibold">{t("live.emptyTitle")}</h2>
         <p className="text-muted-fg text-sm">{t("live.emptyText")}</p>
-        <Button className="bg-primary text-primary-fg border-primary" onClick={() => runCommand("delegate")}>
+        <Button className="bg-primary text-primary-fg border-primary" onClick={() => runAction("tasks.delegate")}>
           <SendIcon aria-hidden className="size-4" /> {t("live.delegate")}
         </Button>
       </div>}
@@ -553,7 +554,10 @@ function ServiceCard({
   const entries = useServiceTail(service, patterns);
   const action = useServiceAction();
   const pending = usePendingServiceActions()[service.id];
-  const controls = serviceControls(service.status);
+  const target = {
+    kind: "service" as const, id: service.id,
+    source: { service, busy: !!pending, perform: (kind: ServiceAction) => action.mutate({ id: service.id, action: kind }) },
+  };
   const started = service.started_at ? Date.parse(service.started_at) : NaN;
   const last = entries.at(-1);
   const list = useStickToEnd<HTMLOListElement>(`${compact}:${last?.n}:${last?.extra}:${focused}`);
@@ -576,24 +580,8 @@ function ServiceCard({
             >
               <ScrollTextIcon aria-hidden className="size-4" />
             </Button>
-            <Button
-              className={cardButton}
-              aria-label={t("services.restartNamed", { name: service.name })}
-              title={t("services.restart")}
-              disabled={!controls.restart || !!pending}
-              onClick={() => action.mutate({ id: service.id, action: "restart" })}
-            >
-              <RotateCwIcon aria-hidden className="size-4" />
-            </Button>
-            <Button
-              className={cardButton}
-              aria-label={t("services.stopNamed", { name: service.name })}
-              title={t("services.stop")}
-              disabled={!controls.stop || !!pending}
-              onClick={() => action.mutate({ id: service.id, action: "stop" })}
-            >
-              <SquareIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.restart" target={target} iconOnly label={t("services.restartNamed", { name: service.name })} className={cardButton} />
+            <ActionButton id="services.stop" target={target} iconOnly label={t("services.stopNamed", { name: service.name })} className={cardButton} />
             <FocusButton name={service.name} focused={focused} onFocus={onFocus} />
           </span>
         </div>

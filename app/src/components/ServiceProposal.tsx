@@ -64,7 +64,7 @@ export function ServiceProposal({ proposal, taskId, cwd }: { proposal: Proposal;
             {t("serviceProposal.open")}
           </Button>
         ) : (
-          <Button className="h-7 px-2 text-xs" disabled={!project} onClick={() => setOpen(true)}>
+          <Button className="h-7 px-2 text-xs" onClick={() => setOpen(true)} disabled={!project}>
             {t(current ? "serviceProposal.reviewChange" : "serviceProposal.review")}
           </Button>
         )}

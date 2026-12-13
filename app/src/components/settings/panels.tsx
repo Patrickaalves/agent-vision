@@ -78,7 +78,7 @@ function IntegrationsPanel() {
             {status.text}
           </p>
         )}
-        <Button disabled={!dirty || save.isPending} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void submit()} disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
           {t("integrations.save")}
         </Button>
       </div>

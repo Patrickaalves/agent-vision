@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuTrigger } from "@ui-sdk/react/menu";
+import { ActionMenuItem } from "./ActionButton";
 import { toast } from "@ui-sdk/react/toast";
-import { ClipboardCopyIcon, DownloadIcon, FileTextIcon } from "lucide-react";
+import { FileTextIcon } from "lucide-react";
 import { api } from "@/api";
 import type { LocalSession } from "@/lib/sessions";
 import { sessionMarkdown } from "@/lib/session-markdown";
@@ -37,15 +38,14 @@ export function useSessionExport() {
 
 export function SessionExport({ session }: { session: LocalSession }) {
   const { t } = useTranslation();
-  const run = useSessionExport();
   return (
-    <Menu onAction={(value) => void run(session, String(value))}>
+    <Menu>
       <MenuTrigger>
         <FileTextIcon aria-hidden /> {t("export.menu")}
       </MenuTrigger>
       <MenuContent className="min-w-48">
-        <MenuItem value="copy"><ClipboardCopyIcon aria-hidden className="size-3.5" />{t("export.copy")}</MenuItem>
-        <MenuItem value="download"><DownloadIcon aria-hidden className="size-3.5" />{t("export.download")}</MenuItem>
+        <ActionMenuItem id="session.copyMarkdown" target={{ kind: "session", session }} />
+        <ActionMenuItem id="session.export" target={{ kind: "session", session }} />
       </MenuContent>
     </Menu>
   );

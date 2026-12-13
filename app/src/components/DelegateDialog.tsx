@@ -1,6 +1,6 @@
 import { ToolsSection } from "@/components/delegate/ToolsSection";
 import { memo, useRef, useState } from "react";
-import { runCommand, useCommand } from "@/lib/commands";
+import { runAction, useDialogAction } from "@/lib/actions";
 import { useTranslation } from "react-i18next";
 import { BotMessageSquareIcon, ChevronDownIcon, ListPlusIcon, PlusIcon, SendIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -66,7 +66,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   // o rascunho do Delegar some, como num envio daqui.
   const askBot = () => {
     form.setOpen(false);
-    runCommand("bot-run", {
+    runAction("bots.run", {
       prompt: prompt.trim() || undefined,
       projectId: project?.id,
       droppedAttachments: form.attachments.pending.length,
@@ -74,7 +74,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
     });
   };
 
-  useCommand("delegate", (payload) => {
+  useDialogAction("tasks.delegate", (payload) => {
     if (disabled || projects.length === 0) return;
     setDelegatingFromMenu(false);
     form.onOpenChange(true);
@@ -105,7 +105,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
           }}>
             <SendIcon aria-hidden /> {t("delegate.title")}
           </MenuItem>
-          <MenuItem onSelect={() => runCommand("bot-run", projectId ? { projectId } : undefined)}>
+          <MenuItem onSelect={() => runAction("bots.run", projectId ? { projectId } : undefined)}>
             <BotMessageSquareIcon aria-hidden /> {t("botFollow.askBot")}
           </MenuItem>
         </MenuContent>

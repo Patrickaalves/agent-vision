@@ -1,3 +1,4 @@
+import { ActionButton } from "../ActionButton";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentCard } from "@/components/bots/AgentCard";
@@ -12,7 +13,7 @@ import {
   PlayIcon,
   ScanSearchIcon,
 } from "lucide-react";
-import { DeleteBot, useBotPause } from "./BotActions";
+import { DeleteBot } from "./BotActions";
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
@@ -25,7 +26,7 @@ import { RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadge
 import { PendingList } from "@/components/docbot/PendingList";
 import { RequestReport } from "@/components/docbot/RequestReport";
 import { BOT_TABS, botInputOf, botSentences, missingRefs, linkSentences, linkTitle, reviewsDocs, scheduleLine, triggerText, type BotTab } from "@/lib/bots";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import {
   useBot,
@@ -139,8 +140,9 @@ function DeletedBot({ botId }: { botId: string }) {
 
 function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number; pending: number; docs: boolean }) {
   const { t } = useTranslation();
-  const { known, save, toggle } = useBotPause(bot);
+  const known = { presets: usePresets().data, projects: useProjects().data };
   const missing = missingRefs(botInputOf(bot), known);
+  const target = { kind: "bot" as const, id: bot.id, bot };
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-start gap-4">
@@ -152,25 +154,20 @@ function BotHeader({ bot, running, pending, docs }: { bot: Bot; running: number;
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => runCommand("bot-run", { botId: bot.id })} className={PRIMARY}>
-          <MessageSquarePlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.ask")}</span>
-        </Button>
+        <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} className={PRIMARY} />
         {docs && (
-          <Button onClick={() => runCommand("docbot-analyze", { botId: bot.id })}>
+          <Button onClick={() => runAction("docbot.analyze", { botId: bot.id })}>
             <ScanSearchIcon aria-hidden className="size-4" /> <span>{t("docbot.screen.analyze")}</span>
           </Button>
         )}
-        <Button disabled={save.isPending} onClick={toggle}>
+        <ActionButton id="bot.togglePause" target={target}>
           {bot.paused ? <PlayIcon aria-hidden className="size-4" /> : <PauseIcon aria-hidden className="size-4" />}
           <span>{bot.paused ? t("bots.action.resume") : t("bots.action.pause")}</span>
-        </Button>
-        <Button onClick={() => runCommand("bot-wizard", { botId: bot.id })}>
-          <PencilIcon aria-hidden className="size-4" /> <span>{t("bots.action.edit")}</span>
-        </Button>
+        </ActionButton>
+        <ActionButton id="bots.edit" target={target} />
         <DeleteBot bot={bot} />
       </div>
       {missing.map((field) => <p key={field} className="text-cancelled basis-full text-sm">{t(`bots.missing.${field}`)}</p>)}
-      {save.error && <p role="alert" className="text-failed basis-full text-sm">{save.error.message}</p>}
     </header>
   );
 }
@@ -228,9 +225,7 @@ function Overview({ bot }: { bot: Bot }) {
       <Block
         title={t("bots.overview.triggers")}
         action={(
-          <Button onClick={() => runCommand("schedule-edit", { botId: bot.id })} className="text-xs">
-            <CalendarClockIcon aria-hidden className="size-3.5" /> <span>{t("schedules.action.new")}</span>
-          </Button>
+          <ActionButton id="schedules.new" target={{ kind: "bot", id: bot.id }} icon={CalendarClockIcon} className="text-xs" label={t("schedules.action.new")} />
         )}
       >
         <ul className="flex flex-col gap-1.5 text-sm">
@@ -255,7 +250,7 @@ function Overview({ bot }: { bot: Bot }) {
           ))}
         </ul>
         {(triggers.some((tr) => !tr.enabled) || schedules.some((s) => !s.enabled)) && (
-          <Button className="mt-2 w-fit text-xs" onClick={() => runCommand("bot-wizard", { botId: bot.id, step: "triggers" })}>
+          <Button className="mt-2 w-fit text-xs" onClick={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>
             <PencilIcon aria-hidden className="size-3.5" /> <span>{t("bots.overview.editTriggers")}</span>
           </Button>
         )}

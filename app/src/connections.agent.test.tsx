@@ -4,7 +4,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type CliLinks, type Connection, type ConnectionCandidate, type Preset, type Skill, type SkillCandidate } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -227,9 +227,10 @@ test("skill importada: atualiza da CLI, mostra onde é usada e confirma a exclus
   await waitFor(() => expect(imported).toHaveBeenCalledWith("claude", "deploy", { path: fromClaude.path, target: "deploy" }));
 
   fireEvent.click(within(card).getByRole("button", { name: "Apagar deploy" }));
-  expect(within(card).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
-  fireEvent.click(within(card).getByRole("button", { name: "Cancelar" }));
-  expect(within(card).queryByRole("button", { name: "Confirmar exclusão" })).toBeNull();
+  const confirm = await screen.findByRole("alertdialog", { name: "Apagar deploy?" });
+  expect(within(confirm).getByText("Apagar também a tira de: Revisor, site.")).toBeTruthy();
+  fireEvent.click(within(confirm).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog", { name: "Apagar deploy?" })).toBeNull());
   expect(remove).not.toHaveBeenCalled();
 });
 
@@ -284,7 +285,7 @@ test("o preset escolhe conexões e skills pelo nome", async () => {
   renderApp();
 
   await screen.findByRole("navigation", { name: "Navegação principal" });
-  runCommand("presets");
+  runAction("tasks.presets");
   await screen.findByRole("heading", { level: 1, name: "Agents" });
   const dialog = within(document.body);
   const connections = within(await dialog.findByRole("group", { name: "Conexões" }));

@@ -10,7 +10,7 @@ import {
 import type { CodeIndexOverview, Project } from "@/api";
 import { lineReference } from "@/lib/ask-agent";
 import { drift, outdatedPrompt, useProjectCodeIndex, vulnPrompt } from "@/lib/code-index";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { relative } from "@/lib/format";
 import { externalHttpsUrl, openExternal } from "@/lib/links";
@@ -39,7 +39,7 @@ export function ProjectCodeIndex({ project }: { project: Project }) {
       <section aria-labelledby="pv-code-index" className="flex flex-wrap items-center gap-2 text-sm">
         <h2 id="pv-code-index" className="font-medium">{t("codeIndex.title")}</h2>
         <p role="alert" className="text-failed">{t("codeIndex.error", { message: index.error.message })}</p>
-        <Button disabled={index.refresh.isPending} onClick={() => index.refresh.mutate()}>
+        <Button onClick={() => index.refresh.mutate()} disabled={index.refresh.isPending}>
           <RefreshCwIcon aria-hidden /> {t("codeIndex.retry")}
         </Button>
       </section>
@@ -61,7 +61,8 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
 }) {
   const { t } = useTranslation();
   const { repo } = overview;
-  const delegate = (prompt: string) => runCommand("delegate", { kind: "prefill", prompt, cwd: project.path });
+  // Reler e delegar a correção são da tela: o prompt sai do que ela mostra, e o Delegar é a ação `tasks.delegate`.
+  const delegate = (prompt: string) => runAction("tasks.delegate", { kind: "prefill", prompt, cwd: project.path });
 
   return (
     <section aria-labelledby="pv-code-index" className="border-line flex flex-col gap-4 rounded-lg border p-4">
@@ -75,7 +76,7 @@ function Overview({ project, overview, refreshing, onRefresh, refreshError }: {
           </div>
           <Meta overview={overview} />
         </div>
-        <Button aria-label={t("codeIndex.refresh")} title={t("codeIndex.refresh")} disabled={refreshing} onClick={onRefresh}
+        <Button aria-label={t("codeIndex.refresh")} title={t("codeIndex.refresh")} onClick={onRefresh} disabled={refreshing}
           className="shrink-0 border-transparent bg-transparent">
           <RefreshCwIcon aria-hidden className={cx(refreshing && "animate-spin")} />
         </Button>

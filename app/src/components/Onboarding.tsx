@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { CheckCircle2Icon, CircleIcon, WandSparklesIcon, XIcon } from "lucide-react";
 import type { AgentInfo, Project, Task } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useCliLinks, useConnections } from "@/lib/connections";
 import { pendingItems, updateSetupState, useSetupState, type SetupStep } from "@/lib/setup-wizard";
 
@@ -26,7 +26,7 @@ export function Onboarding({ agents, projects, tasks }: { agents: AgentInfo[]; p
   });
   const next = items.find((item) => !item.done);
   if (!visible || !next) return null;
-  const open = (step?: SetupStep) => runCommand("setup", step);
+  const open = (step?: SetupStep) => runAction("help.setup", step);
   return (
     <section aria-labelledby="onboarding-title" className="border-line bg-muted flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-3">

@@ -34,6 +34,8 @@ const rowsOf = (data: ClaudeAccounts): Row[] =>
  * Contas do Claude Code: cada uma é uma pasta de configuração (`CLAUDE_CONFIG_DIR`). O daemon acha
  * sozinho `~/.claude` e `~/.claude-*`; aqui dá para escolher outras pastas e dar apelidos. `compact` (o
  * assistente de configuração) deixa só os apelidos: sem o título, a escolha das pastas e o statusline.
+ * Acrescentar e tirar pastas editam o formulário, que só vale ao salvar; o statusline e o prazo do cache são
+ * controles da conta, com o erro ao lado: nenhum deles passa pelo catálogo de ações.
  */
 export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
@@ -169,14 +171,14 @@ export function ClaudeAccountsSettings({ compact = false }: { compact?: boolean 
               <FolderOpenIcon aria-hidden="true" /> {t("claudeAccounts.pickShort")}
             </Button>
           )}
-          <Button disabled={!newPath.trim()} onClick={() => add(newPath)}>
+          <Button onClick={() => add(newPath)} disabled={!newPath.trim()}>
             <PlusIcon aria-hidden="true" /> {t("claudeAccounts.add")}
           </Button>
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={save.isPending || !dirty} onClick={() => void submit()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void submit()} disabled={save.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("claudeAccounts.save")}
         </Button>
         {status && (
@@ -265,7 +267,7 @@ function StatuslineControl({ account }: { account: ClaudeAccount }) {
               : t("claudeAccounts.statusline.waiting")
             : t("claudeAccounts.statusline.off")}
         </span>
-        <Button disabled={toggle.isPending} onClick={() => void run(!installed)}
+        <Button onClick={() => void run(!installed)} disabled={toggle.isPending}
           aria-label={t(installed ? "claudeAccounts.statusline.removeOf" : "claudeAccounts.statusline.installOf", { name: account.name })}>
           {t(installed ? "claudeAccounts.statusline.remove" : "claudeAccounts.statusline.install")}
         </Button>

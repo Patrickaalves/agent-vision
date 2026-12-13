@@ -14,11 +14,10 @@ export function OpenTerminalButton({ menu, target }: { menu?: boolean; target: T
     open
       .mutateAsync(target)
       .catch((e: Error) => toast.error(t("terminal.openError"), { description: e.message }));
-  if (menu) return <MenuItem disabled={open.isPending} onSelect={() => void run()}>{t("terminal.open")}</MenuItem>;
+  if (menu) return <MenuItem onSelect={() => void run()} disabled={open.isPending}>{t("terminal.open")}</MenuItem>;
   return (
     <Button
-      disabled={open.isPending}
-      onClick={run}
+      onClick={() => void run()} disabled={open.isPending}
     >
       <SquareTerminalIcon /> {t("terminal.open")}
     </Button>

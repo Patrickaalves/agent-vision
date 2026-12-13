@@ -31,8 +31,7 @@ export function TaskTools({ task }: { task: Task }) {
           <Button
             aria-label={t("taskTools.refresh")}
             title={t("taskTools.refresh")}
-            disabled={report.isFetching}
-            onClick={() => void report.refetch()}
+            onClick={() => void report.refetch()} disabled={report.isFetching}
             className="ms-auto p-0.5"
           >
             <RefreshCwIcon aria-hidden className={cx("size-3.5", report.isFetching && "animate-spin motion-reduce:animate-none")} />

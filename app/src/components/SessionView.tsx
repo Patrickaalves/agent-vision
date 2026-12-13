@@ -3,7 +3,7 @@ import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { FolderOpenIcon, PanelRightIcon } from "lucide-react";
+import { FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -11,8 +11,7 @@ import { useStickToBottom } from "@/hooks/use-stick-to-bottom";
 import { CommsPanel } from "@/components/CommsPanel";
 import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
-import { OpenTerminalButton } from "@/components/OpenTerminalButton";
-import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
+import { ActionButton } from "@/components/ActionButton";
 import { SessionExport } from "@/components/SessionExport";
 import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
@@ -109,12 +108,12 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         status={<span className="text-muted-fg text-sm">{t(session.archived ? "session.archived" : "session.local")}</span>}
         actions={<>
           <SessionExport session={session} />
-          {session.cwd && project && (
-            <ContinueSessionDialog agent={session.agent} sessionId={session.id} cwd={session.cwd} />
-          )}
-          {session.cwd && (
-            <OpenTerminalButton target={{ agent: session.agent, cwd: session.cwd, session_id: session.id }} />
-          )}
+          <ActionButton id="session.resume" target={{ kind: "session", session, projectId: project?.id }}>
+            <PlayIcon aria-hidden /> {t("session.continue")}
+          </ActionButton>
+          <ActionButton id="session.openTerminal" target={{ kind: "session", session }}>
+            <SquareTerminalIcon aria-hidden /> {t("terminal.open")}
+          </ActionButton>
         </>}
         view={<>
           {/* No cabeçalho, fora da rolagem: a troca de vista não some quando a conversa rola nem tira altura do chat. */}

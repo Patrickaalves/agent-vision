@@ -41,7 +41,7 @@ import { CommsPendingPanel } from "./CommsPending";
 import { RepoStatusBlock } from "./RepoStatusBlock";
 import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
@@ -52,7 +52,6 @@ import { upcomingSchedules } from "@/lib/bots-home";
 import { nextRunOf } from "@/lib/schedules";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
-import { useTaskActions } from "@/lib/task-actions";
 import { homeTasks, homeTitle } from "@/lib/home-tasks";
 import { RowNow } from "./board/executions/RowNow";
 import { waitsForYou } from "./WaitReason";
@@ -60,7 +59,7 @@ import { HomeOverview } from "./HomeOverview";
 import { plainText } from "@/lib/work-item-list";
 import type { DelegatePrefill } from "@/lib/ask-agent";
 import { BlocksItem, BlocksList, BlocksRoot } from "./board/blocks-parts";
-import { ReviewDialog } from "./ReviewDialog";
+import { ActionButton } from "./ActionButton";
 import { AgentChip, BrandDot, StatusBadge, StatusDot } from "./StatusBadge";
 import { AgentFace, TaskCli, TaskMark } from "./TaskFace";
 
@@ -74,7 +73,6 @@ export function Dashboard() {
   const projectsQuery = useProjects();
   const projects = projectsQuery.data ?? [];
   const agents = useAgents().data ?? [];
-  const actions = useTaskActions();
   const widgets = useContributions("dashboard");
   const widgetKeys = widgets.map((item) => item.key);
   const [layout, setLayout] = useHomeLayout(widgetKeys);
@@ -84,8 +82,6 @@ export function Dashboard() {
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
-  const [reviewingId, setReviewingId] = useState<string | null>(null);
-  const reviewing = reviewingId ? list?.find((task) => task.id === reviewingId) : undefined;
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
     overview: <HomeOverview attention={attention.length + planned.length} />,
@@ -113,13 +109,13 @@ export function Dashboard() {
                     : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
                     : waitsForYou(task) || task.asking ? false : undefined}
                   action={review ? (
-                    <Button aria-label={t("home.review", { title })} onClick={() => setReviewingId(task.id)}>
+                    <ActionButton id="task.review" target={{ kind: "task", task, summary: true }} aria-label={t("home.review", { title })}>
                       <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
-                    </Button>
+                    </ActionButton>
                   ) : failed ? (
-                    <Button aria-label={t("home.retry", { title })} onClick={() => actions.retry(task)}>
+                    <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
                       <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
-                    </Button>
+                    </ActionButton>
                   ) : (
                     <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
                       {t(waitsForYou(task) ? "home.permission" : task.asking ? "home.reply" : "home.inspect")}
@@ -140,15 +136,10 @@ export function Dashboard() {
               projects={projects}
               time={<TaskDuration task={task} />}
               action={
-                <Button
-                  aria-label={t("home.cancel", { title: homeTitle(task) })}
-                  title={t("task.cancel")}
-                  data-agent-confirm={t("task.cancelConfirm")}
-                  onClick={() => actions.cancel(task)}
-                  className="text-failed"
-                >
+                <ActionButton id="task.cancel" target={{ kind: "task", task, summary: true }} aria-label={t("home.cancel", { title: homeTitle(task) })}
+                  hint={t("task.cancel")} className="text-failed">
                   <CircleStopIcon aria-hidden />
-                </Button>
+                </ActionButton>
               }
             />
           ))}
@@ -158,14 +149,6 @@ export function Dashboard() {
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>
-        )}
-        {reviewing?.worktree && (
-          <ReviewDialog
-            task={reviewing}
-            worktree={reviewing.worktree}
-            open
-            onOpenChange={(open) => !open && setReviewingId(null)}
-          />
         )}
       </section>
     ),
@@ -485,7 +468,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
   // A autonomia total não vai junto: ela vale só para o envio rápido.
   const moreOptions = () => {
     const prefill: DelegatePrefill = { kind: "prefill", prompt: prompt.trim() ? prompt : "", cwd: project?.path ?? "" };
-    runCommand("delegate", prefill);
+    runAction("tasks.delegate", prefill);
     setPrompt("");
   };
 
@@ -559,7 +542,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
               </Switch>
               {t("delegate.autonomy.full")}
             </label>
-            <Button type="button" disabled={disabled} onClick={moreOptions}>
+            <Button type="button" onClick={moreOptions} disabled={disabled}>
               <SlidersHorizontalIcon aria-hidden /> {t("delegate.title")}
             </Button>
           </>

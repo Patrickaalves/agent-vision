@@ -121,7 +121,7 @@ export function PlanView({ projectId, q, itemId, onItem }: BoardScreenProps) {
           <PlannedWorkEditor projectId={projectId} items={index.items.filter((item) => item.project_id === projectId)} onSaved={saved} />
         ) : (
           <>
-            <Button data-variant="solid" disabled={!projects.data?.length} onClick={() => setCreating(true)}>
+            <Button data-variant="solid" onClick={() => setCreating(true)} disabled={!projects.data?.length}>
               <PlusIcon aria-hidden /> {t("plannedWork.create")}
             </Button>
             <CreatePlannedWorkDialog open={creating} onOpenChange={setCreating} projects={projects.data ?? []} onSaved={saved} />

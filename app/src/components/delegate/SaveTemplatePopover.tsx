@@ -45,8 +45,8 @@ export function SaveTemplatePopover({ prompt, template }: { prompt: string; temp
             {existingTemplate ? t("templates.overwrite") : t("templates.saveHint")}
           </FieldDescription>
         </Field>
-        <Button type="button" disabled={!templateName.trim() || saveTemplate.isPending}
-          className="bg-primary text-primary-fg border-primary" onClick={() => void storeTemplate()}>
+        <Button type="button"
+          className="bg-primary text-primary-fg border-primary" onClick={() => void storeTemplate()} disabled={!templateName.trim() || saveTemplate.isPending}>
           {t(existingTemplate ? "templates.update" : "templates.saveConfirm")}
         </Button>
       </PopoverContent>

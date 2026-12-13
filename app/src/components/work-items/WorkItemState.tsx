@@ -53,7 +53,7 @@ export function useStateMenu({ projectId, provider, item, open }: {
     <p className="text-muted-fg px-2 py-1.5 text-sm">{t("workItems.state.none")}</p>
   ) : (
     list.map((state) => (
-      <MenuItem key={state.id} disabled={state.current} onSelect={() => choose(state)}>
+      <MenuItem key={state.id} onSelect={() => choose(state)} disabled={state.current}>
         <CheckIcon aria-hidden className={cx("size-3.5", !state.current && "invisible")} />
         {state.label}
         {state.current && <span className="sr-only"> ({t("workItems.state.current")})</span>}

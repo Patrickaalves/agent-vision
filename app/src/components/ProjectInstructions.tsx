@@ -41,7 +41,7 @@ export function ProjectInstructions({ project }: { project: Project }) {
         <FieldDescription>{t("projectInstructions.hint")}</FieldDescription>
       </Field>
       <div className="flex items-center gap-3">
-        <Button disabled={update.isPending || draft.trim() === saved.trim()} onClick={() => void save()}
+        <Button onClick={() => void save()} disabled={update.isPending || draft.trim() === saved.trim()}
           className="bg-primary text-primary-fg border-primary">
           {t("projectInstructions.save")}
         </Button>

@@ -34,10 +34,9 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
           type="button"
           aria-label={upLabel}
           title={upLabel}
-          disabled={!up}
           onClick={() => {
             if (up) navigate(up, failure ? null : data?.path);
-          }}
+          }} disabled={!up}
           className="h-7 px-2"
         >
           <ArrowUpIcon aria-hidden className="size-3.5" />
@@ -82,10 +81,9 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
         <Button type="button" onClick={onCancel}>{t("projects.browseClose")}</Button>
         <Button
           type="button"
-          disabled={!data || !!failure}
           onClick={() => {
             if (data) onChoose(data.path);
-          }}
+          }} disabled={!data || !!failure}
           className="bg-primary text-primary-fg border-primary"
         >
           {t("projects.useFolder")}

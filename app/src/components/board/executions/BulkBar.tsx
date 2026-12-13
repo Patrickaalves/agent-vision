@@ -53,9 +53,7 @@ export function BulkBar({ selection }: { selection: Selection }) {
         return (
           <ToolbarButton
             key={action}
-            disabled={busy || n === 0}
-            onClick={() => void act(action)}
-            data-agent-confirm={confirm && t(confirm)}
+            onClick={() => void act(action)} disabled={busy || n === 0} data-agent-confirm={confirm && t(confirm)}
             className={cx((action === "cancel" || action === "delete") && "text-failed")}
           >
             <Icon aria-hidden className="size-3.5" />

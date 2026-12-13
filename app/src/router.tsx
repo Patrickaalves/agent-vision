@@ -1,3 +1,5 @@
+import { runAction } from "@/lib/actions";
+import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -17,6 +19,24 @@ import {
 import { Button } from "@ui-sdk/react/button";
 import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR, ongoingCount } from "@/api";
+import { PluginActionHost } from "@/components/PluginActions";
+import { TaskActionHost } from "@/components/TaskActionHost";
+import { SessionActionHost } from "@/components/SessionActionHost";
+import { ProjectActionHost } from "@/components/ProjectActionHost";
+import { ScheduleActionHost } from "@/components/ScheduleActionHost";
+import { BotActionHost } from "@/components/BotActionHost";
+import { PlannedWorkActionHost } from "@/components/PlannedWorkActionHost";
+import { WorkItemActionHost } from "@/components/WorkItemActionHost";
+import { LinkActionHost } from "@/components/LinkActionHost";
+import { ConnectionActionHost } from "@/components/ConnectionActionHost";
+import { SkillActionHost } from "@/components/SkillActionHost";
+import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
+import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
+import { ServiceActionHost } from "@/components/ServiceActionHost";
+import { PresetActionHost } from "@/components/PresetActionHost";
+import { DocbotActionHost } from "@/components/DocbotActionHost";
+import { CliLinkActionHost } from "@/components/CliLinkActionHost";
+import { JobActionHost } from "@/components/JobActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
@@ -42,8 +62,6 @@ import {
 } from "@/lib/daemon";
 import { SetupDialog } from "@/components/setup/SetupDialog";
 import { compareIds } from "@/lib/compare";
-import { useCommand } from "@/lib/commands";
-import { configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
 import { useCostToday } from "@/lib/cost-today";
@@ -136,13 +154,9 @@ function AppShell() {
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
   const sidebarCollapsed = !isVisible(layout, "projects");
-  const toggleSidebar = () => toolWindows.toggle("projects");
-  useCommand("toggle-sidebar", toggleSidebar);
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
   const docked = panelState.open && !panelState.maximized;
-  useCommand("toggle-panel", panel.toggle);
-  useCommand("new-chat", panel.newChat);
   useActionRouting();
   useLayoutEffect(
     () => configureShortcuts({ keymap: settings.keymap, enabled: settings.keyboardShortcuts }),
@@ -153,7 +167,7 @@ function AppShell() {
   const botsArea = pathname === "/links" || pathname === "/agents";
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
-  useCommand("presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
+  useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
   const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
   const failed = counts?.failed ?? 0;
   const ongoingHint = (["waiting", "blocked"] as const)
@@ -170,7 +184,7 @@ function AppShell() {
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           aria-pressed={!sidebarCollapsed}
-          onClick={toggleSidebar}
+          onClick={() => runAction("view.toggleSidebar", undefined, "button")}
           className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
         >
           {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
@@ -243,13 +257,14 @@ function AppShell() {
             aria-label={t("panel.toggle")}
             title={t("panel.toggleHint")}
             aria-pressed={docked}
-            onClick={panel.toggle}
+            onClick={() => runAction("view.togglePanel", undefined, "button")}
             className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none aria-pressed:text-fg"
           >
             <PanelBottomIcon aria-hidden />
           </Button>
           {settings.showActivityButton && <ActivityButton countSubtasks={settings.countSubtasks} />}
           <DndButton />
+          <PluginActionHost />
           <CommandPalette />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
@@ -302,6 +317,23 @@ function AppShell() {
           </PluginStripes>
           <SetupDialog connection={connection} />
           <CloseGuard />
+          <TaskActionHost />
+          <SessionActionHost />
+          <ProjectActionHost />
+          <ScheduleActionHost />
+          <BotActionHost />
+          <PlannedWorkActionHost />
+          <WorkItemActionHost />
+          <LinkActionHost />
+          <ConnectionActionHost />
+          <SkillActionHost />
+          <PluginAdminActionHost />
+          <ApiTokenActionHost />
+          <ServiceActionHost />
+          <PresetActionHost />
+          <DocbotActionHost />
+          <CliLinkActionHost />
+          <JobActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
         </UserSettingsContext>

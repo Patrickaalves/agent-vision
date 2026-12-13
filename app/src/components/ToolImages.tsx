@@ -126,7 +126,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
               </Button>
             </>
           )}
-          <Button aria-label={zoom} title={zoom} disabled={!url} onClick={() => setActual(!actual)}>
+          <Button aria-label={zoom} title={zoom} onClick={() => setActual(!actual)} disabled={!url}>
             {actual ? <ZoomOutIcon aria-hidden className="size-4" /> : <ZoomInIcon aria-hidden className="size-4" />}
           </Button>
         </div>

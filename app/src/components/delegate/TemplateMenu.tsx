@@ -5,8 +5,7 @@ import type { TaskTemplate } from "@/api";
 import { useTemplates } from "@/lib/daemon";
 import { AGENT_BRAND } from "@/lib/brands";
 import { BrandDot } from "@/components/StatusBadge";
-
-/** "Usar modelo": preenche o formulário com um modelo salvo. */
+/** "Usar modelo": preenche o formulário com um modelo salvo (um passo do formulário, não uma ação do catálogo). */
 export function TemplateMenu({ onPick }: { onPick: (template: TaskTemplate) => void }) {
   const { t } = useTranslation();
   const { data: templates = [] } = useTemplates();

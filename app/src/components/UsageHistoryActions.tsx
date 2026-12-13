@@ -93,7 +93,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
           )}
         </div>
       )}
-      <Button disabled={busy} onClick={() => perform(async () => {
+      <Button onClick={() => perform(async () => {
         const csv = await api.exportUsageHistory(range());
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
         const link = document.createElement("a");
@@ -101,7 +101,7 @@ export function UsageHistoryActions({ source, days }: { source: UsageHistoryScop
         link.download = "agent-vision-usage-history.csv";
         link.click();
         URL.revokeObjectURL(url);
-      })}>
+      })} disabled={busy}>
         <DownloadIcon aria-hidden /> {t("usage.history.export")}
       </Button>
       <AlertDialog open={confirmRecalc} onOpenChange={(open, details) => {

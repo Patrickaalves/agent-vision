@@ -244,8 +244,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
               <li key={s}>
                 <Button
                   aria-current={s === step ? "step" : undefined}
-                  disabled={!visited.has(s) || (s !== "template" && s !== "identity" && identityProblem && s !== step)}
-                  onClick={() => go(s)}
+                  onClick={() => go(s)} disabled={!visited.has(s) || (s !== "template" && s !== "identity" && identityProblem && s !== step)}
                   className={cx(
                     "border-transparent bg-transparent text-xs shadow-none",
                     s === step ? "bg-muted text-fg font-semibold" : "text-muted-fg",
@@ -302,7 +301,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
 
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex flex-wrap justify-between gap-2">
-          <Button disabled={index <= 0} onClick={() => go(steps[index - 1]!)}>
+          <Button onClick={() => go(steps[index - 1]!)} disabled={index <= 0}>
             <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("bots.wizard.back")}</span>
           </Button>
           <span className="flex gap-2">
@@ -592,8 +591,8 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
             <h3 id="trigger-pr" className="text-sm font-semibold">{t("bots.trigger.pr.title")}</h3>
             <p className="text-muted-fg text-sm">{t("bots.trigger.pr.text")}</p>
           </div>
-          <Button disabled={triggers.length >= MAX_TRIGGERS} title={triggers.length >= MAX_TRIGGERS ? t("bots.problem.tooManyTriggers", { max: MAX_TRIGGERS }) : undefined}
-            onClick={() => onChange({ triggers: [...triggers, newTrigger()] })}>
+          <Button title={triggers.length >= MAX_TRIGGERS ? t("bots.problem.tooManyTriggers", { max: MAX_TRIGGERS }) : undefined}
+            onClick={() => onChange({ triggers: [...triggers, newTrigger()] })} disabled={triggers.length >= MAX_TRIGGERS}>
             <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.trigger.add")}</span>
           </Button>
         </div>

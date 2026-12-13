@@ -13,7 +13,7 @@ import { ClipboardListIcon, MinusIcon, RefreshCwIcon } from "lucide-react";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useNow } from "@/hooks/use-now";
 import { useProjectWorkItems } from "@/hooks/use-project-work-items";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useProjects, useRefreshWorkItems } from "@/lib/daemon";
 import { toolWindows } from "@/lib/tool-windows";
@@ -83,14 +83,12 @@ export function WorkItemsPanel() {
           <Button
             aria-label={t("workItems.refresh")}
             title={t("workItems.refresh")}
-            disabled={!ready || refresh.isPending}
             onClick={() =>
               projectId &&
               refresh.mutate(
                 { projectId, provider, q, filters },
                 { onError: (e) => toast.error(t("workItems.loadError"), { description: e.message }) },
-              )
-            }
+              )} disabled={!ready || refresh.isPending}
             className={ghost}
           >
             <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
@@ -170,7 +168,7 @@ export function WorkItemsPanel() {
                   {sources.isPending ? null : !source ? (
                     <div className="text-muted-fg flex flex-col items-start gap-2 p-4 text-sm">
                       <p>{t("workItems.noSource", { project: project?.name ?? "" })}</p>
-                      <Button className="h-auto px-2 py-1 text-xs" onClick={() => runCommand("settings", { tab: "integrations" })}>
+                      <Button className="h-auto px-2 py-1 text-xs" onClick={() => runAction("app.settings", { tab: "integrations" })}>
                         {t("workItems.openSettings")}
                       </Button>
                     </div>

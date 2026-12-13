@@ -381,8 +381,7 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         <div className="flex justify-end gap-2">
           <DialogClose>{t("connections.cancel")}</DialogClose>
           <Button
-            onClick={() => void submit()}
-            disabled={save.isPending || draft.name.trim() === ""}
+            onClick={() => void submit()} disabled={save.isPending || draft.name.trim() === ""}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("connections.save")}

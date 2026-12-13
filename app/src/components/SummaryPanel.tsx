@@ -198,6 +198,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
     }
   };
 
+  const copyItem = (kind: "markdown" | "pr" | "commit") => ({ onSelect: () => void copy(kind), disabled: !summary });
   return (
     <section aria-label={t("taskSummary.title")} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -209,13 +210,13 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
             <Button onClick={() => ask(false)} disabled={running}>
               <SparklesIcon aria-hidden /> {t("taskSummary.regenerate")}
             </Button>
-            <Menu onAction={(value) => void copy(value as "markdown" | "pr" | "commit")}>
+            <Menu>
               <MenuTrigger disabled={!summary}>
                 <FileTextIcon aria-hidden /> {t("taskSummary.export")}
               </MenuTrigger>
               <MenuContent className="min-w-56">
                 {(["markdown", "pr", "commit"] as const).map((kind) => (
-                  <MenuItem key={kind} value={kind}>
+                  <MenuItem key={kind} value={kind} {...copyItem(kind)}>
                     <ClipboardCopyIcon aria-hidden className="size-3.5" /> {t(`taskSummary.copy.${kind}`)}
                   </MenuItem>
                 ))}
@@ -236,8 +237,7 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
               </Select>
             )}
             <Button aria-label={t("taskSummary.delete")} title={t("taskSummary.delete")} className="ms-auto"
-              disabled={remove.isPending}
-              onClick={deleteVersion}>
+              onClick={deleteVersion} disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")}>
               <Trash2Icon aria-hidden />
             </Button>
           </>
@@ -256,9 +256,9 @@ export function SummaryPanel({ target, title }: { target: JournalTarget; title: 
         <>
           <RowMenu items={<>
       {summary && (["markdown", "pr", "commit"] as const).map((kind) =>
-        <MenuItem key={kind} onSelect={() => void copy(kind)}>{t(`taskSummary.copy.${kind}`)}</MenuItem>)}
-      <MenuItem disabled={running} onSelect={() => ask(false)}>{t("taskSummary.regenerate")}</MenuItem>
-      <MenuItem className="text-failed" disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")} onSelect={deleteVersion}>{t("taskSummary.delete")}</MenuItem>
+        <MenuItem key={kind} {...copyItem(kind)}>{t(`taskSummary.copy.${kind}`)}</MenuItem>)}
+      <MenuItem onSelect={() => ask(false)} disabled={running}>{t("taskSummary.regenerate")}</MenuItem>
+      <MenuItem className="text-failed" onSelect={deleteVersion} disabled={remove.isPending} data-agent-confirm={t("taskSummary.delete")}>{t("taskSummary.delete")}</MenuItem>
     </>}><p className="text-muted-fg text-xs">
             {t("taskSummary.meta", {
               version: entry.version,

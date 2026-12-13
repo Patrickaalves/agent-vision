@@ -73,7 +73,7 @@ export function ProjectDefaultsForm({ project }: { project: Project }) {
         <FieldDescription>{t("projectDefaults.dailyCapHint")}</FieldDescription>
       </Field>
       <div className="flex items-center gap-3">
-        <Button disabled={!dirty || capInvalid || update.isPending} onClick={() => void save()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void save()} disabled={!dirty || capInvalid || update.isPending} className="bg-primary text-primary-fg border-primary">
           {t("projectDefaults.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}

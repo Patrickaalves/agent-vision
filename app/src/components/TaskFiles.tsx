@@ -1,3 +1,4 @@
+import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
@@ -21,7 +22,8 @@ import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileLis
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
-import { isApple, runCommand } from "@/lib/commands";
+import { isApple } from "@/lib/keymap";
+import { runAction } from "@/lib/actions";
 import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
@@ -33,6 +35,8 @@ import {
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
 import { joinPath, samePath } from "@/lib/paths";
+import { defineControl } from "@/lib/control-actions";
+const saveAction = defineControl("taskFiles.save", "taskFiles.save");
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -184,7 +188,7 @@ function ExternalEditor({ scope }: { scope: FileScope }) {
 function askAbout(files: FilesContext, path: string) {
   const target = files.ask;
   if (!target) return;
-  return () => runCommand("delegate", {
+  return () => runAction("tasks.delegate", {
     kind: "prefill", cwd: target.cwd, prompt: "@" + target.path(path) + " ",
   } satisfies DelegatePrefill);
 }
@@ -229,17 +233,19 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
               {review.isError && <p role="alert" className="text-failed text-sm">{review.error.message}</p>}
               {review.data?.files.length === 0 && <p className="text-muted-fg text-sm">{"empty" in changes && changes.empty}</p>}
               <ul>
-                {review.data?.files.map((file) => (
+                {review.data?.files.map((file) => {
+                  const target = {
+                    ...fileActions(files, file.path),
+                    open: () => open(file.path, file.change === "added" && files.editable ? "edit" : "diff"),
+                  };
+                  return (
                   <li key={file.path}>
-                    <ActionMenu extra={<ExternalEditor scope={files.scope} />} target={{
-                      ...fileActions(files, file.path),
-                      open: () => open(file.path, file.change === "added" && files.editable ? "edit" : "diff"),
-                    }}>
+                    <ActionMenu extra={<ExternalEditor scope={files.scope} />} target={target}>
                       <Button
                         aria-pressed={active === file.path}
                         // Arquivo novo não tem com o que comparar: abre direto para editar (se a worktree ainda dá
                         // para editar; encerrada, o arquivo não está no disco e fica o patch).
-                        onClick={() => open(file.path, file.change === "added" && files.editable ? "edit" : "diff")}
+                        {...targetAction(target, "open").button}
                         className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
                       >
                         <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
@@ -253,7 +259,8 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
                       </Button>
                     </ActionMenu>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
               {!!review.data?.omitted && <p className="text-muted-fg text-sm">{t("review.omitted", { count: review.data.omitted })}</p>}
             </>
@@ -336,12 +343,13 @@ function OpenFiles({ files }: { files: FilesContext }) {
         {tabs.map((tab) => {
           const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
           const selected = tab.path === current?.path;
+          const target = {
+            ...fileActions(files, tab.path),
+            open: () => update((state) => ({ ...state, active: tab.path })),
+            close: () => close(tab.path),
+          };
           return (
-            <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={{
-              ...fileActions(files, tab.path),
-              open: () => update((state) => ({ ...state, active: tab.path })),
-              close: () => close(tab.path),
-            }}>
+            <ActionMenu key={tab.path} extra={<ExternalEditor scope={files.scope} />} target={target}>
               <div
                 className={cx(
                   "border-line flex shrink-0 items-center border-e",
@@ -353,7 +361,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
                   role="tab"
                   aria-selected={selected}
                   title={tab.path}
-                  onClick={() => update((state) => ({ ...state, active: tab.path }))}
+                  {...targetAction(target, "open").button}
                   onAuxClick={(event) => { if (event.button === 1) close(tab.path); }}
                   className="flex items-center gap-1.5 py-1.5 ps-3 pe-1 font-mono text-xs"
                 >
@@ -366,7 +374,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
                   type="button"
                   aria-label={t("editor.close", { name })}
                   title={t("editor.close", { name })}
-                  onClick={() => close(tab.path)}
+                  {...targetAction(target, "close").button}
                   className="hover:bg-muted me-1 rounded p-0.5 opacity-60 hover:opacity-100"
                 >
                   <XIcon aria-hidden className="size-3.5" />
@@ -443,7 +451,7 @@ function CloseDraftDialog({ files, path, onClose, onDiscard }: {
           <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
           <Button className="text-failed" onClick={() => path && onDiscard(path)}>{t("taskFiles.discard")}</Button>
           {files.editable && (
-            <Button className="bg-primary text-primary-fg border-primary" disabled={saving} onClick={() => void save()}>
+            <Button className="bg-primary text-primary-fg border-primary" {...saveAction.button(() => void save(), { disabled: saving })}>
               {t("taskFiles.save")}
             </Button>
           )}
@@ -536,12 +544,18 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
       header: (reference) => t("taskFiles.askHeader", { reference }),
       truncated: (shown, total) => t("taskFiles.askTruncated", { shown, total }),
     });
-    runCommand("delegate", { kind: "prefill", prompt, cwd: target.cwd } satisfies DelegatePrefill);
+    runAction("tasks.delegate", { kind: "prefill", prompt, cwd: target.cwd } satisfies DelegatePrefill);
   });
-  const ask = askAgent && { label: t("taskFiles.ask"), run: askAgent };
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
   const label = t("taskFiles.editor", { path });
   const readOnly = !editable || save.isPending || deleted;
+
+  const fileTarget = { ...fileActions(files, path), open: () => setMode(mode), reference, ask: askAgent };
+  const ask = askAgent && { label: t("taskFiles.ask"), run: targetAction(fileTarget, "ask").run };
+  const saveFile = saveAction.bind(submit, {
+    disabled: readOnly || !draft || !!disk || stale,
+    confirm: t("taskFiles.saveConfirm", { path }),
+  });
 
   let body: ReactNode;
   if (mode === "diff" && !change) {
@@ -567,7 +581,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         modified={deleted ? "" : content!.text}
         readOnly={readOnly}
         onChange={onChange}
-        onSave={submit}
+        onSave={saveFile.run}
         ask={ask}
       />
     );
@@ -589,7 +603,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         value={content.text}
         readOnly={readOnly}
         onChange={onChange}
-        onSave={submit}
+        onSave={saveFile.run}
         ask={ask}
       />
     );
@@ -597,28 +611,25 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
 
   return (
     <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
-      <ActionMenu target={{ ...fileActions(files, path), open: () => setMode(mode) }} extra={<>
+      <ActionMenu target={fileTarget} extra={<>
         <ExternalEditor scope={scope} />
-        {editable && !deleted && <MenuItem onSelect={submit} disabled={!draft || save.isPending || !!disk || stale}
-          data-agent-confirm={t("taskFiles.saveConfirm", { path })}>{t("taskFiles.save")}</MenuItem>}
+        {editable && !deleted && <MenuItem {...saveFile.item}>{t("taskFiles.save")}</MenuItem>}
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
         {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
-        {change && mode === "edit" && <Button onClick={() => setMode("diff")}>{t("taskFiles.diff")}</Button>}
+        {change && mode === "edit" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
         {editable && mode === "diff" && change && !deleted && !change.binary && (
-          <Button onClick={() => setMode("edit")}>{t("taskFiles.edit")}</Button>
+          <Button {...targetAction(fileTarget, "edit").button}>{t("taskFiles.edit")}</Button>
         )}
-        {reference && <Button onClick={reference}>{t("taskFiles.reference")}</Button>}
+        {reference && <Button {...targetAction(fileTarget, "reference").button}>{t("taskFiles.reference")}</Button>}
         {askAgent && (
-          <Button onClick={askAgent} title={t("taskFiles.askHint", { keys: isApple() ? "⌘⇧A" : "Ctrl+Shift+A" })}>
+          <Button {...targetAction(fileTarget, "ask").button} title={t("taskFiles.askHint", { keys: isApple() ? "⌘⇧A" : "Ctrl+Shift+A" })}>
             <SparklesIcon aria-hidden /> {t("taskFiles.ask")}
           </Button>
         )}
         {editable && !deleted && (
           <Button
-            onClick={submit}
-            disabled={!draft || save.isPending || !!disk}
-            data-agent-confirm={t("taskFiles.saveConfirm", { path })}
+            {...saveFile.button}
           >{t("taskFiles.save")}</Button>
         )}
       </div></ActionMenu>

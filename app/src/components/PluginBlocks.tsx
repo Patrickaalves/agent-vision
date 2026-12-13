@@ -138,7 +138,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
         </Collapsible>;
       }
       case "button":
-        return <Button key={key} disabled={busy} onClick={() => send({ id: block.id, values: {} })}>{block.label}</Button>;
+        return <Button key={key} onClick={() => send({ id: block.id, values: {} })} disabled={busy}>{block.label}</Button>;
       case "form":
         return <form key={key + block.id} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {

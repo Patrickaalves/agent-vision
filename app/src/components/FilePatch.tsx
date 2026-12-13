@@ -92,7 +92,7 @@ export function FilePatch({ text, commenting }: { text: string; commenting?: Pat
                 />
                 <span className="flex justify-end gap-2">
                   <Button onClick={() => setEditing(null)}>{t("projects.cancel")}</Button>
-                  <Button disabled={!draft.trim()} onClick={() => save(line.index)} className="bg-primary text-primary-fg border-primary">
+                  <Button onClick={() => save(line.index)} disabled={!draft.trim()} className="bg-primary text-primary-fg border-primary">
                     {t("review.addComment")}
                   </Button>
                 </span>

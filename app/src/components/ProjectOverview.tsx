@@ -151,8 +151,8 @@ export function ProjectOverview({ project }: { project: Project }) {
               onClick={() => void navigator.clipboard.writeText(entry.text).then(() => toast.success(t("taskSummary.copied")))}>
               <ClipboardCopyIcon aria-hidden className="size-3.5" />
             </Button>
-            <Button className="h-7 px-2" aria-label={t("overview.delete")} title={t("overview.delete")} disabled={remove.isPending}
-              onClick={() => remove.mutate(entry.id, { onSuccess: () => setSelected(null) })}>
+            <Button className="h-7 px-2" aria-label={t("overview.delete")} title={t("overview.delete")}
+              onClick={() => remove.mutate(entry.id, { onSuccess: () => setSelected(null) })} disabled={remove.isPending}>
               <Trash2Icon aria-hidden className="size-3.5" />
             </Button>
           </div>

@@ -3,15 +3,18 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { toast } from "@ui-sdk/react/toast";
 import type { Bot } from "@/api";
 import { useDeleteBot, useSaveBot, usePresets, useProjects } from "@/lib/daemon";
 import { botInputOf } from "@/lib/bots";
 
-export function useBotPause(bot: Bot) {
+/** Pausar e retomar um bot (`bot.togglePause`); quem pausa é o `BotActionHost`. */
+export function useBotPause() {
   const save = useSaveBot();
   const known = { presets: usePresets().data, projects: useProjects().data };
-  const toggle = () => save.mutate({ id: bot.id, input: { ...botInputOf(bot, known), paused: !bot.paused } });
-  return { known, save, toggle };
+  const pause = (bot: Bot) => save.mutate({ id: bot.id, input: { ...botInputOf(bot, known), paused: !bot.paused } },
+    { onError: (e) => void toast.error(e.message) });
+  return { pause, pausing: save.isPending ? save.variables?.id : undefined };
 }
 
 export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) {

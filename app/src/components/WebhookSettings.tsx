@@ -101,10 +101,10 @@ export function WebhookSettings() {
         <FieldDescription>{t("webhook.labelsHint")}</FieldDescription>
       </Field>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy || !draft.url.trim()} onClick={() => void run("test")}>
+        <Button onClick={() => void run("test")} disabled={busy || !draft.url.trim()}>
           <SendIcon aria-hidden /> {t("webhook.test")}
         </Button>
-        <Button disabled={busy || !dirty} onClick={() => void run("save")} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void run("save")} disabled={busy || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("webhook.save")}
         </Button>
         {status && (

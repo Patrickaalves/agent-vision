@@ -67,7 +67,7 @@ function ChildList({ kind, items, onChange, makeChild, full }: ChildrenProps) {
           </fieldset>
         );
       })}
-      <Button className="self-start" disabled={full} onClick={() => onChange([...items, makeChild(kind)])}>
+      <Button className="self-start" onClick={() => onChange([...items, makeChild(kind)])} disabled={full}>
         <PlusIcon aria-hidden /> {t(kind === "feature" ? "plannedWork.children.addFeature" : "plannedWork.children.addTask")}
       </Button>
     </div>

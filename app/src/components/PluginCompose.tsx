@@ -28,8 +28,8 @@ export function PluginCompose({ block, send, busy }: {
   const disabled = busy || submit.isPending || submit.isSuccess || !text.trim();
   return <div className="grid gap-2">
     <Textarea aria-label={t("plugins.reviewText")} rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-    <Button disabled={disabled} onClick={() => target.insert(text)}>{t("plugins.insertDraft")}</Button>
-    {target.submit && block.delegate && <Button disabled={disabled} onClick={() => submit.mutate()}
+    <Button onClick={() => target.insert(text)} disabled={disabled}>{t("plugins.insertDraft")}</Button>
+    {target.submit && block.delegate && <Button onClick={() => submit.mutate()} disabled={disabled}
       className="bg-primary text-primary-fg">{t("plugins.sendCurrent")}</Button>}
     {submit.isError && <p role="alert" className="text-failed">{submit.error.message}</p>}
   </div>;

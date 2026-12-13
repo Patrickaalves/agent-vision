@@ -20,10 +20,9 @@ export function RepoStatusBlock() {
         <Button
           aria-label={refreshLabel}
           title={refreshLabel}
-          disabled={isFetching}
           focusableWhenDisabled
           pendingAnnouncement={t("home.repoStatus.loading")}
-          onClick={refresh}
+          onClick={refresh} disabled={isFetching}
         >
           <RefreshCwIcon aria-hidden className={isFetching ? "motion-safe:animate-spin" : undefined} />
         </Button>

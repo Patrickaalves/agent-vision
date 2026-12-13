@@ -76,13 +76,14 @@ export function MaintenancePanel() {
         {t("maintenance.includeReview")}
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={() => void run(true)}>{t("maintenance.count")}</Button>
+        <Button onClick={() => void run(true)} disabled={busy}>{t("maintenance.count")}</Button>
         {preview && preview.tasks > 0 && (
+          // Apaga o que a contagem acabou de mostrar: um passo deste formulário, não uma ação do catálogo.
           <Button
-            disabled={busy}
             className="text-failed"
-            data-agent-confirm={t("maintenance.confirm", { count: preview.tasks })}
             onClick={() => void run(false)}
+            disabled={busy}
+            data-agent-confirm={t("maintenance.confirm", { count: preview.tasks })}
           >
             <Trash2Icon aria-hidden /> {t("maintenance.delete", { count: preview.tasks })}
           </Button>

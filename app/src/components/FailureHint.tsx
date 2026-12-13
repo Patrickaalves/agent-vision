@@ -3,24 +3,18 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import { AlertTriangleIcon, CopyIcon, MessageSquarePlusIcon, RotateCwIcon } from "lucide-react";
 import type { AgentKind, Task } from "@/api";
-import { runCommand } from "@/lib/commands";
-import { useRetryTask } from "@/lib/daemon";
+import { runAction } from "@/lib/actions";
+import { ActionButton } from "./ActionButton";
 
 const LOGIN: Record<AgentKind, string> = { claude_code: "claude /login", codex: "codex login", omp: "omp", agy: "agy login" };
 
 /** Numa tarefa que falhou por um motivo reconhecido (limite, login, rede, contexto), diz o que fazer. */
 export function FailureHint({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const retry = useRetryTask();
   if (task.status !== "failed" || !task.failure) return null;
   const kind = task.failure;
   // Num timeout, reenviar repetiria o mesmo limite: o botão abre o Delegar para ajustar.
-  const resend = () =>
-    retry.mutateAsync(task.id).then(
-      () => toast.success(t("failure.retried")),
-      (e: Error) => toast.error(t("failure.retryError"), { description: e.message }),
-    );
-  const fresh = () => runCommand("delegate", {
+  const fresh = () => runAction("tasks.delegate", {
     kind: "prefill",
     prompt: t("failure.freshPrompt", { prompt: task.prompt, summary: task.summary ?? "" }),
     cwd: task.cwd,
@@ -44,7 +38,7 @@ export function FailureHint({ task }: { task: Task }) {
         </span>
       )}
       {kind === "timeout" ? (
-        <Button onClick={() => runCommand("delegate", task)}>
+        <Button onClick={() => runAction("tasks.delegate", task)}>
           <RotateCwIcon aria-hidden /> {t("task.editRetry")}
         </Button>
       ) : kind === "context" ? (
@@ -52,9 +46,9 @@ export function FailureHint({ task }: { task: Task }) {
           <MessageSquarePlusIcon aria-hidden /> {t("failure.fresh")}
         </Button>
       ) : (
-        <Button disabled={retry.isPending} onClick={() => void resend()}>
+        <ActionButton id="task.retry" target={{ kind: "task", task }}>
           <RotateCwIcon aria-hidden /> {t("failure.retry")}
-        </Button>
+        </ActionButton>
       )}
     </div>
   );

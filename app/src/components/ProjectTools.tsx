@@ -43,7 +43,7 @@ export function ProjectTools({ project }: { project: Project }) {
         <SkillChoices selected={skills} onChange={setSkills} hint={t("projectTools.skillsHint")} />
       </div>
       <div className="flex items-center gap-3">
-        <Button disabled={update.isPending || !dirty} onClick={() => void save()} className="bg-primary text-primary-fg border-primary">
+        <Button onClick={() => void save()} disabled={update.isPending || !dirty} className="bg-primary text-primary-fg border-primary">
           {t("projectTools.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}

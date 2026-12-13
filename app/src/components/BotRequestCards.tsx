@@ -125,7 +125,7 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
           {t("bots.request.open")}
         </Link>
         {!settled && (
-          <Button className={ACTION} disabled={cancel.isPending} onClick={() => run(cancel.mutateAsync(request.id))}>
+          <Button className={ACTION} onClick={() => run(cancel.mutateAsync(request.id))} disabled={cancel.isPending}>
             {t("bots.request.cancel")}
           </Button>
         )}
@@ -134,10 +134,10 @@ function BotRequestCard({ request, avatar, name: botName, onReply, onHide }: {
         )}
         {worktree && (
           <>
-            <Button className={ACTION} disabled={merge.isPending} onClick={() => run(merge.mutateAsync(request.id))}>
+            <Button className={ACTION} onClick={() => run(merge.mutateAsync(request.id))} disabled={merge.isPending}>
               {t("bots.request.merge")}
             </Button>
-            <Button className={ACTION} disabled={discard.isPending} onClick={() => run(discard.mutateAsync(request.id))}>
+            <Button className={ACTION} onClick={() => run(discard.mutateAsync(request.id))} disabled={discard.isPending}>
               {t("bots.request.discard")}
             </Button>
           </>

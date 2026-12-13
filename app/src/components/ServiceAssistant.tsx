@@ -137,11 +137,11 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
       <footer className="border-line flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
         <span className="text-muted-fg text-xs tabular-nums">{spent && t("services.assist.cost", { cost: spent })}</span>
         {running ? (
-          <Button disabled={!job || job.cancel_requested || cancel.isPending} onClick={() => job && cancel.mutate(job.id)}>
+          <Button onClick={() => job && cancel.mutate(job.id)} disabled={!job || job.cancel_requested || cancel.isPending}>
             {t("services.assist.cancel")}
           </Button>
         ) : (
-          <Button className="gap-1.5" disabled={!agent} onClick={ask}>
+          <Button className="gap-1.5" onClick={ask} disabled={!agent}>
             <SparklesIcon aria-hidden className="size-3.5" /> {t(draft ? "services.assist.again" : "services.assist.ask")}
           </Button>
         )}

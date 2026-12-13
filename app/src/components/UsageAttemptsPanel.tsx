@@ -58,7 +58,7 @@ export function UsageAttemptsPanel({ source, days }: { source: UsageHistoryScope
         </div>
       )}
       {query.hasNextPage && (
-        <Button className="mt-2" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+        <Button className="mt-2" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
           {t("usage.attempts.more")}
         </Button>
       )}

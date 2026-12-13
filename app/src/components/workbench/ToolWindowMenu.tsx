@@ -51,8 +51,7 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
             {ANCHORS.map((anchor) => (
               <MenuItem
                 key={anchor}
-                disabled={!floating && window.anchor === anchor}
-                onSelect={() => toolWindows.move(id, anchor)}
+                onSelect={() => toolWindows.move(id, anchor)} disabled={!floating && window.anchor === anchor}
               >
                 {t(`toolWindow.anchor.${anchor}`)}
               </MenuItem>
@@ -70,7 +69,7 @@ export function ToolWindowMenu({ id: given, className, children }: { children?: 
           </MenuItem>
         )}
         <MenuSeparator />
-        <MenuItem disabled={!isVisible(layout, id)} onSelect={() => toolWindows.hide(id)}>{t("toolWindow.hide")}</MenuItem>
+        <MenuItem onSelect={() => toolWindows.hide(id)} disabled={!isVisible(layout, id)}>{t("toolWindow.hide")}</MenuItem>
       </MenuContent>
     </Menu>
   );

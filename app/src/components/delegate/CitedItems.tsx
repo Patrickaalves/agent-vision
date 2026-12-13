@@ -38,8 +38,8 @@ export function CitedItems({ form }: { form: DelegateForm }) {
             })}
           </p>
           {shown.map((item) => item.link && (
-            <Button key={item.url} className="h-auto px-2 py-0.5 text-xs" disabled={linking !== null || full}
-              onClick={() => void form.linkCited(item)}>
+            <Button key={item.url} className="h-auto px-2 py-0.5 text-xs"
+              onClick={() => void form.linkCited(item)} disabled={linking !== null || full}>
               <LinkIcon aria-hidden className="size-3.5" />
               {t(fields.source ? "workItems.linkReference" : "workItems.linkCited", { item: item.label })}
             </Button>

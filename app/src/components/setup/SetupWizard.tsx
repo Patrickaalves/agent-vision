@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleDashedIcon, SkipForwardIcon, UnplugIcon, XIcon } from "lucide-react";
 import { DAEMON_ADDR, type Project } from "@/api";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { useAgents, useProjects, type Connection } from "@/lib/daemon";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { SETUP_STEPS, markStep, needsDaemon, updateSetupState, useSetupState, type SetupStep } from "@/lib/setup-wizard";
@@ -66,7 +66,7 @@ export function SetupWizard({ step, onStep, connection, onClose }: {
     if (!chosen) return;
     updateSetupState((s) => markStep(s, "task", "done"));
     finish("done");
-    runCommand("delegate", {
+    runAction("tasks.delegate", {
       kind: "prefill", prompt, cwd: chosen.path, ...(role && { role }), ...(readOnly && { autonomy: "read_only" }),
     });
   };

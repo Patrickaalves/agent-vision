@@ -8,7 +8,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { BotMessageSquareIcon, PlusIcon, SettingsIcon, XIcon } from "lucide-react";
 import { api, type Project } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { keys as queryKeys, useChats, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
 import { changedOptions, type TurnOptions } from "@/lib/task-chat";
 import { projectOf } from "@/lib/projects";
@@ -222,7 +222,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
         {!indexReady && (
           <div className="bg-queued/10 text-queued flex items-start gap-2 rounded-md p-2 text-xs">
             <p className="flex-1">{project ? t("help.noIndex") : t("help.noIndexNoProject")}</p>
-            <Button className="h-auto shrink-0 px-2 py-1 text-xs" onClick={() => runCommand("settings")}>
+            <Button className="h-auto shrink-0 px-2 py-1 text-xs" onClick={() => runAction("app.settings")}>
               <SettingsIcon aria-hidden className="size-3.5" /> {t("help.configure")}
             </Button>
           </div>
@@ -233,8 +233,7 @@ function NewQuestion({ projects, onStarted }: { projects: Project[]; onStarted: 
           <li key={text}>
             <button
               type="button"
-              disabled={nothingToRead || submit.isPending}
-              onClick={() => void send(text)}
+              onClick={() => void send(text)} disabled={nothingToRead || submit.isPending}
               className="border-line hover:bg-muted w-full rounded-md border px-3 py-2 text-start text-sm disabled:opacity-50"
             >
               {text}

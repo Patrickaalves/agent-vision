@@ -93,12 +93,11 @@ export function BenchmarksPanel() {
           />
           <Button
             type="button"
-            disabled={!newKey.trim() || busy}
             onClick={() => void run(async () => {
               await keyActions.save.mutateAsync(newKey);
               setNewKey("");
               return t("benchmarks.keySaved");
-            })}
+            })} disabled={!newKey.trim() || busy}
           >
             {t("benchmarks.saveKey")}
           </Button>
@@ -114,11 +113,10 @@ export function BenchmarksPanel() {
           {data.key_source === "stored" && (
             <Button
               type="button"
-              disabled={busy}
               onClick={() => void run(async () => {
                 await keyActions.remove.mutateAsync();
                 return t("benchmarks.keyDeleted");
-              })}
+              })} disabled={busy}
             >
               {t("benchmarks.deleteKey")}
             </Button>
@@ -152,11 +150,10 @@ export function BenchmarksPanel() {
             {data.cache && (
               <Button
                 type="button"
-                disabled={busy}
                 onClick={() => void run(async () => {
                   await clearCache.mutateAsync();
                   return t("benchmarks.cacheCleared");
-                })}
+                })} disabled={busy}
                 className="inline-flex items-center gap-1.5"
               >
                 <Trash2Icon aria-hidden className="size-3.5" />
@@ -165,12 +162,11 @@ export function BenchmarksPanel() {
             )}
             <Button
               type="button"
-              disabled={!data.key_configured || busy}
               onClick={() => void run(async () => {
                 const job = await refresh.mutateAsync();
                 const total = (job.result as { models?: number } | undefined)?.models ?? 0;
                 return t("benchmarks.refreshed", { count: total, formattedCount: count(total) });
-              })}
+              })} disabled={!data.key_configured || busy}
               className="bg-primary text-primary-fg border-primary inline-flex items-center gap-1.5"
             >
               <RefreshCwIcon aria-hidden className={cx("size-3.5", refresh.isPending && "animate-spin")} />

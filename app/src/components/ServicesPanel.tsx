@@ -1,4 +1,6 @@
-import { copyText } from "./menus/ActionMenu";
+import { ActionButton } from "./ActionButton";
+import { isTarget } from "@/lib/action-target";
+import { copyText, MenuItems } from "./menus/ActionMenu";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -9,29 +11,15 @@ import {
   ChevronUpIcon,
   EllipsisVerticalIcon,
   ExternalLinkIcon,
-  HammerIcon,
   ListCollapseIcon,
   MinusIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
-  PencilIcon,
-  PlayIcon,
   PlusIcon,
-  RotateCwIcon,
   SearchIcon,
   ServerIcon,
-  SquareIcon,
-  TrashIcon,
   XIcon,
 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContextTrigger, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
@@ -44,7 +32,7 @@ import type { SearchAddon } from "@xterm/addon-search";
 import { api, type Project, type Service, type ServiceSuggestion, type ServiceUsage } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useActionHandler } from "@/lib/actions";
+import { useActionHandler, type ActionContext } from "@/lib/actions";
 import { colorResolver } from "@/lib/appearance";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
@@ -63,8 +51,8 @@ import {
   onServiceSelected,
   portUrl,
   runKey,
+  canRunService,
   serviceControls,
-  useDeleteService,
   usePendingServiceActions,
   useServiceAction,
   useServiceProfiles,
@@ -125,7 +113,6 @@ export function ServicesPanel() {
   const projects = useProjects().data ?? [];
   const run = useServiceAction();
   const pending = usePendingServiceActions();
-  const remove = useDeleteService();
   const layout = useLayout();
   const info = useToolWindow();
   const [selectedId, setSelectedId] = usePersistentState<string | null>(SELECTED_SERVICE_KEY, null);
@@ -134,32 +121,41 @@ export function ServicesPanel() {
   // A lista recolhida deixa a janela inteira para o log; a escolha fica guardada.
   const [listOpen, setListOpen] = usePersistentState("av.services.list", true);
   useActionHandler("services.toggleList", () => setListOpen((open) => !open));
+  // Criar é o formulário daqui; editar e apagar são ações do serviço (`ServiceActionHost`).
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [deleting, setDeleting] = useState<Service | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const list = services.data ?? [];
   const showUsage = useUserSettings().serviceUsage;
   const usage = useResourceUsage(showUsage && list.some((s) => hasProcess(s.status))).data;
-  const selected = list.find((s) => s.id === selectedId) ?? list[0] ?? null;
+  const byId = new Map(list.map((service) => [service.id, service]));
+  const selected = (selectedId ? byId.get(selectedId) : undefined) ?? list[0] ?? null;
   const groups = groupByProject(list, projects);
   // Nas laterais a janela é estreita: a lista fica em cima do log.
   const side = (layout.windows.services?.anchor ?? "bottom") !== "bottom" && !info?.maximized && !info?.floating;
 
-  const act = (service: Service, action: ServiceAction) => {
+  const serviceFor = ({ payload }: ActionContext) => {
+    if (payload === undefined) return selected;
+    return isTarget(payload, "service") ? byId.get(payload.id) : undefined;
+  };
+  const available = (action: ServiceAction) => (ctx: ActionContext) => {
+    const service = serviceFor(ctx);
+    return !!service && canRunService(service, action, !!pending[service.id]);
+  };
+  const perform = (action: ServiceAction) => (ctx: ActionContext) => {
+    const service = serviceFor(ctx);
+    if (!service) return false;
     setSelectedId(service.id);
-    if (pending[service.id] || !serviceControls(service.status)[action]) return false;
     setErrors(({ [service.id]: _, ...rest }) => rest);
     run.mutate(
       { id: service.id, action },
       { onError: (e) => setErrors((all) => ({ ...all, [service.id]: e.message })) },
     );
   };
-  const onSelected = (action: ServiceAction) => () => (selected ? act(selected, action) : false);
-  useActionHandler("services.start", onSelected("start"));
-  useActionHandler("services.stop", onSelected("stop"));
-  useActionHandler("services.restart", onSelected("restart"));
-  useActionHandler("services.prepare", () => (selected?.prepare ? act(selected, "prepare") : false));
+  useActionHandler("services.start", perform("start"), available("start"));
+  useActionHandler("services.stop", perform("stop"), available("stop"));
+  useActionHandler("services.restart", perform("restart"), available("restart"));
+  useActionHandler("services.prepare", perform("prepare"), available("prepare"));
 
   const openNew = (projectId: string | null = null, suggestion?: ServiceSuggestion) =>
     setDialog((d) => ({ key: (d?.key ?? 0) + 1, service: null, projectId, suggestion }));
@@ -170,7 +166,6 @@ export function ServicesPanel() {
   const contextProject = known(selected?.project_id) ?? known(routeProject);
   const [suggestFor, setSuggestFor] = useState<string | null>(null);
   const suggestProject = known(suggestFor) ?? known(routeProject) ?? projects[0]?.id ?? null;
-  const openEdit = (service: Service) => setDialog((d) => ({ key: (d?.key ?? 0) + 1, service, projectId: null }));
 
   return (
     <section aria-label={t("services.title")} className="bg-bg flex h-full min-h-0 flex-col">
@@ -181,8 +176,8 @@ export function ServicesPanel() {
           <Button
             aria-label={t("services.new")}
             title={t("services.new")}
-            disabled={projects.length === 0}
             onClick={() => openNew(contextProject)}
+            disabled={projects.length === 0}
             className={ghost}
           >
             <PlusIcon aria-hidden className="size-4" />
@@ -214,7 +209,7 @@ export function ServicesPanel() {
           <ServerIcon aria-hidden className="size-6" />
           <p>{t("services.empty")}</p>
           {projects.length === 0 && <p className="text-xs">{t("services.emptyNoProjects")}</p>}
-          <Button disabled={projects.length === 0} onClick={() => openNew(suggestProject)} className="bg-primary text-primary-fg border-primary">
+          <Button onClick={() => openNew(suggestProject)} disabled={projects.length === 0} className="bg-primary text-primary-fg border-primary">
             <PlusIcon aria-hidden /> {t("services.createFirst")}
           </Button>
           {suggestProject && (
@@ -283,14 +278,7 @@ export function ServicesPanel() {
                       service={service}
                       usage={showUsage ? usage?.services[service.id] : undefined}
                       selected={service.id === selected?.id}
-                      pending={pending[service.id]}
                       onSelect={() => setSelectedId(service.id)}
-                      onAction={(action) => act(service, action)}
-                      onEdit={() => openEdit(service)}
-                      onDelete={() => {
-                        remove.reset();
-                        setDeleting(service);
-                      }}
                     />
                   ))}
                 </ul>
@@ -302,7 +290,6 @@ export function ServicesPanel() {
               service={selected}
               error={errors[selected.id]}
               onDismissError={() => setErrors(({ [selected.id]: _, ...rest }) => rest)}
-              onStart={() => act(selected, "start")}
             />
           )}
         </div>
@@ -320,34 +307,6 @@ export function ServicesPanel() {
           onSaved={(saved) => setSelectedId(saved.id)}
         />
       )}
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogBackdrop />
-        <AlertDialogContent className="modal-confirm">
-          <AlertDialogTitle className="text-lg font-semibold">
-            {t("services.deleteTitle", { name: deleting?.name ?? "" })}
-          </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-fg flex flex-col gap-2 text-sm">
-            <span>{t("services.deleteDescription")}</span>
-            {deleting && hasProcess(deleting.status) && (
-              <span className="text-failed">{t("services.deleteRunning")}</span>
-            )}
-          </AlertDialogDescription>
-          {remove.error && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
-          <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("services.cancel")}</AlertDialogClose>
-            <Button
-              className="text-failed"
-              disabled={remove.isPending}
-              onClick={() =>
-                deleting &&
-                remove.mutate(deleting, { onSuccess: () => setDeleting(null) })
-              }
-            >
-              <TrashIcon aria-hidden /> {t("services.delete")}
-            </Button>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </section>
   );
 }
@@ -373,11 +332,10 @@ function StartedBy({ taskId }: { taskId: string }) {
     <Button
       aria-label={label}
       title={label}
-      disabled={!task}
       onClick={() =>
         void (task?.chat
           ? navigate({ to: "/chat/$taskId", params: { taskId } })
-          : navigate({ to: "/tasks/$taskId", params: { taskId } }))}
+          : navigate({ to: "/tasks/$taskId", params: { taskId } }))} disabled={!task}
       className={ghost}
     >
       <BotIcon aria-hidden className="size-4" />
@@ -389,30 +347,22 @@ function ServiceRow({
   service,
   usage,
   selected,
-  pending,
   onSelect,
-  onAction,
-  onEdit,
-  onDelete,
 }: {
   service: Service;
   usage: ServiceUsage | undefined;
   selected: boolean;
-  pending: ServiceAction | undefined;
   onSelect: () => void;
-  onAction: (action: ServiceAction) => void;
-  onEdit: () => void;
-  onDelete: () => void;
 }) {
   const { t } = useTranslation();
   const live = hasProcess(service.status);
   // Só os serviços com processo pedem relógio (o tempo no ar).
   const now = useNow(live ? 1000 : 60_000);
   const controls = serviceControls(service.status);
-  const busy = pending !== undefined;
+  // Com o serviço no alvo, o menu também oferece editar e apagar (`lib/actions/services.ts`).
+  const target = { kind: "service", id: service.id, prepare: !!service.prepare, service } as const;
   const [status, ...meta] = statusText(t, service, now, usage);
   const name = service.name;
-
   return (
     <Menu>
       <MenuContextTrigger render={<li />} className={cx("group flex min-w-0 items-center gap-1 px-2", selected && "bg-muted")}>
@@ -445,35 +395,13 @@ function ServiceRow({
             </Button>
           )}
           {controls.stop || service.status === "stopping" ? (
-            <Button
-              aria-label={t("services.stopNamed", { name })}
-              title={t("services.stop")}
-              disabled={busy || !controls.stop}
-              onClick={() => onAction("stop")}
-              className={cx(ghost, "text-failed")}
-            >
-              <SquareIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.stop" target={target} iconOnly label={t("services.stopNamed", { name })}
+              className={cx(ghost, "text-failed")} />
           ) : (
-            <Button
-              aria-label={t("services.startNamed", { name })}
-              title={t("services.start")}
-              disabled={busy || !controls.start}
-              onClick={() => onAction("start")}
-              className={cx(ghost, "text-running")}
-            >
-              <PlayIcon aria-hidden className="size-4" />
-            </Button>
+            <ActionButton id="services.start" target={target} iconOnly label={t("services.startNamed", { name })}
+              className={cx(ghost, "text-running")} />
           )}
-          <Button
-            aria-label={t("services.restartNamed", { name })}
-            title={t("services.restart")}
-            disabled={busy || !controls.restart}
-            onClick={() => onAction("restart")}
-            className={ghost}
-          >
-            <RotateCwIcon aria-hidden className="size-4" />
-          </Button>
+          <ActionButton id="services.restart" target={target} iconOnly label={t("services.restartNamed", { name })} className={ghost} />
           <MenuTrigger aria-label={t("services.options", { name })} title={t("services.options", { name })} className={ghost}>
             <EllipsisVerticalIcon aria-hidden className="size-4" />
           </MenuTrigger>
@@ -485,20 +413,7 @@ function ServiceRow({
           <MenuItem onSelect={() => void openExternal(portUrl(service.port!))}>{t("services.openPort", { port: service.port })}</MenuItem>
           <MenuItem onSelect={() => void copyText(portUrl(service.port!))}>{t("contextMenu.copyUrl")}</MenuItem>
         </>}
-        <MenuItem disabled={busy || !controls.start} onSelect={() => onAction("start")}>{t("services.start")}</MenuItem>
-        <MenuItem disabled={busy || !controls.stop} onSelect={() => onAction("stop")}>{t("services.stop")}</MenuItem>
-        <MenuItem disabled={busy || !controls.restart} onSelect={() => onAction("restart")}>{t("services.restart")}</MenuItem>
-        <MenuItem onSelect={onEdit}>
-          <PencilIcon aria-hidden /> {t("services.edit")}
-        </MenuItem>
-        {service.prepare && (
-          <MenuItem disabled={busy || !controls.prepare} onSelect={() => onAction("prepare")}>
-            <HammerIcon aria-hidden /> {t("services.prepareOnly")}
-          </MenuItem>
-        )}
-        <MenuItem onSelect={onDelete}>
-          <TrashIcon aria-hidden /> {t("services.delete")}
-        </MenuItem>
+        <MenuItems target={target} />
       </MenuContent>
     </Menu>
   );
@@ -508,12 +423,10 @@ function ServiceLog({
   service,
   error,
   onDismissError,
-  onStart,
 }: {
   service: Service;
   error: string | undefined;
   onDismissError: () => void;
-  onStart: () => void;
 }) {
   const { t } = useTranslation();
   const label = t("services.logOf", { name: service.name });
@@ -567,8 +480,7 @@ function ServiceLog({
             <Button
               aria-label={t("services.scrollEnd")}
               title={away ? t("services.scrollEndAway") : t("services.scrollEndFollowing")}
-              disabled={!away}
-              onClick={() => term?.scrollToBottom()}
+              onClick={() => term?.scrollToBottom()} disabled={!away}
               className={cx(ghost, "p-0.5", away && "text-primary")}
             >
               <ArrowDownToLineIcon aria-hidden className="size-3.5" />
@@ -618,9 +530,7 @@ function ServiceLog({
       ) : (
         <div className="text-muted-fg flex flex-col items-center justify-center gap-3 p-6 text-center text-sm">
           <p>{t("services.neverRan")}</p>
-          <Button disabled={!serviceControls(service.status).start} onClick={onStart}>
-            <PlayIcon aria-hidden /> {t("services.start")}
-          </Button>
+          <ActionButton id="services.start" target={{ kind: "service", id: service.id }} />
         </div>
       )}
     </section>
@@ -780,10 +690,10 @@ function LogSearch({
         className="h-7 min-w-0 flex-1 font-mono text-xs"
       />
       <span role="status" className="text-muted-fg shrink-0 text-xs tabular-nums">{status}</span>
-      <Button aria-label={t("services.searchPrevious")} title={t("services.searchPrevious")} disabled={!query} onClick={() => find("previous")} className={cx(ghost, "p-0.5")}>
+      <Button aria-label={t("services.searchPrevious")} title={t("services.searchPrevious")} onClick={() => find("previous")} disabled={!query} className={cx(ghost, "p-0.5")}>
         <ChevronUpIcon aria-hidden className="size-4" />
       </Button>
-      <Button aria-label={t("services.searchNext")} title={t("services.searchNext")} disabled={!query} onClick={() => find("next")} className={cx(ghost, "p-0.5")}>
+      <Button aria-label={t("services.searchNext")} title={t("services.searchNext")} onClick={() => find("next")} disabled={!query} className={cx(ghost, "p-0.5")}>
         <ChevronDownIcon aria-hidden className="size-4" />
       </Button>
       <Button aria-label={t("services.searchClose")} title={t("services.searchClose")} onClick={onClose} className={cx(ghost, "p-0.5")}>

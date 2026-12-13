@@ -94,7 +94,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button aria-pressed={withSubtasks} onClick={() => setWithSubtasks(!withSubtasks)}>{t("table.subtasks")}</Button>
-          <Button disabled={rows.length === 0} onClick={exportCsv}>
+          <Button onClick={exportCsv} disabled={rows.length === 0}>
             <DownloadIcon aria-hidden className="size-4" /> {t("table.export")}
           </Button>
         </div>
@@ -212,7 +212,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
           <span className="text-muted-fg ml-auto text-xs tabular-nums" aria-live="polite">
             {t("table.count", { shown: rows.length, count: loaded.length })}
           </span>
-          <Button disabled={!hasFilters(filters)} onClick={() => onFiltersChange(EMPTY_FILTERS, false)}>
+          <Button onClick={() => onFiltersChange(EMPTY_FILTERS, false)} disabled={!hasFilters(filters)}>
             <FilterXIcon aria-hidden className="size-4" /> {t("table.clear")}
           </Button>
         </div>
@@ -265,7 +265,7 @@ export function TaskTable({ filters = EMPTY_FILTERS, onFiltersChange = () => {} 
       )}
       {query.hasNextPage && (
         <div>
-          <Button disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t("table.more")}</Button>
+          <Button onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>{t("table.more")}</Button>
         </div>
       )}
     </section>

@@ -40,8 +40,7 @@ export function ChatBackground({ task }: { task: Task }) {
               <Button
                 aria-label={t("chat.backgroundStop", { name })}
                 title={t("services.stop")}
-                disabled={stopping}
-                onClick={() => stop.mutate(item.task_id)}
+                onClick={() => stop.mutate(item.task_id)} disabled={stopping}
                 className="text-failed size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none"
               >
                 <SquareIcon aria-hidden className="size-4" />

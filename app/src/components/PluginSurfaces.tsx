@@ -191,8 +191,8 @@ function CaptureDialog({ item, text, task, close }: Capture & { task: string; cl
       {save.isError && <p role="alert" className="text-failed">{save.error.message}</p>}
       <div className="flex justify-end gap-2">
         <DialogClose>{t("shortcuts.close")}</DialogClose>
-        <Button className="bg-primary text-primary-fg" disabled={save.isPending || tooLong || !title.trim()}
-          onClick={() => save.mutate()}>{t("plugins.captureSave")}</Button>
+        <Button className="bg-primary text-primary-fg"
+          onClick={() => save.mutate()} disabled={save.isPending || tooLong || !title.trim()}>{t("plugins.captureSave")}</Button>
       </div>
     </DialogContent>
   </Dialog>;

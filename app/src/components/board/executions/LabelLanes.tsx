@@ -50,8 +50,7 @@ export function LabelLanes({
       })}
       {pending.length > 0 && (
         <Button
-          onClick={() => pending.forEach((c) => void queries[c].fetchNextPage())}
-          disabled={fetching}
+          onClick={() => pending.forEach((c) => void queries[c].fetchNextPage())} disabled={fetching}
           className="self-center text-xs"
         >
           {t(fetching ? "board.loadingMore" : "board.loadMoreAll")}

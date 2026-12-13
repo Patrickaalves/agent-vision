@@ -285,7 +285,7 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
           {linked.error && <p role="status" className="text-failed text-sm">{t("plannedWork.external.syncError", { error: linked.error })}</p>}
           {policies.isError && <p role="alert" className="text-failed text-sm">{policies.error.message}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={action.isPending} onClick={() => action.mutate("inbound")}>
+            <Button onClick={() => action.mutate("inbound")} disabled={action.isPending}>
               {t("plannedWork.external.readRemote")}
             </Button>
             <AlertDialog>
@@ -296,15 +296,15 @@ export function PlannedWorkExternal({ item }: { item: PlannedWorkItem }) {
                 <AlertDialogDescription>{outboundDescription}</AlertDialogDescription>
                 <div className="flex justify-end gap-2">
                   <AlertDialogClose>{t("projects.cancel")}</AlertDialogClose>
-                  <AlertDialogClose data-variant="solid" value="confirm" data-agent-confirm={outboundDescription}
-                    onClick={() => { if (outboundState) action.mutate("outbound"); }}>
+                  <AlertDialogClose data-variant="solid" value="confirm"
+                    onClick={() => { if (outboundState) action.mutate("outbound"); }} data-agent-confirm={outboundDescription}>
                     {t("plannedWork.external.publishConfirm")}
                   </AlertDialogClose>
                 </div>
               </AlertDialogContent>
             </AlertDialog>
-            <Button disabled={action.isPending} data-agent-confirm={t("plannedWork.external.unlinkConfirm", { target })}
-              onClick={() => action.mutate("unlink")}>
+            <Button
+              onClick={() => action.mutate("unlink")} disabled={action.isPending} data-agent-confirm={t("plannedWork.external.unlinkConfirm", { target })}>
               {t("plannedWork.external.unlink")}
             </Button>
           </div>

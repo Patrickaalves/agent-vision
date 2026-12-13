@@ -1,5 +1,4 @@
 import { useRef, useState, type ReactNode } from "react";
-import { useCommand } from "@/lib/commands";
 import { useTranslation } from "react-i18next";
 import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -26,9 +25,6 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const [browsing, setBrowsing] = useState(false);
   // Cada abertura começa um formulário limpo.
   const [session, setSession] = useState(0);
-  useCommand("add-project", () => {
-    if (!disabled) setOpen(true);
-  });
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -142,8 +138,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
               ref={browseButton}
               type="button"
               aria-expanded={browsing !== null}
-              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()}
-              disabled={addProject.isPending}
+              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={addProject.isPending}
             >
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>

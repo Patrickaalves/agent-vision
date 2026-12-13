@@ -1,3 +1,5 @@
+import { targetAction } from "@/lib/context-menus/registry";
+import { runAction } from "@/lib/actions";
 import { TaskByIdMenu } from "@/components/menus/TaskMenu";
 import type { Terminal } from "@xterm/xterm";
 import { ActionMenu, MenuItems } from "./menus/ActionMenu";
@@ -29,7 +31,7 @@ import { terminalsQuery } from "@/lib/terminals";
 import { taskName } from "@/lib/task-name";
 import { ChatView } from "./ChatView";
 import { NewChatForm, useFolders } from "./NewChatForm";
-import { TerminalMenu } from "./menus/TerminalMenu";
+import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 
@@ -59,6 +61,12 @@ export function BottomPanel() {
   const state = usePanel();
   const active = state.tabs.find((tab) => tab.id === state.active) ?? null;
 
+  const tabTarget = (tab: PanelTab | null) => ({
+    kind: "tab" as const, terminal: tab?.kind === "terminal", maximized: state.maximized,
+    close: () => { if (tab) closeTab(tab); },
+    maximize: () => { if (tab && tab !== active) panel.select(tab.id); panel.setMaximized(!state.maximized); },
+  });
+
   return (
     <section aria-label={t("panel.title")} className="bg-bg flex h-full min-h-0 flex-col">
       <Tabs
@@ -70,10 +78,7 @@ export function BottomPanel() {
           {state.tabs.length > 0 && (
             <TabsList aria-label={t("panel.tabs")} className="flex min-w-0 flex-1 overflow-x-auto border-0">
               {state.tabs.map((tab) => {
-                const target = {
-                  kind: "tab" as const, terminal: tab.kind === "terminal", close: () => closeTab(tab), maximized: state.maximized,
-                  maximize: () => { panel.select(tab.id); panel.setMaximized(!state.maximized); },
-                };
+                const target = tabTarget(tab);
                 const label = <TabsTab value={tab.id} className="max-w-56 shrink-0 gap-1.5 px-2 py-1 text-xs">
                   <TabLabel tab={tab} />
                 </TabsTab>;
@@ -86,14 +91,14 @@ export function BottomPanel() {
           <div className="ms-auto flex shrink-0 items-center gap-1">
             <NewMenu />
             {active && (
-              <Button aria-label={t("panel.closeTab")} title={t("panel.closeTab")} onClick={() => closeTab(active)} className={ghost}>
+              <Button aria-label={t("panel.closeTab")} title={t("panel.closeTab")} {...targetAction(tabTarget(active), "close").button} className={ghost}>
                 <XIcon aria-hidden className="size-4" />
               </Button>
             )}
             <Button
               aria-label={t(state.maximized ? "panel.restore" : "panel.maximize")}
               title={t(state.maximized ? "panel.restore" : "panel.maximize")}
-              onClick={() => panel.setMaximized(!state.maximized)}
+              {...targetAction(tabTarget(active), state.maximized ? "restore" : "maximize").button}
               className={ghost}
             >
               {state.maximized ? <Minimize2Icon aria-hidden className="size-4" /> : <Maximize2Icon aria-hidden className="size-4" />}
@@ -176,7 +181,7 @@ function NewMenu() {
         <PlusIcon aria-hidden className="size-4" />
       </MenuTrigger>
       <MenuContent className="min-w-56">
-        <MenuItem onSelect={() => panel.newChat()}>
+        <MenuItem onSelect={() => runAction("view.newChat", undefined, "menu")}>
           <MessageSquareIcon aria-hidden /> {t("panel.newChat")}
         </MenuItem>
         <MenuSub>
@@ -224,10 +229,10 @@ function EmptyPanel() {
     <div className="text-muted-fg flex flex-1 flex-col items-center justify-center gap-3 p-6 text-sm">
       <p>{t("panel.empty")}</p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={() => panel.newChat()}>
+        <Button onClick={() => runAction("view.newChat", undefined, "button")}>
           <MessageSquareIcon aria-hidden /> {t("panel.newChat")}
         </Button>
-        <Button disabled={!folder} title={folder?.path} onClick={() => folder && void openTerminal(null, folder.path)}>
+        <Button title={folder?.path} onClick={() => folder && void openTerminal(null, folder.path)} disabled={!folder}>
           <SquareTerminalIcon aria-hidden /> {folder ? t("panel.terminalIn", { name: folder.label }) : t("panel.newTerminal")}
         </Button>
       </div>
@@ -267,7 +272,7 @@ function TerminalTab({ tabId, terminalId }: { tabId: string; terminalId: string 
             <span role="status">{t("terminal.exited", { code })}</span>
             <Button
               className={cx(ghost, "text-xs")}
-              onClick={restart}
+              {...terminalActions(restart).reopen.button}
             >
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("terminal.reopen")}
             </Button>

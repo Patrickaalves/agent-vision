@@ -1,6 +1,5 @@
-import { MenuItem } from "@ui-sdk/react/menu";
+import { ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
-import { copyText } from "@/components/menus/ActionMenu";
 // A Entrada: o que está aberto no Azure, no GitHub e nas fontes de plugin e ainda não foi trazido.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -14,15 +13,14 @@ import { FilterMenu, chip, off, on } from "@/components/work-items/WorkItemFilte
 import { WorkItemKind } from "@/components/work-items/WorkItemKind";
 import { workItemNumber } from "@/components/WorkItems";
 import { useNow } from "@/hooks/use-now";
-import { runCommand } from "@/lib/commands";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import type { WorkIndex } from "@/lib/planned-work";
 import { useUserSettings } from "@/lib/settings-context";
-import { toolWindows } from "@/lib/tool-windows";
 import { commonPrefix, parseTags, shortTitle } from "@/lib/work-item-list";
 import { sourceBrand, sourceName } from "@/lib/work-item-sources";
-import { selectWorkItem, useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
+import { useWorkItemsView, type SourceTasksSummary } from "@/lib/work-items";
 import { BoardCard, BoardList } from "../board-parts";
 import { BringItems, BringMenu, type BringRequest } from "./BringMenu";
 import { ColumnTitle } from "./ColumnTitle";
@@ -99,8 +97,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
           <Button
             key={group.id}
             aria-expanded={open}
-            disabled={!!inbox.term}
-            onClick={() => onGroup(group.id)}
+            onClick={() => onGroup(group.id)} disabled={!!inbox.term}
             className="text-muted-fg hover:text-fg h-7 w-full shrink-0 justify-start gap-1.5 border-transparent bg-transparent px-1 text-xs font-medium shadow-none"
           >
             <ChevronDownIcon aria-hidden className={cx("size-3.5 shrink-0 transition-transform motion-reduce:transition-none", !open && "-rotate-90")} />
@@ -134,13 +131,13 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
                     <li key={project.id} className="break-words">{t("boardWork.sourceError", { source: project.name, message })}</li>
                   ))}
                 </ul>
-                <Button className="h-auto self-start px-2 py-1 text-xs" onClick={() => runCommand("settings", { tab: "integrations" })}>
+                <Button className="h-auto self-start px-2 py-1 text-xs" onClick={() => runAction("app.settings", { tab: "integrations" })}>
                   {t("workItems.openSettings")}
                 </Button>
               </PopoverContent>
             </Popover>
           )}
-          <Button aria-label={t("boardWork.refresh")} title={t("boardWork.refresh")} disabled={inbox.refreshing} onClick={() => void inbox.refresh()} className={ghost}>
+          <Button aria-label={t("boardWork.refresh")} title={t("boardWork.refresh")} onClick={() => void inbox.refresh()} disabled={inbox.refreshing} className={ghost}>
             <RefreshCwIcon aria-hidden className={cx("size-3.5", inbox.refreshing && "animate-spin motion-reduce:animate-none")} />
           </Button>
         </span>
@@ -179,7 +176,7 @@ export function Inbox({ inbox, keys, groups, collapsed, onGroup, kinds, allKinds
           {inbox.empty && (
             <>
               <p>{t("boardWork.noSource")}</p>
-              <Button className="h-auto self-start px-2 py-1 text-xs" onClick={() => runCommand("settings", { tab: "integrations" })}>
+              <Button className="h-auto self-start px-2 py-1 text-xs" onClick={() => runAction("app.settings", { tab: "integrations" })}>
                 {t("workItems.openSettings")}
               </Button>
             </>
@@ -234,10 +231,7 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
   const settings = useUserSettings();
   const [view] = useWorkItemsView();
   const { item } = entry;
-  const open = () => {
-    selectWorkItem({ projectId: entry.projectIds[0]!, provider: entry.provider, id: item.id });
-    toolWindows.show("workItems", { focus: true });
-  };
+  const target = { kind: "work-item" as const, projectId: entry.projectIds[0]!, provider: entry.provider, item };
   const short = (title: string) => (settings.workItemShortTitles ? shortTitle(title, common) : { title, context: [] });
   const { title, context } = short(item.title);
   const own = projects.filter((project) => entry.projectIds.includes(project.id));
@@ -247,12 +241,10 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
     executions: adoptable(entry, summary, index, projects),
     onTarget: (projectId: string) => onTarget(entry, projectId),
   };
-  const { t } = useTranslation();
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={open}>{t("board.open")}</MenuItem>
-      <MenuItem onSelect={() => void copyText(item.id)}>{t("contextMenu.copyId")}</MenuItem>
-      {item.url && <MenuItem onSelect={() => void copyText(item.url)}>{t("contextMenu.copyUrl")}</MenuItem>}
+      {(["workItem.open", "workItem.copyId", "workItem.copyUrl"] as const).map((id) =>
+        <ActionMenuItem key={id} id={id} target={target} className="" />)}
       <BringItems {...bring} />
     </>}><BoardCard value={entry.key} data-flip-id={entry.key} data-brand={sourceBrand(entry.provider)} className={CARD}>
       <span className="flex min-w-0 items-start gap-2">
@@ -262,7 +254,7 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
           draggable={false}
           onClick={(e) => {
             e.preventDefault();
-            open();
+            runAction("workItem.open", target);
           }}
           title={item.title}
           className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-medium break-words no-underline after:absolute after:inset-0"

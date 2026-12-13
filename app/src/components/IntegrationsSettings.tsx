@@ -213,8 +213,7 @@ function Section({
           <span className="text-failed">{t("integrations.cliMissing", { binary: cli?.binary ?? "" })}</span>
         )}
         <Button
-          onClick={onTest}
-          disabled={testDisabled || !cli?.path || test?.status === "testing"}
+          onClick={onTest} disabled={testDisabled || !cli?.path || test?.status === "testing"}
           aria-label={t("integrations.testNamed", { name: title })}
           className="ms-auto text-xs"
         >

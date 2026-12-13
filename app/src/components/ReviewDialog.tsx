@@ -142,9 +142,8 @@ export function ReviewDialog({
             {!settled && <p className="text-muted-fg me-auto text-sm">{t(idle ? "review.unsettled" : "review.running")}</p>}
             {canComment && comments.length > 0 && (
               <Button
-                disabled={!idle || sending}
                 title={idle ? undefined : t("review.running")}
-                onClick={() => void sendComments()}
+                onClick={() => void sendComments()} disabled={!idle || sending}
               >
                 <SendIcon aria-hidden /> {t("review.sendComments", { count: comments.length })}
               </Button>

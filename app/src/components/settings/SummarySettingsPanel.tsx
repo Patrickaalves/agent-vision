@@ -182,12 +182,12 @@ export function SummarySettingsPanel() {
             <Input maxLength={256} value={value.model} onChange={(event) => change({ model: event.currentTarget.value })}
               placeholder={value.kind === "cli" ? t("modelDefault") : value.kind === "anthropic" ? "claude-haiku-5-5" : ""} className="min-w-0 flex-1" />
             {value.kind === "openai" && (
-              <Button type="button" disabled={!value.base_url.trim() || !credentialFilled}
+              <Button type="button"
                 onClick={() => void report(async () => {
                   const result = await api.summaryModels(settingsOf({ ...value, model: value.model.trim() || "x" }));
                   setModels(result.models);
                   return t("modelsListed", { count: result.models.length });
-                })}>
+                })} disabled={!value.base_url.trim() || !credentialFilled}>
                 {t("listModels")}
               </Button>
             )}
@@ -225,12 +225,12 @@ export function SummarySettingsPanel() {
                 <div className="flex min-w-0 gap-2">
                   <Input type="password" autoComplete="off" spellCheck={false} value={newKey} className="min-w-0 flex-1 font-mono"
                     onChange={(event) => setNewKey(event.currentTarget.value)} />
-                  <Button type="button" disabled={!newKey.trim() || !keyHost || keys.save.isPending}
+                  <Button type="button"
                     onClick={() => void report(async () => {
                       const info = await keys.save.mutateAsync({ key: newKey, baseUrl: value.kind === "openai" ? value.base_url : undefined });
                       setNewKey("");
                       return t("keySaved", { host: info.host });
-                    })}>
+                    })} disabled={!newKey.trim() || !keyHost || keys.save.isPending}>
                     {t("saveKey")}
                   </Button>
                 </div>

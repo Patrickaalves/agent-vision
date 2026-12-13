@@ -204,7 +204,7 @@ export function LiveNarrationPanel() {
           <FieldLabel>{t("model")}</FieldLabel>
           <div className="flex min-w-0 gap-2">
             <Input required maxLength={256} value={value.model} onChange={(event) => change("model", event.currentTarget.value)} className="min-w-0 flex-1" />
-            <Button type="button" disabled={!value.base_url.trim() || !credentialFilled} onClick={() => void listModels()}>{t("listModels")}</Button>
+            <Button type="button" onClick={() => void listModels()} disabled={!value.base_url.trim() || !credentialFilled}>{t("listModels")}</Button>
           </div>
         </Field>
         {models && models.length > 0 && (
@@ -260,7 +260,7 @@ export function LiveNarrationPanel() {
                   placeholder={storedKey ? t("keyReplacePlaceholder") : t("keyPlaceholder")}
                   className="min-w-0 flex-1 font-mono"
                 />
-                <Button type="button" disabled={!newKey.trim() || !baseHost} onClick={() => void saveKey()}>{t("saveKey")}</Button>
+                <Button type="button" onClick={() => void saveKey()} disabled={!newKey.trim() || !baseHost}>{t("saveKey")}</Button>
               </div>
               <FieldDescription>
                 {storedKey ? t("keyStored", { host: storedKey.host }) : t("keyMissing")}
@@ -305,7 +305,7 @@ export function LiveNarrationPanel() {
           <FieldDescription>{t("promptHint")}</FieldDescription>
         </Field>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={!valid} onClick={() => void run("test")}>{t("test")}</Button>
+          <Button type="button" onClick={() => void run("test")} disabled={!valid}>{t("test")}</Button>
           <Button type="button" onClick={() => { setDraft(toDraft(configuration.defaults)); setFeedback(null); }}>{t("defaults")}</Button>
           <Button type="submit" disabled={!valid || !dirty} className="bg-primary text-primary-fg border-primary">{t("save")}</Button>
         </div>

@@ -567,11 +567,10 @@ export function ServiceDialog({
                   <div className="flex justify-end gap-2">
                     <Button onClick={() => setPasting(null)} className="h-7 px-2 text-xs">{t("services.cancel")}</Button>
                     <Button
-                      disabled={parsedPaste.vars.length === 0}
                       onClick={() => {
                         mergeVars(parsedPaste.vars, parsedPaste.invalid);
                         setPasting(null);
-                      }}
+                      }} disabled={parsedPaste.vars.length === 0}
                       className="bg-primary text-primary-fg border-primary h-7 px-2 text-xs"
                     >
                       {t("services.form.envPasteApply")}

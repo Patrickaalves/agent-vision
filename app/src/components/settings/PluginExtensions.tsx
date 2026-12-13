@@ -87,8 +87,8 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
         <>
           <pre className="bg-muted max-h-72 overflow-auto rounded-md p-3 text-xs">{pretty(review)}</pre>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={save.isPending} onClick={() => { setReview(undefined); save.reset(); }}>{t("plugins.back")}</Button>
-            <Button disabled={save.isPending} className="bg-primary text-primary-fg" onClick={() => save.mutate(review)}>{t("plugins.apply")}</Button>
+            <Button onClick={() => { setReview(undefined); save.reset(); }} disabled={save.isPending}>{t("plugins.back")}</Button>
+            <Button className="bg-primary text-primary-fg" onClick={() => save.mutate(review)} disabled={save.isPending}>{t("plugins.apply")}</Button>
           </div>
         </>
       ) : (
@@ -128,6 +128,7 @@ function Editor({ id, initial, suggestions }: { id: string; initial: Policy; sug
           {invalid && <p role="alert">{t("plugins.invalidPolicy")}</p>}
           <div className="flex flex-wrap gap-2">
             <Button onClick={preview}>{t("plugins.reviewPolicy")}</Button>
+            {/* Revogar é um passo do formulário: mostra a política vazia para revisar antes de aplicar. */}
             <Button onClick={() => setReview({})}>{t("plugins.revoke")}</Button>
           </div>
           {save.isSuccess && <p role="status">{t("plugins.configSaved")}</p>}

@@ -1,13 +1,15 @@
+import { ActionButton } from "./ActionButton";
 // A seção Servidores dos painéis de detalhes do chat, da tarefa e da sessão local (ADR 0032): os serviços do projeto
 // da conversa, com estado, endereço e os controles da janela Serviços. O agent alcança os mesmos serviços pelas
 // ferramentas MCP; só a tarefa que subiu um serviço o vê marcado como dela.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { ExternalLinkIcon, PlayIcon, RotateCwIcon, SquareIcon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 import type { Service } from "@/api";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
 import {
+  type ServiceAction,
   SERVICE_DOT,
   portUrl,
   selectService,
@@ -62,11 +64,12 @@ function ServerRow({ service, mine, busy, onAction }: {
   service: Service;
   mine: boolean;
   busy: boolean;
-  onAction: (action: "start" | "stop" | "restart") => void;
+  onAction: (action: ServiceAction) => void;
 }) {
   const { t } = useTranslation();
   const controls = serviceControls(service.status);
   const name = service.name;
+  const target = { kind: "service" as const, id: service.id, source: { service, busy, perform: onAction } };
   const url = service.port != null ? portUrl(service.port) : null;
   return (
     <li className="flex min-w-0 items-center gap-1 text-sm">
@@ -96,21 +99,12 @@ function ServerRow({ service, mine, busy, onAction }: {
         </Button>
       )}
       {controls.restart && (
-        <Button aria-label={t("services.restartNamed", { name })} title={t("services.restart")} disabled={busy}
-          onClick={() => onAction("restart")} className={ICON}>
-          <RotateCwIcon aria-hidden className="size-4" />
-        </Button>
+        <ActionButton id="services.restart" target={target} iconOnly label={t("services.restartNamed", { name })} className={ICON} />
       )}
       {controls.stop || service.status === "stopping" ? (
-        <Button aria-label={t("services.stopNamed", { name })} title={t("services.stop")} disabled={busy || !controls.stop}
-          onClick={() => onAction("stop")} className={cx(ICON, "text-failed")}>
-          <SquareIcon aria-hidden className="size-4" />
-        </Button>
+        <ActionButton id="services.stop" target={target} iconOnly label={t("services.stopNamed", { name })} className={cx(ICON, "text-failed")} />
       ) : (
-        <Button aria-label={t("services.startNamed", { name })} title={t("services.start")} disabled={busy || !controls.start}
-          onClick={() => onAction("start")} className={cx(ICON, "text-running")}>
-          <PlayIcon aria-hidden className="size-4" />
-        </Button>
+        <ActionButton id="services.start" target={target} iconOnly label={t("services.startNamed", { name })} className={cx(ICON, "text-running")} />
       )}
     </li>
   );

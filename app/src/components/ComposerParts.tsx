@@ -175,9 +175,8 @@ export function AttachButton({ draft, className, children }: {
       <Button
         aria-label={t("task.composer.attach")}
         title={t("task.composer.attach")}
-        disabled={draft.disabled}
         className={children ? className : cx(TOOL_BUTTON, className)}
-        onClick={() => input.current?.click()}
+        onClick={() => input.current?.click()} disabled={draft.disabled}
       >
         <PaperclipIcon aria-hidden className={children ? "size-3.5" : "size-4"} />
         {children && <span>{children}</span>}

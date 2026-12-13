@@ -1,4 +1,3 @@
-import { MenuItem } from "@ui-sdk/react/menu";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +12,8 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Skill, type SkillCandidate, type SkillPlace } from "@/api";
 import { BrandDot } from "@/components/StatusBadge";
-import { useDeleteSkill, useImportSkill, useSaveSkill, useSkill, useSkillCandidates, useSkillFile, useSkills } from "@/lib/connections";
+import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
+import { useImportSkill, useSaveSkill, useSkill, useSkillCandidates, useSkillFile, useSkills } from "@/lib/connections";
 import { useSystem } from "@/lib/daemon";
 import { count } from "@/lib/format";
 import {
@@ -60,7 +60,7 @@ export function SkillsPanel() {
   const { t } = useTranslation();
   const skills = useSkills();
   const dir = useSystem(true).data?.skills_dir;
-  const [editing, setEditing] = useState<string | null>(null);
+  // Criar e importar são formulários daqui; editar e apagar são ações da skill (`SkillActionHost`).
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const list = skills.data ?? [];
@@ -95,26 +95,24 @@ export function SkillsPanel() {
             <OriginHeading id={`skills-group-${group.origin}`} origin={group.origin} total={group.items.length} />
             <ul aria-labelledby={`skills-group-${group.origin}`} className="flex flex-col gap-2">
               {group.items.map((s) => (
-                <SkillCard key={s.name} skill={s} onEdit={() => setEditing(s.name)} />
+                <SkillCard key={s.name} skill={s} />
               ))}
             </ul>
           </section>
         ))
       )}
 
-      <SkillDialog open={creating || editing !== null} name={editing} onClose={() => { setCreating(false); setEditing(null); }} />
+      <SkillDialog open={creating} name={null} onClose={() => setCreating(false)} />
       <ImportSkillsDialog open={importing} onClose={() => setImporting(false)} />
     </section>
   );
 }
 
-function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
+function SkillCard({ skill }: { skill: Skill }) {
   const { t } = useTranslation();
   const label = useOriginLabel();
   const save = useSaveSkill();
-  const remove = useDeleteSkill();
   const importSkill = useImportSkill();
-  const [confirming, setConfirming] = useState(false);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A recusa do daemon aparece no cartão (o `role="alert"` abaixo), em vez de o controle só voltar sem explicação.
@@ -141,10 +139,13 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
     }
   };
 
+  const target = { kind: "skill" as const, skill };
+  const edit = t("skills.edit", { name: skill.name });
+  const remove = t("skills.delete", { name: skill.name });
   return (
     <RowMenu items={<>
-      <MenuItem onSelect={onEdit}>{t("skills.edit", { name: skill.name })}</MenuItem>
-      <MenuItem disabled={confirming} className="text-failed" onSelect={() => setConfirming(true)}>{t("skills.delete", { name: skill.name })}</MenuItem>
+      <ActionMenuItem id="skill.edit" target={target}>{edit}</ActionMenuItem>
+      <ActionMenuItem id="skill.delete" target={target}>{remove}</ActionMenuItem>
     </>}><li aria-label={skill.name} className="border-line flex flex-col gap-1.5 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{skill.name}</span>
@@ -158,14 +159,12 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
           <span title={t("skills.editedHint")} className="border-line text-muted-fg rounded-pill border px-2 text-xs">{t("skills.edited")}</span>
         )}
         <span className="ml-auto flex items-center gap-1">
-          <Button aria-label={t("skills.edit", { name: skill.name })} title={t("skills.edit", { name: skill.name })} onClick={onEdit}>
+          <ActionButton id="skill.edit" target={target} aria-label={edit} hint={edit}>
             <PencilIcon aria-hidden className="size-4" />
-          </Button>
-          {!confirming && (
-            <Button aria-label={t("skills.delete", { name: skill.name })} title={t("skills.delete", { name: skill.name })} onClick={() => setConfirming(true)}>
-              <Trash2Icon aria-hidden className="size-4" />
-            </Button>
-          )}
+          </ActionButton>
+          <ActionButton id="skill.delete" target={target} aria-label={remove} hint={remove}>
+            <Trash2Icon aria-hidden className="size-4" />
+          </ActionButton>
         </span>
       </div>
       {skill.description && <p className="text-muted-fg text-sm">{skill.description}</p>}
@@ -195,47 +194,25 @@ function SkillCard({ skill, onEdit }: { skill: Skill; onEdit: () => void }) {
         </p>
       )}
 
-      {confirming ? (
-        <div role="group" aria-label={t("skills.delete", { name: skill.name })} className="bg-muted flex flex-wrap items-center gap-2 rounded-md p-2 text-sm">
-          <AlertTriangleIcon aria-hidden className="text-failed size-4" />
-          <span className="min-w-0 flex-1">
-            {usedBy.length > 0 ? t("skills.deleteRefs", { names: usedBy.join(", ") }) : t("skills.deleteNoRefs")}
-          </span>
-          <Button onClick={() => setConfirming(false)}>{t("skills.cancel")}</Button>
-          <Button
-            onClick={() => {
-              setError(null);
-              void remove.mutateAsync(skill.name).catch((e: unknown) => {
-                setConfirming(false);
-                failed(e);
-              });
-            }}
-            className="text-failed"
-          >
-            {t("skills.confirmDelete")}
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <Switch aria-label={t("skills.everywhereFor", { name: skill.name })} checked={skill.everywhere} onCheckedChange={(v) => flag("everywhere", v)}>
-              <SwitchThumb />
-            </Switch>
-            {t("skills.everywhere")}
-          </label>
-          <label className="flex items-center gap-2">
-            <Switch aria-label={t("skills.terminalFor", { name: skill.name })} checked={skill.terminal} onCheckedChange={(v) => flag("terminal", v)}>
-              <SwitchThumb />
-            </Switch>
-            {t("skills.terminal")}
-          </label>
-        </div>
-      )}
+      <div className="flex flex-wrap gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          <Switch aria-label={t("skills.everywhereFor", { name: skill.name })} checked={skill.everywhere} onCheckedChange={(v) => flag("everywhere", v)}>
+            <SwitchThumb />
+          </Switch>
+          {t("skills.everywhere")}
+        </label>
+        <label className="flex items-center gap-2">
+          <Switch aria-label={t("skills.terminalFor", { name: skill.name })} checked={skill.terminal} onCheckedChange={(v) => flag("terminal", v)}>
+            <SwitchThumb />
+          </Switch>
+          {t("skills.terminal")}
+        </label>
+      </div>
     </li></RowMenu>
   );
 }
 
-function SkillDialog({ open, name, onClose }: { open: boolean; name: string | null; onClose: () => void }) {
+export function SkillDialog({ open, name, onClose }: { open: boolean; name: string | null; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const detail = useSkill(open ? name : null);
@@ -356,8 +333,7 @@ function SkillDialog({ open, name, onClose }: { open: boolean; name: string | nu
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            onClick={() => void submit()}
-            disabled={saving || nameError || skillMd.trim() === "" || target === ""}
+            onClick={() => void submit()} disabled={saving || nameError || skillMd.trim() === "" || target === ""}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.save")}
@@ -533,8 +509,7 @@ function ImportSkillsDialog({ open, onClose }: { open: boolean; onClose: () => v
         <div className="flex justify-end gap-2">
           <DialogClose>{t("skills.cancel")}</DialogClose>
           <Button
-            disabled={importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0}
-            onClick={() => void run()}
+            onClick={() => void run()} disabled={importSkill.isPending || chosen.length === 0 || repeated.length > 0 || invalid.length > 0}
             className="bg-primary text-primary-fg border-primary"
           >
             {t("skills.importPicked", { count: chosen.length })}
