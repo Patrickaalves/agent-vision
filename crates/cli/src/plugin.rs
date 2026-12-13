@@ -354,7 +354,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 eprintln!("nada mudou");
                 return Ok(ExitCode::FAILURE);
             }
-            let info = client.enable_plugin(&id, &manifest.approval()).await.map_err(|e| {
+            let mut approval = manifest.approval();
+            approval["digest"] = json!(entry.digest);
+            let info = client.enable_plugin(&id, &approval).await.map_err(|e| {
                 e.context("não deu para ligar (se o manifesto mudou enquanto você lia, rode de novo)")
             })?;
             if json_out {

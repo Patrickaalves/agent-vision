@@ -100,6 +100,8 @@ fn contributions(m: &Manifest) -> Vec<String> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnableRequest {
+    #[serde(default)]
+    pub digest: Option<String>,
     pub network: bool,
     #[serde(default)]
     pub scopes: Vec<String>,
@@ -361,14 +363,15 @@ impl Registry {
             max_autonomy: request.max_autonomy,
         }
         .normalized();
-        if seen != manifest.permissions || request.command != manifest.command {
+        let digest = digest_of(&folder);
+        if seen != manifest.permissions || request.command != manifest.command || (request.digest.is_some() && request.digest != digest) {
             return Err(PluginError::ApprovalMismatch);
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
         stored.extensions = Default::default();
         stored.enabled = true;
-        stored.approved = Some(Approval { digest: digest_of(&folder), ..approval_of(&manifest) });
+        stored.approved = Some(Approval { digest, ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -662,6 +665,7 @@ max_autonomy = "edit"
 
     fn pedido(scopes: &[&str], autonomy: Option<Autonomy>) -> EnableRequest {
         EnableRequest {
+            digest: None,
             network: false,
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
             max_autonomy: autonomy,

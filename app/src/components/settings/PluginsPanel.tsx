@@ -268,7 +268,7 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
   const confirm = async () => {
     if (!shown || !manifest) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest });
+      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
