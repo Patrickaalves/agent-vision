@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::services::{lifecycle, service_error};
 use super::{ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
+use crate::project_context::ContextRequest;
 use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -19,6 +20,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
+        .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
@@ -146,4 +148,15 @@ async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(bod
 
 async fn project_changes(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(s.manager.project_changes(id).await)
+}
+
+/// Texto das referências `@tarefa` e `@git` para o pedido (`crate::project_context`). Sem linha em
+/// `scopes.rs`: só o token mestre lê outras tarefas e a pasta por aqui.
+async fn project_context(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ContextRequest>,
+) -> Response {
+    let items = blocking(&s.manager, move |m| crate::project_context::resolve(m, id, &body)).await;
+    respond(items.map(|items| json!({ "items": items })))
 }

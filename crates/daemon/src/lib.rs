@@ -18,6 +18,7 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub(crate) mod plugins;
+mod project_context;
 mod remote_image;
 mod routes;
 pub(crate) mod sandbox;
@@ -2763,6 +2764,132 @@ JSON
         assert!(sem.starts_with("http/1.1 401"), "{sem}");
         let errado = ws_handshake(addr, "av.v1, av.token.errado").await;
         assert!(errado.starts_with("http/1.1 401"), "{errado}");
+    }
+
+    fn context_task(cwd: &std::path::Path, prompt: &str, summary: Option<&str>, chat: bool) -> av_core::Task {
+        serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": prompt, "cwd": cwd, "status": "completed",
+            "created_at": chrono::Utc::now().to_rfc3339(), "started_at": null, "finished_at": null, "exit_code": 0,
+            "session_id": "sessao-secreta", "cost_usd": null, "summary": summary, "retry_of": null, "chat": chat
+        }))
+        .unwrap()
+    }
+
+    /// Repositório sem commits montado à mão: o teste não depende do binário `git`.
+    fn context_repo(dir: &std::path::Path) {
+        std::fs::create_dir_all(dir.join(".git/objects")).unwrap();
+        std::fs::create_dir_all(dir.join(".git/refs/heads")).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(dir.join(".git/config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n").unwrap();
+    }
+
+    #[tokio::test]
+    async fn contexto_cita_tarefas_do_projeto_e_o_git_da_pasta() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = av_core::paths::canonicalize(tmp.path()).unwrap();
+        let (proj, outro) = (root.join("proj"), root.join("outro"));
+        std::fs::create_dir_all(&proj).unwrap();
+        std::fs::create_dir_all(&outro).unwrap();
+        context_repo(&proj);
+        std::fs::write(proj.join("novo.rs"), "fn conteudo_privado() {}\n").unwrap();
+
+        let store = av_core::Store::in_memory().unwrap();
+        let citada = context_task(&proj, "Arrumar o login\ncom detalhes", Some("Feito. api_key=abc123segredo"), false);
+        let chat = context_task(&proj, "oi", None, true);
+        let alvo = context_task(&proj, "alvo", None, false);
+        let fora = context_task(&outro, "de fora", Some("x"), false);
+        let mut fechada = context_task(&proj, "isolada", None, false);
+        fechada.worktree = Some(
+            serde_json::from_value(json!({
+                "repo": proj, "name": "x", "path": root.join("wt"), "dir": root.join("wt"),
+                "branch": "av/x", "base": "0000000", "state": "merged"
+            }))
+            .unwrap(),
+        );
+        let mut ativa = context_task(&proj, "outra pasta", None, false);
+        ativa.worktree = fechada.worktree.clone();
+        ativa.worktree.as_mut().unwrap().state = av_core::WorktreeState::Active;
+        context_repo(&root.join("wt"));
+        std::fs::write(root.join("wt/isolado.rs"), "restrito").unwrap();
+        for t in [&citada, &chat, &alvo, &fora, &fechada, &ativa] {
+            store.save_task(t).unwrap();
+        }
+        let manager = av_core::Manager::new(store).unwrap();
+        let id = manager.add_project(proj.to_str().unwrap(), None).unwrap().id;
+        let other = manager.add_project(outro.to_str().unwrap(), None).unwrap().id;
+        let app = router(manager, &Config::for_tests());
+        let uri = format!("/api/projects/{id}/context");
+        let pedir = |body: serde_json::Value| {
+            let (app, uri) = (app.clone(), uri.clone());
+            async move { call(&app, Method::POST, &uri, Some(body)).await }
+        };
+
+        // Na ordem pedida; o git é o da pasta da tarefa de destino (sem worktree: a do projeto).
+        let (status, body) = pedir(json!({ "task_id": alvo.id, "refs": [
+            { "kind": "git" }, { "kind": "task", "id": citada.id }, { "kind": "task", "id": chat.id }
+        ] }))
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        let git = items[0]["text"].as_str().unwrap();
+        assert!(git.contains("Branch: main") && git.contains("A novo.rs"), "{git}");
+        assert!(!git.contains("conteudo_privado") && !git.contains(root.to_str().unwrap()), "{git}");
+        let citado = items[1]["text"].as_str().unwrap();
+        assert!(citado.starts_with(&format!("Tarefa {}: Arrumar o login", &citada.id.to_string()[..8])), "{citado}");
+        assert!(citado.contains("Estado: completed") && citado.contains("Resposta final:\nFeito."), "{citado}");
+        assert!(!citado.contains("abc123segredo") && !citado.contains("sessao-secreta"), "{citado}");
+        assert!(items[2]["text"].as_str().unwrap().starts_with("Chat "));
+
+        let (status, body) = pedir(json!({ "task_id": ativa.id, "refs": [{ "kind": "git" }] })).await;
+        assert_eq!(status, 200, "{body}");
+        let git = body["items"][0]["text"].as_str().unwrap();
+        assert!(git.contains("isolado.rs") && !git.contains("novo.rs"), "{git}");
+
+        // Sem tarefa de destino, o git é o do projeto.
+        let (status, _) = pedir(json!({ "refs": [{ "kind": "git" }] })).await;
+        assert_eq!(status, 200);
+
+        let task_ref = |id: Uuid| json!({ "kind": "task", "id": id });
+        let muitas: Vec<serde_json::Value> = (0..6).map(|_| task_ref(Uuid::new_v4())).collect();
+        for (body, esperado) in [
+            (json!({ "refs": [] }), 400),
+            (json!({ "refs": muitas }), 400),
+            (json!({ "refs": [task_ref(citada.id), task_ref(citada.id)] }), 400),
+            (json!({ "refs": [{ "kind": "git" }, { "kind": "git" }] }), 400),
+            (json!({ "refs": [task_ref(fora.id)] }), 400),
+            (json!({ "task_id": alvo.id, "refs": [task_ref(alvo.id)] }), 400),
+            (json!({ "task_id": fora.id, "refs": [{ "kind": "git" }] }), 400),
+            (json!({ "task_id": fechada.id, "refs": [{ "kind": "git" }] }), 400),
+            (json!({ "refs": [task_ref(Uuid::new_v4())] }), 404),
+            (json!({ "refs": [{ "kind": "arquivo" }] }), 422),
+        ] {
+            let (status, resposta) = pedir(body.clone()).await;
+            assert_eq!(status.as_u16(), esperado, "{body} -> {resposta}");
+        }
+        let desconhecido = format!("/api/projects/{}/context", Uuid::new_v4());
+        let (status, _) = call(&app, Method::POST, &desconhecido, Some(json!({ "refs": [{ "kind": "git" }] }))).await;
+        assert_eq!(status, 404);
+
+        // Pasta fora de um repositório: erro explícito.
+        let outro_id = format!("/api/projects/{other}/context");
+        let (status, _) = call(&app, Method::POST, &outro_id, Some(json!({ "refs": [{ "kind": "git" }] }))).await;
+        assert_eq!(status, 400);
+    }
+
+    #[tokio::test]
+    async fn contexto_do_projeto_exige_token_mestre_e_recusa_lista_vazia() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = format!("/api/projects/{}/context", project.id);
+        let (_, reader) = scoped_token(&app, &["projects:read", "tasks:read"]).await;
+        let refs = json!({ "refs": [{ "kind": "git" }] });
+        let denied = call_with(&app, Method::POST, &uri, Some(refs), Some(&reader)).await;
+        assert_eq!(denied.0, StatusCode::FORBIDDEN);
+        let empty = call(&app, Method::POST, &uri, Some(json!({ "refs": [] }))).await;
+        assert_eq!(empty.0, StatusCode::BAD_REQUEST);
     }
 
     /// Cria um token com escopo pelo token mestre e devolve `(id, valor)`.

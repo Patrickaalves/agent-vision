@@ -1374,6 +1374,8 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
+export type ContextRef = { kind: "git" } | { kind: "task"; id: string };
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1799,6 +1801,11 @@ export const api = {
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
   /** `null` fora de um repositório git. */
   projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
+  resolveContext: (projectId: string, refs: ContextRef[], taskId?: string) =>
+    request<{ items: { text: string }[] }>(`/projects/${projectId}/context`, {
+      method: "POST",
+      body: JSON.stringify({ refs, task_id: taskId }),
+    }),
   projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
   projectFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
