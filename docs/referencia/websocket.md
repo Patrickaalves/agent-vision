@@ -45,7 +45,7 @@ menos os `task_partial`. Cada `watch` substitui a lista inteira. O daemon respon
 
 Com isso o cliente busca o que foi gravado antes de passar a recebê-las
 (`GET /api/tasks/{id}/events?after=`). O app manda a lista das tarefas com a conversa ou a atividade
-recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon.ts`).
+recente no cache do Query e a refaz quando uma entra ou sai (`useDaemonSync` em `app/src/lib/daemon/realtime.ts`).
 Uma mensagem de texto que não seja um `watch` válido é ignorada.
 
 Cada mensagem tem `kind` e, quando há dados, `data`:
@@ -74,7 +74,7 @@ Cada mensagem tem `kind` e, quando há dados, `data`:
 | `resync` | `{seqs}` | O cliente ficou para trás e perdeu mensagens (ver [abaixo](#resync)). |
 
 O app não guarda estado paralelo: as mensagens só atualizam o cache do TanStack Query
-(`app/src/lib/daemon.ts`).
+(`app/src/lib/daemon/realtime.ts`).
 
 ### `task_event`
 

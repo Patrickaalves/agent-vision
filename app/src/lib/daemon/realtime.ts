@@ -1,0 +1,278 @@
+import { useEffect, useState } from "react";
+import i18next from "i18next";
+import { QueryClient, notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
+import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
+import { COMMS_KEY } from "@/lib/comms";
+import { invalidateSessions } from "@/lib/session-sync";
+import { codexFileChanges } from "@/lib/work-summary";
+import { JOURNAL_KEY } from "@/lib/journal";
+import { upsertJob, useJobTransitions } from "@/lib/jobs";
+import { PLUGINS_KEY } from "@/lib/plugins";
+import { applyWorkWatch, changeText } from "@/lib/work-watch";
+import { SERVICES_KEY, invalidateServiceSuggestions } from "@/lib/services";
+import { upsertLimits } from "@/lib/limits";
+import type { AgentLimits } from "@/api";
+import { ACTIVITY_TAIL, keys } from "./cache";
+import { eventsQuery, cachedTask } from "./tasks";
+import { invalidateProjects } from "./projects";
+import { upsertTask, removeTask } from "./task-sync";
+
+/** Guarda a resposta parcial, se ela ainda não foi substituída por um evento gravado. */
+function setPartial(qc: QueryClient, partial: TaskPartial) {
+  const events = qc.getQueryData<TaskEvent[]>(keys.events(partial.task_id));
+  if (events && (events.at(-1)?.seq ?? 0) > partial.seq) return;
+  qc.setQueryData(keys.partial(partial.task_id), partial);
+}
+
+function clearPartial(qc: QueryClient, id: string, seq = Number.POSITIVE_INFINITY) {
+  const current = qc.getQueryData<TaskPartial | null>(keys.partial(id));
+  if (current && current.seq < seq) qc.setQueryData(keys.partial(id), null);
+}
+
+/** A resposta que o agent está escrevendo agora, ou `null`. */
+export function useTaskPartial(id: string) {
+  return useQuery<TaskPartial | null>({
+    queryKey: keys.partial(id),
+    queryFn: () => null,
+    enabled: false,
+    initialData: null,
+    staleTime: Number.POSITIVE_INFINITY,
+  }).data;
+}
+
+type RecoverConversation = (id: string, through?: number) => void;
+
+function appendEvent(qc: QueryClient, event: TaskEvent, recover: RecoverConversation) {
+  // A parcial sai e o evento entra numa notificação só: a resposta ao vivo vira o texto gravado no mesmo
+  // render, sem um quadro vazio no meio (que recriaria o texto e o animaria de novo).
+  notifyManager.batch(() => {
+    clearPartial(qc, event.task_id, event.seq);
+    const recent = qc.getQueryData<TaskEvent[]>(keys.activity(event.task_id));
+    if (recent && event.seq > (recent.at(-1)?.seq ?? 0)) {
+      qc.setQueryData(keys.activity(event.task_id), [...recent, event].slice(-ACTIVITY_TAIL));
+    }
+    const key = keys.events(event.task_id);
+    const old = qc.getQueryData<TaskEvent[]>(key);
+    const last = old?.at(-1)?.seq ?? 0;
+    if (event.seq <= last) return;
+    if (old && event.seq === last + 1) qc.setQueryData(key, [...old, event]);
+    else recover(event.task_id, event.seq);
+  });
+}
+
+async function refreshCodexEdits(qc: QueryClient, id: string) {
+  const key = keys.events(id);
+  const events = qc.getQueryData<TaskEvent[]>(key);
+  if (!events) return;
+  const start = events.findLastIndex((event) => event.type === "user_message" || event.type === "delivery");
+  const after = start > 0 ? events[start - 1]?.seq : undefined;
+  if (!events.slice(Math.max(0, start)).some((event) =>
+    event.type === "tool_call" && event.name === "file_change"
+    && codexFileChanges(event.input).some((file) => file.added == null || file.removed == null),
+  )) return;
+  const fetched = await api.events(id, after);
+  const counts = new Map(fetched.flatMap((event) =>
+    event.type === "tool_call" && event.name === "file_change"
+    && codexFileChanges(event.input).some((file) => file.added != null && file.removed != null)
+      ? [[event.seq, event] as const] : [],
+  ));
+  if (counts.size) qc.setQueryData<TaskEvent[]>(key, (current) =>
+    current?.map((event) => counts.get(event.seq) ?? event),
+  );
+}
+
+function invalidateBusQueries(qc: QueryClient) {
+  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "events" });
+}
+
+function resync(qc: QueryClient, seqs: Record<string, number>, recover: RecoverConversation) {
+  invalidateBusQueries(qc);
+  for (const [key, events] of qc.getQueriesData<TaskEvent[]>({ queryKey: ["events"] })) {
+    const id = key[1] as string;
+    // O daemon só informa as ativas. Uma conversa ausente pode ter terminado durante o atraso.
+    if (events || id in seqs || qc.getQueryState(key)?.fetchStatus === "fetching") recover(id, seqs[id]);
+  }
+}
+
+function contiguous(events: TaskEvent[], last: number) {
+  return events.every((event, index) => event.seq === last + index + 1);
+}
+
+/** Uma recuperação por conversa, com o maior seq anunciado enquanto o REST está em voo. */
+function conversationRecovery(qc: QueryClient, disposed: () => boolean): RecoverConversation {
+  const pending = new WeakMap<object, { through: number; refresh: boolean }>();
+  return (id, through) => {
+    const key = keys.events(id);
+    const query = qc.getQueryCache().find({ queryKey: key });
+    if (!query || disposed()) return;
+    const cached = () => qc.getQueryData<TaskEvent[]>(key);
+    const current = () => !disposed() && qc.getQueryCache().find({ queryKey: key }) === query;
+    const latest = () => cached()?.at(-1)?.seq ?? 0;
+    if (through !== undefined && cached() && through <= latest()) return;
+    const active = pending.get(query);
+    if (active) {
+      active.through = Math.max(active.through, through ?? 0);
+      active.refresh ||= through === undefined;
+      return;
+    }
+    const recovery = { through: through ?? 0, refresh: through === undefined };
+    pending.set(query, recovery);
+
+    const publish = (events: TaskEvent[]) => notifyManager.batch(() => {
+      clearPartial(qc, id, events.at(-1)?.seq ?? 0);
+      qc.setQueryData(key, events);
+    });
+
+    const run = async () => {
+      try {
+        // Compartilha a primeira leitura com o componente. Depois dela, o cache já tem um cursor.
+        if (!cached()) await qc.ensureQueryData(eventsQuery(id));
+        while (current() && (recovery.refresh || recovery.through > latest())) {
+          const target = recovery.through;
+          const after = latest();
+          recovery.refresh = false;
+          const missing = await api.events(id, after).catch(() => undefined);
+          if (!current()) return;
+          const have = cached() ?? [];
+          const last = have.at(-1)?.seq ?? 0;
+          const fresh = missing?.filter((event) => event.seq > last);
+          if (fresh && contiguous(fresh, last) && (fresh.at(-1)?.seq ?? last) >= target) {
+            if (fresh.length) publish([...have, ...fresh]);
+            continue;
+          }
+
+          // Se o delta falhar ou vier incompleto, relê a conversa. O WS pode ter avançado enquanto isso.
+          const full = await api.events(id);
+          if (!current()) return;
+          const fullLast = full.at(-1)?.seq ?? 0;
+          if (!contiguous(full, 0) || Math.max(fullLast, latest()) < target) throw new Error("Eventos incompletos");
+          publish([...full, ...(cached() ?? []).filter((event) => event.seq > fullLast)]);
+        }
+      } catch {
+        // Mantém o prefixo válido e permite nova tentativa ao montar ou receber outro aviso.
+        if (current()) void qc.invalidateQueries({ queryKey: key, refetchType: "none" });
+      } finally {
+        pending.delete(query);
+      }
+    };
+    void run();
+  };
+}
+
+/**
+ * Tarefas cujos eventos este cliente usa: as que têm a conversa (`events`) ou a atividade recente
+ * (`activity`) no cache do Query, com tela aberta ou não (o cache precisa continuar em dia até ser
+ * descartado). O daemon só manda os `task_event` delas.
+ */
+function watchedTasks(qc: QueryClient): string[] {
+  const ids = new Set<string>();
+  for (const query of qc.getQueryCache().getAll()) {
+    const [kind, id] = query.queryKey;
+    if ((kind === "events" || kind === "activity") && typeof id === "string") ids.add(id);
+  }
+  return [...ids].sort();
+}
+
+export type Connection = "connecting" | "online" | "offline";
+
+export function useDaemonSync(): Connection {
+  const qc = useQueryClient();
+  const [connection, setConnection] = useState<Connection>("connecting");
+  useJobTransitions();
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    let disposed = false;
+    const recover = conversationRecovery(qc, () => disposed);
+    // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
+    let watched: string | null = null;
+
+    const watch = () => {
+      // 1 = OPEN (o número, para valer também com o WebSocket trocado nos testes).
+      if (ws?.readyState !== 1) return;
+      const tasks = watchedTasks(qc);
+      const next = tasks.join(",");
+      if (next === watched) return;
+      watched = next;
+      ws.send(JSON.stringify({ kind: "watch", tasks }));
+    };
+    // Uma conversa entrou no cache ou saiu dele: a lista muda.
+    const unwatch = qc.getQueryCache().subscribe((event) => {
+      if (event.type === "added" || event.type === "removed") watch();
+    });
+
+    const connect = () => {
+      ws = new WebSocket(api.wsUrl(), api.wsProtocols());
+      ws.onopen = () => {
+        attempt = 0;
+        watched = null;
+        watch();
+        setConnection("online");
+        invalidateBusQueries(qc);
+      };
+      ws.onmessage = (msg) => {
+        const bus = JSON.parse(msg.data) as BusMessage;
+        if (bus.kind === "task_updated") {
+          const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
+          upsertTask(qc, bus.data);
+          if (isIdle(bus.data.status)) {
+            clearPartial(qc, bus.data.id);
+            if (before && !isIdle(before.status) && bus.data.agent === "codex") {
+              void refreshCodexEdits(qc, bus.data.id).catch(() => {});
+            }
+          }
+          // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
+          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
+          if (before) notifyCostAlert(bus.data, before);
+          // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
+          if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
+        }
+        else if (bus.kind === "task_event") appendEvent(qc, bus.data, recover);
+        else if (bus.kind === "task_partial") setPartial(qc, bus.data);
+        else if (bus.kind === "task_deleted") removeTask(qc, bus.data);
+        // Os avisos aparecem na comunicação das tarefas.
+        else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+        else if (bus.kind === "projects_changed") void invalidateProjects(qc);
+        else if (bus.kind === "presets_changed") void qc.invalidateQueries({ queryKey: keys.presets });
+        else if (bus.kind === "templates_changed") void qc.invalidateQueries({ queryKey: keys.templates });
+        else if (bus.kind === "limits_updated") {
+          qc.setQueryData<AgentLimits[]>(keys.limits, (list) =>
+            list ? upsertLimits(list, bus.data) : list);
+        }
+        else if (bus.kind === "sessions_changed") invalidateSessions(qc, bus.data);
+        else if (bus.kind === "services_changed") void qc.invalidateQueries({ queryKey: SERVICES_KEY });
+        else if (bus.kind === "service_suggestions_changed") void invalidateServiceSuggestions(qc, bus.data.project_id);
+        else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+        else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
+        else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
+        else if (bus.kind === "work_watch_changed") {
+          applyWorkWatch(qc, bus.data.changes);
+          notifyWorkItemChanges(bus.data.changes, (change) => changeText(change, i18next.t));
+        }
+        else if (bus.kind === "resync" && bus.data) resync(qc, bus.data.seqs, recover);
+        // Até onde o log foi gravado antes de o daemon passar a enviar os eventos deste cliente.
+        else if (bus.kind === "watching") {
+          for (const [id, seq] of Object.entries(bus.data.seqs)) recover(id, seq);
+        }
+        else invalidateBusQueries(qc);
+      };
+      ws.onclose = () => {
+        if (disposed) return;
+        setConnection("offline");
+        retry = setTimeout(connect, Math.min(1000 * 2 ** attempt++, 10_000));
+      };
+    };
+    connect();
+    return () => {
+      disposed = true;
+      unwatch();
+      clearTimeout(retry);
+      ws?.close();
+    };
+  }, [qc]);
+
+  return connection;
+}

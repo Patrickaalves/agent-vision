@@ -217,10 +217,12 @@ de novo retomando a sessão (`--resume` no Claude Code e no Oh My Pi, `resume` n
 
 ## O WebSocket só atualiza o cache
 
-No app, os dados vêm das consultas do TanStack Query (`app/src/lib/daemon.ts`). O WebSocket do daemon
+O app importa os hooks do TanStack Query de `app/src/lib/daemon.ts`. Em `app/src/lib/daemon/`,
+`cache.ts` centraliza as chaves, `task-sync.ts` aplica alterações nas listas e `realtime.ts` cuida da conexão
+e da recuperação dos eventos. Os demais módulos agrupam as consultas e ações por assunto. O WebSocket do daemon
 não alimenta nenhum estado próprio: cada mensagem só atualiza o cache do Query.
 
-- `task_updated` entra na lista paginada de tarefas, na tarefa aberta e nas contagens (`upsertTask`).
+- `task_updated` entra na lista paginada de tarefas, na tarefa aberta e nas contagens (`upsertTask`). As contagens, o uso e as verificações de Git afetados são relidos em lotes a cada 120 ms durante rajadas.
 - `task_event` acrescenta o evento ao log da tarefa.
 - As outras mensagens trocam a entrada no cache (os limites do agent que informou de novo) ou
   invalidam as consultas correspondentes (projetos, presets, sessões, serviços), que o Query relê.
