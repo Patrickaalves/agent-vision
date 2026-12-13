@@ -6,10 +6,18 @@ acompanhar um plugin está no guia [Plugins](../guias/plugins.md); o que ele alc
 [Segurança](../conceitos/seguranca.md#o-que-um-plugin-alcança). A decisão de arquitetura é a
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
 
-O protocolo abaixo é o que qualquer linguagem fala. Em Rust, o SDK `av-plugin-sdk` (`crates/plugin-sdk`, um
-arquivo só, com `serde` e `serde_json`) cuida dele: o trait `Plugin` tem um método por pedido do daemon (todos
-com padrão), `Context` faz os pedidos `api` e `log`, e `run` é o laço de leitura e escrita, com cada pedido
-na própria thread.
+O protocolo abaixo é o que qualquer linguagem fala. Há um SDK de um arquivo só para três delas, todos em
+`crates/plugin-sdk`, que o `av plugin new` copia para dentro do plugin:
+
+| Linguagem | Arquivo | Depende de |
+| --------- | ------- | ---------- |
+| Rust | `src/lib.rs` (crate `av-plugin-sdk`) | `serde` e `serde_json` |
+| TypeScript | `ts/av-plugin-sdk.ts` | nada (o `node` 22.18 ou mais novo roda sem compilar) |
+| Python | `python/av_plugin_sdk.py` | nada (a biblioteca padrão do `python3`) |
+
+Nos três, um objeto `Plugin` tem um método por pedido do daemon (todos opcionais), o `Context` faz os pedidos
+`api` e `log` e guarda a configuração, e `run` é o laço de leitura e escrita, com os pedidos atendidos ao mesmo
+tempo (threads no Rust e no Python, promessas no TypeScript).
 
 O `av plugin new` gera a pasta de um plugin novo sobre o SDK ([Escrever um plugin](../guias/escrever-um-plugin.md)).
 Há também um plugin de exemplo completo, escrito sobre o SDK, em `crates/daemon/examples/plugin_exemplo.rs`, com o
@@ -116,7 +124,8 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 O daemon abre o plugin **só** dentro do sandbox ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)):
 
 - **Diretório de trabalho e `HOME`:** a pasta `data` do plugin, a única em que ele grava (além de um
-  temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura.
+  temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura. Os argumentos do `command` vão
+  como estão: um script ao lado do manifesto é `../main.ts` (`command = ["/usr/bin/node", "../main.ts"]`).
 - **Ambiente:** só `PATH`, `HOME`, `TMPDIR` e as variáveis do protocolo:
 
   | Variável | Valor |

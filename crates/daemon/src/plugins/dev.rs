@@ -111,6 +111,9 @@ pub fn validate(dir: &Path) -> Validation {
     let manifest = match manifest::load_as(&root, None, &super::is_known_scope) {
         Ok(m) => m,
         Err(e) => {
+            if let Some(program) = missing_absolute_program(&root) {
+                out.warnings.push(format!("{} não existe nesta máquina. {}", program.display(), hint()));
+            }
             out.error = Some(e);
             return out;
         }
@@ -155,6 +158,17 @@ pub fn validate(dir: &Path) -> Validation {
     }
     out.manifest = Some(manifest);
     out
+}
+
+/// O `command[0]` do manifesto, quando é um caminho absoluto que não existe (um `/usr/bin/node` numa máquina sem
+/// node): o erro da leitura diz só "não existe", e o aviso diz a saída.
+fn missing_absolute_program(root: &Path) -> Option<PathBuf> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(root.join(MANIFEST_FILE)).ok()?.take(manifest::MAX_MANIFEST_BYTES).read_to_string(&mut text).ok()?;
+    let value: toml::Value = toml::from_str(&text).ok()?;
+    let program = PathBuf::from(value.get("command")?.as_array()?.first()?.as_str()?);
+    (program.is_absolute() && !program.exists()).then_some(program)
 }
 
 fn check(program: &Path, root: &Path, from: &'static str) -> Interpreter {
@@ -284,6 +298,17 @@ mod tests {
         let v = validate(&dir);
         assert!(v.ok(), "o env é do sistema: {v:?}");
         assert!(v.warnings.iter().any(|w| w.contains("interpretador-que-nao-existe-av")), "{v:?}");
+    }
+
+    /// Só no Unix: `/usr/bin/...` não é caminho absoluto no Windows (falta a unidade).
+    #[cfg(unix)]
+    #[test]
+    fn interpretador_absoluto_que_nao_existe_ganha_a_saida() {
+        let manifesto = MANIFESTO.replace("[\"bin/plugin\"]", "[\"/usr/bin/interpretador-que-nao-existe-av\", \"../main.js\"]");
+        let (_tmp, dir) = pasta("meu-plugin", &manifesto, "");
+        let v = validate(&dir);
+        assert!(v.error.as_deref().unwrap().contains("não existe"), "{v:?}");
+        assert!(v.warnings.iter().any(|w| w.contains("gerenciador de pacotes")), "{v:?}");
     }
 
     #[cfg(unix)]

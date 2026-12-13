@@ -2,7 +2,11 @@
 //! (`crates/cli/templates/plugin/`, e o código Rust de `crates/plugin-sdk/examples/modelo.rs`, que compila como
 //! exemplo do SDK com todas as contribuições).
 //!
-//! - **O SDK vai junto:** no Rust, uma cópia do `av-plugin-sdk` em `sdk/`; o plugin compila sem o repositório.
+//! - **O SDK vai junto:** no Rust, uma cópia do `av-plugin-sdk` em `sdk/` (o plugin compila sem o repositório);
+//!   em TypeScript e Python, o SDK de arquivo único e sem dependências (`crates/plugin-sdk/ts` e `python`) ao lado
+//!   do `main`: no sandbox não há rede nem `node_modules`/`pip` de fora da pasta do plugin.
+//! - **TypeScript e Python usam o interpretador do sistema** (o primeiro `node`/`python3` do `PATH` numa pasta do
+//!   sistema, senão `/usr/bin/...`): a regra do sandbox não muda, e o `validate` explica quando ele falta.
 //! - **Os modelos são de linha:** `{{nome}}` vira o valor, e uma linha com `{{#flag}}` (ou `{{^flag}}`) abre um
 //!   trecho que só fica com a flag ligada (desligada), até a linha com `{{/flag}}`. As linhas das marcas saem.
 //! - **O resultado passa no `av plugin validate`** (o teste confere cada combinação), e nada é executado.
@@ -17,6 +21,10 @@ use clap::ValueEnum;
 pub enum Lang {
     /// Rust, sobre o `av-plugin-sdk` (copiado para `sdk/`).
     Rust,
+    /// TypeScript no `node` do sistema (22.18 ou mais novo), sem compilar e sem dependências.
+    Ts,
+    /// Python no `python3` do sistema, só com a biblioteca padrão.
+    Python,
 }
 
 /// O que o plugin oferece (`[contributes]` do manifesto).
@@ -47,6 +55,38 @@ const RUST_BIN: &str = include_str!("../templates/plugin/rust/bin-plugin");
 const RUST_GITIGNORE: &str = include_str!("../templates/plugin/rust/gitignore");
 const RUST_MAIN: &str = include_str!("../../plugin-sdk/examples/modelo.rs");
 const RUST_SDK: &str = include_str!("../../plugin-sdk/src/lib.rs");
+const TS_MAIN: &str = include_str!("../templates/plugin/ts/main.ts");
+const TS_PACKAGE: &str = include_str!("../templates/plugin/ts/package.json");
+const TS_CONFIG: &str = include_str!("../templates/plugin/ts/tsconfig.json");
+const TS_SDK: &str = include_str!("../../plugin-sdk/ts/av-plugin-sdk.ts");
+const PYTHON_MAIN: &str = include_str!("../templates/plugin/python/main.py");
+const PYTHON_SDK: &str = include_str!("../../plugin-sdk/python/av_plugin_sdk.py");
+
+impl Lang {
+    /// O interpretador do sistema que o modelo usa (`None`: um binário compilado em `bin/`).
+    pub fn interpreter(self) -> Option<&'static str> {
+        match self {
+            Lang::Rust => None,
+            Lang::Ts => Some("node"),
+            Lang::Python => Some("python3"),
+        }
+    }
+}
+
+/// O caminho do interpretador para o manifesto: o primeiro `name` do `PATH` numa pasta do sistema (que o
+/// sandbox monta), senão `/usr/bin/<name>`. Caminho com caractere fora do comum também cai no padrão (vai
+/// para o TOML).
+pub fn system_interpreter(name: &str) -> String {
+    let fallback = format!("/usr/bin/{name}");
+    let Some(path) = std::env::var_os("PATH") else { return fallback };
+    std::env::split_paths(&path)
+        .filter(|dir| ["/usr", "/bin", "/sbin", "/lib"].iter().any(|root| dir.starts_with(root)))
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.display().to_string())
+        .filter(|text| text.chars().all(|c| c.is_ascii_alphanumeric() || "/._+-".contains(c)))
+        .unwrap_or(fallback)
+}
 
 /// O nome legível a partir do id (`meu-plugin` → `Meu plugin`).
 fn display_name(id: &str) -> String {
@@ -58,13 +98,18 @@ fn display_name(id: &str) -> String {
     }
 }
 
-/// Os arquivos do plugin (função pura; [`generate`] grava).
-pub fn files(id: &str, lang: Lang, contributes: &[Contribution]) -> Vec<File> {
+/// Os arquivos do plugin (função pura; [`generate`] grava). `interpreter`: o caminho do `node`/`python3` (sem uso
+/// no Rust).
+pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &str) -> Vec<File> {
     let has = |c: Contribution| contributes.contains(&c);
     let name = display_name(id);
     let label: String = name.chars().take(40).collect();
+    // No sandbox o diretório de trabalho é `data/`, dentro da pasta do plugin: o script ao lado do manifesto é
+    // `../main.*`.
     let command = match lang {
         Lang::Rust => "[\"bin/plugin\"]".to_owned(),
+        Lang::Ts => format!("[\"{interpreter}\", \"../main.ts\"]"),
+        Lang::Python => format!("[\"{interpreter}\", \"../main.py\"]"),
     };
     // A ferramenta de exemplo conta as tarefas pela ponte, que pede `tasks:read`.
     let scopes = if has(Contribution::Tools) { "\"tasks:read\"" } else { "" };
@@ -75,12 +120,15 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution]) -> Vec<File> {
         ("command", &command),
         ("scopes", scopes),
         ("sdk_version", env!("CARGO_PKG_VERSION")),
+        ("interpreter", interpreter),
     ];
     let flags = [
         ("events", has(Contribution::Events)),
         ("tools", has(Contribution::Tools)),
         ("work_items", has(Contribution::WorkItems)),
         ("rust", lang == Lang::Rust),
+        ("ts", lang == Lang::Ts),
+        ("python", lang == Lang::Python),
         ("modelo", false),
     ];
     let text = |template: &str| render(template, &vars, &flags);
@@ -99,6 +147,16 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution]) -> Vec<File> {
             // O SDK vai como está: os `{{...}}` dele são texto.
             out.push(file("sdk/src/lib.rs", RUST_SDK.to_owned()));
             out.push(File { executable: true, ..file("bin/plugin", text(RUST_BIN)) });
+        }
+        Lang::Ts => {
+            out.push(file("main.ts", text(TS_MAIN)));
+            out.push(file("package.json", text(TS_PACKAGE)));
+            out.push(file("tsconfig.json", TS_CONFIG.to_owned()));
+            out.push(file("av-plugin-sdk.ts", TS_SDK.to_owned()));
+        }
+        Lang::Python => {
+            out.push(file("main.py", text(PYTHON_MAIN)));
+            out.push(file("av_plugin_sdk.py", PYTHON_SDK.to_owned()));
         }
     }
     out
@@ -154,7 +212,8 @@ pub fn generate(parent: &Path, id: &str, lang: Lang, contributes: &[Contribution
     if dir.exists() {
         bail!("{} já existe", dir.display());
     }
-    for file in files(id, lang, contributes) {
+    let interpreter = lang.interpreter().map(system_interpreter).unwrap_or_default();
+    for file in files(id, lang, contributes, &interpreter) {
         let path = dir.join(&file.path);
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).with_context(|| format!("não deu para criar {}", folder.display()))?;
@@ -173,6 +232,7 @@ pub fn generate(parent: &Path, id: &str, lang: Lang, contributes: &[Contribution
 pub fn next_steps(dir: &Path, id: &str, lang: Lang) -> String {
     let build = match lang {
         Lang::Rust => "cargo build --release && cp target/release/plugin bin/plugin\n  ",
+        Lang::Ts | Lang::Python => "",
     };
     format!(
         "plugin {id} gerado em {}\npróximos passos:\n  cd {}\n  {build}av plugin check --run .\n  av plugin dev .\n  av plugin enable {id}\n",
@@ -194,28 +254,133 @@ mod tests {
         assert_eq!(render("as marcas `{{#...}}` saem\n", &[], &[]), "as marcas `{{#...}}` saem\n");
     }
 
+    /// O arquivo principal de cada linguagem.
+    fn main_file(lang: Lang) -> &'static str {
+        match lang {
+            Lang::Rust => "src/main.rs",
+            Lang::Ts => "main.ts",
+            Lang::Python => "main.py",
+        }
+    }
+
+    /// O interpretador do modelo existe nesta máquina (Rust não precisa).
+    fn has_interpreter(lang: Lang) -> bool {
+        lang.interpreter().is_none_or(|name| Path::new(&system_interpreter(name)).is_file())
+    }
+
     #[test]
     fn cada_combinacao_gerada_passa_no_validate() {
         let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems];
-        for mask in 0..8u8 {
-            let chosen: Vec<Contribution> = all.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, c)| *c).collect();
+        for lang in [Lang::Rust, Lang::Ts, Lang::Python] {
+            for mask in 0..8u8 {
+                let chosen: Vec<Contribution> =
+                    all.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, c)| *c).collect();
+                let tmp = tempfile::tempdir().unwrap();
+                let dir = generate(tmp.path(), "meu-plugin", lang, &chosen).unwrap();
+                let main = std::fs::read_to_string(dir.join(main_file(lang))).unwrap();
+                assert!(!main.contains("{{") && !main.contains("modelo que o `av plugin new`"), "{lang:?} {chosen:?}: {main}");
+                let readme = std::fs::read_to_string(dir.join("README.md")).unwrap();
+                assert!(!readme.contains("{{") && !readme.contains("<!--"), "{readme}");
+                let (changes, tools, items) = match lang {
+                    Lang::Rust => ("fn changes", "fn call_tool", "fn list_work_items"),
+                    Lang::Ts => ("changes(ctx", "async callTool", "listWorkItems("),
+                    Lang::Python => ("def changes", "def call_tool", "def list_work_items"),
+                };
+                assert_eq!(main.contains(changes), chosen.contains(&Contribution::Events), "{lang:?} {chosen:?}");
+                assert_eq!(main.contains(tools), chosen.contains(&Contribution::Tools), "{lang:?} {chosen:?}");
+                assert_eq!(main.contains(items), chosen.contains(&Contribution::WorkItems), "{lang:?} {chosen:?}");
+                if !has_interpreter(lang) {
+                    eprintln!("pulando o validate de {lang:?}: o interpretador do sistema não existe aqui");
+                    continue;
+                }
+                let v = av_daemon::plugin_dev::validate(&dir);
+                assert!(v.error.is_none(), "{lang:?} {chosen:?}: {v:?}");
+                #[cfg(target_os = "linux")]
+                assert!(v.ok(), "{lang:?} {chosen:?}: {v:?}");
+                let m = v.manifest.unwrap();
+                assert_eq!(m.contributes.events, chosen.contains(&Contribution::Events));
+                assert_eq!(m.contributes.tools, chosen.contains(&Contribution::Tools));
+                assert_eq!(m.contributes.work_items.is_some(), chosen.contains(&Contribution::WorkItems));
+                assert_eq!(m.name, "Meu plugin");
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let rust = generate(tmp.path(), "com-sdk", Lang::Rust, &[]).unwrap();
+        assert!(std::fs::read_to_string(rust.join("sdk/src/lib.rs")).unwrap().contains("pub trait Plugin"));
+        let ts = generate(tmp.path(), "em-ts", Lang::Ts, &[]).unwrap();
+        assert!(std::fs::read_to_string(ts.join("av-plugin-sdk.ts")).unwrap().contains("export function run"));
+        let python = generate(tmp.path(), "em-python", Lang::Python, &[]).unwrap();
+        assert!(std::fs::read_to_string(python.join("av_plugin_sdk.py")).unwrap().contains("def run("));
+    }
+
+    /// O sandbox está pronto? Sem ele, o teste pula, menos com `AV_REQUIRE_SANDBOX=1` (o CI).
+    fn sandbox_ready() -> bool {
+        match av_daemon::plugin_dev::sandbox() {
+            av_daemon::plugin_dev::Availability::Ready { .. } => true,
+            av_daemon::plugin_dev::Availability::Unavailable { reason } => {
+                if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
+                    panic!("AV_REQUIRE_SANDBOX=1, mas o sandbox está indisponível: {reason}");
+                }
+                eprintln!("pulando o teste: sandbox indisponível ({reason})");
+                false
+            }
+        }
+    }
+
+    /// O exemplo `modelo` do SDK compilado (o código do modelo Rust com todas as contribuições), que o
+    /// `cargo test` do workspace compila. Procura na pasta `target/`, o mais novo.
+    fn compiled_rust_model() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let target = exe.ancestors().find(|dir| dir.file_name().is_some_and(|n| n == "target"))?.to_path_buf();
+        fn search(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if depth > 0 {
+                        search(&path, depth - 1, found);
+                    }
+                } else if (name == "modelo" || name.starts_with("modelo-")) && !name.contains('.') {
+                    found.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        search(&target, 8, &mut found);
+        found.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+        found.pop()
+    }
+
+    #[tokio::test]
+    async fn cada_modelo_gerado_roda_no_sandbox() {
+        if !sandbox_ready() {
+            return;
+        }
+        let all = [Contribution::Events, Contribution::Tools, Contribution::WorkItems];
+        for lang in [Lang::Rust, Lang::Ts, Lang::Python] {
+            if !has_interpreter(lang) {
+                eprintln!("pulando {lang:?}: o interpretador do sistema não existe aqui");
+                continue;
+            }
             let tmp = tempfile::tempdir().unwrap();
-            let dir = generate(tmp.path(), "meu-plugin", Lang::Rust, &chosen).unwrap();
-            let v = av_daemon::plugin_dev::validate(&dir);
-            assert!(v.error.is_none(), "{chosen:?}: {v:?}");
-            #[cfg(target_os = "linux")]
-            assert!(v.ok(), "{chosen:?}: {v:?}");
-            let m = v.manifest.unwrap();
-            assert_eq!(m.contributes.events, chosen.contains(&Contribution::Events));
-            assert_eq!(m.contributes.tools, chosen.contains(&Contribution::Tools));
-            assert_eq!(m.contributes.work_items.is_some(), chosen.contains(&Contribution::WorkItems));
-            assert_eq!(m.name, "Meu plugin");
-            let main = std::fs::read_to_string(dir.join("src/main.rs")).unwrap();
-            assert!(!main.contains("{{") && !main.contains("modelo que o `av plugin new`"), "{main}");
-            assert_eq!(main.contains("fn changes"), chosen.contains(&Contribution::Events));
-            assert_eq!(main.contains("fn call_tool"), chosen.contains(&Contribution::Tools));
-            assert_eq!(main.contains("fn list_work_items"), chosen.contains(&Contribution::WorkItems));
-            assert!(std::fs::read_to_string(dir.join("sdk/src/lib.rs")).unwrap().contains("pub trait Plugin"));
+            let dir = generate(tmp.path(), "modelo-gerado", lang, &all).unwrap();
+            if lang == Lang::Rust {
+                let Some(binary) = compiled_rust_model() else {
+                    eprintln!("pulando Rust: o exemplo `modelo` do av-plugin-sdk não foi compilado (rode `cargo test` no workspace)");
+                    continue;
+                };
+                std::fs::copy(binary, dir.join("bin/plugin")).unwrap();
+            }
+            let report = av_daemon::plugin_dev::check_run(&dir).await.unwrap();
+            let steps: Vec<(&str, bool)> = report.steps.iter().map(|s| (s.name.as_str(), s.ok)).collect();
+            assert_eq!(
+                steps,
+                [("sandbox", true), ("initialize", true), ("tools/list", true), ("shutdown", true)],
+                "{lang:?}: {report:#?}"
+            );
+            assert!(report.steps[2].detail.contains("eco, contar_tarefas"), "{lang:?}: {report:#?}");
+            assert!(report.log.iter().any(|l| l.contains("no ar")), "{lang:?}: {report:#?}");
         }
     }
 

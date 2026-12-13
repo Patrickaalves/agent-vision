@@ -13,6 +13,15 @@ Plugin `{{id}}` do agent-vision, gerado pelo `av plugin new`. Na documentação 
 - `sdk/`: uma cópia do `av-plugin-sdk` (o protocolo JSON-RPC), para compilar sem o repositório do agent-vision.
 - `bin/plugin`: o programa que o daemon executa. Até você compilar, é um script que só avisa.
 <!-- {{/rust}} -->
+<!-- {{#ts}} -->
+- `main.ts`: os manipuladores. Roda direto no `node` do sistema ({{interpreter}}, 22.18 ou mais novo), sem compilar.
+- `av-plugin-sdk.ts`: o SDK (o protocolo JSON-RPC), um arquivo só e sem dependências.
+- `package.json` (`"type": "module"`, sem dependências) e `tsconfig.json` (só para o editor conferir os tipos).
+<!-- {{/ts}} -->
+<!-- {{#python}} -->
+- `main.py`: os manipuladores, no `python3` do sistema ({{interpreter}}).
+- `av_plugin_sdk.py`: o SDK (o protocolo JSON-RPC), um arquivo só e só com a biblioteca padrão.
+<!-- {{/python}} -->
 
 O plugin roda **no sandbox**: lê a própria pasta, grava só em `data/` (que também é o `HOME` e o diretório de
 trabalho), não vê o seu `HOME` e fica sem rede enquanto o manifesto não pedir. A saída padrão é do protocolo:
@@ -25,6 +34,14 @@ para registrar algo, use o log do SDK (ou a saída de erro).
 cargo build --release
 cp target/release/plugin bin/plugin
 ```
+<!-- {{/rust}} -->
+<!-- {{^rust}} -->
+
+Não há o que compilar. O `command` do manifesto usa o interpretador do sistema achado ao gerar
+(`{{interpreter}}`): o sandbox só monta as pastas do sistema e a pasta do plugin, então um interpretador do nvm,
+pyenv ou asdf (no `HOME`) não serve. Sem um do sistema, instale pelo gerenciador de pacotes ou empacote um binário
+em `bin/` e aponte o `command` para ele. Dentro do sandbox não há rede nem pacotes de fora da pasta: o SDK não tem
+dependências, e o que o plugin usar precisa estar na pasta dele.
 <!-- {{/rust}} -->
 
 ## Testar

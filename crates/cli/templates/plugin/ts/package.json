@@ -1,0 +1,7 @@
+{
+  "name": "{{id}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Plugin do agent-vision. Roda no node do sistema, sem dependências."
+}

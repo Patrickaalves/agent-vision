@@ -10,7 +10,7 @@ está em [Plugins](plugins.md); o manifesto e o protocolo, campo a campo, em
 av plugin new meu-plugin --lang rust --contributes events,tools,work-items
 ```
 
-`--contributes` escolhe o que o plugin oferece (`events`: recebe as mudanças das tarefas; `tools`: ferramentas
+`--lang` é `rust` (padrão), `ts` ou `python` ([abaixo](#typescript-e-python)). `--contributes` escolhe o que o plugin oferece (`events`: recebe as mudanças das tarefas; `tools`: ferramentas
 para os agents; `work-items`: uma fonte de work items). O comando cria `meu-plugin/` na pasta atual (ou em
 `--dir`) com:
 
@@ -57,6 +57,27 @@ O que vale para qualquer plugin, em qualquer linguagem:
   ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
 - **Nada de segredo na configuração:** o esquema recusa campo secreto. Para credenciais, use o login de uma CLI,
   como as integrações do daemon.
+
+### TypeScript e Python
+
+```sh
+av plugin new meu-plugin --lang ts --contributes tools
+av plugin new meu-plugin --lang python --contributes events
+```
+
+O SDK dessas linguagens é **um arquivo só, sem dependências**, copiado para dentro do plugin (`av-plugin-sdk.ts`
+ou `av_plugin_sdk.py`, ao lado do `main.ts` ou `main.py`): no sandbox não há rede nem `node_modules` ou `pip` de
+fora da pasta do plugin. Os métodos são os mesmos da tabela acima, com o nome de cada linguagem (`callTool`,
+`listWorkItems`... no TypeScript; `call_tool`, `list_work_items`... no Python), e o `ctx` também (`ctx.get`,
+`ctx.info`, `ctx.config`). No TypeScript cada pedido é uma promessa; no Python, uma thread.
+
+O `command` gerado usa o interpretador **do sistema**, o primeiro `node` ou `python3` do `PATH` numa pasta do
+sistema (senão `/usr/bin/...`), e o script como `../main.ts` (dentro do sandbox o diretório de trabalho é `data/`,
+dentro da pasta do plugin). O TypeScript roda direto no `node` 22.18 ou mais novo, que tira os tipos sem
+compilar; o `tsconfig.json` é só para o editor. A regra do interpretador não muda: um `node` do nvm ou um
+`python3` do pyenv ficam fora do sandbox, e o `av plugin validate` diz a saída (instalar o do sistema, pelo
+gerenciador de pacotes, ou empacotar um binário em `bin/` e apontar o `command` para ele). Não há o que compilar:
+pule o passo 3 até o `validate`.
 
 ## 3. Compilar e testar sem o daemon
 
