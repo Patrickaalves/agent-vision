@@ -27,7 +27,7 @@ mostram a ajuda de cada comando.
 
 `run`, `ps`, `show`, `wait`, `tree`, `diff`, `logs`, `merge`, `discard`, `watch`, `usage`, `templates`
 (inclusive `templates run`), `projects`, `pause`, `resume`, `prune`, `search`, `pin`, `unpin`, `note`,
-`label`, `comment`, `config import` e `favorites`.
+`label`, `comment`, `config import`, `favorites` e `plugin`.
 
 - `av logs <id> -f --json`, `av run ... -f --json` e `av templates run ... -f --json` saem em JSONL: um
   evento por linha até a tarefa terminar.
@@ -361,6 +361,20 @@ av mcp status                            # o que uma sessão nesta pasta recebe
 
 Depois do `av mcp install`, as sessões que você abre no terminal recebem as conexões e skills marcadas
 para o terminal e as do projeto da pasta. Ver [Conexões e skills](conexoes.md).
+
+## Plugins
+
+```sh
+av plugin ls                             # plugins da pasta do daemon, estado e estado de execução
+av plugin enable fluxo                   # mostra o que ele pede e pergunta antes de ligar
+av plugin disable fluxo                  # desliga e encerra o processo
+av plugin logs fluxo -f                  # segue o log
+av plugin config get fluxo               # valores e o que cada campo aceita
+av plugin config set fluxo limit=5       # muda (conferido contra o esquema)
+av plugin validate ./meu-plugin          # confere uma pasta, sem daemon e sem executar nada
+```
+
+O `enable` sempre mostra as permissões antes; `--yes` pula só a pergunta. Ver [Plugins](plugins.md#pela-cli).
 
 ## Prompts favoritos
 

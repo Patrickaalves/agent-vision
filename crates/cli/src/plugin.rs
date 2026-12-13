@@ -1,0 +1,569 @@
+//! `av plugin`: os plugins do daemon pela API (`/api/plugins*`, só com o token mestre) e, para quem escreve
+//! um plugin, `validate`, que confere uma pasta sem daemon e sem executar nada.
+//!
+//! Regras:
+//!
+//! - **Nenhum comando liga um plugin sozinho.** `enable` mostra o que ele pede (rede, cada escopo, a
+//!   autonomia máxima, o comando e o que oferece) antes de perguntar, e manda de volta exatamente o que
+//!   mostrou; o `--yes` pula só a pergunta, não a lista.
+//! - A saída é montada pelas funções puras de `render.rs`; aqui ficam a conversa com o daemon e as regras
+//!   que a CLI aplica antes de pedir (tipo dos valores da configuração, linhas novas do log).
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use anyhow::{Context, bail};
+use chrono::{DateTime, Utc};
+use clap::Subcommand;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::client::Client;
+use crate::render;
+
+#[derive(Subcommand)]
+pub enum PluginAction {
+    /// Lista os plugins da pasta do daemon: estado, estado de execução, versão e o motivo quando estão
+    /// inválidos, bloqueados ou caídos.
+    Ls,
+    /// Liga um plugin: mostra o que ele pede (rede, cada escopo, a autonomia máxima, o comando e o que
+    /// oferece) e pede confirmação. Liga com exatamente as permissões mostradas; se o manifesto mudar no
+    /// meio, o daemon recusa.
+    Enable {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+        /// Não pergunta (as permissões continuam sendo mostradas antes).
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Desliga um plugin e encerra o processo dele (a configuração e a pasta `data` ficam).
+    Disable {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+    },
+    /// Mostra o log do plugin (as últimas 500 linhas desde que o daemon subiu).
+    Logs {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+        /// Continua mostrando as linhas novas até Ctrl+C.
+        #[arg(short, long)]
+        follow: bool,
+    },
+    /// Lê ou muda a configuração de um plugin (o formulário gerado do esquema dele, no app).
+    Config {
+        #[command(subcommand)]
+        action: PluginConfigAction,
+    },
+    /// Confere uma pasta de plugin sem daemon e sem executar nada: o `plugin.toml`, o esquema das
+    /// configurações e se o sandbox aceita o interpretador (com a saída, quando não aceita). Sai com código 1
+    /// se algo impede o plugin de rodar.
+    Validate {
+        /// Pasta do plugin (a de origem pode ter outro nome que não o id).
+        dir: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PluginConfigAction {
+    /// Mostra os valores (com os padrões do esquema) e os campos que o plugin aceita.
+    Get {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+    },
+    /// Muda valores: `chave=valor`, conferidos contra o esquema (número, `true`/`false`, uma das opções).
+    /// `chave=` volta ao padrão.
+    Set {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+        /// `chave=valor`; repita para mudar mais de um.
+        #[arg(required = true, value_name = "CHAVE=VALOR", value_parser = parse_assignment)]
+        values: Vec<(String, String)>,
+    },
+}
+
+// ------------------------------------------------------------------ o que a API devolve
+
+/// Um plugin de `GET /api/plugins`. O que a CLI não usa fica em `extra`, para o `--json` sair inteiro.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginEntry {
+    pub id: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<ManifestView>,
+    #[serde(default)]
+    pub has_settings: bool,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub changes: Vec<String>,
+    #[serde(default)]
+    pub runtime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime_reason: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// O manifesto validado, como o daemon o mostra (textos de terceiros, já limitados por ele).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ManifestView {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub contributes: ContributesView,
+    #[serde(default)]
+    pub permissions: PermissionsView,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ContributesView {
+    #[serde(default)]
+    pub events: bool,
+    #[serde(default)]
+    pub tools: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_items: Option<WorkItemsView>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkItemsView {
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionsView {
+    #[serde(default)]
+    pub network: bool,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub max_autonomy: Option<String>,
+}
+
+impl ManifestView {
+    /// O manifesto que o `validate` leu, no mesmo formato do que a API devolve.
+    pub fn from_manifest(manifest: &av_daemon::plugin_dev::Manifest) -> Self {
+        serde_json::to_value(manifest).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    }
+
+    /// O corpo de `POST /api/plugins/{id}/enable`: exatamente o que foi mostrado.
+    pub fn approval(&self) -> Value {
+        json!({
+            "network": self.permissions.network,
+            "scopes": self.permissions.scopes,
+            "max_autonomy": self.permissions.max_autonomy,
+            "command": self.command,
+        })
+    }
+}
+
+/// `GET`/`PUT /api/plugins/{id}/config`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginConfig {
+    #[serde(default)]
+    pub schema: Option<SettingsSchemaView>,
+    #[serde(default)]
+    pub values: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsSchemaView {
+    pub fields: Vec<SettingFieldView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingFieldView {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<SelectOptionView>,
+    #[serde(default)]
+    pub default: Option<Value>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelectOptionView {
+    pub value: String,
+    pub label: String,
+}
+
+/// Uma linha de `GET /api/plugins/{id}/logs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginLogLine {
+    pub at: DateTime<Utc>,
+    pub stream: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    pub line: String,
+}
+
+// ------------------------------------------------------------------ comandos
+
+/// Roda um `av plugin ...`.
+pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyhow::Result<ExitCode> {
+    match action {
+        PluginAction::Validate { dir } => {
+            let validation = av_daemon::plugin_dev::validate(&dir);
+            if json_out {
+                print_json(&validation)?;
+            } else {
+                print!("{}", render::plugin_validation(&validation, color()));
+            }
+            return Ok(if validation.ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        }
+        PluginAction::Ls => {
+            client.ensure_daemon().await?;
+            let list = client.plugins().await?;
+            if json_out {
+                print_json(&list)?;
+            } else if list.is_empty() {
+                let system = client.system_info().await.unwrap_or_default();
+                let dir = system["plugins_dir"].as_str().unwrap_or("a pasta dos plugins");
+                println!("nenhum plugin em {dir}");
+            } else {
+                print!("{}", render::plugins_text(&list, color()));
+            }
+        }
+        PluginAction::Enable { id, yes } => {
+            client.ensure_daemon().await?;
+            let entry = find(client, &id).await?;
+            let Some(manifest) = entry.manifest.as_ref().filter(|_| entry.status != "invalid") else {
+                bail!("o manifesto de {id} é inválido: {}", entry.error.as_deref().unwrap_or("sem detalhe"));
+            };
+            if entry.status == "enabled" {
+                eprintln!("{} já está ligado", manifest.name);
+                return Ok(ExitCode::SUCCESS);
+            }
+            eprint!("{}", render::plugin_permissions(manifest, &entry.changes, av_daemon::plugin_dev::scope_descriptions()));
+            if !confirm(&format!("Aprovar estas permissões e ligar {}?", manifest.name), yes)? {
+                eprintln!("nada mudou");
+                return Ok(ExitCode::FAILURE);
+            }
+            let info = client.enable_plugin(&id, &manifest.approval()).await.map_err(|e| {
+                e.context("não deu para ligar (se o manifesto mudou enquanto você lia, rode de novo)")
+            })?;
+            if json_out {
+                print_json(&info)?;
+            } else {
+                println!("{}", render::plugin_line(&info, color()));
+            }
+        }
+        PluginAction::Disable { id } => {
+            client.ensure_daemon().await?;
+            let info = client.disable_plugin(&id).await?;
+            if json_out {
+                print_json(&info)?;
+            } else {
+                println!("{}", render::plugin_line(&info, color()));
+            }
+        }
+        PluginAction::Logs { id, follow } => {
+            client.ensure_daemon().await?;
+            let mut seen = client.plugin_logs(&id).await?;
+            for line in &seen {
+                print_log(line, json_out)?;
+            }
+            if follow {
+                loop {
+                    tokio::time::sleep(LOG_POLL).await;
+                    let current = client.plugin_logs(&id).await?;
+                    for line in new_log_lines(&seen, &current) {
+                        print_log(line, json_out)?;
+                    }
+                    seen = current;
+                }
+            }
+        }
+        PluginAction::Config { action: PluginConfigAction::Get { id } } => {
+            client.ensure_daemon().await?;
+            let config = client.plugin_config(&id).await?;
+            if json_out {
+                print_json(&config)?;
+            } else {
+                print!("{}", render::plugin_config_text(&config));
+            }
+        }
+        PluginAction::Config { action: PluginConfigAction::Set { id, values } } => {
+            client.ensure_daemon().await?;
+            let current = client.plugin_config(&id).await?;
+            let merged = apply_settings(&current, &values)?;
+            let saved = client.set_plugin_config(&id, &merged).await?;
+            if json_out {
+                print_json(&saved)?;
+            } else {
+                print!("{}", render::plugin_config_text(&saved));
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// De quanto em quanto tempo o `logs -f` relê o log (o daemon não manda as linhas pelo barramento).
+const LOG_POLL: Duration = Duration::from_secs(1);
+
+async fn find(client: &Client, id: &str) -> anyhow::Result<PluginEntry> {
+    client
+        .plugins()
+        .await?
+        .into_iter()
+        .find(|p| p.id == id)
+        .with_context(|| format!("plugin não encontrado: {id} (veja `av plugin ls`)"))
+}
+
+fn print_log(line: &PluginLogLine, json_out: bool) -> anyhow::Result<()> {
+    if json_out {
+        println!("{}", serde_json::to_string(line)?);
+    } else {
+        println!("{}", render::plugin_log_line(line, color()));
+    }
+    Ok(())
+}
+
+fn print_json(value: &impl Serialize) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+fn color() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdout())
+}
+
+/// Pergunta sim ou não no terminal. Com `yes`, sim sem perguntar; sem terminal e sem `yes`, erro (nada de
+/// aprovar por uma entrada que ninguém lê).
+pub fn confirm(question: &str, yes: bool) -> anyhow::Result<bool> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if yes {
+        return Ok(true);
+    }
+    if !std::io::stdin().is_terminal() {
+        bail!("sem terminal para confirmar: rode num terminal ou passe --yes");
+    }
+    eprint!("{question} [s/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    Ok(is_yes(&answer))
+}
+
+fn is_yes(answer: &str) -> bool {
+    matches!(answer.trim().to_lowercase().as_str(), "s" | "sim" | "y" | "yes")
+}
+
+/// `chave=valor` da linha de comando.
+fn parse_assignment(text: &str) -> Result<(String, String), String> {
+    let (key, value) = text.split_once('=').ok_or_else(|| format!("{text}: use chave=valor"))?;
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(format!("{text}: falta a chave (use chave=valor)"));
+    }
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+/// Os valores atuais com as mudanças pedidas, cada uma convertida pelo tipo do campo. O daemon confere de
+/// novo ao salvar; aqui a mensagem já diz o que o campo aceita.
+fn apply_settings(current: &PluginConfig, assignments: &[(String, String)]) -> anyhow::Result<Map<String, Value>> {
+    let Some(schema) = &current.schema else { bail!("este plugin não tem configurações") };
+    let mut values = current.values.clone();
+    for (key, text) in assignments {
+        let Some(field) = schema.fields.iter().find(|f| &f.key == key) else {
+            let keys: Vec<&str> = schema.fields.iter().map(|f| f.key.as_str()).collect();
+            bail!("configuração desconhecida: {key} (o plugin aceita: {})", keys.join(", "));
+        };
+        if text.is_empty() {
+            values.remove(key);
+            continue;
+        }
+        values.insert(key.clone(), setting_value(field, text)?);
+    }
+    Ok(values)
+}
+
+fn setting_value(field: &SettingFieldView, text: &str) -> anyhow::Result<Value> {
+    let key = &field.key;
+    Ok(match field.kind.as_str() {
+        "number" => {
+            let number: f64 = text.trim().parse().with_context(|| format!("{key}: esperado um número, veio {text:?}"))?;
+            if number.fract() == 0.0 && number.abs() < 9e15 {
+                json!(number as i64)
+            } else {
+                json!(number)
+            }
+        }
+        "boolean" => match text.trim().to_lowercase().as_str() {
+            "true" | "sim" | "s" | "1" | "on" => json!(true),
+            "false" | "não" | "nao" | "n" | "0" | "off" => json!(false),
+            _ => bail!("{key}: esperado true ou false, veio {text:?}"),
+        },
+        "select" => {
+            if !field.options.iter().any(|o| o.value == text) {
+                let options: Vec<&str> = field.options.iter().map(|o| o.value.as_str()).collect();
+                bail!("{key}: {text:?} não é uma das opções ({})", options.join(", "));
+            }
+            json!(text)
+        }
+        _ => json!(text),
+    })
+}
+
+/// As linhas de `current` que vieram depois das de `seen`. O log é uma janela das últimas linhas: acha a
+/// última linha vista em `current` e devolve o que vem depois; se ela saiu da janela, tudo é novo.
+pub fn new_log_lines<'a>(seen: &[PluginLogLine], current: &'a [PluginLogLine]) -> &'a [PluginLogLine] {
+    let Some(last) = seen.last() else { return current };
+    // Linhas iguais no mesmo instante: conta quantas iguais à última havia no fim de `seen`.
+    let repeated = seen.iter().rev().take_while(|l| *l == last).count();
+    match current.iter().rposition(|l| l == last) {
+        Some(end) => {
+            let start = current[..=end].iter().rev().take_while(|l| *l == last).count();
+            // Se `current` tem mais cópias da última do que `seen`, as que sobram são novas.
+            let skip = end + 1 - start.saturating_sub(repeated);
+            &current[skip.min(current.len())..]
+        }
+        // Saiu da janela (ou o daemon subiu de novo, com o log da memória zerado): tudo é novo.
+        None => current,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(secs: i64, text: &str) -> PluginLogLine {
+        PluginLogLine {
+            at: DateTime::from_timestamp(1_800_000_000 + secs, 0).unwrap(),
+            stream: "plugin".into(),
+            level: Some("info".into()),
+            line: text.into(),
+        }
+    }
+
+    #[test]
+    fn linhas_novas_do_log_sem_repetir() {
+        let a = [line(1, "a"), line(2, "b")];
+        let b = [line(1, "a"), line(2, "b"), line(3, "c")];
+        assert_eq!(new_log_lines(&a, &b), &b[2..]);
+        assert!(new_log_lines(&b, &b).is_empty());
+        assert_eq!(new_log_lines(&[], &b), &b[..]);
+        // A janela andou: a última vista ainda está lá.
+        let c = [line(2, "b"), line(3, "c"), line(4, "d")];
+        assert_eq!(new_log_lines(&b, &c), &c[2..]);
+        // A última vista saiu da janela e tudo é mais novo.
+        let d = [line(5, "e"), line(6, "f")];
+        assert_eq!(new_log_lines(&b, &d), &d[..]);
+        // Mesma linha duas vezes no mesmo instante: a segunda é nova.
+        let e = [line(1, "a"), line(2, "b"), line(2, "b")];
+        assert_eq!(new_log_lines(&a, &e), &e[2..]);
+    }
+
+    fn config() -> PluginConfig {
+        serde_json::from_value(json!({
+            "schema": { "fields": [
+                { "key": "limit", "label": "Limite", "type": "number", "default": 3 },
+                { "key": "dry", "label": "Simular", "type": "boolean" },
+                { "key": "board", "label": "Quadro", "type": "select", "options": [{ "value": "a", "label": "A" }, { "value": "b", "label": "B" }] },
+                { "key": "prefix", "label": "Prefixo", "type": "text" }
+            ]},
+            "values": { "limit": 3, "board": "a" }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn configuracao_converte_pelo_tipo_do_campo() {
+        let set = |pairs: &[(&str, &str)]| {
+            let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            apply_settings(&config(), &pairs)
+        };
+        let values = set(&[("limit", "7"), ("dry", "sim"), ("board", "b"), ("prefix", "x=y")]).unwrap();
+        assert_eq!(Value::Object(values), json!({ "limit": 7, "dry": true, "board": "b", "prefix": "x=y" }));
+        assert_eq!(set(&[("limit", "2.5")]).unwrap()["limit"], json!(2.5));
+        assert!(!set(&[("limit", "")]).unwrap().contains_key("limit"), "vazio volta ao padrão");
+        assert!(set(&[("limit", "muitos")]).unwrap_err().to_string().contains("número"));
+        assert!(set(&[("dry", "talvez")]).unwrap_err().to_string().contains("true ou false"));
+        assert!(set(&[("board", "z")]).unwrap_err().to_string().contains("a, b"));
+        assert!(set(&[("senha", "x")]).unwrap_err().to_string().contains("limit, dry, board, prefix"));
+        let sem = PluginConfig { schema: None, values: Map::new() };
+        assert!(apply_settings(&sem, &[("a".into(), "1".into())]).is_err());
+    }
+
+    #[test]
+    fn chave_valor_da_linha_de_comando() {
+        assert_eq!(parse_assignment("a=b=c").unwrap(), ("a".into(), "b=c".into()));
+        assert_eq!(parse_assignment("a=").unwrap(), ("a".into(), String::new()));
+        assert!(parse_assignment("a").is_err() && parse_assignment("=b").is_err());
+        assert!(is_yes("S\n") && is_yes("sim") && !is_yes("") && !is_yes("n"));
+    }
+
+    /// Um plugin só de ferramentas (sobe sob demanda: ligar não abre processo) na pasta do daemon de teste.
+    fn instalar(plugins: &std::path::Path) {
+        let dir = plugins.join("fluxo");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/plugin"), "").unwrap();
+        std::fs::write(
+            dir.join("plugin.toml"),
+            "id = \"fluxo\"\nname = \"Fluxo\"\nversion = \"1\"\napi = 1\ncommand = [\"bin/plugin\"]\n\
+             [contributes]\ntools = true\nsettings = \"s.json\"\n[permissions]\nscopes = [\"tasks:read\"]\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("s.json"), r#"{"fields": [{"key": "limit", "label": "Limite", "type": "number", "default": 2}]}"#).unwrap();
+    }
+
+    #[tokio::test]
+    async fn ligar_configurar_e_desligar_pelo_av_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        instalar(&tmp.path().join("plugins"));
+        let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
+
+        let list = client.plugins().await.unwrap();
+        assert_eq!((list[0].id.as_str(), list[0].status.as_str()), ("fluxo", "disabled"));
+        let enable = PluginAction::Enable { id: "fluxo".into(), yes: true };
+        assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
+        assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
+        assert!(tmp.path().join("plugins/fluxo/data").is_dir());
+
+        let set = PluginConfigAction::Set { id: "fluxo".into(), values: vec![("limit".into(), "5".into())] };
+        assert_eq!(run(&client, PluginAction::Config { action: set }, true).await.unwrap(), ExitCode::SUCCESS);
+        assert_eq!(client.plugin_config("fluxo").await.unwrap().values["limit"], json!(5));
+        let set = PluginConfigAction::Set { id: "fluxo".into(), values: vec![("limit".into(), "x".into())] };
+        assert!(run(&client, PluginAction::Config { action: set }, true).await.is_err());
+
+        assert_eq!(run(&client, PluginAction::Disable { id: "fluxo".into() }, true).await.unwrap(), ExitCode::SUCCESS);
+        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
+        let err = run(&client, PluginAction::Enable { id: "nada".into(), yes: true }, true).await.unwrap_err();
+        assert!(err.to_string().contains("plugin não encontrado: nada"), "{err}");
+        let _ = stop.send(());
+        daemon.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn aprovacao_leva_exatamente_o_que_o_manifesto_pede() {
+        let manifest: ManifestView = serde_json::from_value(json!({
+            "id": "fluxo", "name": "Fluxo", "version": "1", "command": ["bin/plugin", "--x"],
+            "contributes": { "events": true },
+            "permissions": { "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit" }
+        }))
+        .unwrap();
+        assert_eq!(
+            manifest.approval(),
+            json!({ "network": true, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit", "command": ["bin/plugin", "--x"] })
+        );
+    }
+}

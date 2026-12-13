@@ -10,8 +10,11 @@
 //! - [`rpc`]: o JSON-RPC por linha na entrada e saída padrão do plugin.
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
 //! - [`work_items`]: as fontes de work items dos plugins, registradas no `Integrations` do core.
+//! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
+//!   `av_daemon::plugin_dev`.
 
 pub mod bridge;
+pub mod dev;
 pub mod host;
 pub mod logs;
 pub mod manifest;

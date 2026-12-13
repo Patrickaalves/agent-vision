@@ -18,6 +18,8 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub(crate) mod plugins;
+/// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
+pub use plugins::dev as plugin_dev;
 mod project_context;
 mod remote_image;
 mod routes;

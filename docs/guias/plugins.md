@@ -121,3 +121,16 @@ histórico fica em `plugin-logs/<id>.log` ao lado do banco, até 1 MiB (o anteri
 arquivo fica fora da pasta do plugin, que não consegue apagá-lo.
 
 As rotas estão em [API REST](../referencia/api-rest.md#plugins).
+
+## Pela CLI
+
+Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referência da CLI](../referencia/cli.md#av-plugin)):
+
+| Comando | O quê |
+| ------- | ----- |
+| `av plugin ls` | Os plugins da pasta, com o estado, o estado de execução e o motivo (inválido, bloqueado, caiu). |
+| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. |
+| `av plugin disable <id>` | Desliga e encerra o processo. |
+| `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |
+| `av plugin config get <id>` / `set <id> chave=valor...` | A configuração; o `set` converte cada valor pelo tipo do campo (número, `true`/`false`, uma das opções) e `chave=` volta ao padrão. |
+| `av plugin validate <pasta>` | Confere uma pasta de plugin **sem daemon e sem executar nada**: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o executável (o do `command` e o da linha `#!` de um script). Quando o interpretador fica fora do sandbox (um `node` do nvm, por exemplo), diz a saída. Sai com código 1 se algo impede o plugin de rodar. A pasta de origem pode ter outro nome que não o id. |

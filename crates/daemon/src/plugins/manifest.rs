@@ -169,20 +169,28 @@ impl Permissions {
 
 /// Lê e confere `<dir>/plugin.toml`. `is_known_scope` diz quais escopos da API existem.
 pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
-    let root = dir
-        .canonicalize()
-        .map_err(|e| format!("não deu para abrir a pasta do plugin: {e}"))?;
     let folder = dir
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("nome de pasta inválido")?;
+    load_as(dir, Some(folder), is_known_scope)
+}
+
+/// Como [`load`], mas o `id` precisa ser igual a `folder` só quando ele vem. Sem `folder`, é a leitura de uma
+/// pasta de origem (`av plugin validate`), que pode ter outro nome: instalada, ela vira `plugins/<id>`.
+pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
+    let root = dir
+        .canonicalize()
+        .map_err(|e| format!("não deu para abrir a pasta do plugin: {e}"))?;
     let text = read_limited(&dir.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
     let raw: RawManifest = toml::from_str(&text).map_err(|e| clip_error(&format!("{MANIFEST_FILE} inválido: {e}")))?;
 
     if !valid_id(&raw.id) {
         return Err("`id` precisa seguir ^[a-z][a-z0-9-]{1,31}$".into());
     }
-    if raw.id != folder {
+    if let Some(folder) = folder
+        && raw.id != folder
+    {
         return Err(format!("`id` ({}) precisa ser igual ao nome da pasta ({})", raw.id, clip(folder, 64)));
     }
     let name = clean_line("name", &raw.name, MAX_NAME)?;

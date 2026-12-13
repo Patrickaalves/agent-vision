@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
 
 ## Comandos
 
@@ -60,6 +60,7 @@ Valem em qualquer posição da linha de comando.
 - [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 - [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
 - [`av skills`](#av-skills): Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
+- [`av plugin`](#av-plugin): Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuração) e, para quem escreve um plugin, conferir uma pasta.
 
 ### `av daemon`
 
@@ -941,4 +942,113 @@ av skills import [opções] [NAMES]...
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--all` | - | Importa todas as que ainda não existem e atualiza as que mudaram na CLI (sem edição na biblioteca). |
+
+### `av plugin`
+
+Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuração) e, para quem escreve um plugin, conferir uma pasta.
+
+```sh
+av plugin <subcomando>
+```
+
+Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`.
+
+### `av plugin ls`
+
+Lista os plugins da pasta do daemon: estado, estado de execução, versão e o motivo quando estão inválidos, bloqueados ou caídos.
+
+```sh
+av plugin ls
+```
+
+### `av plugin enable`
+
+Liga um plugin: mostra o que ele pede (rede, cada escopo, a autonomia máxima, o comando e o que oferece) e pede confirmação. Liga com exatamente as permissões mostradas; se o manifesto mudar no meio, o daemon recusa.
+
+```sh
+av plugin enable [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-y, --yes` | - | Não pergunta (as permissões continuam sendo mostradas antes). |
+
+### `av plugin disable`
+
+Desliga um plugin e encerra o processo dele (a configuração e a pasta `data` ficam).
+
+```sh
+av plugin disable <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+
+### `av plugin logs`
+
+Mostra o log do plugin (as últimas 500 linhas desde que o daemon subiu).
+
+```sh
+av plugin logs [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-f, --follow` | - | Continua mostrando as linhas novas até Ctrl+C. |
+
+### `av plugin config`
+
+Lê ou muda a configuração de um plugin (o formulário gerado do esquema dele, no app).
+
+```sh
+av plugin config <subcomando>
+```
+
+Subcomandos: `av plugin config get`, `av plugin config set`.
+
+### `av plugin config get`
+
+Mostra os valores (com os padrões do esquema) e os campos que o plugin aceita.
+
+```sh
+av plugin config get <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+
+### `av plugin config set`
+
+Muda valores: `chave=valor`, conferidos contra o esquema (número, `true`/`false`, uma das opções). `chave=` volta ao padrão.
+
+```sh
+av plugin config set <ID> <CHAVE=VALOR>...
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+| `<CHAVE=VALOR>...` | sim | `chave=valor`; repita para mudar mais de um. |
+
+### `av plugin validate`
+
+Confere uma pasta de plugin sem daemon e sem executar nada: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o interpretador (com a saída, quando não aceita). Sai com código 1 se algo impede o plugin de rodar.
+
+```sh
+av plugin validate <DIR>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<DIR>` | sim | Pasta do plugin (a de origem pode ter outro nome que não o id). |
 

@@ -38,6 +38,9 @@ scopes = ["tasks:read", "tasks:write", "events:read"]
 max_autonomy = "edit"
 ```
 
+Confira uma pasta antes de instalar com `av plugin validate <pasta>`: a mesma leitura do daemon, mais a regra
+do interpretador do sandbox, sem executar nada ([Plugins](../guias/plugins.md#pela-cli)).
+
 A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O `plugin.toml` tem até
 64 KiB e não pode ser link simbólico.
 

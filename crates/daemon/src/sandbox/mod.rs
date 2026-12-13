@@ -11,7 +11,9 @@
 //!   [`SandboxSpec::env`] mais `PATH`, `HOME` (= `data_dir`) e `TMPDIR`. Nada do `HOME` real nem da
 //!   pasta de dados do daemon. Rede só com [`SandboxSpec::network`].
 //! - **O interpretador** (`command[0]`) tem de ser um binário do sistema ou da pasta do plugin; fora
-//!   disso (um node em `~/.nvm`, por exemplo) o `command` recusa com o motivo.
+//!   disso (um node em `~/.nvm`, por exemplo) o `command` recusa com o motivo. [`check_interpreter`]
+//!   aplica a mesma regra sem abrir processo (o `av plugin validate` avisa antes de o plugin ficar
+//!   bloqueado).
 //! - **`plugin_dir` e `data_dir` vão canônicos** (sem links simbólicos no caminho): o sandbox monta e
 //!   libera exatamente esses caminhos, e o argv do plugin os cita.
 //! - **Encerrar com [`stop`].** No Linux o bwrap faz `setsid` (`--new-session`), então sinal no grupo
@@ -172,6 +174,21 @@ fn check(spec: &SandboxSpec, roots: &[PathBuf]) -> anyhow::Result<Checked> {
         network: spec.network,
         env: spec.env.clone(),
     })
+}
+
+/// Só confere, sem abrir processo nenhum, se o sandbox aceitaria `program` como executável de um plugin
+/// em `plugin_dir`: a mesma regra de [`command`] (o caminho canônico, com os links seguidos, fica na
+/// pasta do plugin ou numa das pastas do sistema que o sandbox monta). Devolve o caminho canônico, ou o
+/// motivo da recusa. Serve ao `av plugin validate`, que avisa antes de o plugin ficar bloqueado.
+pub fn check_interpreter(program: &Path, plugin_dir: &Path) -> Result<PathBuf, String> {
+    let plugin_dir = plugin_dir
+        .canonicalize()
+        .map_err(|e| format!("a pasta do plugin {} não abre: {e}", plugin_dir.display()))?;
+    let exe = program
+        .canonicalize()
+        .map_err(|_| format!("o executável {} não existe", program.display()))?;
+    check_executable(&exe, &plugin_dir, &system_roots()).map_err(|e| e.to_string())?;
+    Ok(exe)
 }
 
 /// O executável (já canônico) está na pasta do plugin ou numa pasta do sistema montada no sandbox?
@@ -422,6 +439,22 @@ mod tests {
         assert!(err.to_string().contains("precisa ser do sistema"), "{err}");
         // Prefixo de texto não vale como pasta.
         assert!(check_executable(Path::new("/dados/plugins/xy/node"), plugin, &roots).is_err());
+    }
+
+    #[test]
+    fn conferir_o_interpretador_nao_abre_processo_e_segue_a_mesma_regra() {
+        let plugin = Plugin::new();
+        let dentro = plugin.plugin.join("bin-plugin");
+        std::fs::write(&dentro, "").unwrap();
+        assert_eq!(check_interpreter(&dentro, &plugin.plugin).unwrap(), dentro);
+        let outside = Dir::new();
+        let fora = outside.path().join("node");
+        std::fs::write(&fora, "").unwrap();
+        let err = check_interpreter(&fora, &plugin.plugin).unwrap_err();
+        assert!(err.contains("fora do sandbox"), "{err}");
+        assert!(check_interpreter(&outside.path().join("ausente"), &plugin.plugin).unwrap_err().contains("não existe"));
+        #[cfg(target_os = "linux")]
+        assert!(check_interpreter(Path::new("/bin/sh"), &plugin.plugin).is_ok());
     }
 
     #[test]
