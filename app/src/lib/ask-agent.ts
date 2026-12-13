@@ -23,6 +23,7 @@ export interface AskLabels {
 /** Payload de `runCommand("delegate")` que só preenche o prompt e o projeto (e, se vier, a autonomia). */
 export interface DelegatePrefill {
   kind: "prefill";
+  onSubmitted?: (taskId: string) => void;
   prompt: string;
   /** Pasta da tarefa ou do projeto; o Delegar escolhe o projeto que a contém. Vazia: mantém o projeto. */
   cwd: string;

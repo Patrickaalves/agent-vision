@@ -44,6 +44,7 @@ import { runCommand } from "@/lib/commands";
 import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
+import { PluginWidget, useContributions } from "./PluginSurfaces";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
 import { count, cost, elapsed, fromNow } from "@/lib/format";
 import { upcomingSchedules } from "@/lib/bots-home";
@@ -73,7 +74,9 @@ export function Dashboard() {
   const projects = projectsQuery.data ?? [];
   const agents = useAgents().data ?? [];
   const actions = useTaskActions();
-  const [layout, setLayout] = useHomeLayout();
+  const widgets = useContributions("dashboard");
+  const widgetKeys = widgets.map((item) => item.key);
+  const [layout, setLayout] = useHomeLayout(widgetKeys);
   const [editing, setEditing] = useState(false);
   const list = dashboard.data ?? tasks.data;
 
@@ -211,6 +214,10 @@ export function Dashboard() {
     recent: t("home.recent"),
     agents: t("home.agents"),
   };
+  for (const widget of widgets) {
+    titles[widget.key] = widget.label;
+    content[widget.key] = <PluginWidget item={widget} />;
+  }
   const shown = (zone: HomeZone) => layout.zones[zone].filter((block) => !layout.hidden.includes(block));
   const [top, main, side] = [shown("top"), shown("main"), shown("side")];
   const place = (block: HomeBlock) => (
@@ -252,7 +259,7 @@ export function Dashboard() {
         {projectsQuery.isSuccess && tasks.isSuccess && <Onboarding agents={agents} projects={projects} tasks={tasks.data ?? []} />}
 
         {editing ? (
-          <LayoutEditor layout={layout} titles={titles} onChange={setLayout} />
+          <LayoutEditor extras={widgetKeys} layout={layout} titles={titles} onChange={setLayout} />
         ) : (
           <>
             {top.map(place)}
@@ -281,10 +288,12 @@ export function Dashboard() {
 
 /** Modo de edição: arrastar blocos entre as zonas (ou Espaço e setas) e mostrar ou esconder cada um. */
 function LayoutEditor({
+  extras,
   layout,
   titles,
   onChange,
 }: {
+  extras: HomeBlock[];
   layout: HomeLayout;
   titles: Record<HomeBlock, string>;
   onChange: (next: HomeLayout) => void;
@@ -304,7 +313,7 @@ function LayoutEditor({
       aria-label={t("home.layout.label")}
       lists={layout.zones}
       order={() => [...HOME_ZONES]}
-      onChange={(lists) => onChange(readHomeLayout({ zones: lists, hidden: layout.hidden }))}
+      onChange={(lists) => onChange(readHomeLayout({ zones: lists, hidden: layout.hidden }, extras))}
       itemLabel={(key) => titles[key as HomeBlock]}
       listLabel={zoneName}
       message={(m) => t(`board.message.${m.type}`, { label: m.label, list: m.list })}

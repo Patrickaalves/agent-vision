@@ -416,6 +416,7 @@ impl Hosts {
                             changed
                         };
                         if changed && let Some(peer) = host.status.borrow().peer.clone() {
+                            *host.catalog.lock().unwrap() = None;
                             host.log.host("configuração alterada");
                             let _ = peer.notify("config_changed", json!({ "config": plugin.config }));
                         }
@@ -949,24 +950,40 @@ impl Hosts {
         Ok(())
     }
 
-    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>, screen: bool, interaction: Option<super::panels::Interaction>) -> Result<Value, String> {
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, String> {
+        use super::extensions::Location;
+        let location = input.location()?;
+        let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface } = input;
         let host = self.demand_host(id, Demand::Extension).await?;
-        if let Some(id) = task {
+        let contextual = matches!(location, Location::Chat | Location::Message);
+        let project = if contextual || task.is_some() {
             let manager = self.manager.clone();
-            let policy = host.plugin.lock().unwrap().extensions.clone();
-            if !tokio::task::spawn_blocking(move || policy.permits_task(&manager,id)).await.unwrap_or(false) {
-                return Err("tarefa fora dos projetos autorizados".into());
-            }
-        }
+            tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
+                if let Some(id) = task {
+                    let task = manager.get_task(id)?;
+                    Ok(manager.project_for_dir(&task.spec.cwd)?.map(|p| p.id.to_string()))
+                } else {
+                    Ok(project_id.map(|id| manager.project(id).map(|p| p.id.to_string())).transpose()?)
+                }
+            }).await.map_err(|_| "falha ao consultar contexto")?.map_err(|_| "contexto inválido")?
+        } else { None };
         {
             let plugin = host.plugin.lock().unwrap();
-            let allowed = plugin.extensions.actions.iter().any(|a| {
-                a.id == action && (a.location == super::extensions::Location::Screen) == screen && (a.location == super::extensions::Location::Task) == task.is_some()
-            });
-            if !allowed { return Err("ação não registrada".into()); }
+            let policy = &plugin.extensions;
+            if !policy.actions.iter().any(|a| a.id == action && a.location == location) {
+                return Err("ação não registrada".into());
+            }
+            if (contextual || task.is_some()) && policy.restricted() {
+                let key = project.as_deref().ok_or("contexto sem projeto autorizado")?;
+                policy.project(Some(key))?;
+            }
         }
         let peer = self.ensure_running(&host).await?;
         let mut params = json!({"id":action,"task_id":task});
+        if let Some(surface) = surface {
+            params["surface"] = json!(surface);
+            params["project_id"] = json!(project);
+        }
         if let Some(input) = interaction {
             if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }
             params["interaction"] = json!(input);

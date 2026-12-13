@@ -24,8 +24,9 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     let mut ids = std::collections::HashSet::new();
     if actions.len() > 24
         || actions.iter().any(|a| {
-            ((a.sidebar || a.window || a.badge) && a.location != Location::Screen)
-                || (a.badge && !a.sidebar)
+            ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
+                || (a.badge && !a.sidebar && a.location != Location::Chat)
+                || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task))
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
                 || a.label.trim().is_empty()
@@ -210,6 +211,20 @@ pub struct Action {
     pub window: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub badge: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub navigation: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ScreenIcon>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenIcon {
+    ListChecks,
+    Notebook,
+    Calendar,
+    Timer,
+    Puzzle,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -217,6 +232,9 @@ pub enum Location {
     Palette,
     Task,
     Screen,
+    Dashboard,
+    Chat,
+    Message,
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()

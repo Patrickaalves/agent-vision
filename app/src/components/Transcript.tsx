@@ -41,6 +41,7 @@ import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
+import { MessageButtons } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
 import { StatusBadge } from "./StatusBadge";
@@ -343,7 +344,10 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
           {text}
         </div>
       )}
-      <MessageTime message={message} />
+      <div className="flex items-center gap-2">
+        {text && <MessageButtons text={text} />}
+        <MessageTime message={message} />
+      </div>
     </div>
   );
 });
@@ -763,6 +767,7 @@ const AssistantMessage = memo(function AssistantMessage({
       {(copyText || message.createdAt) && !streaming && (
         <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <MessageTime message={message} />
+          {copyText && <MessageButtons text={copyText} />}
           {copyText && <CopyButton text={copyText} label={t("transcript.copyMessage")} />}
         </div>
       )}

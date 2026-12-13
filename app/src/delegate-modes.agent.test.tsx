@@ -179,3 +179,24 @@ test("o padrão do projeto vence o modo padrão", async () => {
   const { dialog } = await openWithPrompt();
   expect(modeOf(dialog)).toBe("Direto");
 });
+
+test("a delegação de um plugin só devolve o id depois de confirmar o envio", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue(task);
+  vi.spyOn(api, "plugins").mockResolvedValue([{
+    dir: "/dados/plugins/fluxo", id: "fluxo", status: "enabled", enabled: true, changes: [], runtime: "running",
+    has_settings: false, actions: [{ id: "lista", label: "Minha lista", location: "screen", navigation: true, icon: "list_checks" }],
+  }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "", fields: {},
+    blocks: [{ type: "delegate", id: "retorno", prompt: "Revisar os testes" }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("link", { name: "Minha lista" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar delegação" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Delegar tarefa" }));
+  expect(dialog.getByRole("textbox", { name: "Instruções" })).toHaveProperty("value", "Revisar os testes");
+  expect(submit).not.toHaveBeenCalled();
+  await send(dialog);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("fluxo", "lista", undefined, true,
+    { id: "retorno", values: { task: task.id } }));
+});

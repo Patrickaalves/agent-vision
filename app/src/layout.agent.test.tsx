@@ -203,3 +203,12 @@ test("o layout salvo é conferido: ignora o que não conhece e repõe blocos que
   expect(layout.hidden).toEqual([]);
   expect(readHomeLayout("lixo").zones.top).toEqual(["chat", "overview"]);
 });
+
+test("o cartão autorizado entra na lateral, respeita posição e visibilidade e sai quando revogado", () => {
+  const id = "plugin.todo/today";
+  expect(readHomeLayout(null, [id]).zones.side[0]).toBe(id);
+  const saved = { zones: { main: [id] }, hidden: [id] };
+  expect(readHomeLayout(saved, [id]).hidden).toEqual([id]);
+  expect(readHomeLayout(saved, [id]).zones.main[0]).toBe(id);
+  expect(readHomeLayout(saved)).toEqual(readHomeLayout(null));
+});

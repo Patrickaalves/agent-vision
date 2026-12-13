@@ -68,12 +68,14 @@ O autor pode sugerir ações no manifesto. O usuário pode copiá-las para o ras
 id = "resumo"
 label = "Resumo"
 location = "screen"
+navigation = true
+icon = "list_checks"
 sidebar = true
 window = true
 badge = true
 ```
 
-Em telas, `sidebar` cria um link e `window` disponibiliza uma janela de ferramentas compartilhada. `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+Em telas, `navigation` cria uma entrada no menu principal, `sidebar` cria um link lateral e `window` ganha um botão próprio na faixa de ferramentas. A posição de encaixe é compartilhada. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar` e `puzzle` (padrão). `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
 
 ### Blocos interativos
 
@@ -99,6 +101,17 @@ O app envia a interação explicitamente para a mesma ação, preservando a tare
 ```json
 {"interaction":{"id":"filtrar","values":{"autor":"Maria"}}}
 ```
+
+No SDK TypeScript, implemente `panel(ctx, request, screen)` e devolva `PluginPanelData`. O método recebe `PanelRequest` com `id`, `task_id` opcional e `interaction` opcional. O método genérico `extension` continua tendo precedência. Todos os SDKs aceitam estes blocos por JSON.
+
+| Bloco | Campos e interação |
+|---|---|
+| `tabs` | `id`, `label`, `value` e de 1 a 12 `options` com `id`, `label`, `count` e `tone` opcionais para contagem e cor. A aba ativa precisa existir. Envia `values.value`. |
+| `search` | `id`, `label` e `value` inicial opcional. Após uma pausa na digitação envia `values.query`. Mantenha o mesmo id para preservar o foco. |
+| `progress` | `label`, `value` e `max` inteiros sem sinal, máximo positivo e valor até o máximo. |
+| `delegate` | `id`, `prompt` de até 8192 bytes e UUID `project` opcional. Abre o formulário nativo só após clique. O usuário decide o envio. A interação devolve o ID da tarefa principal em `values.task`. |
+
+Em `form`, `inline: true` permite um único campo de texto com botão ao lado. Os campos aceitam também `kind` igual a `textarea` (multilinha), `time` (HH:MM), `project` e `task`. Os seletores locais enviam só o UUID escolhido ou texto vazio. Em `list`, `group` dá nome ao grupo recolhível e `tone` escolhe o indicador (`info`, `accent`, `danger`, `warning`, `success`, `muted`, como nas abas). Uma linha pode referenciar UUIDs em `project` e `task` para mostrar o projeto e um link com o estado atual da tarefa. Nenhum desses controles concede acesso à API.
 
 O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.
 
@@ -152,3 +165,33 @@ A agenda mantém o processo ativo. O primeiro disparo é futuro. A mensagem `sch
 A política `{"limits":{"cpu_secs":120,"address_space_mib":1024,"file_mib":32,"https_hosts":["api.github.com"]}}` limita no Linux o tempo de CPU acumulado por processo, o espaço de endereçamento virtual por processo e o tamanho de cada arquivo. São limites opcionais. Eles não representam cotas agregadas da árvore nem do volume.
 
 Uma lista de domínios não vazia desliga a rede direta no sandbox mesmo quando aprovada e autoriza `https/get` com `url` nos nomes exatos da lista. Só HTTPS público na porta padrão, sem redirecionamento, credenciais ou proxy. Resposta `{status,text}` até 64 KiB em 10 s. Lista vazia mantém a permissão de rede original do manifesto.
+
+### Início, Chat e mensagens
+
+Cada ponto de entrada é uma ação independente, sujeita à aprovação em **Acessos e extensões**. Exemplo de sugestões no manifesto:
+
+```toml
+[[contributes.actions]]
+id = "today"
+label = "Meu dia"
+location = "dashboard"
+icon = "list_checks"
+
+[[contributes.actions]]
+id = "conversation"
+label = "Pendências"
+location = "chat"
+badge = true
+icon = "list_checks"
+
+[[contributes.actions]]
+id = "frommessage"
+label = "Guardar mensagem"
+location = "message"
+icon = "list_checks"
+```
+
+- `dashboard` usa `ui/render` com `surface: "dashboard"`. O cartão entra na coluna lateral e pode ser movido ou ocultado. **Ver todos** abre a primeira tela aprovada do plugin.
+- `chat` usa `ui/render` com `surface: "chat"`, `task_id` e `project_id` opcionais. Na conversa existente, o daemon resolve o projeto da tarefa. Na nova, valida o projeto escolhido. Aqui `badge` pode ser usado sem `sidebar`. A consulta do contador pode ocorrer com o painel fechado.
+- `message` usa `ui/action` com `surface: "message"`, o contexto da tarefa e `interaction: {id: "capture", values: {title, description}}`. O usuário revisa o título e um trecho de até 1024 caracteres antes de enviar. Não há leitura automática do histórico.
+- O bloco `{"type":"compose","id":"sent","prompt":"Revisar testes","delegate":true}` só oferece controles no painel do Chat. O usuário pode editar o texto e acrescentá-lo ao rascunho. Com `delegate` em uma conversa aberta, pode também enviar ao agent atual. Só após o envio aceito o app retorna uma interação com o id do bloco e valores vazios. O plugin não escolhe o destinatário.

@@ -733,16 +733,22 @@ export interface PluginApproval extends PluginPermissions {
 /** Campo que muda e pede nova aprovação. */
 export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
 
+export type PluginTone = "info" | "accent" | "danger" | "warning" | "success" | "muted";
 export interface PluginChoice { id: string; label: string }
 export interface PluginInput extends PluginChoice {
-  required: boolean; kind?: "text" | "select" | "date"; options?: PluginChoice[]; value?: string;
+  required: boolean; kind?: "text" | "select" | "date" | "time" | "textarea" | "project" | "task"; options?: PluginChoice[]; value?: string;
 }
 export type PluginBlock =
-  | { type: "list"; id: string; items: (PluginChoice & { detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
+  | { type: "progress"; label: string; value: number; max: number }
+  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null; tone?: PluginTone | null })[] }
+  | { type: "search"; id: string; label: string; value: string }
+  | { type: "compose"; id: string; prompt: string; delegate?: boolean }
+  | { type: "delegate"; id: string; prompt: string; project?: string | null }
+  | { type: "list"; id: string; group?: string | null; tone?: PluginTone | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
   | { type: "markdown"; text: string }
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }
-  | { type: "form"; id: string; label: string; inputs: PluginInput[] }
+  | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
   | { type: "button"; id: string; label: string };
 export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
@@ -757,12 +763,14 @@ export interface PluginDiagnostics {
 }
 
 export interface PluginAction {
+  navigation?: boolean;
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;
   id: string;
   label: string;
-  location: "palette" | "task" | "screen";
+  location: "palette" | "task" | "screen" | "dashboard" | "chat" | "message";
 }
 
 export interface PluginInfo {
@@ -1576,9 +1584,9 @@ export const api = {
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
-  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction) =>
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
-      method: "POST", body: JSON.stringify({ task_id, screen, interaction }),
+      method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
     }),
   pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
   installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),

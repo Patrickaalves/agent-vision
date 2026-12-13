@@ -19,12 +19,44 @@ enum Block {
         label: String,
         points: Vec<Point>,
     },
+    Progress {
+        label: String,
+        value: u32,
+        max: u32,
+    },
+    Tabs {
+        id: String,
+        label: String,
+        value: String,
+        options: Vec<Tab>,
+    },
+    Search {
+        id: String,
+        label: String,
+        #[serde(default)]
+        value: String,
+    },
+    Compose {
+        id: String,
+        prompt: String,
+        #[serde(default)]
+        delegate: bool,
+    },
+    Delegate {
+        id: String,
+        prompt: String,
+        project: Option<uuid::Uuid>,
+    },
     Form {
+        #[serde(default)]
+        inline: bool,
         id: String,
         label: String,
         inputs: Vec<Input>,
     },
     List {
+        group: Option<String>,
+        tone: Option<Tone>,
         id: String,
         items: Vec<Row>,
         #[serde(default)]
@@ -35,6 +67,27 @@ enum Block {
         label: String,
     },
 }
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Tab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<Tone>,
+    id: String,
+    label: String,
+    count: Option<u32>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Tone {
+    Info,
+    Accent,
+    Danger,
+    Warning,
+    Success,
+    Muted,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Point {
@@ -50,6 +103,8 @@ struct Choice {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
+    task: Option<uuid::Uuid>,
+    project: Option<uuid::Uuid>,
     id: String,
     label: String,
     #[serde(default)]
@@ -63,6 +118,10 @@ struct Row {
 enum Kind {
     #[default]
     Text,
+    Textarea,
+    Time,
+    Project,
+    Task,
     Date,
     Select,
 }
@@ -97,6 +156,17 @@ impl Input {
     fn valid(&self) -> bool {
         match self.kind {
             Kind::Text => self.options.is_empty() && self.value.chars().count() <= 1024,
+            Kind::Textarea => self.options.is_empty() && self.value.len() <= 4096,
+            Kind::Time => {
+                self.options.is_empty()
+                    && (self.value.is_empty()
+                        || (self.value.len() == 5
+                            && chrono::NaiveTime::parse_from_str(&self.value, "%H:%M").is_ok()))
+            }
+            Kind::Project | Kind::Task => {
+                self.options.is_empty()
+                    && (self.value.is_empty() || self.value.parse::<uuid::Uuid>().is_ok())
+            }
             Kind::Date => {
                 self.options.is_empty()
                     && (self.value.is_empty()
@@ -130,7 +200,36 @@ fn valid(b: &Block) -> bool {
                     .iter()
                     .all(|p| label(&p.label) && p.value.is_finite() && p.value >= 0.0)
         }
+        Block::Progress {
+            label: l,
+            value,
+            max,
+        } => label(l) && *max > 0 && value <= max,
+        Block::Tabs {
+            id,
+            label: l,
+            options,
+            value,
+        } => {
+            let mut ids = HashSet::new();
+            valid_id(id)
+                && label(l)
+                && (1..=12).contains(&options.len())
+                && options.iter().any(|o| o.id == *value)
+                && options
+                    .iter()
+                    .all(|o| valid_id(&o.id) && ids.insert(&o.id) && label(&o.label))
+        }
+        Block::Search {
+            id,
+            label: l,
+            value,
+        } => valid_id(id) && label(l) && value.len() <= 1024,
+        Block::Compose { id, prompt, .. } | Block::Delegate { id, prompt, .. } => {
+            valid_id(id) && !prompt.trim().is_empty() && prompt.len() <= 8192
+        }
         Block::Form {
+            inline,
             id,
             label: l,
             inputs,
@@ -139,13 +238,21 @@ fn valid(b: &Block) -> bool {
             valid_id(id)
                 && label(l)
                 && (1..=16).contains(&inputs.len())
+                && (!inline || (inputs.len() == 1 && matches!(inputs[0].kind, Kind::Text)))
                 && inputs
                     .iter()
                     .all(|i| valid_id(&i.id) && ids.insert(&i.id) && label(&i.label) && i.valid())
         }
-        Block::List { id, items, menu } => {
+        Block::List {
+            id,
+            items,
+            menu,
+            group,
+            ..
+        } => {
             let mut ids = HashSet::new();
             valid_id(id)
+                && group.as_ref().is_none_or(|s| label(s))
                 && items.len() <= 100
                 && choices(menu, 12)
                 && items.iter().all(|row| {
@@ -226,4 +333,64 @@ fn valida_listas_datas_e_seletores() {
     assert_eq!(filtered.as_array().unwrap().len(), 2);
     assert_eq!(filtered[0]["items"][0]["checked"], false);
     assert_eq!(filtered[1]["inputs"][1]["value"], "a");
+}
+
+#[test]
+fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
+    use serde_json::json;
+    let data = json!([
+        {"type":"progress","label":"A","value":2,"max":1},
+        {"type":"tabs","id":"abc","label":"A","value":"bb","options":[{"id":"aa","label":"A"}]},
+        {"type":"delegate","id":"abc","prompt":"A","project":"../b"},
+        {"type":"list","id":"a","items":[{"id":"a","label":"A","task":"file:///etc"}]},
+        {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"time","value":"25:01"}]},
+        {"type":"progress","label":"A","value":2,"max":3},
+        {"type":"tabs","id":"abc","label":"A","value":"aa","options":[{"id":"aa","label":"A","count":0,"tone":"info"}]},
+        {"type":"delegate","id":"abc","prompt":"A"},
+        {"type":"search","id":"abc","label":"A"},
+        {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"textarea","value":"A\nB"}]}
+    ]);
+    let result = blocks(&data).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 5);
+    assert_eq!(result[0]["max"], 3);
+    assert_eq!(result[1]["options"][0]["tone"], "info");
+}
+
+use super::extensions::Location;
+
+#[derive(Deserialize)]
+pub(crate) struct ActionInput {
+    pub task_id: Option<uuid::Uuid>,
+    pub project_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub screen: bool,
+    pub interaction: Option<Interaction>,
+    pub surface: Option<Location>,
+}
+
+impl ActionInput {
+    pub fn location(&self) -> Result<Location, String> {
+        use Location::*;
+        match (&self.surface, self.screen, self.task_id, self.project_id) {
+            (None, false, None, None) => Ok(Palette),
+            (None, false, Some(_), None) => Ok(Task),
+            (None, true, None, None) => Ok(Screen),
+            (Some(Dashboard), true, None, None) => Ok(Dashboard),
+            (Some(Chat), true, None, _) | (Some(Chat), true, Some(_), None) => Ok(Chat),
+            (Some(Message), false, Some(_), None) if self.interaction.is_some() => Ok(Message),
+            _ => Err("contexto de ação inválido".into()),
+        }
+    }
+}
+
+#[test]
+fn contexto_nao_permite_trocar_o_projeto_da_conversa() {
+    use serde_json::json;
+    let id = uuid::Uuid::new_v4();
+    let location = |v| serde_json::from_value::<ActionInput>(v).unwrap().location();
+    assert_eq!(location(json!({"screen":true})), Ok(Location::Screen));
+    assert_eq!(location(json!({"screen":true,"surface":"chat","task_id":id})), Ok(Location::Chat));
+    assert!(location(json!({"screen":true,"surface":"chat","task_id":id,"project_id":id})).is_err());
+    assert!(location(json!({"surface":"message","task_id":id})).is_err());
+    assert!(location(json!({"surface":"dashboard","screen":true,"task_id":id})).is_err());
 }

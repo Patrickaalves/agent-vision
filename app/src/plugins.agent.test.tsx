@@ -488,3 +488,95 @@ test("os campos de data e seleção devolvem valores estáveis", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true,
     { id: "f", values: { date: "2026-12-15", level: "high" } }));
 });
+
+test("a tela ganha navegação própria, abas, busca imediata, progresso e grupos", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "f", label: "Lista pessoal", location: "screen", navigation: true, window: true, icon: "list_checks" },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "", fields: {}, blocks: [
+    { type: "tabs", id: "views", label: "Visão", value: "all", options: [{ id: "all", label: "Tudo" }, { id: "late", label: "Atraso", count: 2, tone: "danger" }] },
+    { type: "progress", label: "Feitas", value: 2, max: 5 },
+    { type: "search", id: "busca", label: "Pesquisar registros", value: "" },
+    { type: "list", id: "l", group: "Prioridade", tone: "danger", items: [{ id: "i", label: "Ler" }], menu: [] },
+    { type: "form", id: "f", label: "Gravar", inputs: [
+      { id: "body", kind: "textarea", label: "Descrição longa", required: true },
+      { id: "time", kind: "time", label: "Horário local", required: true },
+    ] },
+  ] });
+  renderApp();
+  fireEvent.click(await screen.findByRole("link", { name: "Lista pessoal" }));
+  expect(await screen.findByRole("progressbar", { name: "Feitas" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /Atraso/ }).classList.contains("text-failed")).toBe(true);
+  fireEvent.click(screen.getByRole("tab", { name: /Atraso/ }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "views", values: { value: "late" } }));
+  fireEvent.change(screen.getByLabelText("Pesquisar registros"), { target: { value: "texto" } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "busca", values: { query: "texto" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Prioridade" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Prioridade" }).getAttribute("aria-expanded")).toBe("false"));
+  fireEvent.change(screen.getByLabelText("Descrição longa"), { target: { value: "a\nb" } });
+  fireEvent.change(screen.getByLabelText("Horário local"), { target: { value: "13:22" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gravar" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "f", values: { body: "a\nb", time: "13:22" } }));
+});
+
+test("o cartão do Início atualiza o próprio conteúdo sem abrir a barra superior", async () => {
+  setupDaemon();
+  vi.mocked(api.projects).mockResolvedValue([{ id: "p1", name: "Projeto", path: "/dev/projeto", created_at: "2026-11-24T00:00:00Z" }]);
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "hoje", label: "Agenda pessoal", location: "dashboard" },
+    { id: "agenda", label: "Abrir agenda", location: "screen" },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockImplementation(async (_, __, ___, ____, input) => ({
+    fields: {}, text: input ? "Atualizado" : "Pendências", blocks: [{ type: "button", id: "done", label: "Concluir item" }],
+  }));
+  renderApp();
+  const card = await screen.findByRole("region", { name: "Agenda pessoal" });
+  fireEvent.click(await within(card).findByRole("button", { name: "Concluir item" }));
+  expect(await within(card).findByText("Atualizado")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("workflow", "hoje", undefined, true, { id: "done", values: {} }, { surface: "dashboard" });
+  expect(screen.queryByRole("link", { name: "Abrir agenda" })).toBeNull();
+  expect(within(card).getByRole("link").getAttribute("href")).toContain("/plugins/workflow/agenda");
+});
+
+test("a ação de mensagem só compartilha o texto revisado depois de salvar", async () => {
+  setupDaemon();
+  const { MessageActions, MessageButtons } = await import("./components/PluginSurfaces");
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "guardar", label: "Guardar mensagem", location: "message" },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ fields: {}, text: "Pronto" });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <MessageActions task="t1"><MessageButtons text="Original" /></MessageActions>
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Guardar mensagem" }));
+  fireEvent.change(await screen.findByLabelText("Título"), { target: { value: "Novo" } });
+  fireEvent.change(screen.getByLabelText(/Trecho compartilhado/), { target: { value: "Revisado" } });
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "guardar", "t1", false,
+    { id: "capture", values: { title: "Novo", description: "Revisado" } }, { surface: "message" }));
+});
+
+test("o painel do chat permite inserir ou confirmar o envio para a conversa atual", async () => {
+  setupDaemon();
+  const { PluginChat } = await import("./components/PluginSurfaces");
+  const insert = vi.fn();
+  const submit = vi.fn().mockResolvedValue(undefined);
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "chat", label: "Painel pessoal", location: "chat", badge: true },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ fields: {}, text: "", badge: 2,
+    blocks: [{ type: "compose", id: "sent", prompt: "Proposta", delegate: true }] });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <PluginChat task="t1" insert={insert} submit={submit} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Painel pessoal" }));
+  fireEvent.change(await screen.findByLabelText("Revisar texto"), { target: { value: "Texto final" } });
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent atual" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith("Texto final"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "chat", "t1", true,
+    { id: "sent", values: {} }, { surface: "chat", project_id: undefined }));
+  expect(insert).not.toHaveBeenCalled();
+});

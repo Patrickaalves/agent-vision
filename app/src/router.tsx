@@ -22,7 +22,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
-import { usePluginWindows } from "@/components/PluginWindows";
+import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -163,8 +163,8 @@ function AppShell() {
 
   return (
     <div className="relative flex h-dvh flex-col overflow-clip">
-      {/* Uma linha só a partir de 1280px. Os rótulos de menor prioridade voltam conforme a largura
-          sobra: o nome em 1440px, a busca em 2xl e o resto em 1800px. */}
+      {/* As ações adicionais podem quebrar linha. Os rótulos voltam conforme a largura
+          sobra: o nome em 1440px, os contadores em 1510px, a busca em 2xl e o resto em 1800px. */}
       <header className="app-header border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
         <Button
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
@@ -181,7 +181,7 @@ function AppShell() {
           </span>
           <span className="xl:max-[1440px]:sr-only">agent-vision</span>
         </div>
-        <nav aria-label={t("nav.main")} className="flex shrink-0 items-center gap-0.5 min-[1800px]:gap-1">
+        <nav aria-label={t("nav.main")} className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5 min-[1800px]:gap-1">
           <Button
             render={<Link to="/" search={(s) => validateRootSearch(s)} activeOptions={{ exact: true, includeSearch: false }} />}
             className={NAV_LINK}
@@ -210,8 +210,13 @@ function AppShell() {
           <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
+          {pluginWindows.navigation.map((a) => <Button key={a.key}
+            render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} />}
+            title={a.title} className={cx(NAV_LINK, "min-w-0 max-w-full")}>
+            <a.Icon aria-hidden /> <span className="truncate">{a.label}</span>
+          </Button>)}
         </nav>
-        <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
+        <div className="text-muted-fg hidden min-w-0 shrink-0 items-center gap-3 text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
           <Stat
             value={ongoingCount(counts)}
             label={t("router.running")}
@@ -270,6 +275,7 @@ function AppShell() {
         <UserSettingsContext value={settings}>
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
+          <PluginStripes value={pluginWindows.stripes}>
           <Workbench
             available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
             stripes={settings.toolWindowStripes}
@@ -293,6 +299,7 @@ function AppShell() {
           >
             <Outlet />
           </Workbench>
+          </PluginStripes>
           <SetupDialog connection={connection} />
           <CloseGuard />
         </TaskWorkspaceProvider>
@@ -322,10 +329,10 @@ function CostToday() {
 
 function Stat({ value, label, className, title }: { value: number; label: string; className: string; title?: string }) {
   return (
-    <span title={title}>
+    <span title={title ?? label}>
       <strong className={cx("font-semibold tabular-nums", className)}>
         {value.toLocaleString(i18n.resolvedLanguage)}
-      </strong>{" "}{label}
+      </strong><span className="xl:max-[1510px]:sr-only">{" "}{label}</span>
     </span>
   );
 }
