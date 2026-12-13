@@ -325,7 +325,7 @@ impl Hosts {
             for id in ids {
                 let current = approved.iter().find(|p| p.manifest.id == id);
                 let host = hosts[&id].clone();
-                let same = current.is_some_and(|p| host.plugin.lock().unwrap().manifest == p.manifest);
+                let same = current.is_some_and(|p| { let old = host.plugin.lock().unwrap(); old.manifest == p.manifest && old.extensions == p.extensions });
                 if !same {
                     gone.push(hosts.remove(&id).expect("chave existe"));
                 }
@@ -491,6 +491,8 @@ impl Hosts {
             .await
             .map_err(|e| LaunchError::Failed(e.to_string()))?
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
+        let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Blocked)?;
+        host.log.protect(secrets.values().cloned().collect());
         let mut child = command.spawn().map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             sandbox::stop(&mut child, self.options.timings.stop_grace).await;
@@ -514,12 +516,13 @@ impl Hosts {
         let log = host.log.clone();
         let peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
         host.log.host(&format!("processo aberto no sandbox (pid {})", child.id().unwrap_or_default()));
-        let init = json!({
+        let mut init = json!({
             "api": plugin.manifest.api,
             "plugin": { "id": plugin.manifest.id, "version": plugin.manifest.version },
             "config": plugin.config,
             "data_dir": plugin.data_dir.canonicalize().unwrap_or(plugin.data_dir.clone()),
         });
+        if !secrets.is_empty() { init["credentials"] = json!(secrets); }
         let result = tokio::select! {
             result = peer.request("initialize", init, self.options.timings.init) => Some(result),
             _ = stop.wait_for(|s| *s) => None,

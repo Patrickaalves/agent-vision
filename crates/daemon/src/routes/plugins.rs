@@ -19,11 +19,24 @@ use crate::plugins::{PluginError, PluginInfo};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
+}
+
+use crate::plugins::extensions::Extensions;
+
+async fn extensions(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Extensions>> {
+    Ok(Json(blocking(&s, move |r, m| r.extensions(m, &id, None)).await?))
+}
+
+async fn set_extensions(State(s): State<AppState>, Path(id): Path<String>, Json(policy): Json<Extensions>) -> ApiResult<Json<Extensions>> {
+    let saved = blocking(&s, move |r, m| r.extensions(m, &id, Some(policy))).await?;
+    s.plugin_hosts.sync().await;
+    Ok(Json(saved))
 }
 
 /// Roda no pool de bloqueio: a varredura lê o disco e o estado vem do SQLite.

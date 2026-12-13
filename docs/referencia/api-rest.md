@@ -761,3 +761,7 @@ result?, cancellable, cancel_requested}`:
 | POST | `/api/live/narration/models` | Lista os modelos de chat da API de `{settings}` (sem salvar), em `{models: [{id, name?, structured_output?}]}`. Só o token mestre. |
 | POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |
+
+## Extensões de plugins
+
+`GET /api/plugins/{id}/extensions` lê e `PUT /api/plugins/{id}/extensions` substitui as concessões de um plugin ligado. Só o token mestre. Desligar ou aprovar de novo remove as concessões. Consulte [Extensões](extensoes.md).

@@ -54,6 +54,8 @@ fn setting_key(id: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
     #[serde(default)]
+    extensions: super::extensions::Extensions,
+    #[serde(default)]
     enabled: bool,
     #[serde(default)]
     approved: Option<Approval>,
@@ -221,6 +223,7 @@ pub struct LogLine {
 /// Um plugin ligado e com a aprovação batendo com o manifesto atual: o que o hospedeiro pode subir.
 #[derive(Debug, Clone)]
 pub struct ApprovedPlugin {
+    pub extensions: super::extensions::Extensions,
     pub manifest: Manifest,
     /// Pasta do plugin (só leitura para ele).
     pub dir: PathBuf,
@@ -303,6 +306,17 @@ impl Registry {
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))
     }
 
+    pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let plugin = self.approved_plugin(manager, id)?.ok_or(PluginError::ApprovalMismatch)?;
+        let Some(mut policy) = update else { return Ok(plugin.extensions) };
+        policy.validate()?;
+        let mut stored = load_stored(manager, id)?;
+        stored.extensions = policy.clone();
+        manager.save_setting(&setting_key(id), &stored)?;
+        Ok(policy)
+    }
+
     /// Liga o plugin com as permissões que o usuário aprovou; elas precisam ser as do manifesto atual.
     pub fn enable(&self, manager: &Manager, id: &str, request: EnableRequest) -> Result<PluginInfo, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
@@ -319,6 +333,7 @@ impl Registry {
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
         stored.enabled = true;
         stored.approved = Some(approval_of(&manifest));
         stored.approved_at = Some(Utc::now());
@@ -331,6 +346,7 @@ impl Registry {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
         let folder = self.folder(id)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
         stored.enabled = false;
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -405,7 +421,7 @@ impl Registry {
             .as_ref()
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
-        Ok(Some(ApprovedPlugin { dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config }))
+        Ok(Some(ApprovedPlugin { extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {

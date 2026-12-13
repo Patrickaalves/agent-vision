@@ -11,6 +11,7 @@
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
 //! - [`work_items`]: as fontes de work items dos plugins, registradas no `Integrations` do core.
 
+pub mod extensions;
 pub mod bridge;
 pub mod host;
 pub mod logs;
