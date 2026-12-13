@@ -513,6 +513,7 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
   const [remove] = useState(newDeleteController);
   return (
     <>
+      {plugins.dialog}
       <Menu>
         <MenuTrigger>
           <EllipsisIcon aria-hidden /> {t("task.more")}

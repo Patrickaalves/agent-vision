@@ -151,3 +151,21 @@ pub fn valid_id(id: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
+
+pub fn panel(value:&serde_json::Value)->serde_json::Value{
+    use serde_json::json;
+    let text=|v:&serde_json::Value,n|v.as_str().unwrap_or_default().chars().take(n).collect::<String>();
+    let mut rows=BTreeMap::new();
+    if let Some(fields)=value["fields"].as_object(){
+        for (key,v) in fields.iter().take(32){
+            if key.len()<=100 && !key.chars().any(char::is_control) && v.is_string() {rows.insert(key,text(v,512));}
+        }
+    }
+    json!({"text":text(&value["text"],8000),"fields":rows})
+}
+
+#[test]
+fn painel_descarta_codigo_e_campos_desconhecidos(){
+    use serde_json::json;
+    assert_eq!(panel(&json!({"html":"<script>","fields":{"a":1,"b":"ok"}})),json!({"text":"","fields":{"b":"ok"}}));
+}

@@ -151,6 +151,7 @@ export function CommandPalette() {
 
   return (
     <>
+      {plugins.dialog}
       <Dialog open={open} onOpenChange={(next) => {
         if (next) setQuery("");
         setOpen(next);

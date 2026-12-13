@@ -27,3 +27,5 @@ Com `live_events: true` e contribuição `events`, a notificação `event` traz 
 ## Ações
 
 Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais de tarefas encerradas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
+
+O resultado da ação abre um painel de texto simples. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.

@@ -731,6 +731,8 @@ export interface PluginApproval extends PluginPermissions {
 /** Campo que muda e pede nova aprovação. */
 export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
 
+export interface PluginPanelData { text: string; fields: Record<string, string> }
+
 export interface PluginAction {
   id: string;
   label: string;
@@ -1540,7 +1542,7 @@ export const api = {
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
   pluginAction: (plugin: string, action: string, task_id?: string) =>
-    request<{ text: string }>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
+    request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id }),
     }),
   plugins: () => request<PluginInfo[]>("/plugins"),

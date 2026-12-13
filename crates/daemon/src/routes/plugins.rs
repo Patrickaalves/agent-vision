@@ -38,7 +38,7 @@ struct ActionInput {
 async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
     let value = s.plugin_hosts.action(&id, &action, input.task_id).await
         .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
-    Ok(Json(json!({"text": value["text"].as_str().unwrap_or_default().chars().take(8000).collect::<String>()})))
+    Ok(Json(crate::plugins::extensions::panel(&value)))
 }
 
 async fn extensions(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Extensions>> {
