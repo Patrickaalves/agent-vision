@@ -1,0 +1,128 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { api } from "@/api";
+import { PLUGINS_KEY } from "@/lib/plugins";
+import { useProjects } from "@/lib/daemon";
+
+type Policy = Record<string, unknown>;
+const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
+const fields = ["credentials", "projects", "actions"] as const;
+const flags = ["live_events", "only_listed_projects", "before_submit", "before_merge"] as const;
+const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+const key = (id: string) => [...PLUGINS_KEY, id, "extensions"];
+
+export function PluginExtensions({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const query = useQuery({ queryKey: key(id), queryFn: () => api.pluginExtensions(id), retry: false, gcTime: 0 });
+  if (query.isError) return <p role="alert">{query.error.message}</p>;
+  if (!query.data) return <p role="status">{t("plugins.loading")}</p>;
+  return <Editor key={id} id={id} initial={query.data} />;
+}
+
+function draft(policy: Policy): Record<string, string | boolean> {
+  const limits = (policy.limits ?? {}) as Policy;
+  const hooks = (policy.hooks ?? []) as string[];
+  return {
+    ...Object.fromEntries(fields.map((k) => [k, pretty(policy[k] ?? (k === "actions" ? [] : {}))])),
+    ...Object.fromEntries(numbers.map((k) => [k, String((k === "interval_secs" ? policy[k] : limits[k]) ?? "")])),
+    ...Object.fromEntries(flags.map((k) => [k, hooks.includes(k) || policy[k] === true])),
+    hosts: ((limits.https_hosts ?? []) as string[]).join("\n"),
+  };
+}
+
+function Editor({ id, initial }: { id: string; initial: Policy }) {
+  const { t } = useTranslation();
+  const projects = useProjects();
+  const client = useQueryClient();
+  const [values, setValues] = useState(() => draft(initial));
+  const [review, setReview] = useState<Policy>();
+  const [invalid, setInvalid] = useState(false);
+  const save = useMutation({
+    mutationFn: (policy: Policy) => api.setPluginExtensions(id, policy),
+    onSuccess: (policy) => {
+      client.setQueryData(key(id), policy);
+      void client.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
+      setValues(draft(policy));
+      setReview(undefined);
+    },
+  });
+  function change(name: string, value: string | boolean) {
+    setValues((old) => ({ ...old, [name]: value }));
+    setInvalid(false);
+    save.reset();
+  }
+  function preview() {
+    try {
+      const policy: Policy = {};
+      for (const name of fields) {
+        const data: unknown = JSON.parse(String(values[name]));
+        if (!data || typeof data !== "object" || Array.isArray(data) !== (name === "actions")) throw new Error();
+        policy[name] = data;
+      }
+      const limits: Policy = { https_hosts: String(values.hosts).split("\n").map((h) => h.trim()).filter(Boolean) };
+      for (const name of numbers) {
+        if (!values[name]) continue;
+        const value = Number(values[name]);
+        if (!Number.isSafeInteger(value) || value <= 0) throw new Error();
+        (name === "interval_secs" ? policy : limits)[name] = value;
+      }
+      setReview({ ...policy, limits, hooks: flags.slice(2).filter((name) => values[name]),
+        live_events: values.live_events, only_listed_projects: values.only_listed_projects });
+    } catch {
+      setInvalid(true);
+    }
+  }
+  return (
+    <div className="border-line space-y-3 border-t pt-3 text-sm">
+      <p className="text-muted-fg">{t("plugins.policyHint")}</p>
+      {review ? (
+        <>
+          <pre className="bg-muted max-h-72 overflow-auto rounded-md p-3 text-xs">{pretty(review)}</pre>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={save.isPending} onClick={() => { setReview(undefined); save.reset(); }}>{t("plugins.back")}</Button>
+            <Button disabled={save.isPending} className="bg-primary text-primary-fg" onClick={() => save.mutate(review)}>{t("plugins.apply")}</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {flags.map((name) => (
+            <label className="flex items-center justify-between gap-2" key={name}>
+              {t(`plugins.${name}`)}
+              <Switch checked={!!values[name]} onCheckedChange={(checked) => change(name, checked)}><SwitchThumb /></Switch>
+            </label>
+          ))}
+          <div className="grid grid-cols-2 gap-2">
+            {numbers.map((name) => (
+              <label key={name} className="grid gap-1">{t(`plugins.${name}`)}
+                <Input type="number" min={1} value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
+              </label>
+            ))}
+          </div>
+          {(["hosts", ...fields] as const).map((name) => (
+            <div key={name}>
+              <label className="grid gap-1">{t(`plugins.${name}`)}
+                <Textarea rows={3} className="font-mono text-xs" value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
+              </label>
+              {name === "projects" && <div className="text-muted-fg mt-1 text-xs">
+                {t("plugins.projectHelp")}
+                {projects.data?.map((p) => <p key={p.id}>{p.name} · <code>{p.id}</code></p>)}
+              </div>}
+            </div>
+          ))}
+          {invalid && <p role="alert">{t("plugins.invalidPolicy")}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={preview}>{t("plugins.reviewPolicy")}</Button>
+            <Button onClick={() => setReview({})}>{t("plugins.revoke")}</Button>
+          </div>
+          {save.isSuccess && <p role="status">{t("plugins.configSaved")}</p>}
+        </>
+      )}
+      {save.isError && <p role="alert" className="text-failed">{save.error.message}</p>}
+    </div>
+  );
+}

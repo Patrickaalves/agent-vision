@@ -347,3 +347,27 @@ test("a tela do plugin renderiza texto e campos sem interpretar HTML", async () 
   expect(screen.getByText("Revisado")).toBeTruthy();
   expect(action).toHaveBeenCalledWith("workflow", "resumo", undefined, true);
 });
+
+test("revisa permissões antes de salvar e revoga pelo cartão do plugin", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({ interval_secs: 60 });
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const dialog = await openPlugins();
+  const view = within(dialog);
+  fireEvent.click(await view.findByRole("button", { name: "Acessos e extensões" }));
+  const credentials = await view.findByLabelText("Credenciais (referências JSON)");
+  fireEvent.change(credentials, { target: { value: "{" } });
+  fireEvent.click(view.getByText("Revisar alterações"));
+  expect(view.getByText("Confira os campos JSON e os limites numéricos.")).toBeTruthy();
+  const refs = { key: { from: "env", var: "PLUGIN_TEST_KEY" } };
+  fireEvent.change(credentials, { target: { value: JSON.stringify(refs) } });
+  fireEvent.change(view.getByLabelText("Intervalo (s)"), { target: { value: "90" } });
+  fireEvent.click(view.getByText("Revisar alterações"));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({ credentials: refs, interval_secs: 90 })));
+  fireEvent.click(await view.findByText("Revogar extensões"));
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("workflow", {}));
+});

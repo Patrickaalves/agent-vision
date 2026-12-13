@@ -14,6 +14,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { PluginInfo, PluginManifest, PluginRuntime, PluginSettingField, PluginStatus } from "@/api";
+import { PluginExtensions } from "./PluginExtensions";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
@@ -112,10 +113,10 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
   const { t } = useTranslation();
   const disable = useDisablePlugin();
   const restart = useRestartPlugin();
-  const [open, setOpen] = useState<"config" | "logs" | null>(null);
+  const [open, setOpen] = useState<"config" | "logs" | "extensions" | null>(null);
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
-  const toggle = (panel: "config" | "logs") => setOpen((current) => (current === panel ? null : panel));
+  const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
 
   return (
     <li
@@ -175,6 +176,9 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
               <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
                 <PowerOffIcon aria-hidden /> {t("plugins.disable")}
               </Button>
+              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
+                <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
+              </Button>
               <Button disabled={restart.isPending} onClick={() => restart.mutate(plugin.id)}>
                 <RotateCwIcon aria-hidden /> {t("plugins.restart")}
               </Button>
@@ -201,6 +205,7 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
       )}
       {disable.isError && <p role="alert" className="text-failed text-sm">{disable.error.message}</p>}
       {restart.isError && <p role="alert" className="text-failed text-sm">{restart.error.message}</p>}
+      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li>
