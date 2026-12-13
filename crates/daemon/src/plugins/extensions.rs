@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
+    pub interval_secs: Option<u64>,
     pub hooks: Vec<Hook>,
     pub actions: Vec<Action>,
     pub projects: BTreeMap<String, ProjectPolicy>,
@@ -24,6 +25,9 @@ impl Extensions {
             .any(|p| p.read_files.len() > 64 || p.read_files.iter().any(|f| !file_allowed(f)))
         {
             return Err(PluginError::Invalid("lista de arquivos inválida".into()));
+        }
+        if self.interval_secs.is_some_and(|n|!(60..=604800).contains(&n)){
+            return Err(PluginError::Invalid("intervalo entre 60 e 604800 segundos".into()))
         }
         let mut ids = std::collections::HashSet::new();
         if self.actions.len() > 24

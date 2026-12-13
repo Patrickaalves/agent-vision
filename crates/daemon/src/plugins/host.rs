@@ -205,7 +205,7 @@ impl Host {
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
-        let always_on = contributes.events || (!contributes.tools && contributes.work_items.is_none());
+        let always_on = plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
         Self {
             id: plugin.manifest.id.clone(),
             plugin: Mutex::new(plugin),
@@ -574,10 +574,19 @@ impl Hosts {
             let p = host.plugin.lock().unwrap();
             (p.extensions.live_events && p.manifest.contributes.events).then(|| p.manifest.permissions.scopes.clone())
         };
+        let interval = host.plugin.lock().unwrap().extensions.interval_secs;
+        let period = Duration::from_secs(interval.unwrap_or(3600));
+        let mut schedule = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        schedule.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut bus = self.manager.subscribe();
         let end = loop {
             let idle_at = tokio::time::Instant::from_std(*host.last_used.lock().unwrap() + t.idle);
             tokio::select! {
+                _ = schedule.tick(), if interval.is_some() => {
+                    if peer.notify("schedule", json!({"at":chrono::Utc::now()})).is_err() {
+                        host.log.host("agenda perdida: canal indisponível");
+                    }
+                }
                 msg = bus.recv(), if scopes.is_some() => match msg {
                     Ok(msg) => if let Some(data) = super::extensions::event(msg, scopes.as_deref().unwrap_or_default()) {
                         let _ = peer.notify("event", data);

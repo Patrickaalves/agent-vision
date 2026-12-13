@@ -41,3 +41,7 @@ A localização `screen` registra uma tela na paleta e na rota `/plugins/$plugin
 ## Arquivos
 
 Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede leitura de até 64 arquivos específicos. O plugin chama `project/read` com `project_id` e `path` e recebe `text` em UTF-8 (64 KiB). Sem links, pastas ocultas, caminhos absolutos ou escrita. Escolha apenas arquivos que o plugin pode receber integralmente.
+
+## Agenda
+
+`interval_secs` de 60 a 604800 mantém o plugin ativo. O primeiro aviso `schedule` com `at` em UTC chega após um intervalo completo de sessão. Reiniciar recomeça o intervalo. Não há recuperação dos avisos perdidos.
