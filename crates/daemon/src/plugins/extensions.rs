@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
+    pub projects: BTreeMap<String, ProjectPolicy>,
+    pub only_listed_projects: bool,
     pub live_events: bool,
     pub credentials: BTreeMap<String, CredentialSource>,
 }
@@ -88,4 +90,30 @@ pub fn event(message: av_core::BusMessage, scopes: &[String]) -> Option<serde_js
 #[test]
 fn ignora_mensagens_internas() {
     assert!(event(av_core::BusMessage::PluginsChanged, &[]).is_none());
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectPolicy {
+    pub enabled: bool,
+    #[serde(default)]
+    pub config: serde_json::Map<String, serde_json::Value>,
+}
+impl Extensions {
+    pub fn project(&self, id: Option<&str>) -> Result<Option<&ProjectPolicy>, String> {
+        match id.and_then(|id| self.projects.get(id)) {
+            Some(p) if p.enabled => Ok(Some(p)),
+            None if !self.only_listed_projects => Ok(None),
+            _ => Err("plugin desligado neste projeto".into()),
+        }
+    }
+}
+#[test]
+fn lista_fechada_recusa_tarefa_sem_projeto() {
+    let p = Extensions {
+        only_listed_projects: true,
+        ..Default::default()
+    };
+    assert!(p.project(None).is_err());
+    assert!(Extensions::default().project(None).is_ok());
 }

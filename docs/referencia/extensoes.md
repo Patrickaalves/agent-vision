@@ -19,3 +19,7 @@ O daemon inclui em `tools/call.context` os campos `task_id`, `agent`, `project_i
 ## Eventos ao vivo
 
 Com `live_events: true` e contribuição `events`, a notificação `event` traz `event.kind`. Com `tasks:read`, chegam `turn_result` (custo, duração, erro), `permission_request` e `permission_decision` com `task_id` e `seq`. Com `work_items:read`, chega `work_items_changed` com a contagem. `services_changed` sinaliza mudança sem detalhes. Entrega ao vivo sem replay, independente de `changes`.
+
+## Projetos
+
+`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas e nas fontes de work items. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. O processo, os escopos da ponte e os eventos continuam globais.

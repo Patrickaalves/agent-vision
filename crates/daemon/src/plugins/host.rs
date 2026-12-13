@@ -192,6 +192,15 @@ enum LaunchError {
 }
 
 impl Host {
+    fn project_config(&self, project: &Value) -> Result<Option<Value>, String> {
+        let plugin = self.plugin.lock().unwrap();
+        Ok(plugin.extensions.project(project.as_str())?.map(|p| {
+            let mut config = plugin.config.clone();
+            config.extend(p.config.clone());
+            Value::Object(config)
+        }))
+    }
+
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
@@ -676,7 +685,7 @@ impl Hosts {
 
     /// As fontes de work items que valem agora: plugins ligados, aprovados, com `contributes.work_items` e
     /// não bloqueados (sem sandbox, nada roda), como `(id, rótulo)`. Vazio se os plugins não rodam aqui.
-    pub(crate) async fn work_item_sources(self: &Arc<Self>) -> Vec<(String, String)> {
+    pub(crate) async fn work_item_sources(self: &Arc<Self>, project: &str) -> Vec<(String, String)> {
         if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
             return Vec::new();
         }
@@ -687,6 +696,7 @@ impl Hosts {
         };
         let with_source: Vec<_> = approved
             .into_iter()
+            .filter(|p| p.extensions.project(Some(project)).is_ok())
             .filter_map(|p| p.manifest.contributes.work_items.map(|w| (p.manifest.id, w.label)))
             .collect();
         if with_source.is_empty() {
@@ -713,6 +723,10 @@ impl Hosts {
     ) -> Result<Value, RpcError> {
         let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
         let peer = self.ensure_running(&host).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let mut params = params;
+        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::CLOSED, e))? {
+            params["config"] = config;
+        }
         let result = peer.request(method, params, timeout).await;
         host.touch();
         result
@@ -724,8 +738,9 @@ impl Hosts {
     }
 
     /// Catálogo de ferramentas do plugin (`tools/list`), com cache curto enquanto ele roda.
-    pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str) -> Result<SourceCatalog, String> {
+    pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str, context: &Value) -> Result<SourceCatalog, String> {
         let host = self.tools_host(id).await?;
+        host.project_config(&context["project_id"])?;
         if let Some((at, catalog)) = host.catalog.lock().unwrap().clone()
             && at.elapsed() < CATALOG_TTL
             && matches!(host.runtime(), Runtime::Running)
@@ -751,6 +766,10 @@ impl Hosts {
     pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
         let host = self.tools_host(id).await?;
         let peer = self.ensure_running(&host).await?;
+        let mut context = context.clone();
+        if let Some(config) = host.project_config(&context["project_id"])? {
+            context["config"] = config;
+        }
         let result = peer
             .request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await

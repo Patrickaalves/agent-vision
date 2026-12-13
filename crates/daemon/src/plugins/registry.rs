@@ -311,6 +311,15 @@ impl Registry {
         let plugin = self.approved_plugin(manager, id)?.ok_or(PluginError::ApprovalMismatch)?;
         let Some(mut policy) = update else { return Ok(plugin.extensions) };
         policy.validate()?;
+        for (key, project) in &mut policy.projects {
+            let uuid = uuid::Uuid::parse_str(key).map_err(|_| PluginError::Invalid("projeto inválido".into()))?;
+            manager.project(uuid)?;
+            if uuid.to_string() != *key { return Err(PluginError::Invalid("use UUID canônico".into())); }
+            if !project.config.is_empty() {
+                let schema = plugin.manifest.settings_schema.as_ref().ok_or_else(|| PluginError::Invalid("plugin sem esquema".into()))?;
+                project.config = schema.validate_values(&project.config).map_err(PluginError::Invalid)?;
+            }
+        }
         let mut stored = load_stored(manager, id)?;
         stored.extensions = policy.clone();
         manager.save_setting(&setting_key(id), &stored)?;

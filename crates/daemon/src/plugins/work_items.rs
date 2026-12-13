@@ -50,7 +50,7 @@ impl ExternalSources for PluginSources {
             let (Some(project_id), Some(hosts)) = (project.id, self.hosts.upgrade()) else { return Vec::new() };
             let described = json!({ "id": project_id, "path": project.path, "name": project.name });
             hosts
-                .work_item_sources()
+                .work_item_sources(&project_id.to_string())
                 .await
                 .into_iter()
                 .filter_map(|(id, label)| {

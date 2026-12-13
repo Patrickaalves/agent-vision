@@ -660,7 +660,7 @@ impl ToolSource for PluginTools {
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<SourceCatalog, String>> {
-        Box::pin(self.hosts.tool_catalog(&self.id))
+        Box::pin(self.hosts.tool_catalog(&self.id, &self.context))
     }
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
