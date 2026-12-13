@@ -994,7 +994,7 @@ impl Store {
 
     /// Recorte do Início independente do cursor do histórico. Uma única leitura para
     /// que uma tarefa que acabou não suma entre a consulta de ativas e a de recentes.
-    pub fn dashboard_tasks(&self) -> anyhow::Result<Vec<Task>> {
+    pub fn dashboard_tasks(&self) -> anyhow::Result<Vec<crate::TaskSummary>> {
         let sql = format!(
             "WITH recentes AS (
                 SELECT id FROM tasks WHERE status = 'completed'
@@ -1012,7 +1012,14 @@ impl Store {
                AND ifnull(json_extract(data, '$.chat'), 0) = 0
              ORDER BY created_at DESC, id DESC"
         );
-        json_rows(&self.read(), &sql, [])
+        let mut rows: Vec<crate::TaskSummary> = json_rows(&self.read(), &sql, [])?;
+        for row in &mut rows {
+            row.meta.retain(|key, _| key == "bot.id");
+            if !row.asking && row.status != TaskStatus::Failed {
+                row.summary = None;
+            }
+        }
+        Ok(rows)
     }
 
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
@@ -2621,6 +2628,23 @@ mod tests {
             "retry_of": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn inicio_envia_so_os_campos_da_listagem() {
+        let store = Store::in_memory().unwrap();
+        let mut t = task("2026-01-01T00:00:00Z", "codex", None, "completed", 0.);
+        t.spec.instructions = Some("contexto".repeat(500));
+        t.summary = Some("resultado".repeat(500));
+        t.meta.insert("bot.id".into(), "bot".into());
+        t.meta.insert("externo.id".into(), "outro".into());
+        store.save_task(&t).unwrap();
+        let row = serde_json::to_value(&store.dashboard_tasks().unwrap()[0]).unwrap();
+        assert_eq!(row["id"], t.id.to_string());
+        assert_eq!(row["meta"], serde_json::json!({"bot.id": "bot"}));
+        assert!(row["summary"].is_null());
+        assert!(row.get("instructions").is_none());
+        assert!(row.to_string().len() < serde_json::to_string(&t).unwrap().len() / 2);
     }
 
     #[test]

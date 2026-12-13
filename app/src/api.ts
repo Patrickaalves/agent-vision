@@ -125,6 +125,7 @@ import type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskSummary,
   TaskChange,
   TaskChangeKind,
   TaskChanges,
@@ -387,6 +388,7 @@ export type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskSummary,
   TaskChange,
   TaskChangeKind,
   TaskChanges,
@@ -1398,7 +1400,7 @@ export const api = {
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
     request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
-  dashboardTasks: () => request<Task[]>("/tasks/dashboard"),
+  dashboardTasks: () => request<TaskSummary[]>("/tasks/dashboard"),
   tasks: (limit = 200, before?: string, filter: TaskFilter = {}) => {
     const params = filterParams(filter, new URLSearchParams({ limit: String(limit) }));
     if (before) params.set("before", before);

@@ -37,7 +37,7 @@ export function ReviewDialog({
   open: controlled,
   onOpenChange,
 }: {
-  task: Task;
+  task: Pick<Task, "id" | "status" | "session_id">;
   worktree: TaskWorktree;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
