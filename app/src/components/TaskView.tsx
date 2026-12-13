@@ -1,3 +1,5 @@
+import { DeleteTaskDialog, TaskMenu, TaskMoreItems } from "./menus/TaskMenu";
+import { MessageActions, MessageDraft } from "./PluginSurfaces";
 import { usePluginActions } from "./PluginActions";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -5,28 +7,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownIcon,
-  CodeIcon,
-  ColumnsIcon,
   EllipsisIcon,
   FileTextIcon,
   FolderOpenIcon,
-  MessageSquareReplyIcon,
   PanelRightIcon,
   PencilLineIcon,
   RotateCcwIcon,
-  ForwardIcon,
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-  createAlertDialogController,
-} from "@ui-sdk/react/alert-dialog";
 import { createDialogController } from "@ui-sdk/react/dialog";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@ui-sdk/react/menu";
 import { Button } from "@ui-sdk/react/button";
@@ -45,12 +34,11 @@ import {
 } from "@ui-sdk/react/segmented-control";
 import { toast } from "@ui-sdk/react/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { AGENT_LABEL, isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
+import { isIdle, isSettled, succeeded, type Task, type TaskEvent } from "@/api";
 import { childProgress, deliveryReasonKey, openDeliveries } from "@/lib/task-tree";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { useCancelTask, useDeleteTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree, useTasks } from "@/lib/daemon";
+import { useCancelTask, useDeliveries, useRetryDeliveries, useRetryTask, useTaskTree } from "@/lib/daemon";
 import { terminalsQuery } from "@/lib/terminals";
-import { MAX_COMPARE, compareCandidates } from "@/lib/compare";
 import { dateTime, shortId } from "@/lib/format";
 import { useTaskChat } from "@/lib/task-chat";
 import { taskHeading, taskName } from "@/lib/task-name";
@@ -66,7 +54,6 @@ import { ClosedBadge, ClosedNotice, CloseTaskButton } from "./TaskClose";
 import { TaskSource } from "./TaskSource";
 import { CopyButton } from "./CopyButton";
 import { EXPORT_ITEMS, ExportMenu, useTaskExport } from "./TaskExport";
-import { useOpenInEditor } from "./OpenInEditor";
 import { SourceCommentDialog } from "./SourceCommentDialog";
 import { runCommand } from "@/lib/commands";
 import { Confirm, ReviewDialog } from "./ReviewDialog";
@@ -84,11 +71,9 @@ import { FailureHint } from "./FailureHint";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
-import { useFollowUp } from "@/hooks/use-follow-up";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
 import { BotOriginBadge } from "./bots/BotOrigin";
 import { timeoutLabel } from "@/lib/timeout";
-import { sourceCommentLabel } from "@/lib/work-item-sources";
 import { TaskLabels } from "./TaskLabels";
 import { RESULT_ID, Transcript, type TaskResult } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
@@ -148,7 +133,6 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
   const treeQuery = useTaskTree(task);
   const tree = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
   const taskAgents = useMemo(() => new Map([...tree, task].map((other) => [other.id, other.agent])), [tree, task]);
-  const compareWith = compareCandidates(task, useTasks().data ?? []);
   const below = descendants(tree, task.id);
 
   const result: TaskResult | null = !running && task.summary
@@ -210,9 +194,9 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         top={<TaskWorkTrail task={task} />}
         lead={<TaskFace task={task} size="md" status={task.status} />}
         title={<>
-          <h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <TaskMenu task={task}><h1 title={task.prompt} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {taskHeading(task)}
-          </h1>
+          </h1></TaskMenu>
           <RenameTaskButton task={task} />
         </>}
         status={<>
@@ -264,14 +248,14 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               {!archived && !settled && cancelButton}
               <CloseTaskButton key={task.id} task={task} />
               {/* Reenviar e continuar ficam no "Mais": a barra guarda as ações frequentes. */}
-              <MoreActions task={task} compareWith={compareWith} subtasks={below.length}
+              <MoreActions task={task} subtasks={below.length} followUp={!archived}
                 onRetry={!archived && settled ? () =>
                   retry
                     .mutateAsync(task.id)
                     .then((t) => navigate({ to: "/tasks/$taskId", params: { taskId: t.id }, search: (s) => s }))
                     .catch((e: Error) => toast.error(t("task.retryError"), { description: e.message }))
                   : undefined}
-                followUp={!archived} />
+              />
             </>
           )}
         // O que a tela mostra: detalhe da conversa, arquivos e o painel ao lado.
@@ -319,9 +303,13 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             >
               <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
                 <h2 className="sr-only">{t("task.view.conversation")}</h2>
-                <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
-                  taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
-                  permissionDock={!archived} extras={bots.extras} />
+                <MessageDraft cwd={task.cwd} update={archived || worktreeClosed ? undefined : update}>
+                  <MessageActions key={task.id} task={task.id}>
+                    <Transcript messages={chat.messages} running={running} result={result} taskId={task.id} roots={taskRoots(task)}
+                      taskLabel={(id) => labels.get(id)} taskFace={(id) => subtaskFace(tree, id)} face={<TaskFaceLine task={task} />} awaiting={task.status === "waiting" ? pending : 0}
+                      permissionDock={!archived} extras={bots.extras} />
+                  </MessageActions>
+                </MessageDraft>
               </ScrollAreaContent>
             </ScrollAreaViewport>
             <ScrollAreaScrollbar>
@@ -494,9 +482,8 @@ function HeldDelivery({ task }: { task: Task }) {
 }
 
 /** Ações menos usadas de uma tarefa encerrada, num menu só; os diálogos ficam fora dele. */
-function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
+function MoreActions({ task, subtasks, onRetry, followUp }: {
   task: Task;
-  compareWith: Task[];
   subtasks: number;
   /** Reenviar como nova (tarefa encerrada e não arquivada). */
   onRetry?: () => void;
@@ -504,13 +491,10 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
   followUp: boolean;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const plugins = usePluginActions("task", true, task.id);
-  const continueTask = useFollowUp(task);
   const exportTask = useTaskExport(task);
-  const openInEditor = useOpenInEditor({ task: task.id });
   const [comment] = useState(() => createDialogController());
-  const [remove] = useState(newDeleteController);
+  const [remove, setRemove] = useState(false);
   return (
     <>
       {plugins.dialog}
@@ -525,34 +509,10 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}
             </MenuItem>
           )}
-          {followUp && (
-            <MenuItem disabled={continueTask.busy} onSelect={continueTask.open}>
-              <ForwardIcon aria-hidden className="size-3.5" /> {t("followUp.button")}
-            </MenuItem>
-          )}
           <MenuItem onSelect={() => runCommand("delegate", task)}>
             <PencilLineIcon aria-hidden className="size-3.5" /> {t("task.editRetry")}
           </MenuItem>
-          {compareWith.length > 0 && (
-            <MenuItem
-              onSelect={() =>
-                void navigate({
-                  to: "/compare",
-                  search: { ids: [task.id, ...compareWith.map((c) => c.id)].slice(0, MAX_COMPARE).join(",") },
-                })
-              }
-            >
-              <ColumnsIcon aria-hidden className="size-3.5" /> {t("compare.open")}
-            </MenuItem>
-          )}
-          {task.source && (
-            <MenuItem onSelect={() => comment.open()}>
-              <MessageSquareReplyIcon aria-hidden className="size-3.5" /> {sourceCommentLabel(t, task.source.provider)}
-            </MenuItem>
-          )}
-          <MenuItem onSelect={() => void openInEditor()}>
-            <CodeIcon aria-hidden className="size-3.5" /> {t("editor.open")}
-          </MenuItem>
+          <TaskMoreItems task={task} comment={comment} followUp={followUp} />
           <MenuSub>
             <MenuSubTrigger>
               <FileTextIcon aria-hidden className="size-3.5" /> {t("export.menu")}
@@ -566,13 +526,13 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
             </MenuSubContent>
           </MenuSub>
           <MenuSeparator />
-          <MenuItem onSelect={() => remove.open()} className="text-failed">
+          <MenuItem onSelect={() => setRemove(true)} className="text-failed">
             <Trash2Icon aria-hidden className="size-3.5" /> {t("task.delete")}
           </MenuItem>
         </MenuContent>
       </Menu>
       {task.source && <SourceCommentDialog task={task} controller={comment} />}
-      <DeleteTaskDialog task={task} subtasks={subtasks} controller={remove} />
+      {remove && <DeleteTaskDialog task={task} subtasks={subtasks} close={() => setRemove(false)} />}
     </>
   );
 }
@@ -587,39 +547,3 @@ function ChatBadge({ task }: { task: Task }) {
     </span>
   );
 }
-
-
-const newDeleteController = () => createAlertDialogController();
-
-function DeleteTaskDialog({ task, subtasks, controller }: {
-  task: Task;
-  subtasks: number;
-  controller: ReturnType<typeof newDeleteController>;
-}) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const remove = useDeleteTask();
-  return (
-    <AlertDialog controller={controller} onOpenChange={(open, details) => {
-      if (open || details.returnValue !== "confirm") return;
-      remove
-        .mutateAsync(task.id)
-        .then(() => navigate({ to: "/", search: (s) => s }))
-        .catch((e: Error) => toast.error(t("task.deleteError"), { description: e.message }));
-    }}>
-      <AlertDialogBackdrop />
-      <AlertDialogContent className="modal-confirm">
-        <AlertDialogTitle className="text-lg font-semibold">{t("task.deleteTitle")}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">
-          {t("task.deleteDescription", { agent: AGENT_LABEL[task.agent] })}
-          {subtasks > 0 && ` ${t("task.deleteSubtasks", { count: subtasks })}`}
-        </AlertDialogDescription>
-        <div className="flex justify-end gap-2">
-          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
-          <AlertDialogClose value="confirm" className="text-failed">{t("task.deleteConfirm")}</AlertDialogClose>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-

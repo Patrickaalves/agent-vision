@@ -1,3 +1,4 @@
+import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +16,7 @@ import { ContinueSessionDialog } from "@/components/ContinueSessionDialog";
 import { SessionExport } from "@/components/SessionExport";
 import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
+import { MessageDraft } from "./PluginSurfaces";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
@@ -85,7 +87,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         {conversation.data && (conversation.data.length > 0
           ? (
             <ProposalFolder value={session.cwd}>
-              <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+              <MessageDraft cwd={session.cwd ?? ""}>
+                <Transcript key={`${session.agent}:${session.id}`} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
+              </MessageDraft>
             </ProposalFolder>
           )
           : <p className="text-muted-fg text-sm">{t("session.empty")}</p>)}
@@ -98,9 +102,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
       <ConversationHeader
         lead={session.desktop ? <DesktopBadge desktop={session.desktop} /> : <AgentChip agent={session.agent} />}
         title={
-          <h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
+          <SessionMenu session={session}><h1 id="session-title" title={session.title ?? undefined} className="min-w-0 flex-[1_1_10rem] truncate text-base font-semibold">
             {session.title || t("session.untitled")}
-          </h1>
+          </h1></SessionMenu>
         }
         status={<span className="text-muted-fg text-sm">{t(session.archived ? "session.archived" : "session.local")}</span>}
         actions={<>

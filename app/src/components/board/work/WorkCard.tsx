@@ -7,7 +7,7 @@ import { openExternal } from "@/lib/links";
 import type { WorkIndex } from "@/lib/planned-work";
 import { itemNumber, sourceBrand } from "@/lib/work-item-sources";
 import { BoardCard } from "../board-parts";
-import { WorkActions } from "../plan/WorkActions";
+import { WorkActions, WorkMenu } from "../plan/WorkActions";
 import { Execution } from "./Execution";
 import { featureOf, pendingDependencies } from "./model";
 
@@ -56,47 +56,49 @@ export function WorkCard({ item, index, project, current, onItem }: {
   const attempts = (index.executionsOf.get(item.id) ?? []).filter((id) => id !== item.execution_id).length;
   const attention = item.status === "waiting" || item.status === "in_review";
   return (
-    <BoardCard
-      value={item.id}
-      data-flip-id={item.id}
-      data-work-card={item.id}
-      data-current={current ? "" : undefined}
-      className={cx(CARD, "data-current:border-primary")}
-    >
-      <p className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
-        <span className="flex shrink-0 items-center gap-1">
-          <Icon aria-hidden className="size-3.5" />
-          {t(`plannedWork.kind.${item.kind}`)}
-        </span>
-        {link && <ExternalNumber provider={link.provider} id={link.item} url={link.url} />}
-        {attention && <span className="ms-auto shrink-0">{t(`plannedWork.status.${item.status}`)}</span>}
-      </p>
-      <a
-        href="#"
-        draggable={false}
-        data-work-item={item.id}
-        onClick={(e) => {
-          e.preventDefault();
-          onItem(item.id);
-        }}
-        aria-current={current || undefined}
-        title={item.title}
-        className="line-clamp-2 text-sm leading-snug font-medium no-underline after:absolute after:inset-0"
+    <WorkMenu item={item} index={index} onItem={onItem}>
+      <BoardCard
+        value={item.id}
+        data-flip-id={item.id}
+        data-work-card={item.id}
+        data-current={current ? "" : undefined}
+        className={cx(CARD, "data-current:border-primary")}
       >
-        {item.title}
-      </a>
-      {place && <p className="text-muted-fg truncate text-xs" title={place}>{place}</p>}
-      {pending.length > 0 && (
-        <p className="text-muted-fg line-clamp-2 text-xs">{t("boardWork.dependsOn", { titles: pending.join(", ") })}</p>
-      )}
-      {attention && item.note && (
-        <p className={cx("line-clamp-3 border-s-2 ps-2 text-xs", item.status === "waiting" ? "border-waiting" : "border-primary")}>{item.note}</p>
-      )}
-      {item.execution_id && <Execution id={item.execution_id} />}
-      {attempts > 0 && <p className="text-muted-fg text-xs">{t("boardWork.attempts", { count: attempts })}</p>}
-      <div className="relative z-1 cursor-default self-start empty:hidden">
-        <WorkActions item={item} index={index} onItem={onItem} />
-      </div>
-    </BoardCard>
+        <p className="text-muted-fg flex min-w-0 items-center gap-2 text-xs">
+          <span className="flex shrink-0 items-center gap-1">
+            <Icon aria-hidden className="size-3.5" />
+            {t(`plannedWork.kind.${item.kind}`)}
+          </span>
+          {link && <ExternalNumber provider={link.provider} id={link.item} url={link.url} />}
+          {attention && <span className="ms-auto shrink-0">{t(`plannedWork.status.${item.status}`)}</span>}
+        </p>
+        <a
+          href="#"
+          draggable={false}
+          data-work-item={item.id}
+          onClick={(e) => {
+            e.preventDefault();
+            onItem(item.id);
+          }}
+          aria-current={current || undefined}
+          title={item.title}
+          className="line-clamp-2 text-sm leading-snug font-medium no-underline after:absolute after:inset-0"
+        >
+          {item.title}
+        </a>
+        {place && <p className="text-muted-fg truncate text-xs" title={place}>{place}</p>}
+        {pending.length > 0 && (
+          <p className="text-muted-fg line-clamp-2 text-xs">{t("boardWork.dependsOn", { titles: pending.join(", ") })}</p>
+        )}
+        {attention && item.note && (
+          <p className={cx("line-clamp-3 border-s-2 ps-2 text-xs", item.status === "waiting" ? "border-waiting" : "border-primary")}>{item.note}</p>
+        )}
+        {item.execution_id && <Execution id={item.execution_id} />}
+        {attempts > 0 && <p className="text-muted-fg text-xs">{t("boardWork.attempts", { count: attempts })}</p>}
+        <div className="relative z-1 cursor-default self-start empty:hidden">
+          <WorkActions item={item} index={index} onItem={onItem} />
+        </div>
+      </BoardCard>
+    </WorkMenu>
   );
 }

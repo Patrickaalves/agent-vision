@@ -169,3 +169,22 @@ test("em segundo plano: compacto não mostra", async () => {
   await act(async () => {});
   expect(list.queryByText(/Em segundo plano/)).toBeNull();
 });
+
+test("o menu copia o ID da sessão clicada sem navegar", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const { list, router } = await open({});
+  fireEvent.contextMenu(await list.findByText("Sessão espera"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Copiar ID" }));
+  expect(writeText).toHaveBeenCalledWith("espera");
+  expect(router.state.location.pathname).toBe("/");
+});
+
+test("continuar a sessão pelo menu deixa o destino e a instrução para o usuário", async () => {
+  const { list } = await open({});
+  fireEvent.contextMenu(await list.findByText("Sessão espera"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Continuar sessão" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Continuar esta sessão" }));
+  expect(dialog.getByText("Chat do painel")).toBeTruthy();
+  expect(dialog.getByText("Tarefa")).toBeTruthy();
+});

@@ -358,6 +358,14 @@ fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
 
 use super::extensions::Location;
 
+/// O alvo é só um identificador para o plugin. Nunca abre o arquivo ou a sessão.
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum MenuResource {
+    File { path: String },
+    Session { agent: av_core::model::AgentKind, id: String },
+}
+
 #[derive(Deserialize)]
 pub(crate) struct ActionInput {
     pub task_id: Option<uuid::Uuid>,
@@ -366,12 +374,24 @@ pub(crate) struct ActionInput {
     pub screen: bool,
     pub interaction: Option<Interaction>,
     pub surface: Option<Location>,
+    pub resource: Option<MenuResource>,
 }
 
 impl ActionInput {
     pub fn location(&self) -> Result<Location, String> {
         use Location::*;
-        match (&self.surface, self.screen, self.task_id, self.project_id) {
+        let context = (&self.surface, self.screen, self.task_id, self.project_id);
+        if let Some(resource) = &self.resource {
+            return match (context, resource) {
+                ((Some(File), false, Some(_), None) | (Some(File), false, None, Some(_)), MenuResource::File { path })
+                    if relative_path(path) => Ok(File),
+                ((Some(Session), false, None, Some(_)), MenuResource::Session { id, .. })
+                    if !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control) => Ok(Session),
+                _ => Err("recurso de menu inválido".into()),
+            };
+        }
+        match context {
+            (Some(Project), false, None, Some(_)) => Ok(Project),
             (None, false, None, None) => Ok(Palette),
             (None, false, Some(_), None) => Ok(Task),
             (None, true, None, None) => Ok(Screen),
@@ -381,6 +401,13 @@ impl ActionInput {
             _ => Err("contexto de ação inválido".into()),
         }
     }
+}
+
+/// Caminho relativo à pasta, com `/`. O `:` é válido no nome de um arquivo, menos como unidade (`C:`) no começo.
+fn relative_path(path: &str) -> bool {
+    let drive = matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    path.len() <= 4096 && !drive && !path.chars().any(char::is_control) && !path.contains('\\')
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 #[test]
@@ -393,4 +420,30 @@ fn contexto_nao_permite_trocar_o_projeto_da_conversa() {
     assert!(location(json!({"screen":true,"surface":"chat","task_id":id,"project_id":id})).is_err());
     assert!(location(json!({"surface":"message","task_id":id})).is_err());
     assert!(location(json!({"surface":"dashboard","screen":true,"task_id":id})).is_err());
+}
+
+#[test]
+fn contexto_de_menu_exige_um_unico_alvo_compativel() {
+    use serde_json::json;
+    let id = uuid::Uuid::new_v4();
+    let location = |v| serde_json::from_value::<ActionInput>(v).unwrap().location();
+    assert_eq!(location(json!({"surface":"project","project_id":id})), Ok(Location::Project));
+    let mut file = json!({"surface":"file","task_id":id,"resource":{"kind":"file","path":"src/main.rs"}});
+    assert_eq!(location(file.clone()), Ok(Location::File));
+    file["project_id"] = json!(id);
+    assert!(location(file.clone()).is_err());
+    file["task_id"] = json!(null);
+    assert_eq!(location(file.clone()), Ok(Location::File));
+    for path in ["../a", "/a", "C:/a", "c:a", "a\\b", "a/./b", "a//b", ""] {
+        file["resource"]["path"] = json!(path);
+        assert!(location(file.clone()).is_err());
+    }
+    for path in ["docs/12:30.md", "ab:c", "src/x:y/z.rs"] {
+        file["resource"]["path"] = json!(path);
+        assert_eq!(location(file.clone()), Ok(Location::File));
+    }
+    let mut session = json!({"surface":"session","project_id":id,"resource":{"kind":"session","agent":"codex","id":"abc"}});
+    assert_eq!(location(session.clone()), Ok(Location::Session));
+    session["surface"] = json!("project");
+    assert!(location(session).is_err());
 }

@@ -1,7 +1,13 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { NewChatForm } from "./NewChatForm";
+import { panel } from "@/lib/bottom-panel";
+import { projectOf } from "@/lib/projects";
+import { useProjects } from "@/lib/daemon";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { MenuItem } from "@ui-sdk/react/menu";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer";
@@ -10,6 +16,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
 import { count } from "@/lib/format";
+import type { WorkspaceUpdate } from "@/lib/task-workspace";
 import { usePlugins } from "@/lib/plugins";
 import { PluginPanel, surfaceKey, type PanelContext } from "./PluginActions";
 import { ComposeContext, type ComposeTarget } from "./PluginCompose";
@@ -88,6 +95,53 @@ function ChatPanel({ item, task, project, insert, submit }: ChatProps & { item: 
 
 type Capture = { item: Item; text: string };
 const Messages = createContext<{ items: Item[]; capture: (value: Capture) => void } | null>(null);
+
+const Draft = createContext<{ cwd: string; quote?: (text: string) => void }>({ cwd: "" });
+
+// Não invalida as mensagens já renderizadas a cada tecla no campo de resposta.
+export function MessageDraft({ cwd, update, children }: {
+  cwd: string; update?: WorkspaceUpdate; children: ReactNode;
+}) {
+  const latest = useRef(update);
+  latest.current = update;
+  const editable = !!update;
+  const value = useMemo(() => ({
+    cwd,
+    quote: editable ? (text: string) => latest.current?.((state) => ({
+      ...state, message: [state.message.trimEnd(), text.replace(/^/gm, "> ")].filter(Boolean).join("\n\n") + "\n\n",
+    })) : undefined,
+  }), [cwd, editable]);
+  return <Draft.Provider value={value}>{children}</Draft.Provider>;
+}
+
+export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
+  const actions = useContext(Messages);
+  const draft = useContext(Draft);
+  const [chat, setChat] = useState<string>();
+  return <>
+    {chat !== undefined && <ChatFromMessage text={chat} cwd={draft.cwd} close={() => setChat(undefined)} />}
+    <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText, chat: () => setChat(text) }}
+      extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
+        <item.Icon aria-hidden className="size-3.5" />{item.label}
+      </MenuItem>)}>
+      {children}
+    </ActionMenu>
+  </>;
+}
+
+function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
+  const { t } = useTranslation();
+  const [prompt, setPrompt] = useState(text);
+  const project = projectOf(cwd, useProjects().data ?? []);
+  return <Dialog open onOpenChange={(next) => { if (!next) close(); }}>
+    <DialogBackdrop />
+    <DialogContent className="modal-lg">
+      <DialogTitle>{t("contextMenu.chat")}</DialogTitle>
+      <NewChatForm input={{ prompt, setPrompt }} projectId={project?.id}
+        onStarted={(task) => { close(); panel.openChat(task.id); }} />
+    </DialogContent>
+  </Dialog>;
+}
 
 export function MessageButtons({ text }: { text: string }) {
   const actions = useContext(Messages);
