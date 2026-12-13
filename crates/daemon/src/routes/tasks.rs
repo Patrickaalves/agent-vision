@@ -536,10 +536,7 @@ async fn create_task(
         meta.insert(key, value);
     }
     let options = SubmitOptions { meta, client_ref, attachments, work_id, terminal: None, invoked: false };
-    s.plugin_hosts.intercept(crate::plugins::extensions::Hook::BeforeSubmit,
-        serde_json::json!({"agent":spec.agent,"preset_id":spec.preset_id,"autonomy":spec.autonomy})).await
-        .map_err(|reason| forbidden(&reason))?;
-    let (task, created) = s.manager.submit_with(spec, options)?;
+    let (task, created) = super::off_runtime(move || s.manager.submit_with(spec, options)).await??;
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(task)).into_response())
 }
@@ -893,9 +890,6 @@ async fn task_patch(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResul
 }
 
 async fn merge_worktree(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
-    if let Err(reason) = s.plugin_hosts.intercept(crate::plugins::extensions::Hook::BeforeMerge, serde_json::json!({"task_id":id})).await {
-        return forbidden(&reason);
-    }
     respond(s.manager.merge_worktree(id).await)
 }
 

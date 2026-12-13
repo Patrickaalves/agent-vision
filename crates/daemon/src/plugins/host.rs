@@ -153,6 +153,7 @@ pub struct Hosts {
 
 /// Um plugin com processo (rodando, subindo, ou parado com o estado guardado).
 struct Host {
+    in_hook: Arc<tokio::sync::Mutex<()>>,
     id: String,
     /// O que foi aprovado e é executado (a configuração é atualizada no lugar).
     plugin: Mutex<ApprovedPlugin>,
@@ -210,6 +211,7 @@ impl Host {
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
         let always_on = plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
         Self {
+            in_hook: Arc::default(),
             id: plugin.manifest.id.clone(),
             plugin: Mutex::new(plugin),
             always_on,
@@ -289,6 +291,7 @@ impl Hosts {
         }
         // O teste real do sandbox leva alguns segundos na primeira vez: já adianta.
         drop(tokio::task::spawn_blocking(self.options.availability));
+        self.install_gate();
         let weak = Arc::downgrade(self);
         let every = self.options.timings.reconcile;
         tokio::spawn(async move {
@@ -611,6 +614,7 @@ impl Hosts {
             }
         });
         let handler = Arc::new(PluginHandler {
+            in_hook: host.in_hook.clone(),
             hosts: Arc::downgrade(self),
             policy: Arc::new(plugin.extensions.clone()),
             limits: plugin.extensions.limits.clone(),
@@ -881,6 +885,37 @@ impl Hosts {
         Ok(catalog)
     }
 
+    /// O core também envia de threads síncronas. O plugin responde pelo runtime do daemon.
+    fn install_gate(self: &Arc<Self>) {
+        use super::extensions::Hook;
+        let weak = Arc::downgrade(self);
+        let runtime = tokio::runtime::Handle::current();
+        self.manager.set_task_gate(Arc::new(move |spec, parent, merge| {
+            let hosts = weak.upgrade().ok_or("hospedeiro encerrado")?;
+            let hook = if merge.is_some() { Hook::BeforeMerge } else { Hook::BeforeSubmit };
+            if !hosts.hosts.lock().unwrap().values().any(|host| host.plugin.lock().unwrap().extensions.hooks.contains(&hook)) {
+                return Ok(());
+            }
+            let project = hosts.manager.project_for_dir(&spec.cwd).map_err(|e| e.to_string())?.map(|p| p.id);
+            let input = json!({"agent":spec.agent,"preset_id":spec.preset_id,"autonomy":spec.autonomy,
+                "project_id":project,"parent_id":parent,"task_id":merge});
+            let (send, recv) = std::sync::mpsc::sync_channel(1);
+            let task = runtime.spawn(async move {
+                let result = hosts.intercept(hook, input).await;
+                let _ = send.send(result);
+            });
+            let wait = || recv.recv_timeout(Duration::from_secs(15));
+            let result = if tokio::runtime::Handle::try_current().is_ok_and(|r|
+                r.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
+                tokio::task::block_in_place(wait)
+            } else { wait() };
+            result.unwrap_or_else(|_| {
+                task.abort();
+                Err("tempo esgotado ao consultar os ganchos".into())
+            })
+        }));
+    }
+
     pub(crate) async fn intercept(self: &Arc<Self>, hook: super::extensions::Hook, input: Value) -> Result<(), String> {
         let mut ids = self.hosts.lock().unwrap().values()
             .filter(|h| h.plugin.lock().unwrap().extensions.hooks.contains(&hook))
@@ -888,7 +923,12 @@ impl Hosts {
         ids.sort();
         for id in ids {
             let host = self.demand_host(&id, Demand::Extension).await?;
-            if !host.plugin.lock().unwrap().extensions.hooks.contains(&hook) { continue; }
+            {
+                let plugin = host.plugin.lock().unwrap();
+                let p = &plugin.extensions;
+                if !p.hooks.contains(&hook) || (p.restricted() && (input["project_id"].is_null() || p.project(input["project_id"].as_str()).is_err())) { continue; }
+            }
+            let _guard = host.in_hook.lock().await;
             let peer = self.ensure_running(&host).await?;
             let answer = peer.request("hook", json!({"kind":hook,"input":input}), Duration::from_secs(5))
                 .await.map_err(|_|format!("falha no gancho de {id}"))?;
@@ -1056,6 +1096,7 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    in_hook: Arc<tokio::sync::Mutex<()>>,
     policy: Arc<super::extensions::Extensions>,
     limits: super::limits::Limits,
     plugin_id: String,
@@ -1102,6 +1143,9 @@ impl Handler for PluginHandler {
                         super::extensions::read_file(&root, path).map(|text| json!({"text":text}))
                     }).await.ok().flatten().ok_or_else(denied)
                 })
+            }
+            "api" if self.in_hook.try_lock().is_err() => {
+                Box::pin(async { Err(RpcError::new(rpc::REFUSED, "ponte indisponível durante o gancho")) })
             }
             "api" => {
                 let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge, h.manager.clone()));

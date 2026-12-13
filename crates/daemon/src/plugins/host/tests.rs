@@ -303,6 +303,7 @@ while IFS= read -r line; do
       case "$line" in *segredo_teste*) echo 'recebido segredo_teste' >&2 ;; esac;
       echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
     *ui/action*) echo '{"jsonrpc":"2.0","id":2,"result":{"text":"feito","html":"x"}}' ;;
+    *before_submit*) echo '{"jsonrpc":"2.0","id":4,"result":{"allow":false,"reason":"vetado"}}' ;;
     *before_merge*) echo '{"jsonrpc":"2.0","id":3,"result":{"allow":false,"reason":"revise"}}' ;;
     *shutdown*) exit ;;
   esac;
@@ -313,7 +314,7 @@ done"#;
         "credentials":{"chave":{"from":"command","command":["/bin/echo","segredo_teste"]}},
         "actions":[{"id":"ver","location":"palette","label":"Ver"}],
         "limits":{"cpu_secs":20,"file_mib":2},
-        "hooks":["before_merge"]
+        "hooks":["before_merge","before_submit"]
     });
     let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
     assert_eq!(code, 200, "{value}");
@@ -325,6 +326,9 @@ done"#;
     assert_eq!(panel, json!({"text":"feito","fields":{}}));
     let reason = d.hosts.intercept(crate::plugins::extensions::Hook::BeforeMerge, json!({})).await.unwrap_err();
     assert!(reason.contains("revise"), "{reason}");
+    let (manager, spec) = (d.manager.clone(), d.task_spec(true));
+    let denied = tokio::task::spawn_blocking(move || manager.submit(spec)).await.unwrap().unwrap_err();
+    assert!(denied.to_string().contains("vetado"), "{denied}");
     d.hosts.shutdown().await;
 }
 

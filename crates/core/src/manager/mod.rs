@@ -238,7 +238,12 @@ pub struct Manager {
     inner: Arc<Inner>,
 }
 
+/// Consulta síncrona do hospedeiro antes de persistir uma tarefa ou mesclar sua worktree.
+/// O callback não pode fazer mutações no Manager (o chamador pode estar com claims).
+pub type TaskGate = dyn Fn(&crate::model::TaskSpec, Option<Uuid>, Option<Uuid>) -> std::result::Result<(), String> + Send + Sync;
+
 struct Inner {
+    task_gate: OnceLock<Arc<TaskGate>>,
     store: Store,
     bus: broadcast::Sender<BusMessage>,
     local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
@@ -650,6 +655,7 @@ impl Manager {
         let (bus, _) = broadcast::channel(4096);
         let manager = Self {
             inner: Arc::new(Inner {
+                task_gate: OnceLock::new(),
                 store,
                 bus,
                 local_session_events: broadcast::channel(1024).0,
@@ -764,6 +770,17 @@ impl Manager {
     /// Endpoint MCP de orquestração (sem o id da tarefa), se estiver ligado.
     pub fn orchestration_url(&self) -> Option<&str> {
         self.inner.orchestration.get().map(|o| o.url.as_str())
+    }
+
+    pub fn set_task_gate(&self, gate: Arc<TaskGate>) {
+        let _ = self.inner.task_gate.set(gate);
+    }
+
+    fn check_gate(&self, spec: &crate::model::TaskSpec, parent: Option<Uuid>, merge: Option<Uuid>) -> Result<()> {
+        if let Some(gate) = self.inner.task_gate.get() {
+            gate(spec, parent, merge).map_err(ManagerError::Invalid)?;
+        }
+        Ok(())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<BusMessage> {

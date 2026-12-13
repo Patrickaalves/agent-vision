@@ -650,6 +650,7 @@ impl Manager {
             Some((project, work))
         } else { None };
         let spec = self.check_ask(self.prepare_spec(spec)?, parent.is_some() || options.terminal.is_some())?;
+        self.check_gate(&spec, parent.map(|p| p.id), None)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
             && let Some(max) = self.inner.limits.max_daily_cost
