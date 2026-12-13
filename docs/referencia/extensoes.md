@@ -15,3 +15,7 @@ Também aceita `{"from":"command","command":["pass","show","github"]}`. O comand
 ## Ferramentas
 
 O daemon inclui em `tools/call.context` os campos `task_id`, `agent`, `project_id` e `preset_id`. Os dois últimos podem ser nulos. Argumentos do modelo ficam separados em `arguments`.
+
+## Eventos ao vivo
+
+Com `live_events: true` e contribuição `events`, a notificação `event` traz `event.kind`. Com `tasks:read`, chegam `turn_result` (custo, duração, erro), `permission_request` e `permission_decision` com `task_id` e `seq`. Com `work_items:read`, chega `work_items_changed` com a contagem. `services_changed` sinaliza mudança sem detalhes. Entrega ao vivo sem replay, independente de `changes`.

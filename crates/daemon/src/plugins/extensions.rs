@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
+    pub live_events: bool,
     pub credentials: BTreeMap<String, CredentialSource>,
 }
 
@@ -52,4 +53,39 @@ fn recusa_comando_vazio() {
         .credentials
         .insert("api".into(), CredentialSource::Command { command: vec![] });
     assert!(policy.validate().is_err());
+}
+
+/// Reduz eventos antes de sair do daemon. Nunca encaminha prompt, resultado ou argumentos.
+pub fn event(message: av_core::BusMessage, scopes: &[String]) -> Option<serde_json::Value> {
+    use av_core::{BusMessage as B, EventKind as E};
+    use serde_json::json;
+    let has = |scope: &str| scopes.iter().any(|s| s == scope);
+    Some(match message {
+        B::TaskEvent(e) if has("tasks:read") => {
+            let data = match e.kind {
+                E::Result {
+                    cost_usd,
+                    is_error,
+                    duration_ms,
+                    ..
+                } => {
+                    json!({"kind":"turn_result","cost_usd":cost_usd,"is_error":is_error,"duration_ms":duration_ms})
+                }
+                E::PermissionRequest { .. } => json!({"kind":"permission_request"}),
+                E::PermissionDecision { .. } => json!({"kind":"permission_decision"}),
+                _ => return None,
+            };
+            json!({"task_id":e.task_id,"seq":e.seq,"event":data})
+        }
+        B::WorkWatchChanged { changes } if has("work_items:read") && !changes.is_empty() => {
+            json!({"event":{"kind":"work_items_changed","count":changes.len()}})
+        }
+        B::ServicesChanged => json!({"event":{"kind":"services_changed"}}),
+        _ => return None,
+    })
+}
+
+#[test]
+fn ignora_mensagens_internas() {
+    assert!(event(av_core::BusMessage::PluginsChanged, &[]).is_none());
 }

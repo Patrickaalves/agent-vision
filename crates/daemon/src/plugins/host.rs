@@ -559,9 +559,21 @@ impl Hosts {
             .contributes
             .events
             .then(|| tokio::spawn(self.clone().follow_changes(host.clone(), peer.clone())));
+        let scopes = {
+            let p = host.plugin.lock().unwrap();
+            (p.extensions.live_events && p.manifest.contributes.events).then(|| p.manifest.permissions.scopes.clone())
+        };
+        let mut bus = self.manager.subscribe();
         let end = loop {
             let idle_at = tokio::time::Instant::from_std(*host.last_used.lock().unwrap() + t.idle);
             tokio::select! {
+                msg = bus.recv(), if scopes.is_some() => match msg {
+                    Ok(msg) => if let Some(data) = super::extensions::event(msg, scopes.as_deref().unwrap_or_default()) {
+                        let _ = peer.notify("event", data);
+                    },
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => host.log.host("eventos ao vivo perdidos"),
+                    Err(_) => break End::Stopped,
+                },
                 status = child.wait() => break End::Crashed(exit_reason(status)),
                 reason = peer.closed() => break End::Crashed(reason),
                 _ = stop.wait_for(|s| *s) => break End::Stopped,
