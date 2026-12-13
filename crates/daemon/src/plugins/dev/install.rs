@@ -217,6 +217,51 @@ pub(crate) fn finish(staging: Staging, plugins_dir: &Path, copied: Copied) -> Re
     Ok(Installed { manifest, dir: target, replaced, kept_data, files: copied.files, skipped: copied.skipped })
 }
 
+/// O manifesto do plugin instalado com este id, se a pasta existe (erro: o instalado é inválido).
+pub fn installed_manifest(plugins_dir: &Path, id: &str) -> Option<Result<Manifest, String>> {
+    if !manifest::valid_id(id) {
+        return None;
+    }
+    let dir = plugins_dir.join(id);
+    std::fs::symlink_metadata(&dir).ok().filter(|m| m.is_dir())?;
+    Some(manifest::load(&dir, &super::super::is_known_scope))
+}
+
+/// Apaga a pasta instalada do plugin, inteira (com a `data/`). Antes, ela sai do lugar (vai para uma pasta
+/// oculta ao lado), para o registro nunca ver um plugin pela metade. Não segue links.
+pub fn remove_installed(plugins_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if !manifest::valid_id(id) {
+        return Err(format!("id inválido: {}", manifest::clip(id, 64)));
+    }
+    let plugins = plugins_dir.canonicalize().map_err(|e| format!("{}: {e}", plugins_dir.display()))?;
+    let target = plugins.join(id);
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+        Ok(_) => return Err(format!("{} não é uma pasta de plugin", target.display())),
+        Err(_) => return Err(format!("{} não existe", target.display())),
+    }
+    let staging = Staging::new(&plugins, "av-remove")?;
+    std::fs::rename(&target, staging.root.join(id)).map_err(|e| format!("não deu para tirar {} do lugar: {e}", target.display()))?;
+    drop(staging);
+    Ok(target)
+}
+
+/// Um `.tar.gz` extraído numa pasta oculta ao lado da pasta dos plugins (apagada quando isto sai de cena).
+pub struct Extracted {
+    _staging: Staging,
+    /// A pasta do plugin dentro do que foi extraído.
+    pub root: PathBuf,
+}
+
+/// Extrai um plugin empacotado (regras em `archive.rs`) para instalar com [`install_dir`].
+pub fn extract_archive(archive: &Path, plugins_dir: &Path) -> Result<Extracted, String> {
+    std::fs::create_dir_all(plugins_dir).map_err(|e| format!("não deu para criar a pasta dos plugins {}: {e}", plugins_dir.display()))?;
+    let plugins = plugins_dir.canonicalize().map_err(|e| format!("{}: {e}", plugins_dir.display()))?;
+    let staging = Staging::new(&plugins, "av-extract")?;
+    let root = super::archive::extract_tar_gz(archive, &staging.root)?;
+    Ok(Extracted { _staging: staging, root })
+}
+
 /// O que mudou de um manifesto para o outro, em português, um item por mudança.
 pub fn manifest_changes(old: &Manifest, new: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
@@ -388,6 +433,27 @@ mod tests {
         assert_eq!(source_snapshot(&src), before, "data e ocultos não contam");
         std::fs::write(src.join("bin/plugin"), "#!/bin/sh\necho mudou\n").unwrap();
         assert_ne!(source_snapshot(&src), before);
+    }
+
+    #[test]
+    fn remover_apaga_a_pasta_inteira_sem_seguir_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("plugins");
+        std::fs::create_dir_all(plugins.join("meu-plugin/data")).unwrap();
+        std::fs::write(plugins.join("meu-plugin/data/estado"), "x").unwrap();
+        // Um link dentro da pasta apontando para fora: o alvo fica.
+        let fora = tmp.path().join("fora");
+        std::fs::create_dir(&fora).unwrap();
+        std::fs::write(fora.join("arquivo"), "fica").unwrap();
+        av_fake_cli::symlink(&fora, &plugins.join("meu-plugin/link"));
+        assert!(installed_manifest(&plugins, "meu-plugin").unwrap().is_err(), "sem plugin.toml é inválido");
+        remove_installed(&plugins, "meu-plugin").unwrap();
+        assert!(!plugins.join("meu-plugin").exists());
+        assert_eq!(std::fs::read_to_string(fora.join("arquivo")).unwrap(), "fica");
+        assert_eq!(std::fs::read_dir(&plugins).unwrap().count(), 0, "nada sobrando");
+        assert!(remove_installed(&plugins, "meu-plugin").unwrap_err().contains("não existe"));
+        assert!(remove_installed(&plugins, "..").is_err());
+        assert!(installed_manifest(&plugins, "meu-plugin").is_none());
     }
 
     #[test]

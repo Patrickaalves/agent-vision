@@ -26,6 +26,10 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["serde", "v4"] }
+# `av plugin install <arquivo.tar.gz>` (`plugins/dev/archive.rs`): a extração é feita entrada a entrada, sem o
+# `unpack` do tar, que recusa link, caminho absoluto e `..`.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
 which = "8"
 
 [target.'cfg(unix)'.dependencies]

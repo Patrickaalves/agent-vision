@@ -25,8 +25,10 @@ plugins/
     └── data/                  (criada pelo daemon ao ligar; a única pasta em que o plugin grava)
 ```
 
-Links simbólicos e pastas ocultas na pasta dos plugins são ignorados. Para instalar, copie a pasta; para
-remover, apague-a (a configuração guardada no banco fica, e volta se a pasta voltar). O repositório traz um
+Links simbólicos e pastas ocultas na pasta dos plugins são ignorados. Para instalar, use `av plugin install
+<pasta|arquivo.tar.gz>` (ou copie a pasta); para remover, `av plugin rm <id>` (ou apague a pasta). A
+configuração guardada no banco fica, e volta se a pasta voltar. Para escrever um, veja
+[Escrever um plugin](escrever-um-plugin.md). O repositório traz um
 plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 
 ## Estados
@@ -134,13 +136,16 @@ Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referên
 | `av plugin restart <id>` | Reinicia o processo de um plugin ligado (como o botão **Reiniciar**); também o tira de **Caiu**. |
 | `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |
 | `av plugin config get <id>` / `set <id> chave=valor...` | A configuração; o `set` converte cada valor pelo tipo do campo (número, `true`/`false`, uma das opções) e `chave=` volta ao padrão. |
+| `av plugin new <id> --lang rust --contributes events,tools,work-items` | Gera a pasta de um plugin novo (manifesto, esquema, código sobre o SDK e README), que já passa no `validate`. Ver [Escrever um plugin](escrever-um-plugin.md). |
+| `av plugin install <pasta\|arquivo.tar.gz>` | Copia (ou extrai) para a pasta dos plugins, valida e mostra o que o plugin pede. **Nunca liga.** Um `.tar.gz` com link, caminho absoluto ou `..` é recusado inteiro. Sobre um id já instalado, mostra o que mudou no manifesto, pergunta (`--yes` pula) e preserva a `data` e a configuração; se ele estava ligado, reinicia. |
+| `av plugin rm <id>` | Desliga e apaga a pasta do plugin inteira, com a `data` (pergunta antes; `--yes` pula). A configuração no banco fica. |
 | `av plugin validate <pasta>` | Confere uma pasta de plugin **sem daemon e sem executar nada**: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o executável (o do `command` e o da linha `#!` de um script). Quando o interpretador fica fora do sandbox (um `node` do nvm, por exemplo), diz a saída. Sai com código 1 se algo impede o plugin de rodar. A pasta de origem pode ter outro nome que não o id. |
 | `av plugin check --run <pasta>` | Abre o plugin **no sandbox de verdade**, numa cópia temporária da pasta e sem daemon, e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`, relatando cada passo, o log e a saída de erro. A ponte `api` responde erro (não há daemon). Sem sandbox, diz isso e sai com erro. Sem `--run`, só confere, como o `validate`. |
 | `av plugin dev <pasta>` | O ciclo de desenvolvimento: valida, copia para a pasta dos plugins do daemon, reinicia o plugin e segue o log; a cada arquivo salvo na pasta de origem, repete. **Não liga o plugin**: desligado (ou pedindo outra coisa desde a aprovação), ele copia e avisa para rodar `av plugin enable`. |
 
 ### O que a cópia leva
 
-O `dev` copia a pasta **sem seguir links simbólicos** (cada link fica de fora, com aviso) e deixa de fora as
+O `dev` e o `install` copiam a pasta **sem seguir links simbólicos** (cada link fica de fora, com aviso) e deixa de fora as
 entradas ocultas (`.git`...), a `data/` da origem e, com um `Cargo.toml` na raiz, a `target/`. A cópia vai
 primeiro para uma pasta oculta ao lado, é conferida como o daemon a leria e só então troca de lugar com a
 instalada; a `data/` instalada passa para a nova, e a configuração (guardada no banco pelo id) continua.

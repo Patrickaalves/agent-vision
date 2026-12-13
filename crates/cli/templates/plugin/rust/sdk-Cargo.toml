@@ -1,0 +1,11 @@
+[package]
+name = "av-plugin-sdk"
+version = "{{sdk_version}}"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "SDK dos plugins do agent-vision em Rust (cópia feita pelo av plugin new)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

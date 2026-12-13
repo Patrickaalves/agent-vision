@@ -1,0 +1,11 @@
+{
+  "fields": [
+    {
+      "key": "prefixo",
+      "label": "Prefixo",
+      "type": "text",
+      "default": "",
+      "description": "Texto posto antes das respostas do plugin (exemplo de configuração; troque pelos seus campos)."
+    }
+  ]
+}

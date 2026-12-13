@@ -1,0 +1,115 @@
+# Escrever um plugin
+
+Do zero até um plugin ligado no daemon, com a CLI `av`. O que um plugin é, como ele é aprovado e quando roda
+está em [Plugins](plugins.md); o manifesto e o protocolo, campo a campo, em
+[Plugins: manifesto e protocolo](../referencia/plugins.md).
+
+## 1. Gerar a pasta
+
+```sh
+av plugin new meu-plugin --lang rust --contributes events,tools,work-items
+```
+
+`--contributes` escolhe o que o plugin oferece (`events`: recebe as mudanças das tarefas; `tools`: ferramentas
+para os agents; `work-items`: uma fonte de work items). O comando cria `meu-plugin/` na pasta atual (ou em
+`--dir`) com:
+
+| Arquivo | O quê |
+| ------- | ----- |
+| `plugin.toml` | O manifesto: id, comando, o que ele oferece e as permissões que pede. |
+| `settings.schema.json` | O esquema das configurações, com um campo de exemplo. |
+| `src/main.rs` | Os manipuladores, sobre o SDK, só com o que você escolheu em `--contributes`. |
+| `sdk/` | Uma cópia do SDK em Rust (`av-plugin-sdk`, da mesma versão da CLI): o plugin compila sem o repositório do agent-vision. |
+| `bin/plugin` | O programa que o daemon executa. Até compilar, é um script que só avisa. |
+| `README.md` | Os comandos deste guia, para quem pegar a pasta. |
+
+O resultado já passa no `av plugin validate`. Com ferramentas, o modelo pede o escopo `tasks:read`, porque a
+ferramenta de exemplo `contar_tarefas` chama a API pela ponte; tire o que não usar.
+
+## 2. Escrever os manipuladores
+
+O SDK fala o protocolo (JSON-RPC por linha na entrada e na saída padrão) e chama os métodos do trait `Plugin`,
+um por pedido do daemon, todos com padrão: implemente só os do que o manifesto declara.
+
+| Método | Pedido | Com |
+| ------ | ------ | --- |
+| `initialize` | `initialize` | sempre |
+| `changes` | `changes` (lote do feed; `Ok` confirma, erro repete o lote) | `events` |
+| `tools`, `call_tool` | `tools/list`, `tools/call` | `tools` |
+| `list_work_items`, `get_work_item`, `comment_work_item`, `work_item_states`, `set_work_item_state` | `work_items/*` | `work_items` |
+| `config_changed`, `shutdown` | a notificação e o pedido de mesmo nome | sempre |
+
+O `Context` de cada chamada faz o resto: `ctx.get("/api/tasks")` (e `post`, `put`, `delete`, `api`) chama a
+API do daemon com a identidade do plugin, `ctx.info(...)` (e `warn`, `error`, `debug`) escreve no log dele, e
+`ctx.config()` devolve a configuração atual.
+
+O que vale para qualquer plugin, em qualquer linguagem:
+
+- **A saída padrão é do protocolo.** Nada de imprimir nela: use o log do SDK ou a saída de erro, que também vai
+  para o log do plugin.
+- **O plugin roda no sandbox.** Ele lê a própria pasta, grava só em `data/` (que também é o `HOME` e o diretório
+  de trabalho), não vê o seu `HOME` nem a pasta do agent-vision, e fica sem rede enquanto o manifesto não pedir
+  `network = true`. Ver [Segurança](../conceitos/seguranca.md#sandbox-dos-plugins).
+- **O interpretador precisa estar no sistema ou na pasta do plugin.** Um binário compilado em `bin/` sempre
+  serve; um `node` ou `python3` instalado pelo nvm, pyenv ou asdf (no `HOME`) não. O `av plugin validate` avisa e
+  diz a saída.
+- **A API só alcança os escopos aprovados.** Peça em `permissions.scopes` só o que o plugin usa; fora deles a
+  ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
+- **Nada de segredo na configuração:** o esquema recusa campo secreto. Para credenciais, use o login de uma CLI,
+  como as integrações do daemon.
+
+## 3. Compilar e testar sem o daemon
+
+```sh
+cd meu-plugin
+cargo build --release
+cp target/release/plugin bin/plugin
+av plugin validate .
+av plugin check --run .
+```
+
+O `validate` confere o manifesto, o esquema e o interpretador sem executar nada. O `check --run` abre o plugin
+**no sandbox de verdade**, numa cópia temporária da pasta, e faz `initialize`, `tools/list` (se ele oferece
+ferramentas) e `shutdown`, mostrando cada passo, o log e a saída de erro. Ali não há daemon: um pedido `api`
+recebe erro (`-32003`) e aparece no relatório.
+
+## 4. Desenvolver com o daemon
+
+```sh
+av plugin dev .
+```
+
+O `dev` copia a pasta para a pasta dos plugins do daemon (sem seguir links, sem `.git`, sem `target/` e sem a
+`data/` da origem; a `data/` instalada fica), reinicia o plugin e segue o log. A cada arquivo salvo, repete:
+recompile para o `bin/plugin` mudar e o `dev` recopia. Ele **não liga** o plugin: na primeira vez, aprove as
+permissões noutro terminal.
+
+```sh
+av plugin enable meu-plugin
+```
+
+O `enable` mostra a rede, cada escopo com a descrição, a autonomia máxima, o comando e o que o plugin oferece, e
+pergunta. Mudar só o código não pede aprovação de novo; mudar o que o manifesto pede (`command`, rede, escopos,
+autonomia, contribuições) pede, e o plugin para até você aprovar.
+
+Com o plugin ligado, `av plugin logs meu-plugin -f` segue o log, `av plugin restart meu-plugin` reinicia e
+`av plugin config set meu-plugin prefixo=">> "` muda a configuração (o plugin recebe `config_changed`). Para as
+ferramentas chegarem a um agent, ponha o plugin no preset (campo `plugin_tools`; no app, seção **Plugins** do
+diálogo de presets).
+
+## 5. Distribuir e instalar
+
+Um plugin é a pasta. Para levar a outra máquina, empacote-a:
+
+```sh
+tar czf meu-plugin.tar.gz meu-plugin
+av plugin install meu-plugin.tar.gz
+```
+
+O `install` aceita a pasta ou o `.tar.gz` (com o `plugin.toml` no topo ou numa única pasta do topo). O arquivo
+é recusado inteiro se tiver link, caminho absoluto ou `..`. Ele valida, mostra o que o plugin pede e **nunca
+liga**. Sobre um plugin já instalado, mostra o que mudou no manifesto, pergunta, e preserva a `data/` e a
+configuração; se ele estava ligado, reinicia.
+
+`av plugin rm meu-plugin` desliga e apaga a pasta inteira, com a `data/` (pergunta antes; não dá para desfazer).
+A configuração guardada no banco fica e volta se o plugin voltar.

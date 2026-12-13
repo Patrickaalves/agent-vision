@@ -7,6 +7,7 @@ mod docs;
 mod mcp;
 mod mode;
 mod plugin;
+mod plugin_new;
 mod render;
 mod session_hook;
 mod watch;

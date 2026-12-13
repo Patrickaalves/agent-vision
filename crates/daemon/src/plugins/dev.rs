@@ -1,6 +1,7 @@
 //! O que a CLI (`av plugin`) usa para quem escreve plugins, fora do daemon: conferir uma pasta de plugin
 //! sem executar nada ([`validate`]), copiá-la para a pasta dos plugins ([`install_dir`], regras em
-//! `install.rs`) e abri-la no sandbox para um teste curto ([`check_run`], regras em `check.rs`).
+//! `install.rs`), extrair um `.tar.gz` ([`extract_archive`], regras em `archive.rs`), apagar um instalado
+//! ([`remove_installed`]) e abri-lo no sandbox para um teste curto ([`check_run`], regras em `check.rs`).
 //!
 //! Regras:
 //!
@@ -11,6 +12,7 @@
 //!   começo do programa (a linha `#!`) é lido como texto, com teto, só para avisar de um interpretador que o
 //!   sandbox não enxerga.
 
+mod archive;
 mod check;
 mod install;
 
@@ -19,7 +21,15 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 pub use check::{CheckReport, Step, check_run};
-pub use install::{Installed, Snapshot, install_dir, manifest_changes, source_snapshot};
+pub use install::{
+    Extracted, Installed, Snapshot, extract_archive, install_dir, installed_manifest, manifest_changes, remove_installed,
+    source_snapshot,
+};
+
+/// `id` de plugin válido (`^[a-z][a-z0-9-]{1,31}$`).
+pub fn valid_id(id: &str) -> bool {
+    manifest::valid_id(id)
+}
 
 pub use super::manifest::{MANIFEST_FILE, Manifest};
 use super::manifest;

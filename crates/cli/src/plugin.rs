@@ -81,6 +81,40 @@ pub enum PluginAction {
         #[arg(long)]
         run: bool,
     },
+    /// Gera a pasta de um plugin novo a partir de um modelo embutido: `plugin.toml`, o esquema das
+    /// configurações, o código (sobre o SDK) e um README. O resultado passa no `av plugin validate`.
+    New {
+        /// Id do plugin (`^[a-z][a-z0-9-]{1,31}$`), que também é o nome da pasta criada.
+        id: String,
+        /// Linguagem do código gerado.
+        #[arg(long, value_enum, default_value = "rust")]
+        lang: crate::plugin_new::Lang,
+        /// O que o plugin oferece, separado por vírgula (events, tools, work-items).
+        #[arg(long, value_enum, value_delimiter = ',', default_value = "tools")]
+        contributes: Vec<crate::plugin_new::Contribution>,
+        /// Pasta onde criar `<id>/` (padrão: a atual).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
+    /// Instala um plugin de uma pasta ou de um `.tar.gz`: copia sem seguir links (um arquivo com link,
+    /// caminho absoluto ou `..` é recusado), valida e mostra o que ele pede. Nunca liga. Sobre um id já
+    /// instalado, mostra o que mudou no manifesto, pergunta e preserva a `data` e a configuração.
+    Install {
+        /// Pasta do plugin ou arquivo `.tar.gz`/`.tgz`.
+        path: PathBuf,
+        /// Não pergunta antes de substituir o instalado.
+        #[arg(short, long)]
+        yes: bool,
+    },
+    /// Remove um plugin: desliga e apaga a pasta dele inteira, com a `data` (não dá para desfazer). A
+    /// configuração guardada no banco fica e volta se o plugin voltar.
+    Rm {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+        /// Não pergunta.
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Ciclo de desenvolvimento: valida a pasta, copia para a pasta dos plugins do daemon (sem seguir links;
     /// a `data` instalada fica), reinicia o plugin e segue o log; a cada mudança nos arquivos da pasta,
     /// repete. Não liga o plugin: desligado, avisa para ligar com `av plugin enable`. Ctrl+C para.
@@ -327,6 +361,62 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
             let plugins_dir = plugins_dir(client).await?;
             dev(client, &dir, &plugins_dir, json_out).await?;
         }
+        PluginAction::New { id, lang, contributes, dir } => {
+            let parent = match dir {
+                Some(dir) => dir,
+                None => std::env::current_dir()?,
+            };
+            let created = crate::plugin_new::generate(&parent, &id, lang, &contributes)?;
+            let validation = av_daemon::plugin_dev::validate(&created);
+            if json_out {
+                print_json(&json!({ "dir": created, "validation": validation }))?;
+            } else {
+                print!("{}", crate::plugin_new::next_steps(&created, &id, lang));
+                for warning in &validation.warnings {
+                    eprintln!("aviso: {warning}");
+                }
+            }
+        }
+        PluginAction::Install { path, yes } => {
+            client.ensure_daemon().await?;
+            let plugins_dir = plugins_dir(client).await?;
+            let installed = install(&path, &plugins_dir, yes).await?;
+            let Some(installed) = installed else {
+                eprintln!("nada mudou");
+                return Ok(ExitCode::FAILURE);
+            };
+            if json_out {
+                print_json(&installed)?;
+            } else {
+                print!("{}", render::plugin_installed(&installed));
+            }
+            after_install(client, &installed.manifest.id, installed.replaced.is_some()).await?;
+        }
+        PluginAction::Rm { id, yes } => {
+            client.ensure_daemon().await?;
+            let plugins_dir = plugins_dir(client).await?;
+            let entry = find(client, &id).await?;
+            eprintln!(
+                "Isto apaga {} inteira, inclusive data/ (o estado do plugin), e não dá para desfazer. A configuração no banco fica.",
+                entry.dir
+            );
+            if !confirm(&format!("Remover o plugin {id}?"), yes)? {
+                eprintln!("nada mudou");
+                return Ok(ExitCode::FAILURE);
+            }
+            if entry.enabled {
+                // Desligado antes: o processo para, e um plugin que volte para a pasta não sobe sozinho.
+                client.disable_plugin(&id).await?;
+            }
+            let dir = tokio::task::spawn_blocking(move || av_daemon::plugin_dev::remove_installed(&plugins_dir, &id))
+                .await?
+                .map_err(anyhow::Error::msg)?;
+            if json_out {
+                print_json(&json!({ "removed": dir }))?;
+            } else {
+                println!("{} removido", dir.display());
+            }
+        }
         PluginAction::Disable { id } => {
             client.ensure_daemon().await?;
             let info = client.disable_plugin(&id).await?;
@@ -391,6 +481,75 @@ async fn plugins_dir(client: &Client) -> anyhow::Result<PathBuf> {
         bail!("o daemon não tem pasta de plugins (banco em memória?)");
     };
     Ok(PathBuf::from(dir))
+}
+
+/// Instala de uma pasta ou de um `.tar.gz`. Mostra o que o plugin pede e, sobre um instalado, o que mudou no
+/// manifesto, perguntando antes de substituir. `None`: o usuário desistiu.
+async fn install(
+    path: &std::path::Path,
+    plugins_dir: &std::path::Path,
+    yes: bool,
+) -> anyhow::Result<Option<av_daemon::plugin_dev::Installed>> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let archive = path.is_file() && (name.ends_with(".tar.gz") || name.ends_with(".tgz"));
+    if path.is_file() && !archive {
+        bail!("{} não é uma pasta nem um .tar.gz", path.display());
+    }
+    // O `.tar.gz` é extraído numa pasta oculta ao lado da pasta dos plugins (apagada no fim).
+    let extracted = if archive {
+        let (file, to) = (path.to_owned(), plugins_dir.to_owned());
+        Some(tokio::task::spawn_blocking(move || av_daemon::plugin_dev::extract_archive(&file, &to)).await?.map_err(anyhow::Error::msg)?)
+    } else {
+        None
+    };
+    let source = extracted.as_ref().map(|e| e.root.clone()).unwrap_or_else(|| path.to_owned());
+    let validation = av_daemon::plugin_dev::validate(&source);
+    if !validation.ok() {
+        eprint!("{}", render::plugin_validation(&validation, false));
+        bail!("o plugin não passa no validate: nada foi instalado");
+    }
+    let manifest = validation.manifest.as_ref().expect("validação ok tem manifesto");
+    let view = ManifestView::from_manifest(manifest);
+    eprint!("{}", render::plugin_permissions(&view, &[], av_daemon::plugin_dev::scope_descriptions()));
+    if let Some(existing) = av_daemon::plugin_dev::installed_manifest(plugins_dir, &manifest.id) {
+        let changes = match &existing {
+            Ok(old) => av_daemon::plugin_dev::manifest_changes(old, manifest),
+            Err(e) => vec![format!("o instalado é inválido ({e})")],
+        };
+        if changes.is_empty() {
+            eprintln!("Já existe {} instalado com o mesmo manifesto: os arquivos são substituídos.", manifest.id);
+        } else {
+            eprintln!("Já existe {} instalado; muda no manifesto:", manifest.id);
+            for change in &changes {
+                eprintln!("  {change}");
+            }
+        }
+        if !confirm(&format!("Substituir o {} instalado (a data e a configuração ficam)?", manifest.id), yes)? {
+            return Ok(None);
+        }
+    }
+    let (from, to) = (source.clone(), plugins_dir.to_owned());
+    let installed = tokio::task::spawn_blocking(move || av_daemon::plugin_dev::install_dir(&from, &to))
+        .await?
+        .map_err(anyhow::Error::msg)?;
+    drop(extracted);
+    Ok(Some(installed))
+}
+
+/// Depois de instalar: reinicia o que já estava ligado (o código mudou) e diz o que falta para ligar.
+async fn after_install(client: &Client, id: &str, replaced: bool) -> anyhow::Result<()> {
+    let entry = find(client, id).await?;
+    match entry.status.as_str() {
+        "enabled" if replaced => {
+            let info = client.restart_plugin(id).await?;
+            eprintln!("estava ligado: reiniciado ({})", render::plugin_line(&info, false));
+        }
+        "enabled" => {}
+        "needs_approval" => eprintln!("o manifesto pede outra coisa desde a aprovação: aprove de novo com `av plugin enable {id}`"),
+        "invalid" => eprintln!("o daemon vê {id} como inválido: {}", entry.error.as_deref().unwrap_or("sem detalhe")),
+        _ => eprintln!("instalado e desligado: ligue com `av plugin enable {id}`, que mostra as permissões antes"),
+    }
+    Ok(())
 }
 
 /// O laço do `av plugin dev`: copia, reinicia e segue o log; repete a cada mudança na pasta de origem.
@@ -736,6 +895,48 @@ mod tests {
         std::fs::write(source.join("plugin.toml"), "id = \"fluxo\"\n").unwrap();
         assert!(dev_cycle(&client, &source, &plugins_dir).await.is_err());
         assert!(plugins_dir.join("fluxo/novo.txt").is_file());
+        let _ = stop.send(());
+        daemon.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn install_nao_liga_reinstala_preservando_data_e_rm_apaga() {
+        let tmp = tempfile::tempdir().unwrap();
+        instalar(&tmp.path().join("origem"));
+        let source = tmp.path().join("origem/fluxo");
+        let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
+        let installed = tmp.path().join("plugins/fluxo");
+
+        let install = |yes: bool| PluginAction::Install { path: source.clone(), yes };
+        assert_eq!(run(&client, install(false), true).await.unwrap(), ExitCode::SUCCESS);
+        assert!(installed.join("plugin.toml").is_file());
+        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled", "instalar nunca liga");
+
+        // Ligado, com estado em `data` e configuração: a reinstalação (que pergunta; aqui `--yes`) preserva.
+        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
+        std::fs::write(installed.join("data/estado"), "meu").unwrap();
+        let set = PluginConfigAction::Set { id: "fluxo".into(), values: vec![("limit".into(), "9".into())] };
+        assert_eq!(run(&client, PluginAction::Config { action: set }, true).await.unwrap(), ExitCode::SUCCESS);
+        // Sem terminal e sem `--yes`, substituir é recusado.
+        assert!(run(&client, install(false), true).await.unwrap_err().to_string().contains("--yes"));
+        std::fs::write(source.join("novo.txt"), "x").unwrap();
+        assert_eq!(run(&client, install(true), true).await.unwrap(), ExitCode::SUCCESS);
+        assert!(installed.join("novo.txt").is_file());
+        assert_eq!(std::fs::read_to_string(installed.join("data/estado")).unwrap(), "meu");
+        assert_eq!(client.plugin_config("fluxo").await.unwrap().values["limit"], json!(9));
+        assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
+
+        // Não é pasta nem .tar.gz.
+        let solto = tmp.path().join("solto.txt");
+        std::fs::write(&solto, "x").unwrap();
+        assert!(run(&client, PluginAction::Install { path: solto, yes: true }, true).await.is_err());
+
+        assert!(run(&client, PluginAction::Rm { id: "fluxo".into(), yes: false }, true).await.is_err(), "sem terminal, pede --yes");
+        assert!(installed.exists());
+        assert_eq!(run(&client, PluginAction::Rm { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
+        assert!(!installed.exists());
+        assert!(client.plugins().await.unwrap().is_empty());
         let _ = stop.send(());
         daemon.await.unwrap().unwrap();
     }

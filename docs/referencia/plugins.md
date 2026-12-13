@@ -11,7 +11,8 @@ arquivo só, com `serde` e `serde_json`) cuida dele: o trait `Plugin` tem um mé
 com padrão), `Context` faz os pedidos `api` e `log`, e `run` é o laço de leitura e escrita, com cada pedido
 na própria thread.
 
-Há um plugin de exemplo completo, escrito sobre o SDK, em `crates/daemon/examples/plugin_exemplo.rs`, com o
+O `av plugin new` gera a pasta de um plugin novo sobre o SDK ([Escrever um plugin](../guias/escrever-um-plugin.md)).
+Há também um plugin de exemplo completo, escrito sobre o SDK, em `crates/daemon/examples/plugin_exemplo.rs`, com o
 manifesto e o esquema em `crates/daemon/examples/plugin-exemplo/`. Ele é o que os testes do hospedeiro
 rodam no sandbox:
 

@@ -375,9 +375,13 @@ av plugin config set fluxo limit=5       # muda (conferido contra o esquema)
 av plugin validate ./meu-plugin          # confere uma pasta, sem daemon e sem executar nada
 av plugin check --run ./meu-plugin       # abre no sandbox: initialize, tools/list e shutdown
 av plugin dev ./meu-plugin               # copia, reinicia e segue o log a cada mudança
+av plugin new meu-plugin --contributes events,tools   # gera a pasta de um plugin novo
+av plugin install meu-plugin.tar.gz      # instala (de uma pasta ou .tar.gz), sem ligar
+av plugin rm meu-plugin                  # desliga e apaga a pasta (pergunta antes)
 ```
 
-O `enable` sempre mostra as permissões antes; `--yes` pula só a pergunta. Ver [Plugins](plugins.md#pela-cli).
+O `enable` sempre mostra as permissões antes; `--yes` pula só a pergunta. Ver [Plugins](plugins.md#pela-cli) e
+[Escrever um plugin](escrever-um-plugin.md).
 
 ## Prompts favoritos
 

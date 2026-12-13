@@ -951,7 +951,7 @@ Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuraçã
 av plugin <subcomando>
 ```
 
-Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin dev`.
+Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin new`, `av plugin install`, `av plugin rm`, `av plugin dev`.
 
 ### `av plugin ls`
 
@@ -1079,6 +1079,56 @@ av plugin check [opções] <DIR>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--run` | - | Abre o plugin no sandbox (sem isto, só confere). |
+
+### `av plugin new`
+
+Gera a pasta de um plugin novo a partir de um modelo embutido: `plugin.toml`, o esquema das configurações, o código (sobre o SDK) e um README. O resultado passa no `av plugin validate`.
+
+```sh
+av plugin new [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (`^[a-z][a-z0-9-]{1,31}$`), que também é o nome da pasta criada. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--lang <LANG>` | `rust` | Linguagem do código gerado. Valores: `rust`. |
+| `--contributes <CONTRIBUTES>` | `tools` | O que o plugin oferece, separado por vírgula (events, tools, work-items). Valores: `events`, `tools`, `work-items`. |
+| `--dir <DIR>` | - | Pasta onde criar `<id>/` (padrão: a atual). |
+
+### `av plugin install`
+
+Instala um plugin de uma pasta ou de um `.tar.gz`: copia sem seguir links (um arquivo com link, caminho absoluto ou `..` é recusado), valida e mostra o que ele pede. Nunca liga. Sobre um id já instalado, mostra o que mudou no manifesto, pergunta e preserva a `data` e a configuração.
+
+```sh
+av plugin install [opções] <PATH>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<PATH>` | sim | Pasta do plugin ou arquivo `.tar.gz`/`.tgz`. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-y, --yes` | - | Não pergunta antes de substituir o instalado. |
+
+### `av plugin rm`
+
+Remove um plugin: desliga e apaga a pasta dele inteira, com a `data` (não dá para desfazer). A configuração guardada no banco fica e volta se o plugin voltar.
+
+```sh
+av plugin rm [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `-y, --yes` | - | Não pergunta. |
 
 ### `av plugin dev`
 

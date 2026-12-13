@@ -1,0 +1,31 @@
+# Manifesto do plugin, campo a campo em docs/referencia/plugins.md do agent-vision.
+# Confira com `av plugin validate .` (sem executar nada) e `av plugin check --run .` (no sandbox).
+id = "{{id}}"
+name = "{{name}}"
+version = "0.1.0"
+api = 1
+description = "Plugin gerado pelo av plugin new."
+# O programa: relativo à pasta do plugin, ou um interpretador do sistema (/usr/...). Dentro do sandbox o
+# diretório de trabalho é a pasta data/, por isso um script ao lado do manifesto é citado como ../arquivo.
+command = {{command}}
+
+[contributes]
+# {{#events}}
+# Recebe as mudanças das tarefas (pedido `changes`); o plugin sobe junto com o daemon.
+events = true
+# {{/events}}
+# {{#tools}}
+# Oferece ferramentas aos agents das tarefas cujo preset lista este plugin; sobe sob demanda.
+tools = true
+# {{/tools}}
+# {{#work_items}}
+# Fonte de work items para todo projeto cadastrado; sobe sob demanda.
+work_items = { label = "{{label}}" }
+# {{/work_items}}
+settings = "settings.schema.json"
+
+[permissions]
+# Sem rede, o plugin não alcança nem 127.0.0.1. Ligue só se precisar.
+network = false
+# Escopos da API que a ponte `api` alcança (os mesmos dos tokens com escopo). Peça só o que usa.
+scopes = [{{scopes}}]
