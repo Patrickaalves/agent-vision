@@ -307,7 +307,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
   ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
   qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
-- **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Código novo com o mesmo manifesto herda essas concessões. Revogue-as antes de instalar uma atualização que ainda não conferiu.
+- **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
@@ -324,11 +324,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   do Azure DevOps ou de outro plugin, ele precisa dos escopos `work_items:*` na ponte, como qualquer rota.
 - **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
   autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
-- **Mudou só o conteúdo, reinicia.** A aprovação guarda o resumo SHA-256 da pasta do plugin (sem `data/`); se
-  os arquivos mudam e o manifesto pede o mesmo, o alcance não muda, então não há nova aprovação: o hospedeiro
-  reinicia o processo e registra um aviso no log do plugin, e a tela e o `av plugin ls` mostram que o conteúdo
-  mudou. O resumo não é assinatura: quem grava na pasta dos plugins troca o código (como quem grava no seu
-  `HOME`). Assinatura e repositório de plugins ficam fora.
+- **Origem.** Com rede, escopos ou extensões, o daemon exige o SHA-256 aprovado antes de reutilizar privilégios. Resumo ausente, inclusive em uma aprovação antiga, ou diferente bloqueia o processo até novo aceite. O resumo não autentica o autor nem cobre `data/`, o interpretador do sistema ou alterações feitas após a conferência. Não instale código de origem desconhecida. Desligar ou aprovar novamente limpa as extensões, mas preserva arquivos em `data/`.
 - **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta
   `data`: ele não apaga nem reescreve o que registrou.
 

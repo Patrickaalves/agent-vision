@@ -24,7 +24,10 @@ CASES = {
                 "text":v["text"],"fields":{"ref":(ctx.credential("demo").as_deref()==Some("fixture")).to_string()}
             }))),
             "hook" => Some(Ok(json!({"allow":false,"reason":"vetado-e2e"}))),
-            "work_items/create" => Some(Ok(json!({"item":{"id":"ITEM-3","title":p["title"]}}))),
+            "work_items/list" => Some(Ok(if p["cursor"] == "next" {
+                json!({"items":[{"id":"B","title":"B"}]})
+            } else { json!({"items":[{"id":"A","title":"A"}],"next_cursor":"next"}) })),
+            "work_items/create" | "work_items/update" => Some(Ok(json!({"item":{"id":"ITEM-3","title":p["title"]}}))),
             _ => None,
         }
     }
@@ -32,7 +35,9 @@ CASES = {
     "ts": ("main.ts", "  initialize(", '''
   async extension(ctx, method, p) {
     if (method === "hook") return { allow: false, reason: "vetado-e2e" };
-    if (method === "work_items/create") return {item: {id: "ITEM-3", title:p.title}};
+    if (method === "work_items/list") return p.cursor === "next"
+      ? {items:[{id:"B",title:"B"}]} : {items:[{id:"A",title:"A"}],next_cursor:"next"};
+    if (method === "work_items/create" || method === "work_items/update") return {item: {id: "ITEM-3", title:p.title}};
     if (method === "ui/action") {
       const result = await ctx.readFile(String(p.id), "README.md") as {text:string};
       return { text: result.text, fields: {ref:String(ctx.credential("demo") === "fixture")} };
@@ -43,7 +48,11 @@ CASES = {
     def extension(self, ctx, method, p):
         if method == "hook":
             return {"allow":False, "reason":"vetado-e2e"}
-        if method == "work_items/create":
+        if method == "work_items/list":
+            if p.get("cursor") == "next":
+                return {"items":[{"id":"B","title":"B"}]}
+            return {"items":[{"id":"A","title":"A"}],"next_cursor":"next"}
+        if method in ("work_items/create", "work_items/update"):
             return {"item":{"id":"ITEM-3","title":p["title"]}}
         if method == "ui/action":
             data = ctx.read_file(p["id"], "README.md")
@@ -61,6 +70,11 @@ def exercise(tmp, env, api, lang, project, folder):
     name = "contract-" + lang
     source = tmp / name
     cli("new", name, "--lang", lang, "--contributes", "tools,work-items")
+    if lang == "python":
+        # O modelo de ferramentas pede tasks:read. Para testar o dev sem permissões,
+        # remova o escopo antes da primeira aprovação.
+        manifest = source / "plugin.toml"
+        manifest.write_text(manifest.read_text().replace('"tasks:read"', ""))
     file, anchor, implementation = CASES[lang]
     code = (source / file).read_text()
     assert anchor in code
@@ -87,6 +101,10 @@ def exercise(tmp, env, api, lang, project, folder):
     assert api(base + "/actions/" + project, {}) == {"text":"local", "fields":{"ref":"true"}}
     item = api(base + "/projects/" + project + "/items", {"title":"Contrato"})
     assert item["id"] == "ITEM-3"
+    edited = api(base + "/projects/" + project + "/items", {"id":"ITEM-3", "title":"Editado"})
+    assert edited["id"] == "ITEM-3" and edited["title"] == "Editado"
+    pages = api(f"/projects/{project}/work-items?provider={name}&refresh=true")
+    assert [v["id"] for v in pages] == ["A","B"], pages
     try:
         api("/tasks", {"agent":"claude_code","cwd":str(folder),"prompt":"teste"})
     except HTTPError as err:
@@ -112,11 +130,39 @@ def exercise(tmp, env, api, lang, project, folder):
         raise AssertionError("o daemon aceitou um resumo antigo")
     cli("enable", name, "--yes")
     assert not json.loads(cli("extensions", name))["projects"]
+    if lang == "python":
+        # O seguidor já está aberto quando o dev copia uma nova versão sem privilégios.
+        installed = tmp / "plugins" / name
+        with tempfile.TemporaryFile() as log, tempfile.TemporaryFile() as progress:
+            follow = subprocess.Popen([AV, "plugin", "logs", name, "-f"], cwd=tmp, env=env, stdout=log)
+            dev = subprocess.Popen([AV, "plugin", "dev", source], cwd=tmp, env=env, stderr=progress, stdout=subprocess.DEVNULL)
+            def wait_for(condition):
+                for _ in range(150):
+                    assert dev.poll() is None and follow.poll() is None
+                    if condition():
+                        return
+                    time.sleep(.1)
+                raise TimeoutError("dev ou logs -f não recebeu a atualização")
+            def restarts():
+                return os.pread(progress.fileno(), 100000, 0).count(b"reiniciado")
+            try:
+                wait_for(lambda: restarts() >= 1 and log.tell() > 0)
+                previous = log.tell()
+                (source / "sinal.txt").write_text("nova versão")
+                wait_for(lambda: restarts() >= 2 and log.tell() > previous)
+                assert (installed / "sinal.txt").read_text() == "nova versão"
+            finally:
+                for process in (dev, follow):
+                    process.terminate()
+                    process.wait(timeout=10)
     cli("disable", name)
     print(lang, "OK", flush=True)
 
 
 def main(tmp):
+    node = subprocess.check_output(["/usr/bin/node", "--version"], text=True).strip()
+    if tuple(map(int, node.lstrip("v").split(".")[:2])) < (22, 18):
+        raise RuntimeError(f"Node 22.18 ou posterior necessário, encontrado {node}")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         addr = "127.0.0.1:" + str(sock.getsockname()[1])

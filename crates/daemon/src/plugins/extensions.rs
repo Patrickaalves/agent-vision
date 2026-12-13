@@ -292,3 +292,20 @@ fn leitura_recusa_escape_ocultos_e_arquivos_grandes() {
         assert!(read_file(dir.path(), "b").is_none());
     }
 }
+
+#[test]
+fn credencial_exige_um_unico_projeto_sem_acesso_global() {
+    let mut policy: Extensions = serde_json::from_value(serde_json::json!({
+        "only_listed_projects": true,
+        "projects": {"a": {"enabled": true,"credentials":{"demo":{"from":"env","var":"DEMO"}}}}
+    })).unwrap();
+    assert!(policy.validate().is_ok());
+    policy.only_listed_projects = false;
+    assert!(policy.validate().is_err());
+    policy.only_listed_projects = true;
+    policy.projects.insert("b".into(), policy.projects["a"].clone());
+    assert!(policy.validate().is_err());
+    policy.projects.remove("b");
+    policy.credentials = std::mem::take(&mut policy.projects.get_mut("a").unwrap().credentials);
+    assert!(policy.validate().is_err());
+}

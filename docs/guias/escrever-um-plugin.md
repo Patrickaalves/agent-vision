@@ -109,9 +109,10 @@ av plugin enable meu-plugin
 ```
 
 O `enable` mostra a rede, cada escopo com a descrição, a autonomia máxima, o comando e o que o plugin oferece, e
-pergunta. Mudar só o código não pede aprovação de novo (o daemon reinicia o processo e registra um aviso no
-log; o `av plugin ls` mostra o resumo SHA-256 do conteúdo e se ele mudou desde a aprovação); mudar o que o manifesto pede (`command`, rede, escopos,
-autonomia, contribuições) pede, e o plugin para até você aprovar.
+pergunta. Mudanças no código exigem nova aprovação se o plugin tem rede, escopos ou extensões.
+Para recarregar sem cliques durante o desenvolvimento, use uma instalação separada sem esses privilégios.
+O `av plugin ls` mostra o SHA-256 do conteúdo e se ele mudou desde a aprovação.
+
 
 Com o plugin ligado, `av plugin logs meu-plugin -f` segue o log, `av plugin restart meu-plugin` reinicia e
 `av plugin config set meu-plugin prefixo=">> "` muda a configuração (o plugin recebe `config_changed`). Para as
@@ -134,3 +135,19 @@ configuração; se ele estava ligado, reinicia.
 
 `av plugin rm meu-plugin` desliga e apaga a pasta inteira, com a `data/` (pergunta antes; não dá para desfazer).
 A configuração guardada no banco fica e volta se o plugin voltar.
+
+## Extensões dos três SDKs
+
+Para atualizar um plugin gerado antes dessas capacidades, atualize a cópia local do SDK. Gere outro plugin em uma pasta temporária e compare os arquivos do SDK com os seus.
+
+O manipulador opcional `extension(ctx, method, params)` recebe os parâmetros completos dos pedidos, inclusive `tools/call.context`, `work_items/list.cursor`, `work_items/create`, `work_items/update`, `hook`, `ui/action` e `ui/render`. Veja os [formatos de resposta](../referencia/extensoes.md). O método `initialize` continua próprio. Para deixar o SDK usar o manipulador original, devolva `None` em Rust, `undefined` em TypeScript ou `NotImplemented` em Python.
+
+| Operação | Rust | TypeScript | Python |
+| --- | --- | --- | --- |
+| Responder ao pedido | `Some(Ok(json!(...)))` | objeto ou promessa | dicionário |
+| Receber `event` e `schedule` | `notify` | `notify` | `notify` |
+| Consultar referência por nome | `ctx.credential(name)` | `ctx.credential(name)` | `ctx.credential(name)` |
+| Ler arquivo autorizado | `ctx.read_file(project_id, path)` | `await ctx.readFile(projectId, path)` | `ctx.read_file(project_id, path)` |
+| GET mediado | `ctx.https_get(url)` | `await ctx.httpsGet(url)` | `ctx.https_get(url)` |
+
+No Linux, rode `cargo build --locked -p av` e `python3 scripts/plugins-e2e.py` na raiz do repositório. O teste usa um daemon temporário e gera um plugin real em cada linguagem. Requer bubblewrap, Node 22.18+, Python 3 e as dependências Rust no cache do Cargo.

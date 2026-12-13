@@ -30,7 +30,13 @@ impl Extensions {
         let Some(path) = params["path"].as_str() else {
             return false;
         };
-        if let Some(key) = path.strip_prefix("/api/projects/") {
+        if let Some((key, resource)) = path
+            .strip_prefix("/api/projects/")
+            .and_then(|s| s.split_once('/'))
+        {
+            if !matches!(resource, "health" | "git" | "commits") {
+                return false;
+            }
             return key
                 .parse::<Uuid>()
                 .is_ok_and(|id| id.to_string() == key && self.project(Some(key)).is_ok());
@@ -79,12 +85,12 @@ fn ponte_restrita_nao_lista_nem_grava_em_outros_projetos() {
         json!({"only_listed_projects":true,"projects":{(key.to_string()):{"enabled":true}}}),
     )
     .unwrap();
-    let path = format!("/api/projects/{key}");
+    let path = format!("/api/projects/{key}/health");
     assert!(policy.permits_bridge(&m, &json!({"method":"GET","path":path})));
     for invalid in [
         "/api/tasks",
         "/api/projects",
-        "/api/projects/00000000-0000-0000-0000-000000000000",
+        "/api/projects/00000000-0000-0000-0000-000000000000/health",
     ] {
         assert!(!policy.permits_bridge(&m, &json!({"method":"GET","path":invalid})));
     }

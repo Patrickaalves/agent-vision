@@ -22,7 +22,22 @@ Com `live_events: true` e contribuição `events`, a notificação `event` traz 
 
 ## Projetos
 
-`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas e nas fontes de work items. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. O processo, os escopos da ponte e os eventos continuam globais.
+`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas e nas fontes de work items. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. Com uma regra de projeto ou lista fechada, o daemon filtra o feed, os eventos, as ações de tarefa e os ganchos por projeto. Sem projeto identificável, omite os eventos, inclusive exclusões sem tarefa disponível. Notificações globais de serviços ficam de fora. A ponte REST restrita aceita somente GET de tarefa pelo UUID e GET de `health`, `git` ou `commits` do projeto, ainda sujeitos aos escopos do manifesto.
+
+Com restrição de projeto, coloque as referências de credenciais dentro do projeto e use um único projeto habilitado em lista fechada. Cada instalação usa um processo e uma pasta de dados. Para separar segredos de equipes diferentes, use instalações com IDs distintos. Não compartilhe a mesma pasta de dados entre equipes.
+
+```json
+{
+  "only_listed_projects": true,
+  "projects": {
+    "11111111-1111-4111-8111-111111111111": {
+      "enabled": true,
+      "credentials": {"github":{"from":"env","var":"GITHUB_TOKEN"}},
+      "read_files": ["README.md"]
+    }
+  }
+}
+```
 
 ## Ações
 
@@ -36,7 +51,7 @@ A localização `screen` registra uma tela na paleta e na rota `/plugins/$plugin
 
 ## Interceptação
 
-`hooks:["before_submit","before_merge"]` consulta o plugin antes do envio pela rota de tarefas e antes do merge da worktree pela API. O pedido `hook` contém `kind` e `input` com agent, preset e autonomia solicitados no envio ou id da tarefa no merge. Responda `{"allow":true}` ou `{"allow":false,"reason":"..."}`. Erros e prazo esgotado (5 s por resposta) bloqueiam a operação. Os ganchos acompanham o registro ativo do daemon. Não chamam nas submissões internas do core. Evite criar tarefas dentro do próprio gancho.
+`hooks:["before_submit","before_merge"]` consulta o plugin antes de gravar novas tarefas no daemon, inclusive nas delegações, reenvios e envios internos, e antes de mesclar uma worktree. O pedido `hook` contém `kind` e `input` com agent, preset, autonomia efetiva, `project_id`, `parent_id` na delegação e `task_id` no merge. Não há veto de novas mensagens numa tarefa existente. Responda `{"allow":true}` ou `{"allow":false,"reason":"..."}`. Falha, resposta sem aprovação ou prazo vencido interrompem a operação. O prazo é de 5 s por resposta e 15 s no total. A ponte `api` do plugin fica bloqueada durante o gancho para evitar recursão.
 
 ## Arquivos
 

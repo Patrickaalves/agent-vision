@@ -851,3 +851,24 @@ fn conteudo_so_e_outro_com_dois_resumos_lidos_e_diferentes() {
     assert_eq!(running, some("sha256:c"));
     assert!(!super::same_content(&mut running, &some("sha256:d")));
 }
+
+#[tokio::test]
+async fn chamada_sob_demanda_espera_o_fim_do_shutdown_e_nao_ressuscita_o_antigo() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; read l; echo encerrando >&2; sleep 0.2; echo '{"jsonrpc":"2.0","id":2,"result":{}}'"#;
+    d.install("fila", &manifesto_sh("fila",script), None);
+    d.enable("fila").await;
+    d.wait_runtime("fila",10,running).await;
+    let old = d.hosts.demand_host("fila",Demand::Extension).await.unwrap();
+    let hosts = d.hosts.clone();
+    let restart = tokio::spawn(async move { hosts.restart("fila").await });
+    d.wait_log("fila",5,|line|line.contains("[stderr] encerrando")).await;
+    assert!(tokio::time::timeout(Duration::from_millis(30), d.hosts.demand_host("fila",Demand::Extension)).await.is_err());
+    restart.await.unwrap();
+    d.hosts.launch(&old);
+    assert!(!old.active());
+    d.wait_runtime("fila",10,running).await;
+    assert_eq!(launches(&d,"fila"),2);
+    d.hosts.shutdown().await;
+}

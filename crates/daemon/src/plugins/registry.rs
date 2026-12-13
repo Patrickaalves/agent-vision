@@ -565,13 +565,14 @@ fn digest_of(folder: &Path) -> Option<String> {
         .ok()
 }
 
-/// O que mudou no manifesto desde a aprovação, entre o que pede aprovação de novo.
+/// Uma troca de código não herda as permissões sensíveis.
 fn requires_approval(stored: &Stored, digest: Option<&String>) -> bool {
     let Some(approved) = &stored.approved else { return true };
     let privileged = approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
     privileged && (digest.is_none() || approved.digest.as_ref() != digest)
 }
 
+/// O que mudou no manifesto desde a aprovação, entre o que pede aprovação de novo.
 fn changes(approved: &Approval, m: &Manifest) -> Vec<&'static str> {
     let mut scopes = approved.scopes.clone();
     scopes.sort();

@@ -110,6 +110,7 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   }
   // Manda de volta exatamente o que mostrou.
   expect(enable).toHaveBeenCalledWith("workflow", {
+    digest,
     network: false,
     scopes: ["events:read", "tasks:read", "tasks:write"],
     max_autonomy: "edit",

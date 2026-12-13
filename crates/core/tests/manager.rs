@@ -1066,6 +1066,23 @@ fn plain_dir() -> PathBuf {
 }
 
 #[tokio::test]
+async fn veto_interno_impede_delegacao_antes_de_gravar_a_filha() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    mgr.set_task_gate(std::sync::Arc::new(|_, parent, _| {
+        if parent.is_some() { Err("sem delegação".into()) } else { Ok(()) }
+    }));
+    let parent = mgr.submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    running(&mgr, parent.id).await;
+    let err = mgr.delegate(parent.id, delegation("espera")).unwrap_err();
+    assert!(err.to_string().contains("sem delegação"), "{err}");
+    assert_eq!(mgr.tree(parent.id).unwrap().len(), 1);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
+}
+
+#[tokio::test]
 async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
     let dir = plain_dir();
     let mgr = manager(fake_claude(ORCHESTRATED));

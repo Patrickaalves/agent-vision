@@ -38,7 +38,7 @@ plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 | Inválido | O manifesto ou o esquema tem erro; a tela mostra a mensagem. Não dá para ligar. |
 | Desligado | Padrão de um plugin novo, ou desligado por você. |
 | Ligado | Você aprovou as permissões e o manifesto continua pedindo as mesmas. |
-| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes`, `max_autonomy` ou o que o plugin oferece (`events`, `tools`, `work_items`) desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação, nem mudar só os arquivos ([abaixo](#quando-o-plugin-roda)). |
+| Precisa de aprovação | O manifesto mudou as permissões, o comando ou as contribuições, ou a origem de um plugin com privilégios mudou. O daemon encerra o processo e a tela indica o motivo. |
 
 ## Aprovação
 
@@ -65,10 +65,7 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
   (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
   novo, ou **Reiniciar** (botão da seção Plugins, `av plugin restart`). Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
   **Caiu** na hora.
-- **Arquivos novos, mesmo manifesto:** se o conteúdo da pasta muda (outro binário, um script editado) e o
-  manifesto continua pedindo o mesmo, o plugin **não** volta a pedir aprovação: o daemon reinicia o processo
-  na reconciliação seguinte (o sob demanda volta na próxima chamada) e registra um aviso no log do plugin, com
-  o resumo de antes e o de agora. A seção Plugins avisa que os arquivos mudaram desde a aprovação.
+- **Arquivos novos.** Com rede, escopos ou extensões, alterações no SHA-256 exigem nova aprovação, inclusive no `dev`. Sem esses privilégios, o daemon reinicia o plugin e avisa no log. A pasta `data/` fica fora do cálculo. A versão no manifesto faz parte do resumo.
 - **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
   2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
 
@@ -111,7 +108,15 @@ DevOps, por padrão para todo projeto cadastrado. Veja [Fonte por plugin](integr
 
 ## Extensões
 
-O token mestre permite configurar [extensões pela API](../referencia/extensoes.md), incluindo credenciais, arquivos, restrições por projeto, agenda, ações da paleta, telas e limites. Confira as concessões antes de atualizar o código do plugin.
+Em **Configurações → Plugins**, abra **Acessos e extensões** no cartão de um plugin ligado. Defina os limites, os domínios HTTPS e os ganchos. Para credenciais, projetos e ações, preencha os campos JSON conforme a [referência](../referencia/extensoes.md). Selecione **Revisar alterações** e confira a política completa antes de **Aplicar e reiniciar**. **Revogar extensões** mostra uma política vazia para confirmar. Desligar ou aprovar de novo também limpa as concessões adicionais.
+
+Na CLI, salve a política em arquivo, edite e aplique. O arquivo pode incluir nomes de variáveis e argumentos de comandos. Não coloque tokens ou senhas nele.
+
+```sh
+av plugin extensions meu-plugin > politica.json
+av plugin extensions meu-plugin --apply politica.json
+av plugin extensions meu-plugin --revoke
+```
 
 ## Tarefas criadas por um plugin
 
@@ -149,7 +154,7 @@ Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referên
 | `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |
 | `av plugin config get <id>` / `set <id> chave=valor...` | A configuração; o `set` converte cada valor pelo tipo do campo (número, `true`/`false`, uma das opções) e `chave=` volta ao padrão. |
 | `av plugin new <id> --lang rust\|ts\|python --contributes events,tools,work-items` | Gera a pasta de um plugin novo (manifesto, esquema, código sobre o SDK da linguagem e README), que já passa no `validate`. Em TypeScript e Python, o SDK é um arquivo sem dependências copiado para a pasta, e o `command` usa o `node` ou o `python3` do sistema. Ver [Escrever um plugin](escrever-um-plugin.md). |
-| `av plugin install <pasta\|arquivo.tar.gz>` | Copia (ou extrai) para a pasta dos plugins, valida e mostra o que o plugin pede. **Nunca liga.** Um `.tar.gz` com link, caminho absoluto ou `..` é recusado inteiro. Sobre um id já instalado, mostra o que mudou no manifesto, pergunta (`--yes` pula) e preserva a `data` e a configuração; se ele estava ligado, reinicia. |
+| `av plugin install <pasta\|arquivo.tar.gz>` | Copia (ou extrai) para a pasta dos plugins, valida e mostra o que o plugin pede. **Nunca liga.** Um `.tar.gz` com link, caminho absoluto ou `..` é recusado inteiro. Sobre um id já instalado, mostra o que mudou no manifesto, pergunta (`--yes` pula) e preserva a `data` e a configuração; se a atualização exigir aprovação, o plugin para até o novo aceite. |
 | `av plugin rm <id>` | Desliga e apaga a pasta do plugin inteira, com a `data` (pergunta antes; `--yes` pula). A configuração no banco fica. |
 | `av plugin validate <pasta>` | Confere uma pasta de plugin **sem daemon e sem executar nada**: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o executável (o do `command` e o da linha `#!` de um script). Quando o interpretador fica fora do sandbox (um `node` do nvm, por exemplo), diz a saída. Sai com código 1 se algo impede o plugin de rodar. A pasta de origem pode ter outro nome que não o id. |
 | `av plugin check --run <pasta>` | Abre o plugin **no sandbox de verdade**, numa cópia temporária da pasta e sem daemon, e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`, relatando cada passo, o log e a saída de erro. A ponte `api` responde erro (não há daemon). Sem sandbox, diz isso e sai com erro. Sem `--run`, só confere, como o `validate`. |

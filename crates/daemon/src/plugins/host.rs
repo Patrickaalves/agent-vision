@@ -149,6 +149,8 @@ pub struct Hosts {
     closing: AtomicBool,
     /// Serializa as reconciliações.
     sync_lock: tokio::sync::Mutex<()>,
+    /// Registro independente do processo. Um restart não abre uma janela sem veto.
+    hooks: Mutex<Vec<(String, Vec<super::extensions::Hook>)>>,
 }
 
 /// Um plugin com processo (rodando, subindo, ou parado com o estado guardado).
@@ -276,6 +278,7 @@ impl Hosts {
             started: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             sync_lock: tokio::sync::Mutex::new(()),
+            hooks: Mutex::default(),
         })
     }
 
@@ -348,6 +351,9 @@ impl Hosts {
             }
             Err(_) => return,
         };
+        *self.hooks.lock().unwrap() = approved.iter()
+            .filter(|p| !p.extensions.hooks.is_empty())
+            .map(|p| (p.manifest.id.clone(), p.extensions.hooks.clone())).collect();
         let mut gone = Vec::new();
         let mut to_start = Vec::new();
         // O conteúdo da pasta mudou sem mudar o manifesto: o processo reinicia, a aprovação vale.
@@ -893,7 +899,7 @@ impl Hosts {
         self.manager.set_task_gate(Arc::new(move |spec, parent, merge| {
             let hosts = weak.upgrade().ok_or("hospedeiro encerrado")?;
             let hook = if merge.is_some() { Hook::BeforeMerge } else { Hook::BeforeSubmit };
-            if !hosts.hosts.lock().unwrap().values().any(|host| host.plugin.lock().unwrap().extensions.hooks.contains(&hook)) {
+            if !hosts.hooks.lock().unwrap().iter().any(|(_, kinds)| kinds.contains(&hook)) {
                 return Ok(());
             }
             let project = hosts.manager.project_for_dir(&spec.cwd).map_err(|e| e.to_string())?.map(|p| p.id);
@@ -917,9 +923,9 @@ impl Hosts {
     }
 
     pub(crate) async fn intercept(self: &Arc<Self>, hook: super::extensions::Hook, input: Value) -> Result<(), String> {
-        let mut ids = self.hosts.lock().unwrap().values()
-            .filter(|h| h.plugin.lock().unwrap().extensions.hooks.contains(&hook))
-            .map(|h| h.id.clone()).collect::<Vec<_>>();
+        let mut ids = self.hooks.lock().unwrap().iter()
+            .filter(|(_, kinds)| kinds.contains(&hook))
+            .map(|(id, _)| id.clone()).collect::<Vec<_>>();
         ids.sort();
         for id in ids {
             let host = self.demand_host(&id, Demand::Extension).await?;
@@ -1128,6 +1134,7 @@ impl Handler for PluginHandler {
                 })
             }
             "project/read" => {
+                let running = self.policy.clone();
                 let hosts = self.hosts.upgrade();
                 let id = self.plugin_id.clone();
                 Box::pin(async move {
@@ -1137,7 +1144,8 @@ impl Handler for PluginHandler {
                         let key = params["project_id"].as_str()?;
                         let path = params["path"].as_str()?;
                         let plugin = hosts.registry.approved_plugin(&hosts.manager, &id).ok()??;
-                        let policy = plugin.extensions.project(Some(key)).ok()??;
+                        if plugin.extensions != *running { return None; }
+                        let policy = running.project(Some(key)).ok()??;
                         if !policy.read_files.iter().any(|f| f == path) { return None; }
                         let root = hosts.manager.project_path(key.parse().ok()?).ok()?;
                         super::extensions::read_file(&root, path).map(|text| json!({"text":text}))
