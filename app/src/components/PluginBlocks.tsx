@@ -56,12 +56,15 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
       case "search":
         return <PluginSearch key={block.id} block={block} busy={busy} send={send} />;
       case "tabs":
-        return <Tabs key={key} value={block.value} onValueChange={(value) => {
+        return <Tabs key={key} className="@container min-w-0" value={block.value} onValueChange={(value) => {
           if (value && !busy) send({ id: block.id, values: { value: String(value) } });
         }}>
-          <TabsList className="max-w-full overflow-x-auto" aria-label={block.label}>
-            {block.options.map((o) => <TabsTab key={o.id} value={o.id} className="shrink-0">
-              {o.label} {o.count != null && <span className="rounded-pill bg-muted px-1.5 text-xs tabular-nums">{count(o.count)}</span>}
+          <TabsList aria-label={block.label}
+            className="flex-wrap @max-[44rem]:grid @max-[44rem]:grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] @max-[44rem]:gap-1 @max-[44rem]:border-0">
+            {block.options.map((o) => <TabsTab key={o.id} value={o.id}
+              className="h-auto min-h-8 min-w-0 max-w-full justify-center py-1 @max-[44rem]:mb-0 @max-[44rem]:gap-1 @max-[44rem]:rounded-md @max-[44rem]:border-0 @max-[44rem]:px-1 @max-[44rem]:text-xs @max-[44rem]:hover:bg-muted @max-[44rem]:data-selected:bg-primary/15 @max-[44rem]:data-selected:text-primary">
+              <span className="min-w-0 whitespace-normal wrap-anywhere">{o.label}</span>
+              {o.count != null && <span className="rounded-pill bg-muted px-1.5 text-xs tabular-nums">{count(o.count)}</span>}
             </TabsTab>)}
           </TabsList>
         </Tabs>;
