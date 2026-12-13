@@ -105,3 +105,15 @@ mesma branch cancela a execução anterior.
 | **Rust (core, daemon, cli, Windows)** | O mesmo `cargo clippy --locked --all-targets` e `cargo test --locked` no `windows-latest`, com a CLI falsa pelo `sh` do Git; sem `AV_REQUIRE_SANDBOX` (o sandbox só existe no Linux). O `release.yml` espera este check pelo nome: não o renomeie. |
 | **Tauri (shell do app)** | Instala o webkit2gtk e roda `cargo clippy --locked -p agent-vision-app --all-targets` com o `dist` do job anterior (o `generate_context!` embute o frontend). |
 | **Tauri (shell do app, Windows)** | `cargo clippy` e `cargo test` do `agent-vision-app` no Windows, que compila o daemon embutido junto. |
+
+## Carga sintética do SQLite
+
+Rode `cargo run --release -p av-core --example carga -- medio` na raiz.
+Os cenários `pequeno`, `medio`, `grande` e `estresse` criam 100, 5 mil, 25 mil
+e 100 mil tarefas com 50 eventos cada, respectivamente. O último pode ocupar
+vários GiB. O banco temporário é removido ao sair normalmente. As tarefas
+ativas simulam registros no banco, sem iniciar CLIs ou medir concorrência.
+
+Compare o mesmo perfil de compilação, cenário e máquina. Depois de uma leitura
+de aquecimento, o exemplo mostra a mediana e o percentil 95 de 40 amostras
+por consulta, incluindo a desserialização. A geração dos dados é medida à parte.
