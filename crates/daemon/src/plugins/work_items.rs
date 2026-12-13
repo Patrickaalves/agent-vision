@@ -121,11 +121,21 @@ impl Integration for PluginSource {
     fn list<'a>(&'a self, query: Option<&'a str>) -> BoxFuture<'a, Vec<WorkItem>> {
         Box::pin(async move {
             let method = "work_items/list";
-            let result = self.request(method, json!({ "query": query })).await?;
-            let (items, warnings) =
-                untrusted::items(&self.provider, &result["items"]).map_err(|why| self.malformed(method, &why))?;
-            for warning in warnings {
-                self.warn(&format!("{method}: {warning}"));
+            let mut params = json!({ "query": query });
+            let mut items = Vec::new();
+            let mut cursors = std::collections::HashSet::new();
+            let deadline = tokio::time::Instant::now() + TIMEOUT;
+            for _ in 0..5 {
+                let result = tokio::time::timeout_at(deadline, self.request(method, params.clone()))
+                    .await.map_err(|_| IntegrationError::Cli("prazo da paginação esgotado".into()))??;
+                let (batch, warnings) = untrusted::items(&self.provider, &result["items"]).map_err(|why| self.malformed(method, &why))?;
+                for warning in warnings { self.warn(&format!("{method}: {warning}")); }
+                items.extend(batch);
+                let Some(cursor) = result["next_cursor"].as_str().filter(|v| !v.is_empty()) else { break };
+                if cursor.len() > 512 || !cursors.insert(cursor.to_owned()) {
+                    return Err(self.malformed(method, "cursor inválido ou repetido"));
+                }
+                params["cursor"] = json!(cursor);
             }
             Ok(items)
         })

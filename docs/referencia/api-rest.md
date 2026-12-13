@@ -767,3 +767,5 @@ result?, cancellable, cancel_requested}`:
 `GET /api/plugins/{id}/extensions` lê e `PUT /api/plugins/{id}/extensions` substitui as concessões de um plugin ligado. Só o token mestre. Desligar ou aprovar de novo remove as concessões. Consulte [Extensões](extensoes.md).
 
 `POST /api/plugins/{id}/actions/{action}` executa uma ação registrada, com `{task_id?}`, só pelo token mestre.
+
+`POST /api/plugins/{id}/projects/{project}/items` cria um item com `{title,body?}` ou atualiza com `{id,title,body?}`. Só o token mestre.

@@ -45,3 +45,7 @@ Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede lei
 ## Agenda
 
 `interval_secs` de 60 a 604800 mantém o plugin ativo. O primeiro aviso `schedule` com `at` em UTC chega após um intervalo completo de sessão. Reiniciar recomeça o intervalo. Não há recuperação dos avisos perdidos.
+
+## Itens
+
+`work_items/list` pode devolver `next_cursor`. A próxima página recebe `cursor` (até 512 bytes). Até cinco páginas de 50 itens em 30 segundos. `work_items/create` e `work_items/update` recebem `project`, `title`, `body` e `id` na atualização. Devolvem `{item}` como em `work_items/get`.
