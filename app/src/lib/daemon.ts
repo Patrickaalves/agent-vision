@@ -77,6 +77,7 @@ const ACTIVITY_TAIL = 200;
 
 export const keys = {
   agents: ["agents"] as const,
+  dashboard: ["dashboard-tasks"] as const,
   tasks: ["tasks"] as const,
   task: (id: string) => ["task", id] as const,
   counts: ["task-counts"] as const,
@@ -165,6 +166,10 @@ function flatten(data: TaskPages): Task[] {
 
 export const eventsQuery = (id: string) =>
   queryOptions({ queryKey: keys.events(id), queryFn: () => api.events(id) });
+
+export function useDashboardTasks() {
+  return useQuery({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });
+}
 
 export function useTasks(enabled = true) {
   return useInfiniteQuery({ ...tasksQuery, select: flatten, enabled });
@@ -543,6 +548,7 @@ export function usePrefetchModels() {
 }
 
 function upsertTask(qc: QueryClient, task: Task) {
+  void qc.invalidateQueries({ queryKey: keys.dashboard });
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
   // de conversas.
@@ -648,6 +654,7 @@ function syncProjectChats(qc: QueryClient, task: Task, mine: boolean) {
 }
 
 function removeTask(qc: QueryClient, id: string) {
+  void qc.invalidateQueries({ queryKey: keys.dashboard });
   qc.setQueryData<TaskPages>(keys.tasks, (old) =>
     old && {
       ...old,

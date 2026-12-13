@@ -69,6 +69,7 @@ fn main() -> Result<()> {
         chat: Some(false),
         ..Default::default()
     };
+    medir("início", || banco.dashboard_tasks())?;
     medir("lista", || banco.list_tasks(50, None, &filtro))?;
     medir("contagens", || banco.task_counts(&filtro))?;
     let falhas = StoreFilter {

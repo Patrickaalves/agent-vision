@@ -56,7 +56,7 @@ mestre).
 
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
-| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/health`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/health`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
@@ -106,6 +106,7 @@ Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
+| GET | `/api/tasks/dashboard` | Tarefas ativas, revisões, perguntas, falhas sem reenvio e as cinco últimas concluídas sem pergunta, sem chats. |
 | GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status` e `active`. |
 | GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |

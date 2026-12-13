@@ -54,6 +54,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // tasks:read
     ("GET", "/api/tasks", "tasks:read"),
     ("GET", "/api/tasks/resolve/prefix", "tasks:read"),
+    ("GET", "/api/tasks/dashboard", "tasks:read"),
     ("GET", "/api/tasks/counts", "tasks:read"),
     ("GET", "/api/tasks/export.csv", "tasks:read"),
     ("GET", "/api/tasks/activity", "tasks:read"),

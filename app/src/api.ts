@@ -1398,6 +1398,7 @@ export const api = {
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
     request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
+  dashboardTasks: () => request<Task[]>("/tasks/dashboard"),
   tasks: (limit = 200, before?: string, filter: TaskFilter = {}) => {
     const params = filterParams(filter, new URLSearchParams({ limit: String(limit) }));
     if (before) params.set("before", before);
