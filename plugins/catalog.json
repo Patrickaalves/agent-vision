@@ -1,4 +1,69 @@
 {
   "version": 1,
-  "plugins": []
+  "plugins": [
+    {
+      "id": "todo",
+      "name": "My TODO",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Organize pendências pessoais por prazo, prioridade, categoria e tags.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "todo",
+        "productivity",
+        "organization"
+      ],
+      "path": "plugins/todo",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "216971cd06571ffa1453023839f04d550d1cfd74a03639295cc3d986318e7f6d",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "a492f28eee7bada200c1deaaf0324dc015e491e5d4689bde9c63ea2bd44ad943",
+          "executable": false
+        },
+        {
+          "path": "database.ts",
+          "sha256": "85eef7671501ba4165ad1898bcf652a2cf3cd38bf051aa6ab37d86810bc649bd",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "aa12b0cbf6cc68a8a0af2412631983d2d56f8dd5dad4c6aa9356b4eab53b9d99",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "b4cc4025e9f77f8ac5088e315832c7515039aa6c3622694b1afc2e662c468511",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "cddd526884f2df0901bae3fa4c41714207194b0d3ef2626f8943735270f2273e",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "e1106291589b54b0ef40b737fe3412243342590d6321fb7353c11a987ec96051",
+          "executable": false
+        },
+        {
+          "path": "views.ts",
+          "sha256": "64c4dc6c7335d7823d5b1d993d17e682b795aa749051f19470077f8ec4e4183e",
+          "executable": false
+        }
+      ]
+    }
+  ]
 }

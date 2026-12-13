@@ -1,0 +1,13 @@
+{
+  "fields": [
+    {"key":"priority","label":"Prioridade inicial","type":"select","default":"normal","options":[
+      {"value":"high","label":"Alta"},{"value":"normal","label":"Normal"},{"value":"low","label":"Baixa"}
+    ]},
+    {"key":"view","label":"Visualização inicial","type":"select","default":"today","options":[
+      {"value":"today","label":"Hoje"},{"value":"next","label":"Próximos"},{"value":"late","label":"Atrasados"},
+      {"value":"all","label":"Todos"},{"value":"pending","label":"Pendentes"},{"value":"done","label":"Concluídos"}
+    ]},
+    {"key":"completed","label":"Mostrar concluídos em Hoje, Próximos e Todos","type":"boolean","default":true},
+    {"key":"badge","label":"Mostrar contador de pendências","type":"boolean","default":true}
+  ]
+}

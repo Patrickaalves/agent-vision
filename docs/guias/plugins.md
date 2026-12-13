@@ -8,7 +8,7 @@ protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 ## Catálogo oficial
 
-Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. O catálogo pode estar vazio. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
+Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
 
 ### Integrar uma tela ao app
 
