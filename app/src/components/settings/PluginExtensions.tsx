@@ -6,13 +6,14 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api } from "@/api";
+import { PluginDiagnostics } from "./PluginDiagnostics";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useProjects } from "@/lib/daemon";
 
 type Policy = Record<string, unknown>;
 const numbers = ["interval_secs", "cpu_secs", "address_space_mib", "file_mib"] as const;
 const fields = ["credentials", "projects", "actions"] as const;
-const flags = ["live_events", "only_listed_projects", "before_submit", "before_merge"] as const;
+const flags = ["live_events", "only_listed_projects", "tools_without_preset", "before_submit", "before_merge"] as const;
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const key = (id: string) => [...PLUGINS_KEY, id, "extensions"];
 
@@ -31,6 +32,7 @@ function draft(policy: Policy): Record<string, string | boolean> {
     ...Object.fromEntries(fields.map((k) => [k, pretty(policy[k] ?? (k === "actions" ? [] : {}))])),
     ...Object.fromEntries(numbers.map((k) => [k, String((k === "interval_secs" ? policy[k] : limits[k]) ?? "")])),
     ...Object.fromEntries(flags.map((k) => [k, hooks.includes(k) || policy[k] === true])),
+    cron: String(policy.cron ?? ""),
     hosts: ((limits.https_hosts ?? []) as string[]).join("\n"),
   };
 }
@@ -71,7 +73,8 @@ function Editor({ id, initial }: { id: string; initial: Policy }) {
         if (!Number.isSafeInteger(value) || value <= 0) throw new Error();
         (name === "interval_secs" ? policy : limits)[name] = value;
       }
-      setReview({ ...policy, limits, hooks: flags.slice(2).filter((name) => values[name]),
+      if (String(values.cron).trim()) policy.cron = String(values.cron).trim();
+      setReview({ ...policy, limits, tools_without_preset: values.tools_without_preset, hooks: flags.slice(3).filter((name) => values[name]),
         live_events: values.live_events, only_listed_projects: values.only_listed_projects });
     } catch {
       setInvalid(true);
@@ -90,12 +93,17 @@ function Editor({ id, initial }: { id: string; initial: Policy }) {
         </>
       ) : (
         <>
+          <PluginDiagnostics id={id} />
           {flags.map((name) => (
             <label className="flex items-center justify-between gap-2" key={name}>
               {t(`plugins.${name}`)}
               <Switch checked={!!values[name]} onCheckedChange={(checked) => change(name, checked)}><SwitchThumb /></Switch>
             </label>
           ))}
+          <label className="grid gap-1">{t("plugins.cron")}
+            <Input value={String(values.cron)} maxLength={128} placeholder="0 9 * * *"
+              onChange={(e) => change("cron", e.currentTarget.value)} />
+          </label>
           <div className="grid grid-cols-2 gap-2">
             {numbers.map((name) => (
               <label key={name} className="grid gap-1">{t(`plugins.${name}`)}

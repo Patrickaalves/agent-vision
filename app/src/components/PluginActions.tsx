@@ -1,21 +1,22 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import type { PluginPanelData } from "@/api";
+import { useMutation } from "@tanstack/react-query";
+import type { PluginPanelData, PluginInteraction } from "@/api";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type PluginAction } from "@/api";
 import { usePlugins } from "@/lib/plugins";
 
 export function usePluginActions(location: PluginAction["location"], enabled: boolean, task?: string) {
   const { t } = useTranslation();
-  const [panel, setPanel] = useState<{ title: string; data: PluginPanelData }>();
+  const [panel, setPanel] = useState<{ title: string; data: PluginPanelData; plugin: string; action: string; task?: string }>();
   const { data } = usePlugins(enabled);
   const items = (data ?? []).flatMap((p) => p.status === "enabled" ? (p.actions ?? [])
     .filter((a) => a.location === location || (location === "palette" && a.location === "screen"))
     .map((a) => ({ ...a, plugin: p.id, key: p.id + "/" + a.id, title: p.id + " · " + a.label })) : []);
   const run = (item: (typeof items)[number]) => {
     void api.pluginAction(item.plugin, item.id, task)
-      .then((result) => setPanel({ title: item.title, data: result }))
+      .then((result) => setPanel({ title: item.title, data: result, plugin: item.plugin, action: item.id, task }))
       .catch((error: Error) => toast.error(error.message));
   };
   const dialog = panel && (
@@ -23,7 +24,7 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
       <DialogBackdrop />
       <DialogContent className="modal-md max-h-[80dvh] overflow-auto">
         <DialogTitle>{panel.title}</DialogTitle>
-        <PluginPanel data={panel.data} />
+        <PluginPanel {...panel} />
         <DialogClose>{t("shortcuts.close")}</DialogClose>
       </DialogContent>
     </Dialog>
@@ -31,7 +32,16 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
   return { items, run, dialog };
 }
 
-export function PluginPanel({ data }: { data: PluginPanelData }) {
+const PluginBlocks = lazy(() => import("./PluginBlocks"));
+
+export function PluginPanel({ data: original, plugin, action, task, screen = false }: {
+  data: PluginPanelData; plugin: string; action: string; task?: string; screen?: boolean;
+}) {
+  const update = useMutation({
+    mutationFn: (input: PluginInteraction) => api.pluginAction(plugin, action, task, screen, input),
+  });
+  const [result, setResult] = useState<PluginPanelData>();
+  const data = result ?? original;
   return (
     <div className="space-y-3 text-sm wrap-anywhere">
       <p className="whitespace-pre-wrap">{data.text}</p>
@@ -42,6 +52,11 @@ export function PluginPanel({ data }: { data: PluginPanelData }) {
           </div>
         ))}
       </dl>
+      {!!data.blocks?.length && <Suspense fallback={null}>
+        <PluginBlocks blocks={data.blocks} busy={update.isPending}
+          send={(input) => update.mutate(input, { onSuccess: setResult })} />
+      </Suspense>}
+      {update.isError && <p role="alert" className="text-failed">{update.error.message}</p>}
     </div>
   );
 }

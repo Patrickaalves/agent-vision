@@ -21,7 +21,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
     <section className="h-full overflow-auto p-6">
       <p className="text-muted-fg text-sm">{pluginId}</p>
       <h1 className="mb-5 text-xl font-semibold">{screen.label}</h1>
-      <PluginPanel data={panel.data} />
+      <PluginPanel key={pluginId + "/" + screenId} data={panel.data} plugin={pluginId} action={screenId} screen />
     </section>
   );
 }

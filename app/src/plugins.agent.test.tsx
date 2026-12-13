@@ -372,3 +372,54 @@ test("revisa permissões antes de salvar e revoga pelo cartão do plugin", async
   fireEvent.click(view.getByText("Aplicar e reiniciar"));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith("workflow", {}));
 });
+
+test("a tela interativa mantém a ação original e mostra a resposta do formulário", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "resumo", label: "Painel", location: "screen" }] }]);
+  const action = vi.spyOn(api, "pluginAction").mockImplementation(async (_plugin, _id, _task, _screen, input) => input
+    ? { text: "Salvo", fields: {} }
+    : { text: "Dados", fields: {}, blocks: [
+      { type: "markdown", text: "**Resumo do projeto local**\n\n![rastreio](https://example.org/x) <script>ruim()</script>" },
+      { type: "table", columns: ["Projeto"], rows: [["Teste"]] },
+      { type: "chart", label: "Execuções", points: [{ label: "Sucesso", value: 15 }] },
+      { type: "form", id: "editar", label: "Gravar", inputs: [{ id: "nome", label: "Nome", required: true }] },
+      { type: "button", id: "atualizar", label: "Atualizar dados" },
+    ] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/resumo"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  const field = await screen.findByLabelText("Nome", {}, { timeout: 5000 });
+  expect(screen.getByText("Resumo do projeto local").closest("strong")).toBeTruthy();
+  expect(screen.queryByAltText("rastreio")).toBeNull();
+  expect(screen.getByRole("cell", { name: "Teste" })).toBeTruthy();
+  expect(screen.getByText("Sucesso")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Atualizar dados" })).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Novo" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gravar" }));
+  expect(await screen.findByText("Salvo")).toBeTruthy();
+  expect(action).toHaveBeenLastCalledWith("workflow", "resumo", undefined, true, { id: "editar", values: { nome: "Novo" } });
+});
+
+test("consulta o histórico e configura cron e acesso sem preset", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({});
+  vi.spyOn(api, "pluginDiagnostics").mockResolvedValue({
+    protocol: { version: "1.1", capabilities: ["schedule_ack"] },
+    pending: 2, dropped: 0, next: null, usage: { cpu_ms: 9, rss_bytes: 1048576 },
+    history: [{ at: "2026-12-13T09:00:00Z", finished: "2026-12-13T09:00:01Z", status: "ok", delivery_id: "teste" }],
+    methods: { schedule: { count: 1, errors: 0, total_us: 2500, max_us: 2500 } },
+  });
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const view = within(await openPlugins());
+  fireEvent.click(await view.findByRole("button", { name: "Acessos e extensões" }));
+  fireEvent.click(await view.findByText("Diagnóstico e histórico"));
+  expect(await view.findByText("schedule")).toBeTruthy();
+  expect(view.getByText(/Confirmada/)).toBeTruthy();
+  fireEvent.change(view.getByLabelText(/Cron \(UTC/), { target: { value: "0 10 * * *" } });
+  fireEvent.click(view.getByRole("switch", { name: /Oferecer ferramentas/ }));
+  fireEvent.click(view.getByText("Revisar alterações"));
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow",
+    expect.objectContaining({ cron: "0 10 * * *", tools_without_preset: true, hooks: [] })));
+});

@@ -733,7 +733,23 @@ export interface PluginApproval extends PluginPermissions {
 /** Campo que muda e pede nova aprovação. */
 export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
 
-export interface PluginPanelData { text: string; fields: Record<string, string> }
+export type PluginBlock =
+  | { type: "markdown"; text: string }
+  | { type: "chart"; label: string; points: { label: string; value: number }[] }
+  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "form"; id: string; label: string; inputs: { id: string; label: string; required: boolean }[] }
+  | { type: "button"; id: string; label: string };
+export interface PluginPanelData { text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
+export interface PluginInteraction { id: string; values: Record<string, string> }
+export interface PluginDiagnostics {
+  methods: Record<string, { count: number; errors: number; total_us: number; max_us: number }>;
+  usage: { rss_bytes: number; cpu_ms: number } | null;
+  protocol: { version: string; capabilities: string[] } | null;
+  next: string | null;
+  pending: number;
+  dropped: number;
+  history: { at: string; finished: string; status: "ok" | "retry" | "sent"; delivery_id: string }[];
+}
 
 export interface PluginAction {
   id: string;
@@ -1551,9 +1567,10 @@ export const api = {
   pluginExtensions: (id: string) => request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`),
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
-  pluginAction: (plugin: string, action: string, task_id?: string, screen = false) =>
+  pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
-      method: "POST", body: JSON.stringify({ task_id, screen }),
+      method: "POST", body: JSON.stringify({ task_id, screen, interaction }),
     }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
