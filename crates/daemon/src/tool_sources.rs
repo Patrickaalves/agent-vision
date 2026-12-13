@@ -641,6 +641,7 @@ impl ToolSource for HttpServer {
 /// confiável como qualquer fonte de fora. Plugin desligado, sem aprovação ou que não sobe fica de fora
 /// do catálogo (com o aviso no log), como um servidor fora do ar.
 pub(crate) struct PluginTools {
+    pub context: Value,
     pub hosts: Arc<crate::plugins::host::Hosts>,
     pub id: String,
 }
@@ -663,7 +664,7 @@ impl ToolSource for PluginTools {
     }
 
     fn call<'a>(&'a self, tool: &'a str, arguments: &'a Value) -> BoxFuture<'a, Result<Value, String>> {
-        Box::pin(self.hosts.call_tool(&self.id, tool, arguments))
+        Box::pin(self.hosts.call_tool(&self.id, tool, arguments, &self.context))
     }
 }
 

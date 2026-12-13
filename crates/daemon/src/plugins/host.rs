@@ -736,11 +736,11 @@ impl Hosts {
     }
 
     /// `tools/call` no plugin.
-    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value) -> Result<Value, String> {
+    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
         let host = self.tools_host(id).await?;
         let peer = self.ensure_running(&host).await?;
         let result = peer
-            .request("tools/call", json!({ "name": tool, "arguments": arguments }), crate::tool_sources::CALL_TIMEOUT)
+            .request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
             .map_err(|e| e.message);
         host.touch();

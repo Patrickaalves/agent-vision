@@ -220,8 +220,11 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         }));
     }
     if Manager::uses_plugin_tools(&task) {
+        let context = json!({
+            "task_id": task.id, "project_id": project, "preset_id": task.spec.preset_id, "agent": task.spec.agent
+        });
         for id in task.spec.plugin_tools {
-            out.sources.push(Box::new(PluginTools { hosts: s.plugin_hosts.clone(), id }));
+            out.sources.push(Box::new(PluginTools { context: context.clone(), hosts: s.plugin_hosts.clone(), id }));
         }
     }
     out
