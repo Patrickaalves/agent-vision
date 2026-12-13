@@ -337,6 +337,7 @@ dependencies = [
  "anyhow",
  "av-core",
  "av-fake-cli",
+ "av-plugin-sdk",
  "axum",
  "chrono",
  "dirs",
@@ -361,6 +362,14 @@ dependencies = [
 [[package]]
 name = "av-fake-cli"
 version = "0.15.0"
+
+[[package]]
+name = "av-plugin-sdk"
+version = "0.15.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "aws-lc-rs"

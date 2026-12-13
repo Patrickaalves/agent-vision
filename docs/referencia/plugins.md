@@ -6,7 +6,12 @@ acompanhar um plugin está no guia [Plugins](../guias/plugins.md); o que ele alc
 [Segurança](../conceitos/seguranca.md#o-que-um-plugin-alcança). A decisão de arquitetura é a
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
 
-Há um plugin de exemplo completo, em Rust, em `crates/daemon/examples/plugin_exemplo.rs`, com o
+O protocolo abaixo é o que qualquer linguagem fala. Em Rust, o SDK `av-plugin-sdk` (`crates/plugin-sdk`, um
+arquivo só, com `serde` e `serde_json`) cuida dele: o trait `Plugin` tem um método por pedido do daemon (todos
+com padrão), `Context` faz os pedidos `api` e `log`, e `run` é o laço de leitura e escrita, com cada pedido
+na própria thread.
+
+Há um plugin de exemplo completo, escrito sobre o SDK, em `crates/daemon/examples/plugin_exemplo.rs`, com o
 manifesto e o esquema em `crates/daemon/examples/plugin-exemplo/`. Ele é o que os testes do hospedeiro
 rodam no sandbox:
 
@@ -143,6 +148,10 @@ Códigos de erro do agent-vision, além dos do JSON-RPC (`-32600`, `-32601`, `-3
 | `-32001` | O outro lado não respondeu no prazo. |
 | `-32002` | Pedidos demais ao mesmo tempo, ou fila de mensagens cheia. |
 | `-32003` | A ponte recusou o pedido `api` (caminho, método, tamanho, prazo). |
+
+Para um erro do próprio plugin (estado recusado, item que o serviço não aceita), use um código fora da faixa
+reservada do JSON-RPC (de `-32768` a `-32000`): o SDK em Rust usa `1`. O daemon não olha o código, só a
+mensagem.
 
 ### Do daemon para o plugin
 

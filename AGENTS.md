@@ -16,6 +16,7 @@ topo: leia antes de mexer.**
 crates/core    (av-core)    domínio, adapters das CLIs, Manager e SQLite
 crates/daemon  (av-daemon)  axum: REST + WebSocket em 127.0.0.1:7317, terminais PTY, MCP, plugins
 crates/cli     (av)         CLI; `av daemon` sobe o daemon
+crates/plugin-sdk (av-plugin-sdk) SDK dos plugins em Rust (um arquivo só, com serde e serde_json)
 app/                        React + Vite (UI)
 app/src-tauri               shell Tauri; sobe um daemon embutido
 ```
