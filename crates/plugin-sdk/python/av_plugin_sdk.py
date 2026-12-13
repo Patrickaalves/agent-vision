@@ -74,6 +74,13 @@ def tool(name, description, input_schema):
 class Plugin:
     """Os manipuladores do que o daemon pede. Sobrescreva só os do que o manifesto declara."""
 
+    def extension(self, ctx, method, params):
+        """Devolva NotImplemented para usar o manipulador original."""
+        return NotImplemented
+
+    def notify(self, ctx, method, params):
+        """Notificações event e schedule."""
+
     def initialize(self, ctx, init):
         """O primeiro pedido. Devolva um dict qualquer (o daemon só registra). Erro deixa o plugin ``crashed``."""
         return {}
@@ -154,6 +161,23 @@ class Context:
     def api(self, method, path, query=None, body=None):
         """Chama a API REST do daemon pela ponte, com a identidade do plugin (fora dos escopos aprovados,
         ``status`` 403). Devolve ``{"status": ..., "body": ...}``. Espera a resposta: chame de um manipulador."""
+        params = {"method": method, "path": path}
+        if query is not None:
+            params["query"] = query
+        if body is not None:
+            params["body"] = body
+        return self._request("api", params)
+
+    def credential(self, name):
+        return self._credentials.get(name)
+
+    def read_file(self, project_id, path):
+        return self._request("project/read", {"project_id": project_id, "path": path})
+
+    def https_get(self, url):
+        return self._request("https/get", {"url": url})
+
+    def _request(self, method, params):
         with self._pending_lock:
             if self._closed:
                 raise PluginError("a conexão com o daemon fechou", CLOSED)
@@ -161,12 +185,7 @@ class Context:
             self._next_id += 1
             waiting = [threading.Event(), None]
             self._pending[request_id] = waiting
-        params = {"method": method, "path": path}
-        if query is not None:
-            params["query"] = query
-        if body is not None:
-            params["body"] = body
-        self.send({"jsonrpc": "2.0", "id": request_id, "method": "api", "params": params})
+        self.send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
         answered = waiting[0].wait(API_TIMEOUT)
         with self._pending_lock:
             self._pending.pop(request_id, None)
@@ -207,10 +226,15 @@ class Context:
 
 
 def _dispatch(plugin, ctx, method, params):
+    if method != "initialize" and hasattr(plugin, "extension"):
+        result = plugin.extension(ctx, method, params)
+        if result is not NotImplemented:
+            return result
     project = params.get("project") or {}
     item_id = str(params.get("id", ""))
     if method == "initialize":
         ctx.config = params.get("config") or {}
+        ctx._credentials = params.get("credentials") or {}
         ctx.plugin = params.get("plugin")
         ctx.data_dir = params.get("data_dir")
         info = plugin.initialize(ctx, params)
@@ -279,6 +303,8 @@ def run(plugin, stdin=None, stdout=None):
                 ctx.send({"jsonrpc": "2.0", "id": request_id, "result": None})
             break
         elif method is not None and request_id is None:
+            if method in ("event", "schedule") and hasattr(plugin, "notify"):
+                threading.Thread(target=plugin.notify, args=(ctx, method, params), daemon=True).start()
             if method == "config_changed":
                 ctx.config = params.get("config") or {}
                 plugin.config_changed(ctx, ctx.config)

@@ -297,6 +297,13 @@ impl ApiResponse {
 /// Os manipuladores do que o daemon pede. Todos têm padrão: implemente só os do que o manifesto declara.
 #[allow(unused_variables)]
 pub trait Plugin: Send + Sync + 'static {
+    /// Pedido estendido com parâmetros completos. None mantém o manipulador original.
+    fn extension(&self, ctx: &Context, method: &str, params: &Value) -> Option<Result<Value, Error>> { None }
+
+    /// Notificação ao vivo ou disparo da agenda. Não espera resposta.
+    fn notify(&self, ctx: &Context, method: &str, params: Value) {}
+
+
     /// O primeiro pedido. Devolve um objeto qualquer (o daemon só registra), como `{"name": "..."}`. Erro aqui
     /// deixa o plugin `crashed`.
     fn initialize(&self, ctx: &Context, init: Init) -> Result<Map<String, Value>, Error> {
@@ -356,6 +363,7 @@ pub trait Plugin: Send + Sync + 'static {
 type Pending = HashMap<u64, Sender<Value>>;
 
 struct Shared {
+    credentials: Mutex<Map<String, Value>>,
     out: Mutex<Box<dyn Write + Send>>,
     pending: Mutex<Option<Pending>>,
     next_id: AtomicU64,
@@ -374,6 +382,7 @@ impl Context {
     fn new(out: Box<dyn Write + Send>) -> Self {
         Self {
             shared: Arc::new(Shared {
+                credentials: Mutex::default(),
                 out: Mutex::new(out),
                 pending: Mutex::new(Some(HashMap::new())),
                 next_id: AtomicU64::new(1),
@@ -382,6 +391,19 @@ impl Context {
                 data_dir: Mutex::new(None),
             }),
         }
+    }
+
+    /// Segredo entregue no initialize. Nunca inclua em respostas ou logs.
+    pub fn credential(&self, name: &str) -> Option<String> {
+        self.shared.credentials.lock().unwrap().get(name)?.as_str().map(str::to_owned)
+    }
+
+    pub fn read_file(&self, project_id: &str, path: &str) -> Result<Value, Error> {
+        self.request("project/read", json!({"project_id":project_id,"path":path}))
+    }
+
+    pub fn https_get(&self, url: &str) -> Result<Value, Error> {
+        self.request("https/get", json!({"url":url}))
     }
 
     fn send(&self, message: &Value) {
@@ -437,13 +459,6 @@ impl Context {
     /// fora deles, `status` 403). `query`: objeto de textos, números ou booleanos (ou listas deles). Espera a
     /// resposta: chame de dentro de um manipulador (cada um tem a própria thread), nunca do laço.
     pub fn api(&self, method: &str, path: &str, query: Option<Value>, body: Option<Value>) -> Result<ApiResponse, Error> {
-        let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = channel();
-        {
-            let mut pending = self.shared.pending.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(map) = pending.as_mut() else { return Err(Error::with_code(codes::CLOSED, "a conexão com o daemon fechou")) };
-            map.insert(id, tx);
-        }
         let mut params = json!({ "method": method, "path": path });
         if let Some(query) = query {
             params["query"] = query;
@@ -451,7 +466,18 @@ impl Context {
         if let Some(body) = body {
             params["body"] = body;
         }
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": "api", "params": params }));
+        serde_json::from_value(self.request("api", params)?).map_err(|e| Error::with_code(codes::INTERNAL, format!("resposta da ponte fora do formato: {e}")))
+    }
+
+    fn request(&self, method: &str, params: Value) -> Result<Value, Error> {
+        let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = channel();
+        {
+            let mut pending = self.shared.pending.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(map) = pending.as_mut() else { return Err(Error::with_code(codes::CLOSED, "a conexão com o daemon fechou")) };
+            map.insert(id, tx);
+        }
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         let reply = rx.recv_timeout(API_TIMEOUT);
         self.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|m| m.remove(&id));
         let reply = reply.map_err(|_| Error::with_code(codes::TIMEOUT, "o daemon não respondeu ao pedido api"))?;
@@ -461,7 +487,7 @@ impl Context {
                 error["message"].as_str().unwrap_or("erro sem mensagem"),
             ));
         }
-        serde_json::from_value(reply["result"].clone()).map_err(|e| Error::with_code(codes::INTERNAL, format!("resposta da ponte fora do formato: {e}")))
+        Ok(reply["result"].clone())
     }
 
     pub fn get(&self, path: &str) -> Result<ApiResponse, Error> {
@@ -527,6 +553,10 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
                 ctx.respond(&id, Ok(Value::Null));
                 break;
             }
+            (Some(method), None) if matches!(method.as_str(), "schedule" | "event") => {
+                let (plugin, ctx) = (plugin.clone(), ctx.clone());
+                std::thread::spawn(move || plugin.notify(&ctx, &method, message["params"].clone()));
+            }
             (Some(method), None) => notification(&*plugin, &ctx, &method, message.get("params").cloned().unwrap_or(Value::Null)),
             (Some(method), Some(id)) => {
                 let (plugin, ctx) = (plugin.clone(), ctx.clone());
@@ -584,8 +614,12 @@ fn to_value(value: impl Serialize) -> Result<Value, Error> {
 }
 
 fn dispatch<P: Plugin>(plugin: &P, ctx: &Context, method: &str, raw: Value) -> Result<Value, Error> {
+    if method != "initialize" && let Some(reply) = plugin.extension(ctx, method, &raw) {
+        return reply;
+    }
     match method {
         "initialize" => {
+            *ctx.shared.credentials.lock().unwrap() = raw["credentials"].as_object().cloned().unwrap_or_default();
             let init: Init = params(raw)?;
             *ctx.shared.config.lock().unwrap_or_else(|e| e.into_inner()) = init.config.clone();
             *ctx.shared.plugin.lock().unwrap_or_else(|e| e.into_inner()) = Some(init.plugin.clone());

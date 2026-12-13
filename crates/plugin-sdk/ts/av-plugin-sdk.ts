@@ -64,6 +64,7 @@ export class PluginError extends Error {
 export type Config = Record<string, unknown>;
 
 export interface Init {
+  credentials?: Record<string, string>;
   api: number;
   plugin: { id: string; version: string };
   /** A configuração efetiva (com os padrões do esquema). */
@@ -157,6 +158,8 @@ type Maybe<T> = T | Promise<T>;
 
 /** Os manipuladores. Todos são opcionais: implemente os do que o manifesto declara em `[contributes]`. */
 export interface Plugin {
+  extension?(ctx: Context, method: string, params: Record<string, unknown>): Maybe<unknown>;
+  notify?(ctx: Context, method: "schedule" | "event", params: Record<string, unknown>): Maybe<void>;
   /** O primeiro pedido; devolva um objeto qualquer (o daemon só registra). Erro deixa o plugin `crashed`. */
   initialize?(ctx: Context, init: Init): Maybe<Record<string, unknown> | void>;
   /** Um lote do feed: terminar sem erro confirma o lote; erro faz o daemon repetir. */
@@ -188,6 +191,10 @@ export class Context {
   #write: (line: string) => void;
   #pending = new Map<number, Waiting>();
   #nextId = 1;
+  credentials: Record<string, string> = {};
+  credential(name: string) { return this.credentials[name]; }
+  readFile(project_id: string, path: string) { return this.request("project/read", { project_id, path }); }
+  httpsGet(url: string) { return this.request("https/get", { url }); }
   #closed = false;
 
   constructor(write: (line: string) => void) {
@@ -225,12 +232,16 @@ export class Context {
    * deles, `status` 403). `query`: objeto de textos, números ou booleanos (ou listas deles).
    */
   api(method: string, path: string, options: { query?: Record<string, unknown>; body?: unknown } = {}): Promise<ApiResponse> {
-    if (this.#closed) return Promise.reject(new PluginError("a conexão com o daemon fechou", codes.CLOSED));
-    const id = this.#nextId++;
     const params: Record<string, unknown> = { method, path };
     if (options.query !== undefined) params.query = options.query;
     if (options.body !== undefined) params.body = options.body;
-    return new Promise<ApiResponse>((resolve, reject) => {
+    return this.request("api", params) as Promise<ApiResponse>;
+  }
+
+  private request(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (this.#closed) return Promise.reject(new PluginError("a conexão com o daemon fechou", codes.CLOSED));
+    const id = this.#nextId++;
+    return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(new PluginError("o daemon não respondeu ao pedido api", codes.TIMEOUT));
@@ -243,7 +254,7 @@ export class Context {
           else resolve(reply.result as ApiResponse);
         },
       });
-      this.send({ jsonrpc: "2.0", id, method: "api", params });
+      this.send({ jsonrpc: "2.0", id, method, params });
     });
   }
 
@@ -294,9 +305,14 @@ function call<T>(handler: ((...args: never[]) => T) | undefined, method: string)
 async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Record<string, unknown>): Promise<unknown> {
   const project = (params.project ?? {}) as Project;
   const id = String(params.id ?? "");
+  if (method !== "initialize" && plugin.extension) {
+    const result = await plugin.extension(ctx, method, params);
+    if (result !== undefined) return result;
+  }
   switch (method) {
     case "initialize": {
       const init = params as unknown as Init;
+      ctx.credentials = init.credentials ?? {};
       ctx.config = init.config ?? {};
       ctx.plugin = init.plugin ?? null;
       ctx.dataDir = init.data_dir ?? null;
@@ -382,6 +398,9 @@ export function run(plugin: Plugin, io: Partial<Io> = {}): Promise<void> {
             exit();
           });
       } else if (method && !hasId) {
+        if (method === "schedule" || method === "event") {
+          Promise.resolve().then(() => plugin.notify?.(ctx, method, params)).catch(() => console.error("av-plugin-sdk: notificação falhou"));
+        }
         if (method === "config_changed") {
           ctx.config = (params.config ?? {}) as Config;
           Promise.resolve(plugin.configChanged?.(ctx, ctx.config)).catch((e: unknown) =>
