@@ -19,6 +19,7 @@ import {
 } from "@/lib/project-conversation";
 import { useUserSettings } from "@/lib/settings-context";
 import { taskName } from "@/lib/task-name";
+import { useContextDraft } from "./ContextChips";
 import { ChatView } from "./ChatView";
 import { ComposerLine, LineAutonomy, LineSelect } from "./ComposerLine";
 import { AttachButton, MESSAGE_FIELD, MessageBox, SendButton, useAttachmentDraft, useFileMention, useHistoryKeys, useOpeningBot } from "./ComposerParts";
@@ -116,12 +117,17 @@ function StartConversation({ project, history, onStarted }: {
   const keys = useHistoryKeys([...new Set(history.filter(Boolean))], prompt, setPrompt);
   // `@bot` na primeira mensagem: a conversa abre e o pedido vai ao bot (`useOpeningBot`).
   const bot = useOpeningBot(prompt);
-  const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots);
-  const canSend = prompt.trim() !== "" && !submit.isPending && !draft.uploading;
+  const context = useContextDraft(project.id);
+  const mention = useFileMention(project.id, prompt, setPrompt, undefined, bot.bots, context);
+  const canSend = prompt.trim() !== "" && !context.busy && !submit.isPending && !draft.uploading;
 
   const send = async () => {
     if (!canSend) return;
     setError(null);
+    if (bot.asked && context.hasItems) {
+      setError(t("context.bot"));
+      return;
+    }
     if (bot.asked && draft.ready.length > 0) {
       setError(t("bots.mention.noAttachments"));
       return;
@@ -129,7 +135,7 @@ function StartConversation({ project, history, onStarted }: {
     try {
       const task = await submit.mutateAsync({
         agent,
-        prompt: bot.opening,
+        prompt: context.hasItems ? await context.resolve(bot.opening) : bot.opening,
         cwd: project.path,
         autonomy,
         // A coordenadora roda na pasta do projeto: quem trabalha isolado são as subtarefas.
@@ -140,6 +146,7 @@ function StartConversation({ project, history, onStarted }: {
           : { model: settings.defaultModels[agent] ?? null }),
         ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
+      context.clear();
       await bot.ask(task);
       setPrompt("");
       onStarted(task);
@@ -175,7 +182,9 @@ function StartConversation({ project, history, onStarted }: {
         }
         end={<SendButton disabled={!canSend} label={t("projectConversation.send")} title={t("task.composer.sendHint")} />}
       >
+        {context.chips}
         <Textarea
+          readOnly={context.busy}
           autoResize
           submitShortcut="enter"
           value={prompt}

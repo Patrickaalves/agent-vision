@@ -152,10 +152,10 @@ impl Manager {
         // Se o preset foi apagado, o reenvio usa o que a tarefa copiou dele.
         if original.spec.preset_id.is_some_and(|id| !self.presets().is_ok_and(|all| all.iter().any(|p| p.id == id))) {
             original.spec.preset_id = None;
-            // As ferramentas de plugin e os comandos liberados só valem por um preset.
-            original.spec.plugin_tools.clear();
+            // Os comandos liberados só valem por um preset.
             original.spec.commands.clear();
         }
+        if original.spec.preset_id.is_none() { original.spec.plugin_tools.clear(); }
         self.forget_missing_tools(&mut original.spec)?;
         // O reenvio de uma subtarefa continua no mesmo lugar da árvore.
         let parent = original.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten());
@@ -468,8 +468,8 @@ impl Manager {
             // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
             return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
         } else if !spec.plugin_tools.is_empty() {
-            // Quem lista os plugins de uma tarefa é o preset (decisão do usuário), não o envio.
-            return Err(ManagerError::Invalid("as ferramentas de plugin só valem num preset".into()));
+            // Sem preset, só a política do hospedeiro escolhe os plugins, nunca o envio.
+            return Err(ManagerError::Invalid("o envio sem preset não pode escolher ferramentas de plugin".into()));
         } else if !spec.commands.is_empty() {
             // Quem libera comandos é o preset (decisão do usuário), não quem envia a tarefa.
             return Err(ManagerError::Invalid("os comandos liberados só valem num preset".into()));
@@ -512,6 +512,10 @@ impl Manager {
             .to_string();
         // Instruções do projeto (o mais específico que contém a pasta) vão junto, copiadas no envio.
         let project = self.project_for_dir(&spec.cwd)?;
+        if spec.preset_id.is_none() && let Some(select) = self.inner.default_plugins.get() {
+            spec.plugin_tools = crate::model::validate_plugin_tools(&select(project.as_ref().map(|p| p.id)))
+                .map_err(ManagerError::Invalid)?;
+        }
         if let Some(project) = project.as_ref().filter(|p| !p.instructions.is_empty()) {
             let block = format!("Instruções do projeto {}:\n{}", project.name, project.instructions);
             spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
@@ -650,6 +654,7 @@ impl Manager {
             Some((project, work))
         } else { None };
         let spec = self.check_ask(self.prepare_spec(spec)?, parent.is_some() || options.terminal.is_some())?;
+        self.check_gate(&spec, parent.map(|p| p.id), None)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()
             && let Some(max) = self.inner.limits.max_daily_cost

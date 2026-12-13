@@ -68,7 +68,7 @@ fn public(ip: IpAddr) -> bool {
 }
 
 /// A URL que o daemon aceita buscar, ou o motivo da recusa.
-fn check(url: &str) -> Result<Url, String> {
+pub(crate) fn check(url: &str) -> Result<Url, String> {
     let url = Url::parse(url).map_err(|_| "endereço da imagem inválido".to_owned())?;
     if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() || url.host_str().is_none() {
         return Err("só imagens https, na porta padrão, são baixadas".into());
@@ -76,7 +76,7 @@ fn check(url: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-async fn addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
+pub(crate) async fn addresses(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let host = url.host_str().unwrap_or_default();
     // `Url` já normaliza IPv4 escrito de outras formas (decimal, octal); IPv6 vem entre colchetes.
     let found: Vec<SocketAddr> = match host.trim_matches(['[', ']']).parse::<IpAddr>() {

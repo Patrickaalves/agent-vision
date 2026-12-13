@@ -1,23 +1,45 @@
-/** Ordena caminhos pela busca: nome do arquivo começa com o texto, nome contém, caminho contém,
- * letras na ordem. Sem texto, os mais rasos primeiro. */
+/** Prioriza caminho e nome exatos, depois prefixo, trecho e letras em ordem.
+ * Sem texto, mostra os caminhos mais rasos primeiro. */
 export function rankFiles(files: string[], query: string, limit = 50): string[] {
+  if (limit <= 0) return [];
   const q = query.trim().toLowerCase();
-  if (!q) return [...files].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b)).slice(0, limit);
-  const scored: [number, string][] = [];
+  const best: { path: string; score: number }[] = [];
   for (const path of files) {
-    const lower = path.toLowerCase();
-    const name = lower.slice(lower.lastIndexOf("/") + 1);
-    let score = 0;
-    if (name.startsWith(q)) score = 400;
-    else if (name.includes(q)) score = 300;
-    else if (lower.includes(q)) score = 200;
-    else if (subsequence(lower, q)) score = 100;
-    if (score) scored.push([score - Math.min(depth(path), 50) - path.length / 1000, path]);
+    const score = q ? matchScore(path, q) : -depth(path);
+    if (score === null) continue;
+    // O índice pode ter 50 mil entradas. Mantenha em ordem só as que cabem no menu.
+    let i = best.length;
+    while (i > 0) {
+      const prev = best[i - 1];
+      if (prev.score > score || (prev.score === score && prev.path.localeCompare(path) <= 0)) break;
+      i--;
+    }
+    if (i === limit) continue;
+    best.splice(i, 0, { path, score });
+    if (best.length > limit) best.pop();
   }
-  return scored.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1])).slice(0, limit).map(([, p]) => p);
+  return best.map(item => item.path);
 }
 
-const depth = (path: string) => path.split("/").length - 1;
+export function matchScore(path: string, q: string) {
+  const lower = path.toLowerCase();
+  const base = lower.endsWith("/") ? lower.slice(0, -1) : lower;
+  const name = base.slice(base.lastIndexOf("/") + 1);
+  let score = 0;
+  if (lower === q || base === q) score = 600;
+  else if (name === q || (lower.endsWith("/") && name + "/" === q)) score = 500;
+  else if (name.startsWith(q)) score = 400;
+  else if (name.includes(q)) score = 300;
+  else if (lower.includes(q)) score = 200;
+  else if (subsequence(lower, q)) score = 100;
+  return score ? score - Math.min(depth(path), 50) - path.length / 1000 : null;
+}
+
+function depth(path: string) {
+  let count = 0;
+  for (let i = 0; i < path.length; i++) if (path[i] === "/") count++;
+  return count;
+}
 
 function subsequence(text: string, query: string): boolean {
   let i = 0;

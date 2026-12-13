@@ -8,7 +8,7 @@ import { stalledFor } from "@/lib/stall";
 import { cx } from "@/lib/cx";
 
 /** Aviso numa tarefa rodando que não manda evento há mais que o limite das preferências. */
-export function StallBadge({ task, className }: { task: Task; className?: string }) {
+export function StallBadge({ task, className }: { task: Pick<Task, "id" | "status" | "waiting">; className?: string }) {
   const { t } = useTranslation();
   const threshold = Number(useUserSettings().stallMinutes);
   const watching = threshold > 0 && task.status === "running";

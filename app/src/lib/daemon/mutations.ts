@@ -1,0 +1,240 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type AgentKind, type AnnotateBody, type Autonomy, type IntegrationProvider, type Task, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
+import { forgetWorkspace } from "@/lib/task-workspace";
+import { CONVERSATION_META } from "@/lib/project-conversation";
+import { USER_CHATS } from "@/lib/chats";
+import { keys } from "./cache";
+import { upsertTask, removeTask, addTask } from "./task-sync";
+
+export function useContinueSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agent, sessionId, prompt, autonomy, chat }: { agent: AgentKind; sessionId: string; prompt: string; autonomy: Autonomy; chat: boolean }) =>
+      api.continueSession(agent, sessionId, { prompt, autonomy, chat }),
+    onSuccess: (task) => addTask(qc, task),
+  });
+}
+
+/** Vincula a tarefa a um item de origem (`null`: desvincula). Os selos dos itens contam as tarefas pela origem. */
+export function useSetTaskSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item }: { id: string; item: { provider: IntegrationProvider; id: string } | null }) =>
+      item ? api.setTaskSource(id, item.provider, item.id) : api.clearTaskSource(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useTaskRelated() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, add }: { id: string; item: { provider: IntegrationProvider; id: string }; add: boolean }) =>
+      (add ? api.addTaskRelated : api.removeTaskRelated)(id, item.provider, item.id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useCloseTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, closed }: { id: string; closed: boolean }) => api.closeTask(id, closed),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useAnnotateTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string } & AnnotateBody) => api.annotateTask(id, body),
+    onSuccess: (task, body) => {
+      upsertTask(qc, task);
+      if (body.labels) void qc.invalidateQueries({ queryKey: keys.labels });
+    },
+  });
+}
+
+/** Etiquetas em uso, com contagem; atualizadas quando o app muda as etiquetas de uma tarefa. */
+export function useLabels() {
+  return useQuery({ queryKey: keys.labels, queryFn: () => api.labels(), staleTime: 30_000 });
+}
+
+export function useSubmitTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (spec: TaskSubmission) => api.submit(spec),
+    onSuccess: (task, spec) => {
+      addTask(qc, task);
+      if (spec.work_id) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+    },
+  });
+}
+
+/** Quantas conversas do projeto a tela lê (as mais recentes); a escolha da mostrada é do app. */
+const CONVERSATIONS = 20;
+
+/** As conversas do projeto com o coordenador, pela marca em `meta`; o WebSocket as mantém em dia. */
+export function useProjectConversations(projectId: string) {
+  return useQuery({
+    queryKey: keys.conversations(projectId),
+    queryFn: () => api.tasks(CONVERSATIONS, undefined, { project: projectId, roots: true, meta: { ...CONVERSATION_META } }),
+  });
+}
+
+/** Os chats do usuário (`lib/chats.ts`), dos mais recentes, de todos os projetos. */
+export function useChats(enabled = true) {
+  return useQuery({ queryKey: keys.chats, queryFn: () => api.tasks(30, undefined, { ...USER_CHATS }), enabled });
+}
+
+/** Quantos chats a lista de um projeto traz de uma vez. */
+const PROJECT_CHATS = 100;
+
+/** Os chats do usuário na pasta de um projeto, filtrados pelo daemon. */
+export function useProjectChats(projectId: string) {
+  return useQuery({
+    queryKey: keys.projectChats(projectId),
+    queryFn: () => api.tasks(PROJECT_CHATS, undefined, { ...USER_CHATS, project: projectId }),
+  });
+}
+
+export function usePromoteChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.promoteChat(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useRetryTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.retry(id),
+    onSuccess: (task) => addTask(qc, task),
+  });
+}
+
+/** A árvore de delegação a que a tarefa pertence (só ela mesma, se ninguém delegou nada). */
+export function useTaskTree(task: Task) {
+  return useQuery({
+    queryKey: keys.tree(task.root_id ?? task.id),
+    queryFn: () => api.taskTree(task.id),
+  });
+}
+
+/** Continua a conversa (ou põe a mensagem na fila, com `queue`). */
+export function useSendMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text, ...options }: { id: string; text: string } & MessageOptions) => api.sendMessage(id, text, options),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useUnqueueMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item }: { id: string; item: string }) => api.unqueueMessage(id, item),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+/** "Enviar agora" e mudar a ordem das mensagens da fila (`to` presente). */
+export function useQueueAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, item, to }: { id: string; item: string; to?: number }) =>
+      to === undefined ? api.sendQueuedNow(id, item) : api.moveQueued(id, item, to),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+/**
+ * Responde um pedido de permissão. Não mexe no cache: a decisão volta pelo barramento como `permission_decision`,
+ * e é ela que fecha o cartão na conversa.
+ */
+export function useAnswerPermission() {
+  return useMutation({
+    mutationFn: ({ id, requestId, answer }: { id: string; requestId: string; answer: PermissionAnswer }) =>
+      api.answerPermission(id, requestId, answer),
+  });
+}
+
+/**
+ * Os limites da sessão viva do Claude Code (`limits` de `GET /api/system`): o teto de processos (0: desligada) e o
+ * prazo de um pedido de permissão. Lidos uma vez; `undefined` enquanto não chegam ou num daemon antigo.
+ */
+export function useLiveLimits(enabled = true) {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity, enabled });
+  return { sessions: data?.limits?.live_sessions, permissionTimeoutSecs: data?.limits?.permission_timeout_secs };
+}
+
+/** Entregas de subtarefas da tarefa; releem a cada mudança dela. Só a tarefa aberta pede, sem polling. */
+export function useDeliveries(id: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.deliveries(id), queryFn: () => api.deliveries(id), enabled, retry: false });
+}
+
+export function useRetryDeliveries() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.retryDeliveries(id),
+    onSuccess: (list, id) => qc.setQueryData(keys.deliveries(id), list),
+  });
+}
+
+export function useCancelTask() {
+  return useMutation({ mutationFn: (id: string) => api.cancel(id) });
+}
+
+// A worktree muda por fora do daemon (o agent, um terminal): relê sempre que a revisão abre.
+export function useTaskReview(id: string, enabled: boolean, staleTime = 0, refetchInterval?: number | false) {
+  return useQuery({
+    queryKey: keys.review(id),
+    queryFn: () => api.taskReview(id),
+    enabled,
+    staleTime,
+    refetchInterval,
+    retry: false,
+  });
+}
+
+// A pasta do projeto muda por fora (agents, editor, terminal): relê enquanto o painel está aberto.
+export function useProjectChanges(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.changes(id),
+    queryFn: () => api.projectChanges(id),
+    enabled,
+    refetchInterval: enabled ? 4000 : false,
+    retry: false,
+  });
+}
+
+/** O que o merge de cada worktree encontraria; as pastas mudam por fora, então relê enquanto a janela está aberta. */
+export function useWorktreeChecks() {
+  return useQuery({ queryKey: keys.worktreeChecks, queryFn: api.worktreeChecks, staleTime: 0, refetchInterval: 30_000 });
+}
+
+export function useMergeWorktree() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.mergeWorktree(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useDiscardWorktree() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.discardWorktree(id),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
+export function useDeleteTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteTask(id),
+    onSuccess: (_, id) => {
+      removeTask(qc, id);
+      forgetWorkspace(id);
+    },
+  });
+}

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { BrainIcon, MessageSquareIcon, WrenchIcon } from "lucide-react";
-import { isIdle, type Task } from "@/api";
+import { isIdle, type TaskSummary } from "@/api";
 import { currentActivity } from "@/lib/board";
 import { cx } from "@/lib/cx";
 import { useTaskActivity, useTaskReview } from "@/lib/daemon";
@@ -12,7 +12,7 @@ import { WaitReason } from "@/components/WaitReason";
 const ACTIVITY_ICON = { tool: WrenchIcon, thinking: BrainIcon, message: MessageSquareIcon } as const;
 
 /** O que a execução faz agora, ou em que deu: separado da linha para só ele reagir a cada evento. */
-export function RowNow({ task, compact = false }: { task: Task; compact?: boolean }) {
+export function RowNow({ task, compact = false }: { task: TaskSummary; compact?: boolean }) {
   const { t } = useTranslation();
   const running = task.status === "running" && !(compact && task.waiting === "permission");
   const reviewing = task.status === "review";

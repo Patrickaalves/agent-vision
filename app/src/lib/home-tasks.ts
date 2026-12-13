@@ -1,11 +1,11 @@
-import { isSettled, type Task } from "@/api";
+import { isSettled, type TaskSummary } from "@/api";
 import { itemTitle, taskName } from "./task-name";
 import { plainText } from "./work-item-list";
 
-const finishedAt = (task: Task) => Date.parse(task.finished_at ?? task.created_at);
-const newest = (a: Task, b: Task) => finishedAt(b) - finishedAt(a);
+const finishedAt = (task: TaskSummary) => Date.parse(task.finished_at ?? task.created_at);
+const newest = (a: TaskSummary, b: TaskSummary) => finishedAt(b) - finishedAt(a);
 
-export function homeTitle(task: Task) {
+export function homeTitle(task: TaskSummary) {
   const title = task.title?.trim() || itemTitle(task) || task.role;
   if (title) return title;
   const name = taskName(task);
@@ -15,11 +15,11 @@ export function homeTitle(task: Task) {
   return first ?? text.slice(0, 71).replace(/\s+\S*$/, "").trimEnd() + "…";
 }
 
-export function homeTasks(tasks: Task[]) {
+export function homeTasks(tasks: TaskSummary[]) {
   const retried = new Set(tasks.map((task) => task.retry_of));
-  const attention: Task[] = [];
-  const active: Task[] = [];
-  const recent: Task[] = [];
+  const attention: TaskSummary[] = [];
+  const active: TaskSummary[] = [];
+  const recent: TaskSummary[] = [];
   for (const task of tasks) {
     if (task.status === "failed" && retried.has(task.id)) continue;
     if (task.status === "failed" || task.status === "review" || task.status === "blocked"
@@ -28,7 +28,7 @@ export function homeTasks(tasks: Task[]) {
     } else if (!isSettled(task.status)) active.push(task);
     else if (task.status === "completed") recent.push(task);
   }
-  const priority = (task: Task) => task.waiting === "permission" ? 0 : task.status === "failed" ? 1 : task.asking || task.status === "blocked" ? 2 : 3;
+  const priority = (task: TaskSummary) => task.waiting === "permission" ? 0 : task.status === "failed" ? 1 : task.asking || task.status === "blocked" ? 2 : 3;
   attention.sort((a, b) => priority(a) - priority(b) || newest(a, b));
   active.sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
   return { attention, active, recent: recent.sort(newest) };

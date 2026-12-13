@@ -75,6 +75,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const current = useTask(params.taskId ?? "").data;
   const submitTask = useSubmitTask();
 
+  const [prefill, setPrefill] = useState<DelegatePrefill | null>(null);
   const [open, setOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [fields, dispatch] = useReducer(delegateReducer, defaults, initialFields);
@@ -339,6 +340,8 @@ export function useDelegateForm(defaults: UserSettings) {
         ...(planned && { work_id: planned.id }),
         ...attach(names),
       });
+      prefill?.onSubmitted?.(task.id);
+      setPrefill(null);
       const others = await Promise.all(
         specs.map((spec, i) => submitTask.mutateAsync({ ...withTools(spec), ...attach(copies[i]) })),
       );
@@ -374,6 +377,7 @@ export function useDelegateForm(defaults: UserSettings) {
     templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
 
   const onOpenChange = (next: boolean) => {
+    setPrefill(null);
     // Os anexos acompanham o rascunho; os de um item planejado saem com ele.
     if (planned) clearAttachments();
     cancelSourceCheck();
@@ -408,7 +412,9 @@ export function useDelegateForm(defaults: UserSettings) {
     setOpen(next);
   };
   // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
-  const applyPrefill = ({ prompt: given, cwd: dir, role: givenRole, autonomy }: DelegatePrefill) => {
+  const applyPrefill = (payload: DelegatePrefill) => {
+    setPrefill(payload);
+    const { prompt: given, cwd: dir, role: givenRole, autonomy } = payload;
     if (givenRole) changeRole(givenRole);
     if (autonomy) dispatch({ type: "patch", patch: { autonomy } });
     // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.

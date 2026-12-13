@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { PluginStripes, type PluginStripe } from "../PluginWindows";
+import { useContext, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
@@ -33,6 +34,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
+  plugins: { icon: PuzzleIcon, label: "plugins.window", action: "view.togglePluginWindow" },
   review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
 };
 
@@ -113,14 +115,15 @@ const BADGE_LABEL: Record<string, string> = {
   workItems: "workWatch.freshCount",
 };
 
-function StripeButton({ id, layout, anchor }: { id: string; layout: Layout; anchor: Anchor }) {
+function StripeButton({ id, layout, anchor, plugin }: { plugin?: PluginStripe; id: string; layout: Layout; anchor: Anchor }) {
   const { t } = useTranslation();
   const ui = TOOL_WINDOW_UI[id];
   const keys = useActionKeysLabel(ui?.action ?? "");
   const count = useBadgeCount(id);
   if (!ui) return null;
-  const label = count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
-  const visible = isVisible(layout, id);
+  const Icon = plugin?.icon ?? ui.icon;
+  const label = plugin ? plugin.label : count > 0 ? `${t(ui.label)}: ${t(BADGE_LABEL[id], { count })}` : t(ui.label);
+  const visible = isVisible(layout, id) && (!plugin || plugin.selected);
   return (
     <Tooltip delay={300}>
       <TooltipTrigger
@@ -130,7 +133,7 @@ function StripeButton({ id, layout, anchor }: { id: string; layout: Layout; anch
             data-stripe-button={id}
             aria-label={label}
             aria-pressed={visible}
-            onClick={() => toolWindows.toggle(id, { focus: true })}
+            onClick={() => plugin && !visible ? plugin.show() : toolWindows.toggle(id, { focus: true })}
             onDragStart={(event) => {
               event.dataTransfer.setData(DRAG_TYPE, id);
               event.dataTransfer.effectAllowed = "move";
@@ -139,7 +142,7 @@ function StripeButton({ id, layout, anchor }: { id: string; layout: Layout; anch
           />
         }
       >
-        <ui.icon aria-hidden className="size-[18px]" />
+        <Icon aria-hidden className="size-[18px]" />
         {count > 0 && (
           <span aria-hidden className="bg-primary text-primary-fg rounded-pill absolute -end-0.5 -top-0.5 min-w-4 px-1 text-center text-[0.625rem] leading-4 tabular-nums">
             {count > 99 ? "99+" : count}
@@ -162,6 +165,7 @@ function StripeGroup({ anchor, available, layout, className }: {
 }) {
   const { t } = useTranslation();
   const [over, setOver] = useState(false);
+  const plugins = useContext(PluginStripes);
   const ids = windowsAt(layout, anchor, available);
   const accepts = (event: DragEvent) => event.dataTransfer.types.includes(DRAG_TYPE);
   return (
@@ -195,7 +199,8 @@ function StripeGroup({ anchor, available, layout, className }: {
         className,
       )}
     >
-      {ids.map((id) => <StripeButton key={id} id={id} layout={layout} anchor={anchor} />)}
+      {ids.map((id) => id === "plugins" ? plugins.map((plugin) =>
+        <StripeButton key={plugin.key} plugin={plugin} id={id} layout={layout} anchor={anchor} />) : <StripeButton key={id} id={id} layout={layout} anchor={anchor} />)}
     </div>
   );
 }

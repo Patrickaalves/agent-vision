@@ -6,6 +6,8 @@ mod client;
 mod docs;
 mod mcp;
 mod mode;
+mod plugin;
+mod plugin_new;
 mod render;
 mod session_hook;
 mod watch;
@@ -27,7 +29,7 @@ struct Cli {
 
     /// Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage,
     /// templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config
-    /// import, favorites, bot, schedule).
+    /// import, favorites, bot, schedule, plugin).
     #[arg(long, global = true)]
     json: bool,
 
@@ -394,6 +396,12 @@ enum Command {
     Skills {
         #[command(subcommand)]
         action: Option<SkillsAction>,
+    },
+    /// Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuração) e, para quem escreve
+    /// um plugin, conferir uma pasta.
+    Plugin {
+        #[command(subcommand)]
+        action: plugin::PluginAction,
     },
 }
 
@@ -1376,6 +1384,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             client.revoke_token(token.id).await?;
             eprintln!("token {} ({}) revogado", token.id, token.name);
         }
+        Command::Plugin { action } => return plugin::run(&client, action, cli.json).await,
         Command::Mcp { action: None } => {
             // O protocolo é a saída padrão: nada de avisos nela.
             return mcp::serve(client).await.map(|()| ExitCode::SUCCESS);

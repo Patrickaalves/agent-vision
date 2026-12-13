@@ -20,6 +20,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route("/api/tasks/resolve/prefix", get(resolve_task_prefix))
+        .route("/api/tasks/dashboard", get(dashboard_tasks))
         .route("/api/tasks/counts", get(task_counts))
         .route("/api/tasks/export.csv", get(export_tasks_csv))
         .route("/api/tasks/prune", post(prune_tasks))
@@ -249,6 +250,10 @@ async fn export_tasks_csv(State(s): State<AppState>, Query(q): Query<CsvQuery>, 
     let tasks = blocking(&s.manager, move |m| m.list_tasks(limit, None, &filter)).await?;
     let body = format!("\u{feff}{}", av_core::export::tasks_csv(&tasks, sep));
     Ok(download("text/csv; charset=utf-8", "agent-vision-tarefas.csv", body))
+}
+
+async fn dashboard_tasks(State(s): State<AppState>) -> ApiResult {
+    Ok(respond(blocking(&s.manager, move |m| m.dashboard_tasks()).await))
 }
 
 async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) -> ApiResult {
@@ -531,7 +536,7 @@ async fn create_task(
         meta.insert(key, value);
     }
     let options = SubmitOptions { meta, client_ref, attachments, work_id, terminal: None, invoked: false };
-    let (task, created) = s.manager.submit_with(spec, options)?;
+    let (task, created) = super::off_runtime(move || s.manager.submit_with(spec, options)).await??;
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(task)).into_response())
 }

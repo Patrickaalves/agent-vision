@@ -773,6 +773,54 @@ impl std::str::FromStr for TaskStatus {
     }
 }
 
+/// Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
+/// sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
+#[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TaskSummary {
+    pub id: Uuid,
+    pub status: TaskStatus,
+    pub created_at: DateTime<Utc>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub session_id: Option<String>,
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cost_estimated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_equivalent_usd: Option<f64>,
+    pub summary: Option<String>,
+    pub retry_of: Option<Uuid>,
+    #[serde(default)]
+    pub worktree: Option<TaskWorktree>,
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureKind>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<WaitReason>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub meta: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    pub agent: AgentKind,
+    pub prompt: String,
+    pub cwd: String,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub source: Option<WorkItemRef>,
+    #[serde(default)]
+    pub preset_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct Task {

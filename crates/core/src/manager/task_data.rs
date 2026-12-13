@@ -25,6 +25,11 @@ impl Manager {
         Ok(self.inner.store.task_prefix_matches(prefix)?)
     }
 
+    /// Ativas, pendências e as últimas concluídas da visão geral.
+    pub fn dashboard_tasks(&self) -> Result<Vec<crate::TaskSummary>> {
+        Ok(self.inner.store.dashboard_tasks()?)
+    }
+
     /// Mais recentes primeiro. `before` é o id da última tarefa da página anterior.
     pub fn list_tasks(&self, limit: usize, before: Option<Uuid>, filter: &TaskFilter) -> Result<Vec<Task>> {
         let filter = self.store_filter(filter)?;

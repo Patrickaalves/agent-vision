@@ -4,6 +4,8 @@ Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da
 `localStorage` do app, que guarda só preferências de interface. O código do banco está em
 `crates/core/src/store.rs`.
 
+O hospedeiro de plugins mantém a fila e o histórico de tentativas em `settings`, chave `plugin-queue:<id>`. A geração identifica a política que autorizou os dados. A fila deixa de valer quando a geração muda. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação).
+
 ## O banco do daemon
 
 O daemon guarda tudo num arquivo SQLite (via `rusqlite`, com o SQLite embutido no build):
@@ -19,7 +21,7 @@ A CLI e o app não têm banco próprio: tudo o que eles mostram vem da API do da
 
 O banco roda em modo WAL (`journal_mode = WAL`, `synchronous = NORMAL`). O `Store` abre:
 
-- **uma conexão que grava** (`conn()`), a única;
+- **uma conexão que grava** (`conn()`), com cache de páginas de até cerca de 16 MiB sob demanda;
 - **quatro conexões só de leitura** (`read()`), que atendem as consultas em paralelo com a gravação.
   Sem elas, uma busca ou um relatório longo seguraria a gravação dos eventos das tarefas rodando.
 
@@ -80,6 +82,10 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | ------ | ----- | ------ |
 | `tasks_created` | `created_at` | ordem da lista |
 | `tasks_status` | `status` | filtro por estado |
+| `tasks_status_created` | estado, criação, id e indicador de chat | páginas por estado e contagens |
+| `tasks_retry` | `$.retry_of`, só nos reenvios | falhas sem nova tentativa |
+| `tasks_asking` | id das tarefas com pergunta | perguntas pendentes |
+| `tasks_recent` | estado, fim ou criação e id das concluídas sem pergunta e sem chat | últimas conclusões do Início |
 | `tasks_root` | `$.root_id` | a árvore de delegação |
 | `tasks_parent` | `$.parent_id` | subtarefas |
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
@@ -103,7 +109,7 @@ Chaves conhecidas de `settings`:
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
-| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version}, approved_at, config}`. Ver [Plugins](../guias/plugins.md). |
+| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
@@ -154,7 +160,9 @@ ignora acentos e maiúsculas) com:
 - uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
   (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
 
-Triggers em `tasks` e `events` mantêm o índice. Num banco antigo, a tabela nasce no `open` e é
+Triggers em `tasks` e `events` mantêm o índice. Antes de inserir um evento, o SQLite consulta a chave
+`(task_id, seq)` em `events`. Só se for uma substituição ele procura o texto antigo para removê-lo do FTS,
+inclusive quando o novo evento não é pesquisável. Num banco antigo, a tabela nasce no `open` e é
 preenchida com o que já existe. Cada palavra digitada vira um prefixo obrigatório (até 12 palavras).
 
 ### Índice das sessões locais

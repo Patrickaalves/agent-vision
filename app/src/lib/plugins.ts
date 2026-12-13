@@ -27,8 +27,8 @@ export function useEnablePlugin() {
   const update = useListUpdate();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, manifest }: { id: string; manifest: PluginManifest }) =>
-      api.enablePlugin(id, { ...approvalOf(manifest.permissions), command: manifest.command }),
+    mutationFn: ({ id, manifest, digest }: { id: string; manifest: PluginManifest; digest?: string }) =>
+      api.enablePlugin(id, { ...approvalOf(manifest.permissions), command: manifest.command, ...(digest ? { digest } : {}) }),
     onSuccess: update,
     // 409: o manifesto mudou entre a tela e o clique; relê para mostrar o atual.
     onError: () => void qc.invalidateQueries({ queryKey: KEY }),
@@ -38,6 +38,12 @@ export function useEnablePlugin() {
 export function useDisablePlugin() {
   const update = useListUpdate();
   return useMutation({ mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
+}
+
+/** Reinicia o processo de um plugin ligado (também o tira de "Caiu"); o daemon responde com o antigo encerrado. */
+export function useRestartPlugin() {
+  const update = useListUpdate();
+  return useMutation({ mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
 }
 
 export function usePluginConfig(id: string, enabled: boolean) {

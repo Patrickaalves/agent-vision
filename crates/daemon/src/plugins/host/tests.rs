@@ -293,6 +293,46 @@ async fn plugin_ligado_sobe_e_desligado_ou_alterado_para() {
 }
 
 #[tokio::test]
+async fn politica_no_sandbox_entrega_credencial_filtra_log_e_intercepta() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*)
+      case "$line" in *segredo_teste*) echo 'recebido segredo_teste' >&2 ;; esac;
+      echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+    *ui/action*) echo '{"jsonrpc":"2.0","id":2,"result":{"text":"feito","html":"x"}}' ;;
+    *before_submit*) echo '{"jsonrpc":"2.0","id":4,"result":{"allow":false,"reason":"vetado"}}' ;;
+    *before_merge*) echo '{"jsonrpc":"2.0","id":3,"result":{"allow":false,"reason":"revise"}}' ;;
+    *shutdown*) exit ;;
+  esac;
+done"#;
+    d.install("teste", &manifesto_sh("teste", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")), None);
+    d.enable("teste").await;
+    let policy = json!({
+        "credentials":{"chave":{"from":"command","command":["/bin/echo","segredo_teste"]}},
+        "actions":[{"id":"ver","location":"palette","label":"Ver"}],
+        "limits":{"cpu_secs":20,"file_mib":2},
+        "hooks":["before_merge","before_submit"]
+    });
+    let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
+    assert_eq!(code, 200, "{value}");
+    d.wait_runtime("teste", 10, running).await;
+    d.wait_log("teste", 5, |line| line.contains("recebido")).await;
+    assert!(!d.log("teste").join("").contains("segredo_teste"));
+    let (code, panel) = d.call(Method::POST, "/api/plugins/teste/actions/ver", Some(json!({}))).await;
+    assert_eq!(code, 200, "{panel}");
+    assert_eq!(panel, json!({"text":"feito","fields":{}}));
+    let reason = d.hosts.intercept(crate::plugins::extensions::Hook::BeforeMerge, json!({})).await.unwrap_err();
+    assert!(reason.contains("revise"), "{reason}");
+    let (manager, spec) = (d.manager.clone(), d.task_spec(true));
+    let denied = tokio::task::spawn_blocking(move || manager.submit(spec)).await.unwrap().unwrap_err();
+    assert!(denied.to_string().contains("vetado"), "{denied}");
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
 async fn plugin_que_trava_no_initialize_fica_crashed() {
     if !sandbox_ready() {
         return;
@@ -468,7 +508,7 @@ async fn cursor_so_avanca_com_confirmacao_e_parado_nao_perde_nada() {
 }
 
 #[tokio::test]
-async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
+async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
     if !sandbox_ready() {
         return;
     }
@@ -550,6 +590,14 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
     wait_gone(&dir.join("bin/plugin").display().to_string()).await;
     let eco = rpc(com.id, "tools/call", json!({ "name": "exemplo__eco", "arguments": { "texto": "de novo" } })).await;
     assert_eq!(eco["result"]["content"][0]["text"], "de novo");
+    let route="/api/plugins/exemplo/extensions";
+    assert_eq!(d.call(Method::PUT,route,Some(json!({"tools_without_preset":true}))).await.0,200);
+    let nova=d.manager.submit(d.task_spec(true)).unwrap();
+    assert_eq!(nova.spec.plugin_tools,["exemplo"]);
+    assert!(names(&rpc(nova.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
+    assert!(!names(&rpc(sem.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
+    assert_eq!(d.call(Method::PUT,route,Some(json!({}))).await.0,200);
+    assert!(!names(&rpc(nova.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
     d.hosts.shutdown().await;
 }
 
@@ -642,5 +690,259 @@ async fn resposta_fora_do_formato_da_fonte_do_plugin_e_descartada() {
     let (status, _) = d.call(Method::GET, &format!("{base}/work-items/OK-1/states?provider=ruim"), None).await;
     assert_eq!(status, 502);
     d.wait_log("ruim", 5, |l| l.contains("resposta de work_items/states fora do formato")).await;
+    d.hosts.shutdown().await;
+}
+
+/// Quantas vezes o hospedeiro abriu o processo do plugin.
+fn launches(d: &Daemon, id: &str) -> usize {
+    d.log(id).iter().filter(|l| l.contains("processo aberto no sandbox")).count()
+}
+
+#[tokio::test]
+async fn reiniciar_encerra_sobe_de_novo_e_tira_do_crashed() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::new(HostOptions { timings: Timings { init: Duration::from_millis(800), ..fast() }, ..HostOptions::default() });
+    let marca = "reinicio-do-plugin-5";
+    let script = format!(r#"read l; echo '{{"jsonrpc":"2.0","id":1,"result":{{}}}}'; while read l; do :; done # {marca}"#);
+    d.install("ciclo", &manifesto_sh("ciclo", &script), None);
+
+    // Desligado, não reinicia: 409.
+    let (status, body) = d.call(Method::POST, "/api/plugins/ciclo/restart", None).await;
+    assert_eq!((status, body["code"].as_str()), (409, Some("plugin_not_enabled")));
+
+    d.enable("ciclo").await;
+    d.wait_runtime("ciclo", 10, running).await;
+    assert_eq!(launches(&d, "ciclo"), 1);
+    let (status, info) = d.call(Method::POST, "/api/plugins/ciclo/restart", None).await;
+    assert_eq!(status, 200, "{info}");
+    d.wait_runtime("ciclo", 10, running).await;
+    assert_eq!(launches(&d, "ciclo"), 2, "{:#?}", d.log("ciclo"));
+    assert!(d.log("ciclo").iter().any(|l| l.contains("reiniciando a pedido do usuário")));
+    // Só um processo de pé (fora os do bwrap, que citam o mesmo comando).
+    let out = std::process::Command::new("ps").args(["-A", "-o", "args="]).output().unwrap();
+    let vivos = String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.contains(marca) && !l.contains("bwrap")).count();
+    assert!(vivos <= 1, "{vivos} processos do plugin de pé");
+
+    // Um plugin que não sobe fica `crashed`; reiniciar tenta de novo (sem desligar e ligar).
+    let travado = "travado-no-reinicio-3";
+    d.install("travado", &manifesto_sh("travado", &format!("while read l; do :; done # {travado}")), None);
+    d.enable("travado").await;
+    d.wait_runtime("travado", 10, |r| matches!(r, Some(Runtime::Crashed(_)))).await;
+    assert_eq!(launches(&d, "travado"), 1);
+    d.call(Method::POST, "/api/plugins/travado/restart", None).await;
+    d.wait_runtime("travado", 10, |r| matches!(r, Some(Runtime::Crashed(_))) && launches(&d, "travado") == 2).await;
+    d.hosts.shutdown().await;
+    wait_gone(marca).await;
+    wait_gone(travado).await;
+}
+
+/// Uma pasta de origem do plugin de exemplo (fora da pasta dos plugins, com outro nome).
+fn example_source(base: &Path, binary: &Path) -> PathBuf {
+    let src = base.join("origem-exemplo");
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugin-exemplo");
+    std::fs::copy(examples.join("plugin.toml"), src.join("plugin.toml")).unwrap();
+    std::fs::copy(examples.join("settings.schema.json"), src.join("settings.schema.json")).unwrap();
+    std::fs::copy(binary, src.join("bin/plugin")).unwrap();
+    src
+}
+
+#[tokio::test]
+async fn check_run_abre_no_sandbox_e_relata_cada_passo() {
+    if !sandbox_ready() {
+        return;
+    }
+    let Some(binary) = example_binary() else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let src = example_source(tmp.path(), &binary);
+    let report = crate::plugin_dev::check_run(&src).await.unwrap();
+    let steps: Vec<(&str, bool)> = report.steps.iter().map(|s| (s.name.as_str(), s.ok)).collect();
+    assert_eq!(steps, [("sandbox", true), ("initialize", true), ("tools/list", true), ("shutdown", true)], "{report:#?}");
+    assert!(report.steps[2].detail.contains("eco, contar_tarefas"), "{report:#?}");
+    assert!(report.stderr.iter().any(|l| l.contains("AV_PLUGIN_ID=exemplo")), "{report:#?}");
+    assert!(report.log.iter().any(|l| l.contains("iniciado")), "{report:#?}");
+    // A origem não ganha `data` nem nada.
+    assert!(!src.join("data").exists());
+
+    // Um que sai antes de responder: o initialize falha com o código de saída.
+    let ruim = tmp.path().join("ruim");
+    std::fs::create_dir_all(&ruim).unwrap();
+    std::fs::write(ruim.join("plugin.toml"), manifesto_sh("ruim", "echo quebrei >&2; exit 4")).unwrap();
+    let report = crate::plugin_dev::check_run(&ruim).await.unwrap();
+    assert!(!report.ok());
+    let init = report.steps.iter().find(|s| s.name == "initialize").unwrap();
+    assert!(!init.ok && init.detail.contains('4'), "{report:#?}");
+    assert!(report.stderr.iter().any(|l| l.contains("quebrei")), "{report:#?}");
+}
+
+#[tokio::test]
+async fn instalar_por_cima_do_plugin_rodando_preserva_data_e_reinicia() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let src = d.root.join("origem");
+    std::fs::create_dir_all(&src).unwrap();
+    let marca = "versao-instalada";
+    let script = |v: u32| {
+        format!(r#"echo "{marca}-{v}" >&2; echo {v} > "$HOME/versao"; read l; echo '{{"jsonrpc":"2.0","id":1,"result":{{}}}}'; while read l; do :; done"#)
+    };
+    std::fs::write(src.join("plugin.toml"), manifesto_sh("vivo", &script(1))).unwrap();
+    let plugins = d.root.join("plugins");
+    crate::plugin_dev::install_dir(&src, &plugins).unwrap();
+    d.enable("vivo").await;
+    d.wait_runtime("vivo", 10, running).await;
+    d.wait_log("vivo", 5, |l| l.contains(&format!("{marca}-1"))).await;
+    std::fs::write(plugins.join("vivo/data/meu-estado"), "fica").unwrap();
+
+    // Só um arquivo ao lado muda (o script é argumento do `command`, que pediria aprovação de novo): o
+    // manifesto pede o mesmo e a aprovação continua valendo.
+    std::fs::write(src.join("leia-me.txt"), "nova versão").unwrap();
+    let installed = crate::plugin_dev::install_dir(&src, &plugins).unwrap();
+    assert!(installed.kept_data && installed.replaced.as_deref() == Some(&[][..]), "{installed:?}");
+    assert_eq!(std::fs::read_to_string(plugins.join("vivo/data/meu-estado")).unwrap(), "fica");
+    assert!(plugins.join("vivo/leia-me.txt").is_file());
+    let (status, _) = d.call(Method::POST, "/api/plugins/vivo/restart", None).await;
+    assert_eq!(status, 200);
+    // A reconciliação também reinicia sozinha (o conteúdo mudou): duas ou três subidas.
+    d.wait_runtime("vivo", 10, |r| running(r) && launches(&d, "vivo") >= 2).await;
+    assert_eq!(std::fs::read_to_string(plugins.join("vivo/data/versao")).unwrap(), "1\n");
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn conteudo_novo_com_o_mesmo_manifesto_reinicia_sem_pedir_aprovacao() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; while read l; do :; done # conteudo-novo-4"#;
+    let dir = d.install("mutante", &manifesto_sh("mutante", script), None);
+    let info = d.enable("mutante").await;
+    let aprovado = info["approved"]["digest"].as_str().unwrap().to_owned();
+    assert!(aprovado.starts_with("sha256:"), "{info}");
+    d.wait_runtime("mutante", 10, running).await;
+    assert_eq!(launches(&d, "mutante"), 1);
+
+    // Só o conteúdo muda: a próxima reconciliação reinicia o processo e avisa no log.
+    std::fs::write(dir.join("leia-me.txt"), "versão nova").unwrap();
+    d.wait_log("mutante", 10, |l| l.contains("o conteúdo da pasta mudou sem mudar o manifesto")).await;
+    d.wait_runtime("mutante", 10, |r| running(r) && launches(&d, "mutante") == 2).await;
+    let warning = d.hosts.logs("mutante").into_iter().find(|l| l.line.contains("o conteúdo da pasta mudou")).unwrap();
+    assert_eq!(warning.level.as_deref(), Some("warn"));
+    assert!(warning.line.contains(&crate::plugins::digest::short(&aprovado)), "{}", warning.line);
+    let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
+    let mutante = &list[0];
+    assert_eq!(mutante["status"], "enabled", "{mutante}");
+    assert_eq!(mutante["content_changed"], true);
+    assert_ne!(mutante["digest"], mutante["approved"]["digest"]);
+    // Sem mudança, nada reinicia.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(launches(&d, "mutante"), 2);
+    d.hosts.shutdown().await;
+}
+
+#[test]
+fn conteudo_so_e_outro_com_dois_resumos_lidos_e_diferentes() {
+    let some = |s: &str| Some(s.to_owned());
+    let mut running = some("sha256:a");
+    assert!(super::same_content(&mut running, &some("sha256:a")));
+    assert!(!super::same_content(&mut running, &some("sha256:b")));
+    // A pasta não deu para ler nesta volta: não reinicia, e o resumo de quando subiu fica.
+    assert!(super::same_content(&mut running, &None));
+    assert_eq!(running, some("sha256:a"));
+    // Subiu sem resumo: o primeiro lido só passa a valer.
+    let mut running = None;
+    assert!(super::same_content(&mut running, &some("sha256:c")));
+    assert_eq!(running, some("sha256:c"));
+    assert!(!super::same_content(&mut running, &some("sha256:d")));
+}
+
+#[tokio::test]
+async fn chamada_sob_demanda_espera_o_fim_do_shutdown_e_nao_ressuscita_o_antigo() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; read l; echo encerrando >&2; sleep 0.2; echo '{"jsonrpc":"2.0","id":2,"result":{}}'"#;
+    d.install("fila", &manifesto_sh("fila",script), None);
+    d.enable("fila").await;
+    d.wait_runtime("fila",10,running).await;
+    let old = d.hosts.demand_host("fila",Demand::Extension).await.unwrap();
+    let hosts = d.hosts.clone();
+    let restart = tokio::spawn(async move { hosts.restart("fila").await });
+    d.wait_log("fila",5,|line|line.contains("[stderr] encerrando")).await;
+    assert!(tokio::time::timeout(Duration::from_millis(30), d.hosts.demand_host("fila",Demand::Extension)).await.is_err());
+    restart.await.unwrap();
+    d.hosts.launch(&old);
+    assert!(!old.active());
+    d.wait_runtime("fila",10,running).await;
+    assert_eq!(launches(&d,"fila"),2);
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn recupera_evento_apos_queda_e_confirma_agenda_persistida() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let script = r#"while read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\),.*/\1/p')
+res='{}'
+case "$line" in
+*'"method":"initialize"'*) res='{"protocol":{"version":"1.1","capabilities":["event_ack","schedule_ack"]}}';;
+*'"method":"event"'*) echo "$line" >> seen; if [ ! -e once ]; then touch once; exit 1; fi;;
+esac
+[ -z "$id" ] || echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$res}"
+done"#;
+    let manifest = manifesto_sh("fila", "exec /bin/sh ../fixture.sh")
+        + "\n[contributes]\nevents=true\n[permissions]\nscopes=[\"projects:read\"]\n";
+    let dir = d.install("fila", &manifest, None);
+    std::fs::write(dir.join("fixture.sh"), script).unwrap();
+    d.enable("fila").await;
+    let policy = json!({"live_events":true,"interval_secs":60});
+    let policy = serde_json::from_value(policy).unwrap();
+    d.hosts.registry.extensions(&d.manager, "fila", Some(policy)).unwrap();
+    let g = d
+        .hosts
+        .registry
+        .approved_plugin(&d.manager, "fila")
+        .unwrap()
+        .unwrap()
+        .generation;
+    d.manager
+        .save_setting(
+            "plugin-queue:fila",
+            &json!({"generation":g,"next":chrono::Utc::now()-chrono::Duration::seconds(180),
+        "history":[],"pending":[],"dropped":0}),
+        )
+        .unwrap();
+    d.hosts.sync().await;
+    d.wait_runtime("fila", 5, running).await;
+    d.manager
+        .service_transition(uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), "exited", Some(17));
+    let state = tokio::time::timeout(Duration::from_secs(18), async {
+        loop {
+            let state = d.hosts.diagnostics("fila".into()).await.unwrap();
+            if state["methods"]["event"]["count"] == 2 && state["pending"] == 0 && state["history"][0]["status"] == "ok" {
+                break state;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("log: {:?}", d.log("fila")));
+    assert_eq!(state["methods"]["event"]["errors"], 1);
+    assert_eq!(state["history"].as_array().unwrap().len(), 1);
+    let seen = std::fs::read_to_string(dir.join("data/seen")).unwrap();
+    let lines: Vec<Value> = seen
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["params"].clone())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0], lines[1]);
+    assert!(lines[0]["delivery_id"].is_string());
+    assert_eq!(lines[0]["event"]["exit_code"], 17);
     d.hosts.shutdown().await;
 }

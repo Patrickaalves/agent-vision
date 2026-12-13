@@ -23,6 +23,7 @@ import {
   PanelLeftIcon,
   PanelsTopLeftIcon,
   PlusIcon,
+  PuzzleIcon,
   RadioIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -299,6 +300,12 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["alt+7"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("review", { focus: true }),
+  },
+  {
+    id: "view.togglePluginWindow",
+    title: "plugins.toggleWindow",
+    icon: PuzzleIcon,
+    category: "window",
   },
   {
     id: "window.hideAll",

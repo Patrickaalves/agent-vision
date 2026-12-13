@@ -105,7 +105,7 @@ test("o @ lista os bots e a mensagem com a menção vira pedido ao bot, não ao 
     const result = await agent.act({ steps: [{ ref: "Continuar a conversa", action: "setValue", args: ["@"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
+  await screen.findByRole("combobox", { name: "Buscar referências" });
   const option = await screen.findByRole("option", { name: /Revisor/ });
   // Numa seção à parte dos arquivos, antes deles (os arquivos de um projeto são centenas).
   expect(option.closest("[role=group]")?.textContent).toContain("Bots");
@@ -246,4 +246,113 @@ test("no chat novo, a menção com anexo não abre a conversa", async () => {
   fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
   expect(await within(form).findByText("Anexos não vão ao bot: envie o pedido só com texto.")).toBeTruthy();
   expect(submit).not.toHaveBeenCalled();
+});
+
+async function pickReference(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Inserir referência" }));
+  fireEvent.click(await screen.findByRole("option", { name }));
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar referências" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+}
+
+test("o contexto do Git tem prévia, pode ser removido e é atualizado ao enviar", async () => {
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  const resolve = vi.spyOn(api, "resolveContext")
+    .mockResolvedValueOnce({ items: [{ text: "estado anterior" }] })
+    .mockResolvedValue({ items: [{ text: "estado atual" }] });
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
+  renderTask();
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  await pickReference("Alterações do Git");
+  expect(resolve).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Remover Alterações do Git" }));
+  expect(screen.queryByRole("button", { name: "Ver prévia de Alterações do Git" })).toBeNull();
+  await pickReference("Alterações do Git");
+  const preview = screen.getByRole("button", { name: "Ver prévia de Alterações do Git" });
+  fireEvent.click(preview);
+  await screen.findByText("estado anterior");
+  fireEvent.click(preview);
+  const result = await agent.act({ steps: [
+    { ref: "Continuar a conversa", action: "setValue", args: ["analise"] },
+    { ref: "Enviar ao agent", action: "press" },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalled());
+  expect(resolve).toHaveBeenCalledTimes(2);
+  expect(resolve).toHaveBeenLastCalledWith("p1", [{ kind: "git" }], base.id);
+  expect(sent.mock.calls[0][1]).toContain("estado atual");
+  expect(sent.mock.calls[0][1]).not.toContain("estado anterior");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remover Alterações do Git" })).toBeNull());
+});
+
+test("falha ao buscar o contexto de uma conversa preserva mensagem e referência", async () => {
+  const chat = { ...base, id: "outra", chat: true, title: "Conversa sobre revisão" };
+  vi.mocked(api.tasks).mockImplementation(async (_, __, filter) => filter?.chat === "all" && filter.project === project.id ? [base, chat] : [base]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  const resolve = vi.spyOn(api, "resolveContext").mockRejectedValue(new Error("indisponível"));
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
+  renderTask();
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  await pickReference("Conversa sobre revisão");
+  const result = await agent.act({ steps: [
+    { ref: "Continuar a conversa", action: "setValue", args: ["continue"] },
+    { ref: "Enviar ao agent", action: "press" },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await screen.findByText(/Não foi possível carregar o contexto/);
+  expect(resolve).toHaveBeenCalledWith("p1", [{ kind: "task", id: chat.id }], base.id);
+  expect(sent).not.toHaveBeenCalled();
+  expect(field().value).toBe("continue");
+  expect(screen.getByRole("button", { name: "Remover Conversa sobre revisão" })).toBeTruthy();
+});
+
+test("no chat novo, @ no cursor adiciona a tarefa sem encaminhar o contexto ao bot", async () => {
+  const submit = vi.spyOn(api, "submit").mockResolvedValue({ ...base, chat: true });
+  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [{ text: "pedido anterior" }] });
+  const runBot = vi.spyOn(api, "runBot").mockResolvedValue(run);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={createAppRouter(createMemoryHistory({ initialEntries: [`/chat?project=${project.id}`] }))} />
+    </QueryClientProvider>,
+  );
+  const form = await screen.findByRole("form", { name: "Novo chat" });
+  const message = within(form).getByRole("textbox", { name: "Mensagem" }) as HTMLTextAreaElement;
+  await waitFor(() => expect(within(form).getByRole("combobox", { name: "Onde o chat roda" }).textContent).toContain("projeto"));
+  fireEvent.focus(message);
+  fireEvent.input(message, { target: { value: "@" } });
+  fireEvent.click(await screen.findByRole("option", { name: base.prompt }));
+  await waitFor(() => expect(message.value).toBe(""));
+  fireEvent.input(message, { target: { value: "@Revisor confira" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await within(form).findByText(/Remova as referências/);
+  expect(runBot).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.input(message, { target: { value: "continue" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Enviar" }));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ prompt: expect.stringContaining("pedido anterior") })));
+  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: base.id }], undefined);
+});
+
+test("combina tarefa e Git na ordem de seleção sem repetir referências", async () => {
+  const task = { ...base, id: "anterior", title: "Revisar logs" };
+  vi.mocked(api.tasks).mockImplementation(async (_, __, filter) => filter?.chat === "all" ? [base, task] : [base]);
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  const resolve = vi.spyOn(api, "resolveContext").mockResolvedValue({ items: [{ text: "Resposta anterior" }, { text: "Branch atual" }] });
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
+  renderTask();
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  await pickReference("Revisar logs");
+  await pickReference("Alterações do Git");
+  await pickReference("Revisar logs");
+  expect(screen.getAllByRole("button", { name: "Remover Revisar logs" })).toHaveLength(1);
+  const result = await agent.act({ steps: [
+    { ref: "Continuar a conversa", action: "setValue", args: ["compare"] },
+    { ref: "Enviar ao agent", action: "press" },
+  ] });
+  expect(result.ok, result.error?.message).toBe(true);
+  await waitFor(() => expect(sent).toHaveBeenCalled());
+  expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: task.id }, { kind: "git" }], base.id);
+  expect(sent.mock.calls[0][1]).toMatch(/^compare.*Resposta anterior.*Branch atual/s);
 });

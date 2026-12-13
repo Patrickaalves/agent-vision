@@ -20,3 +20,9 @@ test("insere a referência no lugar do @ ou no cursor", () => {
   expect(insertReference("veja @ agora", "src/a.ts", { mention: 5 })).toEqual({ text: "veja @src/a.ts  agora", caret: 15 });
   expect(insertReference("veja", "b.md", { caret: 4 })).toEqual({ text: "veja @b.md ", caret: 11 });
 });
+
+test("uma correspondência exata no fim do índice desloca o último resultado do menu", () => {
+  const paths = ["abc.ts", "aba.ts", "abb.ts", "ab"];
+  expect(rankFiles(paths, "ab", 2)).toEqual(["ab", "aba.ts"]);
+  expect(rankFiles(paths, "", 0)).toEqual([]);
+});

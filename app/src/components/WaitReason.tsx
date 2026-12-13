@@ -9,8 +9,10 @@ import type { WaitReason as WaitReasonKind } from "@/bindings/core";
 import { dateTime, shortId } from "@/lib/format";
 import { cx } from "@/lib/cx";
 
+type WaitingTask = Pick<Task, "status" | "waiting" | "after" | "start_at">;
+
 /** Um texto por motivo: motivo novo no daemon é mais uma linha aqui (o tipo cobra). */
-const WAIT_TEXT: Record<WaitReasonKind, (task: Task, t: TFunction) => string | null> = {
+const WAIT_TEXT: Record<WaitReasonKind, (task: WaitingTask, t: TFunction) => string | null> = {
   schedule: (task, t) => (task.start_at ? t("wait.schedule", { when: dateTime(task.start_at) }) : null),
   dependency: (task, t) => (task.after ? t("wait.dependency", { id: shortId(task.after) }) : null),
   slot: (_, t) => t("wait.slot"),
@@ -25,7 +27,7 @@ const RUNNING_WAITS: ReadonlySet<WaitReasonKind> = new Set(["background", "permi
 
 /** Por que a tarefa na fila ainda não começou (horário, tarefa anterior, vaga no projeto) ou, rodando, por que ainda
  * não terminou: um comando em segundo plano segue vivo, ou o agent espera o usuário aprovar uma ferramenta. */
-export function waitText(task: Task, t: TFunction): string | null {
+export function waitText(task: WaitingTask, t: TFunction): string | null {
   const waits = task.status === "queued" || (task.status === "running" && task.waiting != null && RUNNING_WAITS.has(task.waiting));
   if (!waits || !task.waiting) return null;
   return WAIT_TEXT[task.waiting]?.(task, t) ?? null;
@@ -34,7 +36,7 @@ export function waitText(task: Task, t: TFunction): string | null {
 /** A tarefa está parada esperando o usuário responder um pedido de permissão (ADR 0028). */
 export const waitsForYou = (task: Pick<Task, "status" | "waiting">) => task.status === "running" && task.waiting === "permission";
 
-export function WaitReason({ task, className }: { task: Task; className?: string }) {
+export function WaitReason({ task, className }: { task: WaitingTask; className?: string }) {
   const { t } = useTranslation();
   const text = waitText(task, t);
   if (!text) return null;

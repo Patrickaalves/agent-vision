@@ -58,6 +58,7 @@ beforeEach(() => {
   );
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "dashboardTasks").mockImplementation(() => api.tasks());
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "task").mockResolvedValue(created);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
@@ -353,4 +354,17 @@ test("separa permissões e perguntas da atividade ao vivo e preserva o título e
   expect(await active.findByText("Verificando resultado")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Concluídas recentemente" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Agents" })).toBeNull();
+});
+
+test("a permissão antiga aparece mesmo fora da primeira página do histórico", async () => {
+  vi.mocked(api.tasks).mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({
+    ...created, id: String(i), status: "completed",
+  })));
+  vi.mocked(api.dashboardTasks).mockResolvedValue([
+    { ...created, id: "antiga", status: "running", waiting: "permission", title: "Autorizar migração" },
+  ]);
+  renderApp();
+  const attention = within(await screen.findByRole("region", { name: "Sua atenção" }));
+  expect(attention.getByText("Autorizar migração")).toBeTruthy();
+  expect(attention.getByText("Ver pedido").closest("a")?.href).toContain("/tasks/antiga");
 });

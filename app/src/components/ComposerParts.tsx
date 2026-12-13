@@ -28,7 +28,8 @@ import { botMention, insertBotMention } from "@/lib/bot-mention";
 import { groupByProvider, modelDetail } from "@/lib/model-groups";
 import { changedOptions, effortChoices, type TurnOptions } from "@/lib/task-chat";
 import { BrandDot } from "./StatusBadge";
-import { FileReferencePicker } from "./FileReferencePicker";
+import type { ContextDraft } from "./ContextChips";
+import { ContextPicker } from "./ContextPicker";
 import { AgentFace } from "./TaskFace";
 
 /**
@@ -517,8 +518,8 @@ function AgentModels({ agent, load, onChoose }: { agent: AgentKind; load: boolea
 }
 
 /**
- * `@arquivo` do projeto, como no Delegar: o seletor abre pelo botão ou ao digitar `@` e põe `@caminho`
- * no texto. Sem projeto (pasta fora dos cadastrados), o botão fica desligado. `field` é o `ref` do campo
+ * Arquivos e pastas do projeto, como no Delegar: o seletor abre pelo botão ou ao digitar `@` e põe `@caminho`
+ * no texto. Sem projeto nem bots, o botão fica desligado. `field` é o `ref` do campo
  * (junto com o de quem usa o campo, se houver); `detect` vai no `onValueChange`, antes de trocar o texto.
  */
 export function useFileMention(
@@ -528,6 +529,7 @@ export function useFileMention(
   outer?: Ref<HTMLTextAreaElement>,
   /** Os bots que o `@` também lista (a conversa, issue #57): escolher um põe `@<bot>` no começo da mensagem. */
   bots?: Bot[],
+  context?: ContextDraft,
 ) {
   const field = useRef<HTMLTextAreaElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -561,7 +563,7 @@ export function useFileMention(
       caret.current = e.currentTarget.selectionStart;
     },
     picker: (
-      <FileReferencePicker
+      <ContextPicker
         projectId={projectId}
         iconOnly
         className={TOOL_BUTTON}
@@ -571,6 +573,14 @@ export function useFileMention(
           if (!next) setMention(null);
         }}
         onPick={(path) => apply(insertReference(text, path, mention != null ? { mention } : { caret: caret.current }))}
+        conversation={context && !context.full && !context.busy ? {
+          taskId: context.taskId,
+          add: (option) => {
+            context.add(option);
+            const at = mention ?? caret.current;
+            apply({ text: mention == null ? text : text.slice(0, at) + text.slice(at + 1), caret: at });
+          },
+        } : undefined}
         bots={bots}
         onPickBot={bots ? (bot) => apply(insertBotMention(text, bot, bots, mention)) : undefined}
       />

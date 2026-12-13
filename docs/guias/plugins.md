@@ -6,6 +6,16 @@ dentro de um sandbox** e só enquanto ele estiver ligado. A decisão de arquitet
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md); o manifesto campo a campo e o
 protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
+## Catálogo oficial
+
+Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
+
+### Integrar uma tela ao app
+
+Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu principal, links com contadores à barra de projetos e botões próprios à faixa de ferramentas. O botão ao lado do link abre a janela sem sair da conversa. Se houver várias telas, selecione uma na parte superior da janela.
+
+Em **Configurações → Atalhos**, procure o nome do plugin para escolher as teclas das ações de paleta e telas aprovadas. O autor não escolhe combinações pelo usuário. Ao desligar o plugin ou revogar as ações, elas deixam de responder aos atalhos.
+
 ## Onde ficam
 
 Cada plugin é uma pasta dentro da pasta dos plugins:
@@ -25,8 +35,10 @@ plugins/
     └── data/                  (criada pelo daemon ao ligar; a única pasta em que o plugin grava)
 ```
 
-Links simbólicos e pastas ocultas na pasta dos plugins são ignorados. Para instalar, copie a pasta; para
-remover, apague-a (a configuração guardada no banco fica, e volta se a pasta voltar). O repositório traz um
+Links simbólicos e pastas ocultas na pasta dos plugins são ignorados. Para instalar, use `av plugin install
+<pasta|arquivo.tar.gz>` (ou copie a pasta); para remover, `av plugin rm <id>` (ou apague a pasta). A
+configuração guardada no banco fica, e volta se a pasta voltar. Para escrever um, veja
+[Escrever um plugin](escrever-um-plugin.md). O repositório traz um
 plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 
 ## Estados
@@ -36,7 +48,7 @@ plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 | Inválido | O manifesto ou o esquema tem erro; a tela mostra a mensagem. Não dá para ligar. |
 | Desligado | Padrão de um plugin novo, ou desligado por você. |
 | Ligado | Você aprovou as permissões e o manifesto continua pedindo as mesmas. |
-| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes`, `max_autonomy` ou o que o plugin oferece (`events`, `tools`, `work_items`) desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação. |
+| Precisa de aprovação | O manifesto mudou as permissões, o comando ou as contribuições, ou a origem de um plugin com privilégios mudou. O daemon encerra o processo e a tela indica o motivo. |
 
 ## Aprovação
 
@@ -44,21 +56,26 @@ Ligar abre um diálogo com o que o plugin pede: rede, cada escopo com a descriç
 `tasks:write`, o aviso de que ele **pode executar código** por meio de agents; e o comando que será
 executado. Plugins rodam em sandbox e não abrem sem ele ([Segurança](../conceitos/seguranca.md)).
 
+O diálogo também mostra o **conteúdo (SHA-256)**: um resumo dos arquivos da pasta do plugin, sem a `data/`,
+que fica gravado com a aprovação (o `av plugin ls` mostra o atual). Ele diz se o que está na pasta é o que
+estava quando você aprovou; não é uma assinatura, e não diz quem fez o plugin.
+
 O pedido de ligar leva de volta as permissões que o diálogo mostrou. Se o manifesto mudou entre abrir o
 diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta `data` do plugin com modo
 `0700`; desligar encerra o processo e não apaga nada.
 
 ## Quando o plugin roda
 
-- **Com o daemon:** o plugin que recebe eventos (`contributes.events`), ou que não oferece ferramentas nem
+- **Com o daemon:** o plugin com agenda, o que recebe eventos (`contributes.events`), ou que não oferece ferramentas nem
   fonte de work items, sobe quando o daemon sobe, e logo depois de ser ligado.
 - **Sob demanda:** o plugin que só oferece ferramentas (`contributes.tools`) ou uma fonte de work items
   (`contributes.work_items`) sobe na primeira vez que uma tarefa pede as ferramentas dele ou que a fonte é
   consultada, e para depois de 10 minutos sem uso.
 - **Quedas:** se o processo cai, o daemon o abre de novo depois de 1 s, dobrando a espera a cada queda
   (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
-  novo. Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
+  novo, ou **Reiniciar** (botão da seção Plugins, `av plugin restart`). Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
   **Caiu** na hora.
+- **Arquivos novos.** Com rede, escopos ou extensões, alterações no SHA-256 exigem nova aprovação, inclusive no `dev`. Sem esses privilégios, o daemon reinicia o plugin e avisa no log. A pasta `data/` fica fora do cálculo. A versão no manifesto faz parte do resumo.
 - **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
   2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
 
@@ -72,7 +89,7 @@ A seção Plugins mostra, para cada plugin ligado:
 | Iniciando | Abrindo o processo, esperando o `initialize`, ou esperando para reiniciar depois de uma queda. |
 | Rodando | O processo está de pé e respondeu ao `initialize`. |
 | Bloqueado | Não pode rodar aqui, com o motivo: sem sandbox (o bubblewrap não está instalado, ou o teste real dele falhou) ou com o interpretador fora do sandbox. Nada foi executado. |
-| Caiu | Não iniciou ou caiu vezes demais, com o motivo. Desligue e ligue para tentar de novo. |
+| Caiu | Não iniciou ou caiu vezes demais, com o motivo. Reinicie (ou desligue e ligue) para tentar de novo. |
 | Parado | Ficou ocioso (sob demanda) ou caiu sendo sob demanda; volta na próxima chamada. |
 
 A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
@@ -86,7 +103,13 @@ Um plugin com `contributes.events` recebe as mudanças das tarefas (criada, mudo
 desligado ou com o daemon fora do ar recebe, quando volta, o que aconteceu no meio (dentro da retenção do
 feed). Ligado pela primeira vez, ele começa do que acontecer dali em diante.
 
+## Agenda e diagnóstico
+
+Em **Acessos e extensões**, escolha um intervalo em segundos ou uma expressão cron de cinco campos em UTC. Limpe o outro campo. Em **Diagnóstico e histórico**, consulte o próximo disparo, as últimas tentativas, as entregas pendentes, a versão negociada, os tempos por método e o uso de CPU e memória. A atualização ocorre a cada cinco segundos enquanto o painel está aberto.
+
 ## Ferramentas para os agents
+
+Para tarefas sem preset, marque **Oferecer ferramentas a novas tarefas sem preset** no plugin e revise o alcance por projeto antes de aplicar. A lista é copiada no envio. Revogar o acesso também impede chamadas futuras em tarefas antigas. Tarefas com preset continuam usando a lista do preset.
 
 Um plugin com `contributes.tools` oferece ferramentas às tarefas de um preset que o lista (campo
 `plugin_tools` do preset; no app, a seção **Plugins** do diálogo de presets mostra os plugins ligados que
@@ -97,7 +120,19 @@ ferramentas de orquestração. As outras tarefas não as veem nem conseguem cham
 ## Fonte de work items
 
 Um plugin com `contributes.work_items` vira mais uma fonte de work items, ao lado do GitHub e do Azure
-DevOps, para todo projeto cadastrado: ver [Fonte por plugin](integracoes/fonte-por-plugin.md).
+DevOps, por padrão para todo projeto cadastrado. Veja [Fonte por plugin](integracoes/fonte-por-plugin.md).
+
+## Extensões
+
+Em **Configurações → Plugins**, abra **Acessos e extensões** no cartão de um plugin ligado. Defina os limites, os domínios HTTPS e os ganchos. Para credenciais, projetos e ações, preencha os campos JSON conforme a [referência](../referencia/extensoes.md). Selecione **Revisar alterações** e confira a política completa antes de **Aplicar e reiniciar**. **Revogar extensões** mostra uma política vazia para confirmar. Desligar ou aprovar de novo também limpa as concessões adicionais.
+
+Na CLI, salve a política em arquivo, edite e aplique. O arquivo pode incluir nomes de variáveis e argumentos de comandos. Não coloque tokens ou senhas nele.
+
+```sh
+av plugin extensions meu-plugin > politica.json
+av plugin extensions meu-plugin --apply politica.json
+av plugin extensions meu-plugin --revoke
+```
 
 ## Tarefas criadas por um plugin
 
@@ -121,3 +156,29 @@ histórico fica em `plugin-logs/<id>.log` ao lado do banco, até 1 MiB (o anteri
 arquivo fica fora da pasta do plugin, que não consegue apagá-lo.
 
 As rotas estão em [API REST](../referencia/api-rest.md#plugins).
+
+## Pela CLI
+
+Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referência da CLI](../referencia/cli.md#av-plugin)):
+
+| Comando | O quê |
+| ------- | ----- |
+| `av plugin ls` | Os plugins da pasta, com o estado, o estado de execução e o motivo (inválido, bloqueado, caiu). |
+| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. |
+| `av plugin disable <id>` | Desliga e encerra o processo. |
+| `av plugin restart <id>` | Reinicia o processo de um plugin ligado (como o botão **Reiniciar**); também o tira de **Caiu**. |
+| `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |
+| `av plugin config get <id>` / `set <id> chave=valor...` | A configuração; o `set` converte cada valor pelo tipo do campo (número, `true`/`false`, uma das opções) e `chave=` volta ao padrão. |
+| `av plugin new <id> --lang rust\|ts\|python --contributes events,tools,work-items` | Gera a pasta de um plugin novo (manifesto, esquema, código sobre o SDK da linguagem e README), que já passa no `validate`. Em TypeScript e Python, o SDK é um arquivo sem dependências copiado para a pasta, e o `command` usa o `node` ou o `python3` do sistema. Ver [Escrever um plugin](escrever-um-plugin.md). |
+| `av plugin install <pasta\|arquivo.tar.gz>` | Copia (ou extrai) para a pasta dos plugins, valida e mostra o que o plugin pede. **Nunca liga.** Um `.tar.gz` com link, caminho absoluto ou `..` é recusado inteiro. Sobre um id já instalado, mostra o que mudou no manifesto, pergunta (`--yes` pula) e preserva a `data` e a configuração; se a atualização exigir aprovação, o plugin para até o novo aceite. |
+| `av plugin rm <id>` | Desliga e apaga a pasta do plugin inteira, com a `data` (pergunta antes; `--yes` pula). A configuração no banco fica. |
+| `av plugin validate <pasta>` | Confere uma pasta de plugin **sem daemon e sem executar nada**: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o executável (o do `command` e o da linha `#!` de um script). Quando o interpretador fica fora do sandbox (um `node` do nvm, por exemplo), diz a saída. Sai com código 1 se algo impede o plugin de rodar. A pasta de origem pode ter outro nome que não o id. |
+| `av plugin check --run <pasta>` | Abre o plugin **no sandbox de verdade**, numa cópia temporária da pasta e sem daemon, e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`, relatando cada passo, o log e a saída de erro. A ponte `api` responde erro (não há daemon). Sem sandbox, diz isso e sai com erro. Sem `--run`, só confere, como o `validate`. |
+| `av plugin dev <pasta>` | O ciclo de desenvolvimento: valida, copia para a pasta dos plugins do daemon, reinicia o plugin e segue o log; a cada arquivo salvo na pasta de origem, repete. **Não liga o plugin**: desligado (ou pedindo outra coisa desde a aprovação), ele copia e avisa para rodar `av plugin enable`. |
+
+### O que a cópia leva
+
+O `dev` e o `install` copiam a pasta **sem seguir links simbólicos** (cada link fica de fora, com aviso) e deixa de fora as
+entradas ocultas (`.git`...), a `data/` da origem e, com um `Cargo.toml` na raiz, a `target/`. A cópia vai
+primeiro para uma pasta oculta ao lado, é conferida como o daemon a leria e só então troca de lugar com a
+instalada; a `data/` instalada passa para a nova, e a configuração (guardada no banco pelo id) continua.

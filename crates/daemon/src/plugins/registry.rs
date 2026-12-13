@@ -11,6 +11,8 @@
 //!   manifesto atual (ele mudou entre a tela e o clique), é conflito. Ligar cria `<plugin>/data` (0700),
 //!   a única pasta gravável do plugin; o registro nunca a apaga.
 //! - **Configuração** do plugin: conferida contra o esquema dele (`manifest::SettingsSchema`).
+//! - **Origem:** a aprovação guarda o resumo do conteúdo da pasta ([`super::digest`], sem `data/`), e a lista
+//!   mostra o atual. Mudança ou ausência do resumo bloqueia plugins privilegiados até nova aprovação.
 //!
 //! Nada aqui executa o plugin: quem abre o processo é o hospedeiro (`host.rs`), que pergunta ao registro
 //! o que está ligado e aprovado ([`Registry::approved`]) e preenche o estado de execução da lista.
@@ -54,6 +56,10 @@ fn setting_key(id: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
     #[serde(default)]
+    generation: uuid::Uuid,
+    #[serde(default)]
+    extensions: super::extensions::Extensions,
+    #[serde(default)]
     enabled: bool,
     #[serde(default)]
     approved: Option<Approval>,
@@ -77,6 +83,9 @@ pub struct Approval {
     /// ferramentas aos agents ou itens à tela muda o alcance dele, então também pede nova aprovação.
     #[serde(default)]
     pub contributes: Vec<String>,
+    /// Resumo do conteúdo da pasta na aprovação (`sha256:...`). Só registro: aprovações antigas não têm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 /// As contribuições do manifesto que entram na aprovação, em ordem fixa.
@@ -93,6 +102,8 @@ fn contributions(m: &Manifest) -> Vec<String> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnableRequest {
+    #[serde(default)]
+    pub digest: Option<String>,
     pub network: bool,
     #[serde(default)]
     pub scopes: Vec<String>,
@@ -165,6 +176,8 @@ impl Runtime {
 /// Um plugin na lista de `GET /api/plugins`.
 #[derive(Debug, Clone, Serialize)]
 pub struct PluginInfo {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<super::extensions::Action>,
     /// O nome da pasta (cortado, se o plugin for inválido).
     pub id: String,
     pub status: PluginStatus,
@@ -184,6 +197,11 @@ pub struct PluginInfo {
     pub approved_at: Option<DateTime<Utc>>,
     /// Em `needs_approval`: o que mudou desde a aprovação (`command`, `network`, `scopes`, `max_autonomy`).
     pub changes: Vec<&'static str>,
+    /// Resumo do conteúdo atual da pasta (`sha256:...`, sem `data/`); `None` se não deu para ler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// A aprovação tem um resumo e o conteúdo atual é outro (o manifesto pode ser o mesmo).
+    pub content_changed: bool,
     /// Estado de execução (preenchido pelo hospedeiro; ver [`PluginInfo::set_runtime`]).
     pub runtime: RuntimeState,
     /// Motivo, quando `runtime` é `blocked` ou `crashed`.
@@ -221,6 +239,8 @@ pub struct LogLine {
 /// Um plugin ligado e com a aprovação batendo com o manifesto atual: o que o hospedeiro pode subir.
 #[derive(Debug, Clone)]
 pub struct ApprovedPlugin {
+    pub generation: uuid::Uuid,
+    pub extensions: super::extensions::Extensions,
     pub manifest: Manifest,
     /// Pasta do plugin (só leitura para ele).
     pub dir: PathBuf,
@@ -228,6 +248,8 @@ pub struct ApprovedPlugin {
     pub data_dir: PathBuf,
     /// Configuração efetiva (com os padrões do esquema).
     pub config: Map<String, Value>,
+    /// Resumo do conteúdo da pasta agora (o hospedeiro reinicia quando ele muda).
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -243,6 +265,9 @@ pub enum PluginError {
     /// As permissões aprovadas não batem com o manifesto atual (409).
     #[error("as permissões aprovadas não batem com as do manifesto atual")]
     ApprovalMismatch,
+    /// O pedido só vale para um plugin ligado e aprovado (409).
+    #[error("o plugin {0} não está ligado (ou precisa de nova aprovação)")]
+    NotEnabled(String),
     #[error("{0}")]
     Io(String),
     #[error(transparent)]
@@ -256,6 +281,7 @@ impl PluginError {
             PluginError::Invalid(_) => "invalid",
             PluginError::ManifestInvalid(_) => "plugin_invalid",
             PluginError::ApprovalMismatch => "approval_mismatch",
+            PluginError::NotEnabled(_) => "plugin_not_enabled",
             PluginError::Io(_) => "internal",
             PluginError::Manager(e) => e.code(),
         }
@@ -285,6 +311,27 @@ impl Registry {
         self.dir.as_deref()
     }
 
+    /// Instalação oficial é sempre nova e desligada, mesmo se sobrou aprovação
+    /// no banco depois de uma remoção manual. A troca de pasta só ocorre após validar.
+    pub fn install_official(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?;
+        let staging = super::catalog::stage(dir, id)?;
+        self.finish_official(manager, id, &staging)
+    }
+
+    fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
+        let source = staging.root.join(id);
+        let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
+        if self.manifest(&source)?.id != id || std::fs::symlink_metadata(&target).is_ok() {
+            return Err(PluginError::Invalid("id inválido ou já instalado".into()));
+        }
+        let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
+        manager.save_setting(&setting_key(id), &stored)?;
+        std::fs::rename(source, &target).map_err(|e| PluginError::Io(e.to_string()))?;
+        Ok(self.info(id.to_owned(), &target, &stored))
+    }
+
     /// Todos os plugins da pasta, em ordem de `id`. Pasta ausente: lista vazia.
     pub fn list(&self, manager: &Manager) -> Result<Vec<PluginInfo>, PluginError> {
         let mut out = Vec::new();
@@ -297,10 +344,44 @@ impl Registry {
         Ok(out)
     }
 
-    #[cfg(test)]
+    /// Um plugin da pasta, como na lista.
     pub fn get(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
         let folder = self.folder(id)?;
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))
+    }
+
+    pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let plugin = self.approved_plugin(manager, id)?.ok_or(PluginError::ApprovalMismatch)?;
+        let Some(mut policy) = update else { return Ok(plugin.extensions) };
+        policy.validate()?;
+        if policy != Default::default() && plugin.digest.is_none() {
+            return Err(PluginError::Invalid("não foi possível conferir a origem".into()));
+        }
+        for (key, project) in &mut policy.projects {
+            let uuid = uuid::Uuid::parse_str(key).map_err(|_| PluginError::Invalid("projeto inválido".into()))?;
+            manager.project(uuid)?;
+            if uuid.to_string() != *key { return Err(PluginError::Invalid("use UUID canônico".into())); }
+            if !project.config.is_empty() {
+                let schema = plugin.manifest.settings_schema.as_ref().ok_or_else(|| PluginError::Invalid("plugin sem esquema".into()))?;
+                project.config = schema.validate_values(&project.config).map_err(PluginError::Invalid)?;
+            }
+        }
+        let mut stored = load_stored(manager, id)?;
+        if policy != Default::default() && stored.approved.as_ref().and_then(|a| a.digest.as_ref()) != plugin.digest.as_ref() {
+            return Err(PluginError::ApprovalMismatch);
+        }
+        if policy.tools_without_preset && !plugin.manifest.contributes.tools {
+            return Err(PluginError::Invalid("plugin sem ferramentas".into()));
+        }
+        if policy.tools_without_preset && !stored.extensions.tools_without_preset
+            && self.approved(manager)?.iter().filter(|p| p.extensions.tools_without_preset).count() >= av_core::model::MAX_PLUGIN_TOOLS {
+            return Err(PluginError::Invalid(format!("até {} plugins para tarefas sem preset", av_core::model::MAX_PLUGIN_TOOLS)));
+        }
+        if stored.extensions != policy { stored.generation = uuid::Uuid::new_v4(); }
+        stored.extensions = policy.clone();
+        manager.save_setting(&setting_key(id), &stored)?;
+        Ok(policy)
     }
 
     /// Liga o plugin com as permissões que o usuário aprovou; elas precisam ser as do manifesto atual.
@@ -314,13 +395,16 @@ impl Registry {
             max_autonomy: request.max_autonomy,
         }
         .normalized();
-        if seen != manifest.permissions || request.command != manifest.command {
+        let digest = digest_of(&folder);
+        if seen != manifest.permissions || request.command != manifest.command || (request.digest.is_some() && request.digest != digest) {
             return Err(PluginError::ApprovalMismatch);
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
+        stored.generation = uuid::Uuid::new_v4();
         stored.enabled = true;
-        stored.approved = Some(approval_of(&manifest));
+        stored.approved = Some(Approval { digest, ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -331,6 +415,8 @@ impl Registry {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
         let folder = self.folder(id)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
+        stored.generation = uuid::Uuid::new_v4();
         stored.enabled = false;
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -405,7 +491,9 @@ impl Registry {
             .as_ref()
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
-        Ok(Some(ApprovedPlugin { dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config }))
+        let digest = digest_of(folder);
+        if requires_approval(&stored, digest.as_ref()) { return Ok(None); }
+        Ok(Some(ApprovedPlugin { generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -427,7 +515,14 @@ impl Registry {
             Ok(m) => (Some(m), None),
             Err(e) => (None, Some(e)),
         };
+        let digest = manifest.as_ref().and_then(|_| digest_of(folder));
+        let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
+        let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
+        let (status, changes) = if status == PluginStatus::Enabled && requires_approval(stored, digest.as_ref()) {
+            (PluginStatus::NeedsApproval, vec!["digest"])
+        } else { (status, changes) };
         PluginInfo {
+            actions: if status == PluginStatus::Enabled { stored.extensions.actions.clone() } else { Vec::new() },
             id,
             status,
             error,
@@ -438,6 +533,8 @@ impl Registry {
             approved: stored.approved.clone(),
             approved_at: stored.approved_at,
             changes,
+            digest,
+            content_changed,
             runtime: RuntimeState::NotStarted,
             runtime_reason: None,
         }
@@ -491,7 +588,22 @@ fn approval_of(m: &Manifest) -> Approval {
         command: m.command.clone(),
         version: m.version.clone(),
         contributes: contributions(m),
+        digest: None,
     }
+}
+
+/// O resumo do conteúdo da pasta, ou `None` (com o motivo no log do daemon) se não deu para ler.
+fn digest_of(folder: &Path) -> Option<String> {
+    super::digest::content_digest(folder)
+        .map_err(|e| tracing::warn!("plugins: sem o resumo de {}: {e}", folder.display()))
+        .ok()
+}
+
+/// Uma troca de código não herda as permissões sensíveis.
+fn requires_approval(stored: &Stored, digest: Option<&String>) -> bool {
+    let Some(approved) = &stored.approved else { return true };
+    let privileged = approved.network || !approved.scopes.is_empty() || stored.extensions != Default::default();
+    privileged && (digest.is_none() || approved.digest.as_ref() != digest)
 }
 
 /// O que mudou no manifesto desde a aprovação, entre o que pede aprovação de novo.
@@ -586,8 +698,29 @@ max_autonomy = "edit"
         Manager::new(av_core::Store::in_memory().unwrap()).unwrap()
     }
 
+    #[test]
+    fn oficial_instala_desligado_e_nao_substitui_existente() {
+        let tmp = tempfile::tempdir().unwrap();
+        let registry = Registry::new(Some(tmp.path().to_owned()));
+        let manager = manager();
+        let old = escrever(tmp.path(), "teste", MANIFESTO);
+        let approval = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        registry.enable(&manager, "teste", approval.clone()).unwrap();
+        std::fs::remove_dir_all(old).unwrap();
+        let stage = super::super::dev::Staging::new(tmp.path(), "teste").unwrap();
+        escrever(&stage.root, "teste", MANIFESTO);
+        let info = registry.finish_official(&manager, "teste", &stage).unwrap();
+        assert_eq!(info.status, PluginStatus::Disabled);
+        assert!(info.approved.is_none());
+        registry.enable(&manager, "teste", approval).unwrap();
+        escrever(&stage.root, "teste", MANIFESTO);
+        assert!(registry.finish_official(&manager, "teste", &stage).is_err());
+        assert_eq!(registry.get(&manager, "teste").unwrap().status, PluginStatus::Enabled);
+    }
+
     fn pedido(scopes: &[&str], autonomy: Option<Autonomy>) -> EnableRequest {
         EnableRequest {
+            digest: None,
             network: false,
             scopes: scopes.iter().map(|s| s.to_string()).collect(),
             max_autonomy: autonomy,
@@ -670,10 +803,10 @@ max_autonomy = "edit"
         assert_eq!(aprovados[0].data_dir, data);
         assert_eq!(aprovados[0].config.get("limit"), Some(&json!(3)));
 
-        // Só a versão mudou: continua ligado.
+        // A versão também está no conteúdo aprovado.
         let manifesto = MANIFESTO.replace("0.1.0", "0.2.0");
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
-        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
+        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::NeedsApproval);
 
         // Passou a oferecer ferramentas aos agents: o alcance mudou, pede aprovação de novo.
         let com_ferramentas = manifesto.replace("events = true", "events = true\ntools = true");
@@ -683,7 +816,7 @@ max_autonomy = "edit"
         assert_eq!(mudou.changes, vec!["contributes"]);
         assert!(registry.approved(&m).unwrap().is_empty());
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
-        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
+        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::NeedsApproval);
 
         // Pediu rede: volta para aprovação, e o hospedeiro não o vê mais.
         let manifesto = manifesto.replace("network = false", "network = true");
@@ -698,6 +831,20 @@ max_autonomy = "edit"
         let mut novo = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
         novo.network = true;
         assert_eq!(registry.enable(&m, "fluxo", novo).unwrap().status, PluginStatus::Enabled);
+
+        // O conteúdo mudou com escopos aprovados. O registro bloqueia até nova aprovação.
+        let aprovado = registry.get(&m, "fluxo").unwrap();
+        assert!(aprovado.approved.as_ref().unwrap().digest.is_some());
+        assert_eq!(aprovado.digest, aprovado.approved.as_ref().unwrap().digest);
+        assert!(!aprovado.content_changed);
+        std::fs::write(dir.join("bin/plugin"), "#!/bin/sh\necho novo\n").unwrap();
+        let mudou = registry.get(&m, "fluxo").unwrap();
+        assert_eq!(mudou.status, PluginStatus::NeedsApproval);
+        assert!(mudou.content_changed && mudou.digest != aprovado.digest);
+        assert!(registry.approved(&m).unwrap().is_empty());
+        // A `data` não conta.
+        std::fs::write(dir.join("data/estado"), "x").unwrap();
+        assert_eq!(registry.get(&m, "fluxo").unwrap().digest, mudou.digest);
 
         // Desligar mantém a pasta data.
         assert_eq!(registry.disable(&m, "fluxo").unwrap().status, PluginStatus::Disabled);
@@ -720,6 +867,28 @@ max_autonomy = "edit"
         let info = registry.get(&m, "fluxo").unwrap();
         assert_eq!(info.status, PluginStatus::NeedsApproval);
         assert_eq!(info.changes, ["command", "scopes", "max_autonomy"]);
+    }
+
+    #[test]
+    fn aprovacao_antiga_sem_resumo_continua_lendo() {
+        let tmp = tempfile::tempdir().unwrap();
+        escrever(tmp.path(), "fluxo", MANIFESTO);
+        let registry = Registry::new(Some(tmp.path().to_owned()));
+        let m = manager();
+        // Como uma aprovação gravada antes do campo `digest`.
+        let antiga = json!({
+            "enabled": true,
+            "approved": { "network": false, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit",
+                          "command": ["bin/plugin"], "version": "0.1.0", "contributes": ["events"] },
+            "approved_at": "2026-11-28T10:00:00Z",
+            "config": {}
+        });
+        m.save_setting("plugin:fluxo", &antiga).unwrap();
+        let info = registry.get(&m, "fluxo").unwrap();
+        assert_eq!(info.status, PluginStatus::NeedsApproval);
+        assert!(info.approved.as_ref().unwrap().digest.is_none() && info.digest.is_some());
+        assert!(!info.content_changed, "sem resumo aprovado, não há com o que comparar");
+        assert!(registry.approved(&m).unwrap().is_empty());
     }
 
     #[test]

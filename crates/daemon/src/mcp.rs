@@ -14,7 +14,7 @@
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
 //!
-//! - as dos plugins que o preset lista (`TaskSpec::plugin_tools`, `Manager::uses_plugin_tools`), com o
+//! - as dos plugins autorizados no envio, pelo preset ou pela política sem preset (`TaskSpec::plugin_tools`, `Manager::uses_plugin_tools`), com o
 //!   prefixo `<id do plugin>__`, se o plugin está ligado, aprovado e tem `contributes.tools` (o
 //!   hospedeiro o sobe sob demanda).
 //!
@@ -220,8 +220,12 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         }));
     }
     if Manager::uses_plugin_tools(&task) {
+        let context = json!({
+            "task_id": task.id, "project_id": project, "preset_id": task.spec.preset_id, "agent": task.spec.agent,
+            "autonomy": task.spec.autonomy
+        });
         for id in task.spec.plugin_tools {
-            out.sources.push(Box::new(PluginTools { hosts: s.plugin_hosts.clone(), id }));
+            out.sources.push(Box::new(PluginTools { context: context.clone(), hosts: s.plugin_hosts.clone(), id }));
         }
     }
     out

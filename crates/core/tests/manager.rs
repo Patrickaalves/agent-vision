@@ -249,6 +249,9 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     let (mgr, project, feature, tasks, lead) = coordinating(&dir, false, &["Regras"]).await;
     let child = deliver(&mgr, lead.id, tasks[0]).await;
     assert_eq!(mgr.work_item(project, tasks[0]).unwrap().status, WorkStatus::Accepted, "sem revisão exigida, aceita sozinha");
+    // O sinal da primeira tentativa não pode liberar a coordenadora nem a próxima worktree no merge.
+    let dir_filha = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    std::fs::rename(dir_filha.join("liberar"), dir_filha.join("entrega")).unwrap();
     let child = mgr.merge_worktree(child.id).await.unwrap();
 
     let again = mgr.send_to_child(lead.id, &child, "títulos parecidos também contam como duplicados".into()).unwrap();
@@ -260,7 +263,10 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     assert_eq!((item.status, item.execution_id), (WorkStatus::InProgress, Some(again.id)));
     assert!(item.note.unwrap().starts_with("Devolvido pela coordenadora"));
     assert_eq!(mgr.work_item(project, feature).unwrap().status, WorkStatus::InProgress);
-    // O merge levou o `liberar` da subtarefa para a raiz: a coordenadora e a nova tentativa terminam.
+    running(&mgr, again.id).await;
+    let retry = mgr.get_task(again.id).unwrap();
+    std::fs::write(PathBuf::from(&retry.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+    std::fs::write(dir.join("liberar"), "").unwrap();
     wait_terminal(&mgr, again.id).await;
     wait_terminal(&mgr, lead.id).await;
     cleanup(dir);
@@ -1060,6 +1066,23 @@ fn plain_dir() -> PathBuf {
 }
 
 #[tokio::test]
+async fn veto_interno_impede_delegacao_antes_de_gravar_a_filha() {
+    let dir = plain_dir();
+    let mgr = manager(fake_claude(ORCHESTRATED));
+    mgr.set_task_gate(std::sync::Arc::new(|_, parent, _| {
+        if parent.is_some() { Err("sem delegação".into()) } else { Ok(()) }
+    }));
+    let parent = mgr.submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    running(&mgr, parent.id).await;
+    let err = mgr.delegate(parent.id, delegation("espera")).unwrap_err();
+    assert!(err.to_string().contains("sem delegação"), "{err}");
+    assert_eq!(mgr.tree(parent.id).unwrap().len(), 1);
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
+}
+
+#[tokio::test]
 async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
     let dir = plain_dir();
     let mgr = manager(fake_claude(ORCHESTRATED));
@@ -1406,7 +1429,7 @@ async fn servidores_mcp_do_preset_viram_conexoes_e_a_tarefa_copia_os_nomes() {
 }
 
 #[tokio::test]
-async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
+async fn plugins_com_ferramentas_sao_copiados_no_envio_e_nao_escolhidos_pelo_cliente() {
     let mgr = manager(fake_claude("true"));
     let bad = |ids: &[&str]| {
         let plugin_tools = ids.iter().map(|s| s.to_string()).collect();
@@ -1436,7 +1459,7 @@ async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
 
     // Sem preset, o envio não escolhe plugins.
     let err = mgr.submit(TaskSpec { plugin_tools: vec!["fluxo".into()], ..spec() }).unwrap_err();
-    assert!(err.to_string().contains("só valem num preset"), "{err}");
+    assert!(err.to_string().contains("não pode escolher ferramentas de plugin"), "{err}");
     // O Oh My Pi não recebe (a extensão dele só conhece a orquestração).
     let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, ..task.spec.clone() }, ..task };
     assert!(!Manager::uses_plugin_tools(&omp));

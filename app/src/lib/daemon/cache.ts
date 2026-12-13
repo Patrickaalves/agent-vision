@@ -1,0 +1,89 @@
+import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { type IntegrationProvider, type Task, type UsageSource } from "@/api";
+import { BOTS_KEY } from "@/lib/docbot";
+import { type BoardFilter, type Column } from "@/lib/board";
+import type { Recurrence } from "@/api";
+import { LINKS_KEY } from "@/lib/bots";
+import { SCHEDULES_KEY } from "@/lib/schedules";
+import { type WorkItemFilters } from "./projects";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    // O WebSocket mantém o cache em dia; refetch só ao reconectar.
+    queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 },
+  },
+});
+
+export const TASK_PAGE = 50;
+/** Cartões por página em cada coluna do quadro. */
+export const BOARD_PAGE = 30;
+/** Eventos recentes por tarefa no mural: cabe o cartão em foco, que mostra até 80 linhas. */
+export const ACTIVITY_TAIL = 200;
+
+export const keys = {
+  agents: ["agents"] as const,
+  dashboard: ["dashboard-tasks"] as const,
+  tasks: ["tasks"] as const,
+  task: (id: string) => ["task", id] as const,
+  counts: ["task-counts"] as const,
+  worktreeChecks: ["worktree-checks"] as const,
+  templates: ["templates"] as const,
+  usage: (days: number, source: UsageSource = "tasks") => ["usage", days, source] as const,
+  projects: ["projects"] as const,
+  sessionFolders: ["session-folders"] as const,
+  githubStatus: ["github-status"] as const,
+  codeIndexSettings: ["code-index"] as const,
+  codeIndex: (projectId: string) => ["code-index", "project", projectId] as const,
+  events: (id: string) => ["events", id] as const,
+  /** Resposta sendo gerada (`task_partial`); some quando chega um evento gravado depois dela. */
+  partial: (id: string) => ["partial", id] as const,
+  chats: ["chats"] as const,
+  review: (id: string) => ["review", id] as const,
+  git: (projectId: string) => ["git", projectId] as const,
+  directories: (path: string) => ["directories", path] as const,
+  changes: (projectId: string) => ["project-changes", projectId] as const,
+  board: (filter: BoardFilter, column: Column, pageSize: number) => ["board", filter, column, pageSize] as const,
+  boardCounts: (filter: BoardFilter) => ["board-counts", filter] as const,
+  activity: (id: string) => ["activity", id] as const,
+  integrationSettings: ["integration-settings"] as const,
+  integrations: (projectId: string) => ["integrations", projectId] as const,
+  workItems: (projectId: string, provider: IntegrationProvider, q: string, filters: WorkItemFilters = {}) =>
+    ["work-items", projectId, provider, q, filters] as const,
+  /** Tarefas que saíram dos itens da lista (selo da janela Work Items). */
+  sourceTasks: (projectId: string, provider: IntegrationProvider, ids: readonly string[]) =>
+    ["source-tasks", projectId, provider, ids] as const,
+  workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
+    ["work-item", projectId, provider, id] as const,
+  workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
+    ["work-item-states", projectId, provider, id] as const,
+  presets: ["presets"] as const,
+  favorites: ["favorite-prompts"] as const,
+  labels: ["labels"] as const,
+  /** Árvore de delegação, pela tarefa raiz. */
+  tree: (root: string) => ["tree", root] as const,
+  deliveries: (id: string) => ["deliveries", id] as const,
+  limits: ["limits"] as const,
+  /** Subtarefas recentes, para o quadro saber quais cartões têm subtarefas sem carregá-las nas colunas. */
+  boardSubtasks: ["board-subtasks"] as const,
+  /** Conversas do projeto com o coordenador (`lib/project-conversation.ts`). */
+  conversations: (projectId: string) => ["project-conversations", projectId] as const,
+  /** Chats do usuário abertos na pasta de um projeto (`lib/chats.ts`). */
+  projectChats: (projectId: string) => ["project-chats", projectId] as const,
+  /** Bot de documentação: tudo debaixo de `BOTS_KEY`, para uma mutação reler o bot inteiro. */
+  bots: BOTS_KEY,
+  bot: (id: string) => [...BOTS_KEY, id] as const,
+  botRequests: (id: string) => [...BOTS_KEY, id, "requests"] as const,
+  botPending: (id: string) => [...BOTS_KEY, id, "pending"] as const,
+  botEvents: (id: string, request: string | null) => [...BOTS_KEY, id, "events", request] as const,
+  botRequest: (id: string) => [...BOTS_KEY, "request", id] as const,
+  botSummaries: [...BOTS_KEY, "summary"] as const,
+  botRuns: (id: string) => [...BOTS_KEY, id, "runs"] as const,
+  links: LINKS_KEY,
+  schedules: SCHEDULES_KEY,
+  scheduleRuns: (id: string, limit: number | null = null) => [...SCHEDULES_KEY, id, "runs", limit] as const,
+  schedulePreview: (recurrence: Recurrence) => [...SCHEDULES_KEY, "preview", JSON.stringify(recurrence)] as const,
+  scheduleAgenda: (days: number) => [...SCHEDULES_KEY, "agenda", days] as const,
+};
+
+export type TaskPage = { tasks: Task[]; more: boolean };
+export type TaskPages = InfiniteData<TaskPage, string | undefined>;

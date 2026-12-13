@@ -1,0 +1,5 @@
+#!/bin/sh
+# Até compilar, este é o programa do plugin: só avisa e sai. Depois de `cargo build --release`, copie
+# `target/release/plugin` por cima dele.
+echo "{{id}}: compile antes (cargo build --release && cp target/release/plugin bin/plugin)" >&2
+exit 1

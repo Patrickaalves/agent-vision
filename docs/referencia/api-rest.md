@@ -56,7 +56,7 @@ mestre).
 
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
-| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/health`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
+| `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/health`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`; `POST /api/tasks/wait` |
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
@@ -106,6 +106,7 @@ Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/tasks?limit=&before=` | Tarefas, mais recentes primeiro. `limit` padrão 200, máximo 1000; `before` é o id da última tarefa da página anterior (paginação por cursor). Aceita os [filtros](#filtros-de-tarefas). |
+| GET | `/api/tasks/dashboard` | Resumos (`TaskSummary[]`) de tarefas ativas, revisões, perguntas, falhas sem reenvio e as cinco últimas concluídas sem pergunta, sem chats. |
 | GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status` e `active`. |
 | GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
@@ -270,6 +271,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?, local_summaries?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `local_summaries: true` recusa provedor externo no [diário](../guias/app/diario.md#recusar-provedor-externo). `connections`, `skills` e `local_summaries` só com o token mestre. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
+| POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres. Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
@@ -592,10 +594,14 @@ ou recebe `config_changed` antes da resposta.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, runtime}]`. `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version}`. `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
-| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command}`. Se não baterem com o manifesto atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`) e, se ele sobe com o daemon, abre o processo. Devolve o plugin. |
+| GET | `/api/plugins/catalog` | Catálogo oficial embutido nesta versão, com `version` e `plugins`. Não inclui arquivos nem usa rede. |
+| POST | `/api/plugins/catalog/{id}/install` | Instala o item oficial desligado. Sem corpo. Recusa substituir pasta existente e devolve o estado para aprovação separada. |
+| GET | `/api/plugins` | Os plugins da pasta, em ordem de `id`: `[{id, status, error, dir, manifest, has_settings, enabled, approved, approved_at, changes, digest, content_changed, runtime}]`. `digest` é o resumo SHA-256 do conteúdo atual da pasta, sem `data/` (`sha256:<64 hex>`), e `content_changed` diz que ele é outro que o da aprovação (o manifesto pode ser o mesmo; isso não pede aprovação de novo). `status` é `invalid` (com `error`), `disabled`, `needs_approval` (com `changes`: o que mudou entre `command`, `network`, `scopes` e `max_autonomy`) ou `enabled`. `manifest` traz `{id, name, version, api, description, command, contributes: {events, tools, settings}, permissions: {network, scopes, max_autonomy}}` (o que ele pede); `approved` é `{network, scopes, max_autonomy, command, version, contributes, digest}` (`digest`: o resumo do conteúdo na aprovação; aprovações antigas não têm). `runtime` é o estado de execução: `not_started`, `starting`, `running`, `blocked` ou `crashed` (os dois com `runtime_reason`) ou `stopped` (ver [Plugins](../guias/plugins.md#estados-de-execução)). |
+| POST | `/api/plugins/{id}/enable` | Liga com as permissões que a tela mostrou: `{network, scopes, max_autonomy, command, digest?}`. O app e a CLI enviam o SHA-256 exibido. Se o resumo informado ou as permissões divergirem do conteúdo atual, `409` com `code` `approval_mismatch`; manifesto inválido, `409` com `plugin_invalid`. Cria a pasta `data` do plugin (`0700`) e, se ele sobe com o daemon, abre o processo. Devolve o plugin. |
 | POST | `/api/plugins/{id}/disable` | Desliga e encerra o processo (responde depois de encerrado). Devolve o plugin. |
+| POST | `/api/plugins/{id}/restart` | Reinicia o processo de um plugin ligado e aprovado: pede `shutdown`, encerra pelo sandbox e sobe de novo o que roda com o daemon (o sob demanda volta na próxima chamada). Também tira do `crashed` e zera a contagem de quedas. Responde depois de o processo antigo encerrar, com o plugin. Desligado ou precisando de aprovação, `409` com `code` `plugin_not_enabled`. |
 | GET, PUT | `/api/plugins/{id}/config` | `{schema, values}`: o esquema das configurações (`{fields: [{key, label, type, options, default, description}]}` ou `null`) e os valores, com os padrões. O PUT recebe o objeto de valores, confere contra o esquema (`400` se não bater) e devolve o mesmo formato. |
+| GET | `/api/plugins/{id}/diagnostics` | [Protocolo, métricas, fila e histórico](extensoes.md#diagnóstico) de um plugin aprovado. Só o token mestre. |
 | GET | `/api/plugins/{id}/logs` | As últimas 500 linhas do log do plugin, mais antigas primeiro: `[{at, stream, level?, line}]`. `stream` é `stderr` (saída de erro do processo), `plugin` (método `log`, com `level`) ou `host` (avisos do daemon: subiu, caiu, linha inválida, lote não confirmado). Vazio se ele nunca rodou desde que o daemon subiu; o histórico fica no arquivo `plugin-logs/<id>.log` ao lado do banco. |
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
@@ -759,3 +765,11 @@ result?, cancellable, cancel_requested}`:
 | POST | `/api/live/narration/models` | Lista os modelos de chat da API de `{settings}` (sem salvar), em `{models: [{id, name?, structured_output?}]}`. Só o token mestre. |
 | POST | `/api/live/narration/test` | Testa `{settings, language?}` com uma mensagem de exemplo e retorna `{text, elapsed_ms}`. Só o token mestre. |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |
+
+## Extensões de plugins
+
+`GET /api/plugins/{id}/extensions` lê e `PUT /api/plugins/{id}/extensions` substitui as concessões de um plugin ligado. Só o token mestre. Desligar ou aprovar de novo remove as concessões. Consulte [Extensões](extensoes.md).
+
+`POST /api/plugins/{id}/actions/{action}` executa uma ação registrada com `{task_id?,screen?,interaction?}`, só pelo token mestre. A [interação](extensoes.md#blocos-interativos) traz `{id,values}` e a resposta contém o painel atualizado.
+
+`POST /api/plugins/{id}/projects/{project}/items` cria um item com `{title,body?}` ou atualiza com `{id,title,body?}`. Só o token mestre.

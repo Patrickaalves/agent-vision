@@ -13,13 +13,16 @@
 //!   reiniciar não conserta um plugin que não sobe.
 //! - **Queda** depois de rodando: reinicia com espera crescente ([`Timings::backoff`], dobrando até
 //!   [`Timings::backoff_max`]); depois de [`Timings::crash_limit`] quedas em [`Timings::crash_window`],
-//!   fica `crashed` até o usuário desligar e ligar. O plugin sob demanda não reinicia sozinho: volta na
-//!   próxima chamada (as quedas contam do mesmo jeito).
+//!   fica `crashed` até o usuário desligar e ligar, ou reiniciar ([`Hosts::restart`], que também serve
+//!   ao `av plugin dev`). O plugin sob demanda não reinicia sozinho: volta na próxima chamada (as quedas
+//!   contam do mesmo jeito).
 //! - **Encerramento:** pedido `shutdown` (prazo [`Timings::shutdown`]), depois [`crate::sandbox::stop`]
 //!   (`SIGTERM`, `SIGKILL` depois de [`Timings::stop_grace`]). Vale para desligar o plugin, para o
 //!   manifesto que mudou (volta a `needs_approval`, sai de [`Registry::approved`]) e para o desligamento
 //!   do daemon ([`Hosts::shutdown`], dentro do `tokio::join!` do `serve`). A reconciliação
 //!   ([`Hosts::sync`]) roda a cada [`Timings::reconcile`] e logo depois de ligar, desligar ou configurar.
+//! - **Conteúdo novo sem privilégios** (o resumo de [`super::digest`] mudou): o
+//!   processo é encerrado e sobe de novo (o sob demanda, na próxima chamada), com um aviso no log do plugin.
 //! - **Eventos** ([`Hosts::follow_changes`]): o feed durável (`Manager::changes`) vai em lotes de até
 //!   [`CHANGES_BATCH`] pelo pedido `changes`; o cursor de cada plugin fica em `settings`
 //!   (`plugin-cursor:<id>`, fora da configuração) e só avança quando o plugin responde sem erro. Na
@@ -30,6 +33,7 @@
 //! - **Estado** em [`Runtime`], publicado no barramento (`BusMessage::PluginsChanged`) a cada mudança, e
 //!   **log** por plugin em [`PluginLog`] (memória + arquivo fora da pasta do plugin).
 
+pub(super) mod delivery;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -146,10 +150,16 @@ pub struct Hosts {
     closing: AtomicBool,
     /// Serializa as reconciliações.
     sync_lock: tokio::sync::Mutex<()>,
+    metrics: Mutex<HashMap<String, super::protocol::Metrics>>,
+    workers: Mutex<HashMap<String, (uuid::Uuid, tokio::sync::oneshot::Sender<()>)>>,
+    defaults: Mutex<Vec<(String, super::extensions::Extensions)>>,
+    /// Registro independente do processo. Um restart não abre uma janela sem veto.
+    hooks: Mutex<Vec<(String, Vec<super::extensions::Hook>)>>,
 }
 
 /// Um plugin com processo (rodando, subindo, ou parado com o estado guardado).
 struct Host {
+    in_hook: Arc<tokio::sync::Mutex<()>>,
     id: String,
     /// O que foi aprovado e é executado (a configuração é atualizada no lugar).
     plugin: Mutex<ApprovedPlugin>,
@@ -173,6 +183,7 @@ struct Status {
 /// O que se pede de um plugin sob demanda.
 #[derive(Clone, Copy)]
 enum Demand {
+    Extension,
     Tools,
     WorkItems,
 }
@@ -192,11 +203,28 @@ enum LaunchError {
 }
 
 impl Host {
+    fn authorize_tools(&self, context: &Value) -> Result<(), String> {
+        if context["preset_id"].is_null() && !self.plugin.lock().unwrap().extensions.tools_without_preset {
+            return Err("ferramentas sem preset não autorizadas".into())
+        }
+        Ok(())
+    }
+
+    fn project_config(&self, project: &Value) -> Result<Option<Value>, String> {
+        let plugin = self.plugin.lock().unwrap();
+        Ok(plugin.extensions.project(project.as_str())?.map(|p| {
+            let mut config = plugin.config.clone();
+            config.extend(p.config.clone());
+            Value::Object(config)
+        }))
+    }
+
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
-        let always_on = contributes.events || (!contributes.tools && contributes.work_items.is_none());
+        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
         Self {
+            in_hook: Arc::default(),
             id: plugin.manifest.id.clone(),
             plugin: Mutex::new(plugin),
             always_on,
@@ -234,6 +262,20 @@ impl Host {
     }
 }
 
+/// O conteúdo da pasta é o mesmo de quando o processo subiu? Só é outro com dois resumos lidos e diferentes.
+/// Sem o de agora (a pasta não deu para ler nesta volta, ou passa dos tetos), fica como está: senão uma leitura
+/// que falha no meio de uma cópia reiniciaria o processo duas vezes. Sem o de antes, o de agora só passa a valer.
+fn same_content(running: &mut Option<String>, now: &Option<String>) -> bool {
+    match (&*running, now) {
+        (Some(before), Some(now)) => before == now,
+        (None, Some(_)) => {
+            *running = now.clone();
+            true
+        }
+        (_, None) => true,
+    }
+}
+
 impl Hosts {
     pub fn new(registry: Arc<Registry>, manager: Manager, logs_dir: Option<PathBuf>, options: HostOptions) -> Arc<Self> {
         Arc::new(Self {
@@ -247,6 +289,10 @@ impl Hosts {
             started: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             sync_lock: tokio::sync::Mutex::new(()),
+            hooks: Mutex::default(),
+            defaults: Mutex::default(),
+            workers: Mutex::default(),
+            metrics: Mutex::default(),
         })
     }
 
@@ -262,6 +308,14 @@ impl Hosts {
         }
         // O teste real do sandbox leva alguns segundos na primeira vez: já adianta.
         drop(tokio::task::spawn_blocking(self.options.availability));
+        self.install_gate();
+        let source = Arc::downgrade(self);
+        self.manager.set_default_plugins(Arc::new(move |project| {
+            let Some(hosts) = source.upgrade() else { return vec![] };
+            let project = project.map(|id| id.to_string());
+            hosts.defaults.lock().unwrap().iter().filter(|(_, p)| p.project(project.as_deref()).is_ok())
+                .map(|(id, _)| id.clone()).collect()
+        }));
         let weak = Arc::downgrade(self);
         let every = self.options.timings.reconcile;
         tokio::spawn(async move {
@@ -308,6 +362,7 @@ impl Hosts {
             return;
         }
         let _guard = self.sync_lock.lock().await;
+        if self.closing.load(Ordering::SeqCst) { return; }
         let (registry, manager) = (self.registry.clone(), self.manager.clone());
         let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
             Ok(Ok(list)) => list,
@@ -317,20 +372,41 @@ impl Hosts {
             }
             Err(_) => return,
         };
+        *self.defaults.lock().unwrap() = approved.iter()
+            .filter(|p| p.extensions.tools_without_preset && p.manifest.contributes.tools)
+            .map(|p| (p.manifest.id.clone(),p.extensions.clone())).collect();
+        self.sync_workers(&approved);
+        *self.hooks.lock().unwrap() = approved.iter()
+            .filter(|p| !p.extensions.hooks.is_empty())
+            .map(|p| (p.manifest.id.clone(), p.extensions.hooks.clone())).collect();
         let mut gone = Vec::new();
         let mut to_start = Vec::new();
+        // O conteúdo da pasta mudou sem mudar o manifesto: o processo reinicia, a aprovação vale.
+        let mut replaced: Vec<(Arc<Host>, ApprovedPlugin)> = Vec::new();
         {
             let mut hosts = self.hosts.lock().unwrap();
             let ids: Vec<String> = hosts.keys().cloned().collect();
             for id in ids {
                 let current = approved.iter().find(|p| p.manifest.id == id);
                 let host = hosts[&id].clone();
-                let same = current.is_some_and(|p| host.plugin.lock().unwrap().manifest == p.manifest);
+                let (same, same_content) = match current {
+                    Some(p) => {
+                        let mut running = host.plugin.lock().unwrap();
+                        let same_content = same_content(&mut running.digest, &p.digest);
+                        (running.generation == p.generation && running.manifest == p.manifest && running.extensions == p.extensions, same_content)
+                    }
+                    None => (false, false),
+                };
                 if !same {
                     gone.push(hosts.remove(&id).expect("chave existe"));
+                } else if !same_content && let Some(plugin) = current {
+                    replaced.push((hosts.remove(&id).expect("chave existe"), plugin.clone()));
                 }
             }
             for plugin in &approved {
+                if replaced.iter().any(|(host, _)| host.id == plugin.manifest.id) {
+                    continue;
+                }
                 let host = match hosts.get(&plugin.manifest.id) {
                     Some(host) => {
                         let changed = {
@@ -340,6 +416,7 @@ impl Hosts {
                             changed
                         };
                         if changed && let Some(peer) = host.status.borrow().peer.clone() {
+                            *host.catalog.lock().unwrap() = None;
                             host.log.host("configuração alterada");
                             let _ = peer.notify("config_changed", json!({ "config": plugin.config }));
                         }
@@ -361,28 +438,79 @@ impl Hosts {
             self.stop_host(&host).await;
             self.manager.notify_plugins_changed();
         }
+        for (old, plugin) in replaced {
+            let before = old.plugin.lock().unwrap().digest.clone();
+            let short = |d: &Option<String>| d.as_deref().map(super::digest::short).unwrap_or_else(|| "?".into());
+            let was_running = old.active();
+            old.log.push("host", Some("warn"), &format!(
+                "o conteúdo da pasta mudou sem mudar o manifesto ({} → {}): a aprovação continua valendo{}",
+                short(&before),
+                short(&plugin.digest),
+                if was_running { "; reiniciando o processo" } else { "" }
+            ));
+            self.stop_host(&old).await;
+            let host = self
+                .hosts
+                .lock()
+                .unwrap()
+                .entry(old.id.clone())
+                .or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(&old.id))))
+                .clone();
+            if host.always_on && !host.active() && matches!(host.runtime(), Runtime::NotStarted) {
+                self.launch(&host);
+            }
+            if host.always_on || was_running {
+                self.manager.notify_plugins_changed();
+            }
+        }
         for host in to_start {
             self.launch(&host);
         }
     }
 
+    /// Reinicia o plugin a pedido do usuário: encerra o processo (pelo `shutdown` e pelo sandbox), esquece as
+    /// quedas e o `crashed`, e reconcilia, o que sobe de novo o plugin que roda com o daemon (o sob demanda
+    /// volta na próxima chamada). Quem chama confere antes que ele está ligado e aprovado.
+    pub async fn restart(self: &Arc<Self>, id: &str) {
+        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
+            return;
+        }
+        {
+            // Com a trava da reconciliação, ninguém sobe outro processo antes de este encerrar.
+            let _guard = self.sync_lock.lock().await;
+            let host = self.hosts.lock().unwrap().remove(id);
+            self.log_for(id).host("reiniciando a pedido do usuário");
+            if let Some(host) = host {
+                self.stop_host(&host).await;
+                self.manager.notify_plugins_changed();
+            }
+        }
+        self.sync().await;
+    }
+
     /// Encerra todos os plugins (desligamento do daemon). Depois disso, nada sobe mais.
     pub async fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);
+        let _guard = self.sync_lock.lock().await;
+        self.workers.lock().unwrap().clear();
         let hosts: Vec<Arc<Host>> = self.hosts.lock().unwrap().drain().map(|(_, h)| h).collect();
         futures_util::future::join_all(hosts.iter().map(|h| self.stop_host(h))).await;
     }
 
     /// Pede ao supervisor para parar e espera ele terminar (processo encerrado).
     async fn stop_host(&self, host: &Host) {
-        host.stop.send_replace(true);
-        let task = host.task.lock().unwrap().take();
+        let task = {
+            let mut task = host.task.lock().unwrap();
+            host.stop.send_replace(true);
+            task.take()
+        };
         if let Some(mut task) = task {
             let t = &self.options.timings;
             let limit = t.shutdown + t.stop_grace + Duration::from_secs(5);
             if tokio::time::timeout(limit, &mut task).await.is_err() {
                 tracing::warn!(plugin = %host.id, "o plugin não encerrou no prazo; abortando o supervisor");
                 task.abort();
+                let _ = task.await;
             }
         }
     }
@@ -396,7 +524,8 @@ impl Hosts {
         if task.as_ref().is_some_and(|t| !t.is_finished()) {
             return;
         }
-        host.stop.send_replace(false);
+        // Um Arc obtido antes de restart nunca pode relançar o supervisor retirado do mapa.
+        if *host.stop.borrow() { return; }
         host.status.send_modify(|s| s.runtime = Runtime::Starting);
         *task = Some(tokio::spawn(self.clone().supervise(host.clone())));
     }
@@ -465,7 +594,7 @@ impl Hosts {
             plugin_dir: canon(&plugin.dir)?,
             data_dir: canon(&plugin.data_dir)?,
             command,
-            network: plugin.manifest.permissions.network,
+            network: plugin.manifest.permissions.network && plugin.extensions.limits.https_hosts.is_empty(),
             env: vec![
                 ("AV_PLUGIN_ID".into(), plugin.manifest.id.clone()),
                 ("AV_PLUGIN_API".into(), plugin.manifest.api.to_string()),
@@ -491,6 +620,17 @@ impl Hosts {
             .await
             .map_err(|e| LaunchError::Failed(e.to_string()))?
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
+        #[cfg(target_os = "linux")]
+        plugin.extensions.limits.apply(&mut command);
+        let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Blocked)?;
+        // Um comando de credencial pode demorar. Confira novamente antes de entregar os valores.
+        let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
+        let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await
+            .ok().and_then(Result::ok).flatten();
+        if !current.is_some_and(|p| p.manifest == plugin.manifest && p.extensions == plugin.extensions && p.digest == plugin.digest) {
+            return Err(LaunchError::Blocked("o código ou as permissões mudaram durante a inicialização".into()));
+        }
+        host.log.protect(secrets.values().cloned().collect());
         let mut child = command.spawn().map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             sandbox::stop(&mut child, self.options.timings.stop_grace).await;
@@ -507,35 +647,44 @@ impl Hosts {
             }
         });
         let handler = Arc::new(PluginHandler {
+            in_hook: host.in_hook.clone(),
             hosts: Arc::downgrade(self),
+            policy: Arc::new(plugin.extensions.clone()),
+            limits: plugin.extensions.limits.clone(),
+            plugin_id: plugin.manifest.id.clone(),
             caller: caller_for(&plugin),
             log: host.log.clone(),
         });
         let log = host.log.clone();
-        let peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
+        let mut peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
         host.log.host(&format!("processo aberto no sandbox (pid {})", child.id().unwrap_or_default()));
-        let init = json!({
+        peer.metrics = self.metrics.lock().unwrap().entry(host.id.clone()).or_default().clone();
+        peer.pid = child.id();
+        let mut init = json!({
+            "protocol":super::protocol::offer(),
             "api": plugin.manifest.api,
             "plugin": { "id": plugin.manifest.id, "version": plugin.manifest.version },
             "config": plugin.config,
             "data_dir": plugin.data_dir.canonicalize().unwrap_or(plugin.data_dir.clone()),
         });
+        if !secrets.is_empty() { init["credentials"] = json!(secrets); }
         let result = tokio::select! {
             result = peer.request("initialize", init, self.options.timings.init) => Some(result),
             _ = stop.wait_for(|s| *s) => None,
         };
-        match result {
-            Some(Ok(Value::Object(_))) => Ok((child, peer)),
+        match result.map(|reply| reply
+            .map_err(|e| format!("o initialize falhou: {}", host.log.redact(&e.message)))
+            .and_then(|v| super::protocol::negotiate(&v))) {
+            Some(Ok(protocol)) => {
+                peer.protocol = protocol;
+                Ok((child, peer))
+            }
             None => {
                 peer.close("encerrado pelo hospedeiro durante o initialize");
                 sandbox::stop(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Stopped)
             }
-            Some(failed) => {
-                let reason = match failed {
-                    Ok(_) => "o initialize devolveu algo que não é um objeto".to_owned(),
-                    Err(e) => format!("o initialize falhou: {}", e.message),
-                };
+            Some(Err(reason)) => {
                 peer.close(reason.clone());
                 sandbox::stop(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Failed(reason))
@@ -561,7 +710,7 @@ impl Hosts {
             tokio::select! {
                 status = child.wait() => break End::Crashed(exit_reason(status)),
                 reason = peer.closed() => break End::Crashed(reason),
-                _ = stop.wait_for(|s| *s) => break End::Stopped,
+                _ = async { let _ = stop.wait_for(|s| *s).await; } => break End::Stopped,
                 _ = tokio::time::sleep_until(idle_at), if !host.always_on => {
                     if host.last_used.lock().unwrap().elapsed() >= t.idle {
                         host.log.host("ocioso: encerrando até a próxima chamada");
@@ -633,6 +782,7 @@ impl Hosts {
 
     /// O hospedeiro de um plugin ligado, aprovado e que contribui `what` (cria se ainda não existe).
     async fn demand_host(self: &Arc<Self>, id: &str, what: Demand) -> Result<Arc<Host>, String> {
+        let _guard = self.sync_lock.lock().await;
         if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
             return Err("os plugins não rodam neste daemon".into());
         }
@@ -651,6 +801,12 @@ impl Hosts {
             _ => {}
         }
         let mut hosts = self.hosts.lock().unwrap();
+        if let Some(current) = hosts.get(id) {
+            let old = current.plugin.lock().unwrap();
+            if old.extensions != plugin.extensions || old.manifest != plugin.manifest {
+                return Err("permissões em transição, tente novamente".into());
+            }
+        }
         let host = hosts.entry(id.to_owned()).or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(id))));
         Ok(host.clone())
     }
@@ -661,7 +817,7 @@ impl Hosts {
 
     /// As fontes de work items que valem agora: plugins ligados, aprovados, com `contributes.work_items` e
     /// não bloqueados (sem sandbox, nada roda), como `(id, rótulo)`. Vazio se os plugins não rodam aqui.
-    pub(crate) async fn work_item_sources(self: &Arc<Self>) -> Vec<(String, String)> {
+    pub(crate) async fn work_item_sources(self: &Arc<Self>, project: &str) -> Vec<(String, String)> {
         if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
             return Vec::new();
         }
@@ -672,6 +828,7 @@ impl Hosts {
         };
         let with_source: Vec<_> = approved
             .into_iter()
+            .filter(|p| p.extensions.project(Some(project)).is_ok())
             .filter_map(|p| p.manifest.contributes.work_items.map(|w| (p.manifest.id, w.label)))
             .collect();
         if with_source.is_empty() {
@@ -698,6 +855,10 @@ impl Hosts {
     ) -> Result<Value, RpcError> {
         let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
         let peer = self.ensure_running(&host).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let mut params = params;
+        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::CLOSED, e))? {
+            params["config"] = config;
+        }
         let result = peer.request(method, params, timeout).await;
         host.touch();
         result
@@ -709,8 +870,10 @@ impl Hosts {
     }
 
     /// Catálogo de ferramentas do plugin (`tools/list`), com cache curto enquanto ele roda.
-    pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str) -> Result<SourceCatalog, String> {
+    pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str, context: &Value) -> Result<SourceCatalog, String> {
         let host = self.tools_host(id).await?;
+        host.authorize_tools(context)?;
+        host.project_config(&context["project_id"])?;
         if let Some((at, catalog)) = host.catalog.lock().unwrap().clone()
             && at.elapsed() < CATALOG_TTL
             && matches!(host.runtime(), Runtime::Running)
@@ -732,12 +895,118 @@ impl Hosts {
         Ok(catalog)
     }
 
-    /// `tools/call` no plugin.
-    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value) -> Result<Value, String> {
-        let host = self.tools_host(id).await?;
+    /// O core também envia de threads síncronas. O plugin responde pelo runtime do daemon.
+    fn install_gate(self: &Arc<Self>) {
+        use super::extensions::Hook;
+        let weak = Arc::downgrade(self);
+        let runtime = tokio::runtime::Handle::current();
+        self.manager.set_task_gate(Arc::new(move |spec, parent, merge| {
+            let hosts = weak.upgrade().ok_or("hospedeiro encerrado")?;
+            let hook = if merge.is_some() { Hook::BeforeMerge } else { Hook::BeforeSubmit };
+            if !hosts.hooks.lock().unwrap().iter().any(|(_, kinds)| kinds.contains(&hook)) {
+                return Ok(());
+            }
+            let project = hosts.manager.project_for_dir(&spec.cwd).map_err(|e| e.to_string())?.map(|p| p.id);
+            let input = json!({"agent":spec.agent,"preset_id":spec.preset_id,"autonomy":spec.autonomy,
+                "project_id":project,"parent_id":parent,"task_id":merge});
+            let (send, recv) = std::sync::mpsc::sync_channel(1);
+            let task = runtime.spawn(async move {
+                let result = hosts.intercept(hook, input).await;
+                let _ = send.send(result);
+            });
+            let wait = || recv.recv_timeout(Duration::from_secs(15));
+            let result = if tokio::runtime::Handle::try_current().is_ok_and(|r|
+                r.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
+                tokio::task::block_in_place(wait)
+            } else { wait() };
+            result.unwrap_or_else(|_| {
+                task.abort();
+                Err("tempo esgotado ao consultar os ganchos".into())
+            })
+        }));
+    }
+
+    pub(crate) async fn intercept(self: &Arc<Self>, hook: super::extensions::Hook, input: Value) -> Result<(), String> {
+        let mut ids = self.hooks.lock().unwrap().iter()
+            .filter(|(_, kinds)| kinds.contains(&hook))
+            .map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        ids.sort();
+        for id in ids {
+            let host = self.demand_host(&id, Demand::Extension).await?;
+            {
+                let plugin = host.plugin.lock().unwrap();
+                let p = &plugin.extensions;
+                if !p.hooks.contains(&hook) || (p.restricted() && (input["project_id"].is_null() || p.project(input["project_id"].as_str()).is_err())) { continue; }
+            }
+            let _guard = host.in_hook.lock().await;
+            let peer = self.ensure_running(&host).await?;
+            let answer = peer.request("hook", json!({"kind":hook,"input":input}), Duration::from_secs(5))
+                .await.map_err(|_|format!("falha no gancho de {id}"))?;
+            if answer["allow"] != true {
+                let reason = answer["reason"].as_str().unwrap_or("operação não autorizada");
+                return Err(format!("{id}: {}", super::logs_safe(reason)));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, String> {
+        use super::extensions::Location;
+        let location = input.location()?;
+        let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface } = input;
+        let host = self.demand_host(id, Demand::Extension).await?;
+        let contextual = matches!(location, Location::Chat | Location::Message);
+        let project = if contextual || task.is_some() {
+            let manager = self.manager.clone();
+            tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {
+                if let Some(id) = task {
+                    let task = manager.get_task(id)?;
+                    Ok(manager.project_for_dir(&task.spec.cwd)?.map(|p| p.id.to_string()))
+                } else {
+                    Ok(project_id.map(|id| manager.project(id).map(|p| p.id.to_string())).transpose()?)
+                }
+            }).await.map_err(|_| "falha ao consultar contexto")?.map_err(|_| "contexto inválido")?
+        } else { None };
+        {
+            let plugin = host.plugin.lock().unwrap();
+            let policy = &plugin.extensions;
+            if !policy.actions.iter().any(|a| a.id == action && a.location == location) {
+                return Err("ação não registrada".into());
+            }
+            if (contextual || task.is_some()) && policy.restricted() {
+                let key = project.as_deref().ok_or("contexto sem projeto autorizado")?;
+                policy.project(Some(key))?;
+            }
+        }
         let peer = self.ensure_running(&host).await?;
+        let mut params = json!({"id":action,"task_id":task});
+        if let Some(surface) = surface {
+            params["surface"] = json!(surface);
+            params["project_id"] = json!(project);
+        }
+        if let Some(input) = interaction {
+            if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }
+            params["interaction"] = json!(input);
+        }
+        let mut reply = peer.request(if screen { "ui/render" } else { "ui/action" }, params, crate::tool_sources::CALL_TIMEOUT)
+            .await.map_err(|_| "falha na ação do plugin".to_owned())?;
+        if !peer.supports("ui_blocks") && let Some(obj) = reply.as_object_mut() {
+            obj.remove("blocks");
+        }
+        Ok(reply)
+    }
+
+    /// `tools/call` no plugin.
+    pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
+        let host = self.tools_host(id).await?;
+        host.authorize_tools(context)?;
+        let peer = self.ensure_running(&host).await?;
+        let mut context = context.clone();
+        if let Some(config) = host.project_config(&context["project_id"])? {
+            context["config"] = config;
+        }
         let result = peer
-            .request("tools/call", json!({ "name": tool, "arguments": arguments }), crate::tool_sources::CALL_TIMEOUT)
+            .request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
             .map_err(|e| e.message);
         host.touch();
@@ -747,6 +1016,7 @@ impl Hosts {
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.
     async fn follow_changes(self: Arc<Self>, host: Arc<Host>, peer: Peer) {
         let t = self.options.timings.clone();
+        let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
         let key = format!("{CURSOR_KEY}{}", host.id);
         let mut bus = self.manager.subscribe();
         let mut cursor = match self.load_cursor(&key).await {
@@ -763,7 +1033,13 @@ impl Hosts {
                 return;
             }
             let manager = self.manager.clone();
-            let page = match tokio::task::spawn_blocking(move || manager.changes(cursor, CHANGES_BATCH)).await {
+            let filter = policy.clone();
+            let page = match tokio::task::spawn_blocking(move || {
+                manager.changes(cursor, CHANGES_BATCH).map(|mut page| {
+                    if filter.restricted() { page.changes.retain(|change| filter.permits_task(&manager, change.task_id)); }
+                    page
+                })
+            }).await {
                 Ok(Ok(page)) => page,
                 _ => {
                     tokio::time::sleep(t.events_retry).await;
@@ -856,6 +1132,10 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    in_hook: Arc<tokio::sync::Mutex<()>>,
+    policy: Arc<super::extensions::Extensions>,
+    limits: super::limits::Limits,
+    plugin_id: String,
     hosts: Weak<Hosts>,
     caller: Caller,
     log: Arc<PluginLog>,
@@ -875,13 +1155,50 @@ impl PluginHandler {
 impl Handler for PluginHandler {
     fn request(&self, method: String, params: Value) -> BoxFuture<'static, Result<Value, RpcError>> {
         match method.as_str() {
+            "https/get" => {
+                let limits = self.limits.clone();
+                Box::pin(async move {
+                    let url = params["url"].as_str().unwrap_or_default();
+                    tokio::time::timeout(Duration::from_secs(10), limits.get(url)).await.ok().flatten()
+                        .ok_or_else(|| RpcError::new(rpc::REFUSED, "destino indisponível ou não autorizado"))
+                })
+            }
+            "project/read" => {
+                let running = self.policy.clone();
+                let hosts = self.hosts.upgrade();
+                let id = self.plugin_id.clone();
+                Box::pin(async move {
+                    let denied = || RpcError::new(-32003, "arquivo indisponível");
+                    let hosts = hosts.ok_or_else(denied)?;
+                    tokio::task::spawn_blocking(move || {
+                        let key = params["project_id"].as_str()?;
+                        let path = params["path"].as_str()?;
+                        let plugin = hosts.registry.approved_plugin(&hosts.manager, &id).ok()??;
+                        if plugin.extensions != *running { return None; }
+                        let policy = running.project(Some(key)).ok()??;
+                        if !policy.read_files.iter().any(|f| f == path) { return None; }
+                        let root = hosts.manager.project_path(key.parse().ok()?).ok()?;
+                        super::extensions::read_file(&root, path).map(|text| json!({"text":text}))
+                    }).await.ok().flatten().ok_or_else(denied)
+                })
+            }
+            "api" if self.in_hook.try_lock().is_err() => {
+                Box::pin(async { Err(RpcError::new(rpc::REFUSED, "ponte indisponível durante o gancho")) })
+            }
             "api" => {
-                let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge));
+                let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge, h.manager.clone()));
+                let policy = self.policy.clone();
                 let caller = self.caller.clone();
                 Box::pin(async move {
-                    let Some((Some(router), limits)) = target else {
+                    let Some((Some(router), limits, manager)) = target else {
                         return Err(RpcError::new(rpc::CLOSED, "a API do daemon não está disponível"));
                     };
+                    if policy.restricted() {
+                        let request = params.clone();
+                        if !tokio::task::spawn_blocking(move || policy.permits_bridge(&manager,&request)).await.unwrap_or(false) {
+                            return Err(RpcError::new(rpc::REFUSED,"rota fora dos projetos autorizados"));
+                        }
+                    }
                     bridge::call(router, caller, params, limits).await
                 })
             }

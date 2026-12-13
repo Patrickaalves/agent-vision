@@ -125,6 +125,7 @@ import type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskSummary,
   TaskChange,
   TaskChangeKind,
   TaskChanges,
@@ -387,6 +388,7 @@ export type {
   SessionStats,
   StatuslineState,
   Task,
+  TaskSummary,
   TaskChange,
   TaskChangeKind,
   TaskChanges,
@@ -717,19 +719,62 @@ export interface PluginManifest {
   api: number;
   description?: string;
   command: string[];
-  contributes: { events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
   permissions: PluginPermissions;
 }
 
 export interface PluginApproval extends PluginPermissions {
   command: string[];
   version: string;
+  /** Resumo do conteúdo da pasta na aprovação (`sha256:...`); aprovações antigas não têm. */
+  digest?: string;
 }
 
 /** Campo que muda e pede nova aprovação. */
-export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
+export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
+
+export type PluginTone = "info" | "accent" | "danger" | "warning" | "success" | "muted";
+export interface PluginChoice { id: string; label: string }
+export interface PluginInput extends PluginChoice {
+  required: boolean; kind?: "text" | "select" | "date" | "time" | "textarea" | "project" | "task"; options?: PluginChoice[]; value?: string;
+}
+export type PluginBlock =
+  | { type: "progress"; label: string; value: number; max: number }
+  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null; tone?: PluginTone | null })[] }
+  | { type: "search"; id: string; label: string; value: string }
+  | { type: "compose"; id: string; prompt: string; delegate?: boolean }
+  | { type: "delegate"; id: string; prompt: string; project?: string | null }
+  | { type: "list"; id: string; group?: string | null; tone?: PluginTone | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
+  | { type: "markdown"; text: string }
+  | { type: "chart"; label: string; points: { label: string; value: number }[] }
+  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
+  | { type: "button"; id: string; label: string };
+export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
+export interface PluginInteraction { id: string; values: Record<string, string> }
+export interface PluginDiagnostics {
+  methods: Record<string, { count: number; errors: number; total_us: number; max_us: number }>;
+  usage: { rss_bytes: number; cpu_ms: number } | null;
+  protocol: { version: string; capabilities: string[] } | null;
+  next: string | null;
+  pending: number;
+  dropped: number;
+  history: { at: string; finished: string; status: "ok" | "retry" | "sent"; delivery_id: string }[];
+}
+
+export interface PluginAction {
+  navigation?: boolean;
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
+  sidebar?: boolean;
+  badge?: boolean;
+  window?: boolean;
+  id: string;
+  label: string;
+  location: "palette" | "task" | "screen" | "dashboard" | "chat" | "message";
+}
 
 export interface PluginInfo {
+  actions?: PluginAction[];
   id: string;
   status: PluginStatus;
   error?: string;
@@ -740,6 +785,10 @@ export interface PluginInfo {
   approved?: PluginApproval;
   approved_at?: string;
   changes: PluginChange[];
+  /** Resumo SHA-256 do conteúdo atual da pasta (sem `data/`): a origem do que roda. */
+  digest?: string;
+  /** O conteúdo mudou desde a aprovação, com o mesmo manifesto (não pede aprovação; o daemon reinicia o processo). */
+  content_changed?: boolean;
   /** Estado de execução (o hospedeiro do daemon). */
   runtime: PluginRuntime;
   /** Motivo, em `blocked` e `crashed`. Texto do daemon (pode citar o que o plugin escreveu). */
@@ -1211,6 +1260,7 @@ const ERROR_CODES = new Set([
   "unauthorized",
   "plugin_not_found",
   "approval_mismatch",
+  "plugin_not_enabled",
   "docbot_not_found",
   "schedule_not_found",
   "link_in_use",
@@ -1372,6 +1422,8 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
+export type ContextRef = { kind: "git" } | { kind: "task"; id: string };
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -1398,6 +1450,7 @@ export const api = {
   agents: () => request<AgentInfo[]>("/agents"),
   models: (kind: AgentKind, signal?: AbortSignal) =>
     request<ModelInfo[]>(`/agents/${kind}/models`, { signal }),
+  dashboardTasks: () => request<TaskSummary[]>("/tasks/dashboard"),
   tasks: (limit = 200, before?: string, filter: TaskFilter = {}) => {
     const params = filterParams(filter, new URLSearchParams({ limit: String(limit) }));
     if (before) params.set("before", before);
@@ -1527,11 +1580,22 @@ export const api = {
     request<CliLinks>(`/hub/clis/${agent}/skill${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
+  pluginExtensions: (id: string) => request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`),
+  setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
+  pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
+    request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
+      method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
+    }),
+  pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
+  installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
-  enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
+  enablePlugin: (id: string, approval: PluginPermissions & { command: string[]; digest?: string }) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
@@ -1796,6 +1860,11 @@ export const api = {
   /** Arquivos do projeto (relativos à pasta) para referenciar no prompt com `@`. */
   /** `null` fora de um repositório git. */
   projectCommits: (id: string, limit = 30) => request<ProjectCommit[] | null>(`/projects/${id}/commits?limit=${limit}`),
+  resolveContext: (projectId: string, refs: ContextRef[], taskId?: string) =>
+    request<{ items: { text: string }[] }>(`/projects/${projectId}/context`, {
+      method: "POST",
+      body: JSON.stringify({ refs, task_id: taskId }),
+    }),
   projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
   projectFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),

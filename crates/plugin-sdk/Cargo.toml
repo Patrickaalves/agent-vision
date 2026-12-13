@@ -1,0 +1,13 @@
+[package]
+name = "av-plugin-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "SDK dos plugins do agent-vision em Rust: o protocolo JSON-RPC por linha, o laço de leitura e escrita e a ponte para a API."
+
+# Um arquivo só (`src/lib.rs`), só com serde e serde_json: o `av plugin new --lang rust` copia este arquivo para
+# dentro do plugin gerado, que compila sem o repositório do agent-vision.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

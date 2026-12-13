@@ -57,3 +57,12 @@ test("retomada, a tarefa volta a andar de segundo em segundo", () => {
   advance(2000);
   expect(container.textContent).toBe(duration(task, Date.parse(START) + 2000));
 });
+
+test("durações compartilham o intervalo até o último leitor sair", () => {
+  const task = make({ status: "running" });
+  const before = vi.getTimerCount();
+  const { unmount } = render(<><TaskDuration task={task} /><TaskDuration task={task} /></>);
+  expect(vi.getTimerCount()).toBe(before + 1);
+  unmount();
+  expect(vi.getTimerCount()).toBe(before);
+});

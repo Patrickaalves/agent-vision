@@ -58,7 +58,7 @@ function getFormatters() {
   return formatters;
 }
 
-export function duration(task: Task, now: number): string {
+export function duration(task: Pick<Task, "started_at" | "finished_at">, now: number): string {
   if (!task.started_at) return "—";
   const start = Date.parse(task.started_at);
   const end = task.finished_at ? Date.parse(task.finished_at) : now;

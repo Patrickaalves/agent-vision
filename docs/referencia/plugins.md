@@ -6,7 +6,21 @@ acompanhar um plugin está no guia [Plugins](../guias/plugins.md); o que ele alc
 [Segurança](../conceitos/seguranca.md#o-que-um-plugin-alcança). A decisão de arquitetura é a
 [0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
 
-Há um plugin de exemplo completo, em Rust, em `crates/daemon/examples/plugin_exemplo.rs`, com o
+O protocolo abaixo é o que qualquer linguagem fala. Há um SDK de um arquivo só para três delas, todos em
+`crates/plugin-sdk`, que o `av plugin new` copia para dentro do plugin:
+
+| Linguagem | Arquivo | Depende de |
+| --------- | ------- | ---------- |
+| Rust | `src/lib.rs` (crate `av-plugin-sdk`) | `serde` e `serde_json` |
+| TypeScript | `ts/av-plugin-sdk.ts` | nada (o `node` 22.18 ou mais novo roda sem compilar) |
+| Python | `python/av_plugin_sdk.py` | nada (a biblioteca padrão do `python3`) |
+
+Nos três, um objeto `Plugin` tem um método por pedido do daemon (todos opcionais), o `Context` faz os pedidos
+`api` e `log` e guarda a configuração, e `run` é o laço de leitura e escrita, com os pedidos atendidos ao mesmo
+tempo (threads no Rust e no Python, promessas no TypeScript).
+
+O `av plugin new` gera a pasta de um plugin novo sobre o SDK ([Escrever um plugin](../guias/escrever-um-plugin.md)).
+Há também um plugin de exemplo completo, escrito sobre o SDK, em `crates/daemon/examples/plugin_exemplo.rs`, com o
 manifesto e o esquema em `crates/daemon/examples/plugin-exemplo/`. Ele é o que os testes do hospedeiro
 rodam no sandbox:
 
@@ -38,6 +52,9 @@ scopes = ["tasks:read", "tasks:write", "events:read"]
 max_autonomy = "edit"
 ```
 
+Confira uma pasta antes de instalar com `av plugin validate <pasta>`: a mesma leitura do daemon, mais a regra
+do interpretador do sandbox, sem executar nada ([Plugins](../guias/plugins.md#pela-cli)).
+
 A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O `plugin.toml` tem até
 64 KiB e não pode ser link simbólico.
 
@@ -45,10 +62,11 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | ----- | ----------- | ----- |
 | `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
-| `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. Mudar só a versão não pede aprovação de novo. |
+| `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. A versão entra no SHA-256. Veja [aprovação](../guias/plugins.md#aprovação). |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
 | `description` | não | Até 300 caracteres. |
 | `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. No sandbox, ele precisa ser da pasta do plugin ou do sistema (`/usr`...): um `node` em `~/.nvm` deixa o plugin bloqueado. |
+| `contributes.actions` | não | [Ações sugeridas](extensoes.md#ações) para revisão pelo usuário. Não concede acesso automaticamente. |
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
@@ -99,15 +117,15 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 - `type`: `text` (até 4096 caracteres), `number`, `boolean` ou `select` (com 1 a 50 `options`; só ele as aceita).
 - `default`: opcional, do tipo do campo.
 - **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
-  banco em texto claro e aparece na tela. Plugin que precisa de credencial usa o login de uma CLI, como as
-  integrações do daemon.
+  banco em texto claro e aparece na tela. Para autenticação, vincule [referências de credenciais](extensoes.md#credenciais) pelo token mestre.
 
 ## O processo
 
 O daemon abre o plugin **só** dentro do sandbox ([Segurança](../conceitos/seguranca.md#sandbox-dos-plugins)):
 
 - **Diretório de trabalho e `HOME`:** a pasta `data` do plugin, a única em que ele grava (além de um
-  temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura.
+  temporário privado em `TMPDIR`). A pasta do plugin fica só para leitura. Os argumentos do `command` vão
+  como estão: um script ao lado do manifesto é `../main.ts` (`command = ["/usr/bin/node", "../main.ts"]`).
 - **Ambiente:** só `PATH`, `HOME`, `TMPDIR` e as variáveis do protocolo:
 
   | Variável | Valor |
@@ -141,12 +159,16 @@ Códigos de erro do agent-vision, além dos do JSON-RPC (`-32600`, `-32601`, `-3
 | `-32002` | Pedidos demais ao mesmo tempo, ou fila de mensagens cheia. |
 | `-32003` | A ponte recusou o pedido `api` (caminho, método, tamanho, prazo). |
 
+Para um erro do próprio plugin (estado recusado, item que o serviço não aceita), use um código fora da faixa
+reservada do JSON-RPC (de `-32768` a `-32000`): o SDK em Rust usa `1`. O daemon não olha o código, só a
+mensagem.
+
 ### Do daemon para o plugin
 
 #### `initialize`
 
 O primeiro pedido, logo depois de abrir o processo. O plugin tem **10 s** para responder com um objeto
-(qualquer um; o daemon só registra). Erro, resposta que não é objeto, processo que sai ou prazo vencido
+compatível. Erro, versão incompatível, resposta que não é objeto, processo que sai ou prazo vencido
 deixam o plugin `crashed` sem reiniciar.
 
 ```json
@@ -154,7 +176,15 @@ deixam o plugin `crashed` sem reiniciar.
 {"jsonrpc":"2.0","id":1,"result":{"name":"plugin-exemplo","implements":["changes","tools"]}}
 ```
 
-`config` é a configuração efetiva (com os padrões do esquema); `data_dir`, a pasta gravável.
+`config` é a configuração efetiva, com os padrões do esquema. `data_dir` indica a pasta gravável.
+
+O manifesto mantém `api = 1`. Além dos campos acima, o hospedeiro envia em `params.protocol` o objeto abaixo.
+
+```json
+{"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks"]}
+```
+
+Em `result.protocol`, devolva a versão e o subconjunto de capacidades aceito. Omitir o objeto mantém 1.0, sem capacidades. Versões desconhecidas, capacidades fora da oferta ou capacidades na versão 1.0 falham tanto na partida quanto em `check --run`. Os SDKs novos aceitam a oferta 1.1 por padrão e permitem personalizar a resposta de `initialize`. A negociação não concede permissões. Veja [entregas e painéis](extensoes.md).
 
 #### `changes`
 
@@ -179,7 +209,7 @@ Só com `contributes.events`. Um **pedido** (não notificação), com até **100
 
 #### `tools/list` e `tools/call`
 
-Só com `contributes.tools`, e só quando uma tarefa cujo preset lista o plugin abre o MCP do daemon
+Só com `contributes.tools`, quando uma tarefa autorizada abre o MCP do daemon
 ([Ferramentas](#ferramentas)). Mesmo formato do MCP:
 
 ```json
@@ -267,9 +297,9 @@ Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}
 
 ## Ferramentas
 
-Um plugin com `contributes.tools` oferece ferramentas às tarefas **cujo preset lista o plugin** (campo
-`plugin_tools` do preset, uma lista de ids; até 8). O envio copia a lista do preset para a tarefa (editar o
-preset depois não muda tarefas existentes); uma tarefa enviada sem preset não escolhe plugins.
+No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada. Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.
+
+Com `contributes.tools`, tarefas com preset recebem a lista `plugin_tools` do preset. Para novas tarefas sem preset, o daemon copia os plugins com `tools_without_preset: true` autorizados para o projeto. O limite é de oito em cada modalidade. O envio sem preset continua proibido de preencher a lista. O hospedeiro confere a concessão ao listar e chamar as ferramentas.
 
 - As ferramentas chegam pelo MCP do daemon (`/mcp/{id da tarefa}`), com o nome `<id do plugin>__<ferramenta>`.
 - Valem as mesmas regras das outras fontes de fora ([Segurança](../conceitos/seguranca.md#conteúdo-não-confiável)):
@@ -282,7 +312,7 @@ preset depois não muda tarefas existentes); uma tarefa enviada sem preset não 
 
 ## Fonte de work items
 
-Um plugin com `contributes.work_items` é uma fonte de work items para **todo projeto cadastrado**, enquanto
+Um plugin com `contributes.work_items` é uma fonte de work items por padrão para todo projeto cadastrado, salvo [restrições por projeto](extensoes.md#projetos), enquanto
 está ligado, aprovado e não bloqueado (uso em [Fonte por plugin](../guias/integracoes/fonte-por-plugin.md)).
 O daemon faz os pedidos abaixo quando a janela Work items, o Delegar, o board ou a API consultam a fonte; o
 plugin sobe sob demanda e cada pedido tem **30 s** (contando a subida). Todo pedido leva `project`, com
@@ -320,7 +350,7 @@ usuário (502 na API).
   últimos `comments` com até 4.000 caracteres cada, até 50 `states`.
 - `url` só `https://` (até 2.048 caracteres, sem espaço); outro esquema vira vazio.
 - Datas em RFC 3339 (`updated_at`, `created_at`, `state_changed_at`, `due_at`); o que não for vira `null`.
-- A lista passa de 50 itens: o resto é descartado, com aviso.
+- Cada página aceita até 50 itens. Consulte [paginação, criação e atualização](extensoes.md#itens).
 - Resposta sem `items`/`states` em lista, ou `result` fora do formato: erro 502 e aviso no log.
 
 A lista fica guardada por 1 min (o botão de atualizar pula a cópia), e mudar o estado descarta as listas

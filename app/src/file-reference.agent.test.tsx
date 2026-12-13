@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
+test("@ no prompt abre o seletor e insere arquivo e pasta no cursor", async () => {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "meu app", path: "/projetos/meu app", created_at: "2026-11-24T00:00:00Z" }]);
@@ -28,7 +28,7 @@ test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
     { kind: "claude_code", label: "Claude Code", binary: "claude", path: "/bin/claude", available: true },
   ]);
   const index = vi.spyOn(api, "projectFileIndex").mockResolvedValue({
-    files: ["README.md", "src/components/Board.tsx", "src/lib/board.ts"],
+    files: ["app/src/api.ts", "app/src/utils/other.ts", "README.md", "src/components/Board.tsx", "src/lib/board.ts"],
     truncated: false,
   });
   vi.stubGlobal("WebSocket", class {
@@ -54,7 +54,7 @@ test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
     const result = await agent.act({ steps: [{ ref: "Instruções", action: "setValue", args: ["revise @"] }] });
     expect(result.ok, result.error?.message).toBe(true);
   }
-  const search = await screen.findByRole("combobox", { name: "Buscar arquivos do projeto" });
+  const search = await screen.findByRole("combobox", { name: "Buscar referências" });
   await waitFor(() => expect(index).toHaveBeenCalledWith("p1"));
   fireEvent.change(search, { target: { value: "board" } });
   const list = await screen.findByRole("listbox");
@@ -67,7 +67,29 @@ test("@ no prompt abre o seletor e insere o arquivo escolhido", async () => {
   await waitFor(() => expect(document.activeElement).toBe(field));
 
   // Pelo botão, insere no fim (onde estava o cursor).
-  fireEvent.click(dialog.getByRole("button", { name: "Referenciar um arquivo do projeto" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Inserir referência" }));
   fireEvent.click(await screen.findByRole("option", { name: "README.md" }));
   await waitFor(() => expect(field.value).toContain("@README.md"));
+
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar referências" })).toBeNull());
+  field.setSelectionRange(7, 7);
+  fireEvent.click(dialog.getByRole("button", { name: "Inserir referência" }));
+  const folders = await screen.findByRole("combobox", { name: "Buscar referências" });
+  fireEvent.change(folders, { target: { value: "lib/" } });
+  await screen.findByRole("option", { name: "Pasta src/lib/" });
+  fireEvent.keyDown(folders, { key: "Enter" });
+  await waitFor(() => expect(field.value).toBe("revise @src/lib/ @src/lib/board.ts @README.md "));
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await waitFor(() => expect(field.selectionStart).toBe("revise @src/lib/ ".length));
+
+  // A pasta app/src/utils/ também casa com "api" por subsequência.
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar referências" })).toBeNull());
+  field.setSelectionRange(0, 0);
+  fireEvent.click(dialog.getByRole("button", { name: "Inserir referência" }));
+  const references = await screen.findByRole("combobox", { name: "Buscar referências" });
+  fireEvent.change(references, { target: { value: "api" } });
+  await screen.findByRole("option", { name: "Pasta app/src/utils/" });
+  fireEvent.keyDown(references, { key: "Enter" });
+  await waitFor(() => expect(field.value).toMatch(/^@app\/src\/api\.ts revise /));
 });

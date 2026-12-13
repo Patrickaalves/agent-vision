@@ -18,6 +18,7 @@ import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, ty
 import { askBlock, nextMode } from "@/lib/autonomy";
 import { useBots, useCancelTask, useClaudeAccounts, useLiveLimits, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
+import { useContextDraft } from "./ContextChips";
 import type { BotContinuation } from "./BotRequestCards";
 import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf } from "@/lib/plan";
@@ -136,7 +137,8 @@ export function Composer({
     });
   }, [continuation?.id, continuation?.task, task.id]);
   const continues = continuing != null && mentioned?.bot.id === continuing.botId;
-  const mention = useFileMention(project?.id, text, setText, slash.ref, bots);
+  const context = useContextDraft(project?.id, task.id);
+  const mention = useFileMention(project?.id, text, setText, slash.ref, bots, context);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useState<TurnOptions>({});
@@ -157,11 +159,12 @@ export function Composer({
     else setOptions(next);
   };
 
-  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void) => {
+  const deliver = async (value: string, attachments: Attachment[], turn: TurnOptions, restore: () => void, withContext = false) => {
     setSending(true);
     setError(null);
     try {
-      await onSend(value, attachments, turn);
+      await onSend(withContext ? await context.resolve(value) : value, attachments, turn);
+      if (withContext) context.clear();
       return true;
     } catch (e) {
       restore();
@@ -198,6 +201,10 @@ export function Composer({
     const value = text.trim();
     const asked = bots ? botMention(value, bots) : null;
     if (asked) {
+      if (context.hasItems) {
+        setError(t("context.bot"));
+        return;
+      }
       if (draft.ready.length > 0) {
         setError(t("bots.mention.noAttachments"));
         return;
@@ -214,7 +221,7 @@ export function Composer({
       // Volta o que foi digitado.
       setText(value);
       draft.restore(kept);
-    }).then((sent) => {
+    }, context.hasItems).then((sent) => {
       if (sent && !running) setOptions({});
     });
   };
@@ -314,6 +321,7 @@ export function Composer({
             </>
           }
         >
+          {context.chips}
           <Textarea
             ref={mention.ref}
             autoResize
@@ -329,6 +337,7 @@ export function Composer({
             onKeyDown={keys.onKeyDown}
             onPaste={draft.onPaste}
             disabled={blocked}
+            readOnly={sending && context.hasItems}
             placeholder={placeholder}
             className={MESSAGE_FIELD}
           />
