@@ -1,0 +1,116 @@
+import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type AgentKind, type AgentLogin } from "@/api";
+import { keys } from "./cache";
+
+export const agentsQuery = queryOptions({ queryKey: keys.agents, queryFn: () => api.agents() });
+
+export function useAgents() {
+  return useQuery(agentsQuery);
+}
+
+/** O shell que roda os comandos dos serviços (`shell` e `shell_kind` de `GET /api/system`); não muda com o
+ * daemon no ar, então é lido uma vez. */
+export function useDaemonShell() {
+  const { data } = useQuery({ queryKey: ["system"], queryFn: () => api.system(), retry: false, staleTime: Infinity });
+  return data?.shell_kind ? { program: data.shell ?? "", kind: data.shell_kind } : undefined;
+}
+
+/** Estado do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
+export function useSystem(enabled: boolean) {
+  return useQuery({
+    queryKey: ["system"],
+    queryFn: () => api.system(),
+    enabled,
+    retry: false,
+    refetchInterval: 5000,
+  });
+}
+
+/** Saúde do daemon para a aba Sistema; relê enquanto ela estiver aberta. */
+export function useHealth(enabled: boolean) {
+  return useQuery({ queryKey: ["health"], queryFn: () => api.health(), enabled, retry: false, refetchInterval: 5000 });
+}
+
+/** Confere `gh`, `az` e o editor de verdade (chama as CLIs): só quando a aba abre ou ao pedir. */
+export function useSystemTools(enabled: boolean) {
+  return useQuery({ queryKey: ["system-tools"], queryFn: () => api.systemTools(), enabled, retry: false, staleTime: 5 * 60_000 });
+}
+
+/** Nome amigável de um modelo, se o catálogo da CLI já estiver em cache (não dispara a consulta). */
+export function useModelName(kind: AgentKind, id: string | null | undefined) {
+  const { data } = useModels(kind, false);
+  return id ? data?.find((m) => m.id === id)?.name : undefined;
+}
+
+const modelsQuery = (kind: AgentKind) =>
+  queryOptions({
+    queryKey: ["models", kind],
+    // Sem `signal`: com ele, o menu que fecha (ou o StrictMode, que remonta) no meio da carga a cancela, e o
+    // trabalho da CLI se perde.
+    queryFn: () => api.models(kind),
+    // O daemon guarda o catálogo por 10 minutos; aqui basta não repetir a consulta à toa.
+    staleTime: 5 * 60_000,
+    // Buscar de novo abre a CLI (até uns 2 s): o catálogo velho fica e aparece na hora enquanto o novo vem.
+    gcTime: Infinity,
+    retry: false,
+  });
+
+export function useModels(kind: AgentKind, enabled: boolean) {
+  return useQuery({ ...modelsQuery(kind), enabled });
+}
+
+/** Adianta o catálogo de modelos de uma CLI; não faz nada se ele já estiver em dia. */
+export function usePrefetchModels() {
+  const qc = useQueryClient();
+  return (kind: AgentKind) => void qc.prefetchQuery(modelsQuery(kind));
+}
+
+/** Versão da CLI (`--version`); só consulta quando `enabled`, porque abre o processo. */
+export function useAgentVersion(kind: AgentKind, enabled: boolean) {
+  return useQuery({
+    queryKey: ["agent-version", kind],
+    queryFn: () => api.agentVersion(kind),
+    enabled,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * Login da CLI pelo comando de status dela (`GET /api/agents/{kind}/login`). Abre processos: só consulta
+ * quando `enabled` (os passos do assistente) e fica no cache; outro passo que pergunta de novo usa a mesma
+ * resposta. "Conferir de novo" (passo Agents) busca de novo com `staleTime: 0`.
+ */
+export const agentLoginQuery = (kind: AgentKind) =>
+  queryOptions({ queryKey: ["agent-login", kind], queryFn: () => api.agentLogin(kind), retry: false, staleTime: 5 * 60_000 });
+
+export function useAgentLogin(kind: AgentKind, enabled: boolean) {
+  return useQuery({ ...agentLoginQuery(kind), enabled });
+}
+
+/**
+ * O login de várias CLIs de uma vez, pelo mesmo cache de `useAgentLogin` (passe só as que têm a CLI).
+ * `settled`: todas responderam, com login conferido ou com erro.
+ */
+export function useAgentLogins(kinds: readonly AgentKind[]): { logins: Partial<Record<AgentKind, AgentLogin>>; settled: boolean } {
+  const results = useQueries({ queries: kinds.map((kind) => agentLoginQuery(kind)) });
+  return {
+    logins: Object.fromEntries(kinds.flatMap((kind, i) => (results[i]?.data ? [[kind, results[i].data]] : []))),
+    settled: results.every((result) => !result.isPending),
+  };
+}
+
+/** Pastas com sessões das CLIs que ainda não são projetos; só quando `enabled` (o passo Projeto do assistente). */
+export function useSessionFolders(enabled: boolean) {
+  return useQuery({ queryKey: keys.sessionFolders, queryFn: api.sessionFolders, enabled, retry: false });
+}
+
+/** Índice de arquivos do projeto para o `@arquivo` do prompt; só carrega quando `enabled`. */
+export function useProjectFileIndex(projectId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["file-index", projectId ?? ""],
+    queryFn: () => api.projectFileIndex(projectId!),
+    enabled: enabled && !!projectId,
+    staleTime: 30_000,
+  });
+}

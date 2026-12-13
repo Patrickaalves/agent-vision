@@ -1,0 +1,200 @@
+import { QueryClient } from "@tanstack/react-query";
+import { isIdle, type Project, type Task } from "@/api";
+import { refreshSoon } from "@/lib/task-invalidations";
+import { COMMS_KEY } from "@/lib/comms";
+import { itemRefs } from "@/lib/work-items";
+import { columnOf, matchesBoard } from "@/lib/board";
+import { isProjectConversation } from "@/lib/project-conversation";
+import { isUserChat } from "@/lib/chats";
+import { keys, type TaskPages } from "./cache";
+import { cachedTask } from "./tasks";
+
+export function upsertTask(qc: QueryClient, task: Task) {
+  const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
+  const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
+  const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
+  const worktreeChanged = before?.worktree?.state !== task.worktree?.state;
+  if (!task.chat || !before?.chat) {
+    // Só o daemon sabe quais conclusões e reenvios entram no recorte.
+    if (changed || finished || !!before?.asking !== !!task.asking || before?.waiting !== task.waiting) {
+      void qc.invalidateQueries({ queryKey: keys.dashboard });
+    } else {
+      qc.setQueryData<Task[]>(keys.dashboard, (rows) =>
+        rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
+    }
+  }
+  // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
+  // de conversas.
+  if (task.chat || before?.chat) {
+    const mine = isUserChat(task);
+    qc.setQueryData<Task[]>(keys.chats, (old) =>
+      old && (mine ? [task, ...old.filter((t) => t.id !== task.id)] : old.filter((t) => t.id !== task.id)),
+    );
+    syncProjectChats(qc, task, mine);
+  }
+  qc.setQueryData<TaskPages>(keys.tasks, (old) => {
+    if (!old) return old;
+    if (task.chat) return withoutTask(old, task.id);
+    let found = false;
+    const pages = old.pages.map((page) => {
+      const i = page.tasks.findIndex((t) => t.id === task.id);
+      if (i === -1) return page;
+      found = true;
+      const tasks = page.tasks.slice();
+      tasks[i] = task;
+      return { ...page, tasks };
+    });
+    if (!found && pages[0]) pages[0] = { ...pages[0], tasks: [task, ...pages[0].tasks] };
+    return { ...old, pages };
+  });
+  qc.setQueryData(keys.task(task.id), task);
+  // Entregas: mudam com quem as espera e com a subtarefa que as produz.
+  void qc.invalidateQueries({ queryKey: keys.deliveries(task.id) });
+  if (task.parent_id) void qc.invalidateQueries({ queryKey: keys.deliveries(task.parent_id) });
+  // Subtarefa nova ou que mudou: quem mostra a árvore relê.
+  if (task.root_id) {
+    void qc.invalidateQueries({ queryKey: keys.tree(task.root_id) });
+    // A comunicação das tarefas vem da árvore de delegação: muda junto com ela.
+    void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+  }
+  // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
+  const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
+  if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
+  syncBoard(qc, task, changed || relabeled || before?.finished_at !== task.finished_at);
+  if (task.parent_id) {
+    qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
+  }
+  if (task.source || task.related?.length) syncSourceTasks(qc, task);
+  syncConversations(qc, task);
+  if (changed) refreshSoon(qc, keys.counts);
+  // O estado da execução muda o que o item planejado aceita (`blocked`).
+  if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+  // Um turno que terminou provavelmente mexeu nos arquivos.
+  if (finished || worktreeChanged) {
+    refreshSoon(qc, ["git"]);
+    refreshSoon(qc, keys.worktreeChecks);
+  }
+  if (finished || worktreeChanged || (isIdle(task.status) && costChanged(before, task))) {
+    refreshSoon(qc, ["usage"]);
+    refreshSoon(qc, ["costliest-tasks"]);
+  } else if (costChanged(before, task)) {
+    // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só
+    // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.
+    void qc.invalidateQueries({ queryKey: ["usage"], predicate: (q) => q.queryKey[2] === "tasks" });
+  }
+}
+
+/** O custo da tarefa mudou em relação ao cache; sem a anterior no cache, vale ter algum custo. */
+function costChanged(before: Task | null | undefined, task: Task): boolean {
+  if (!before) return task.cost_usd != null || task.api_equivalent_usd != null;
+  return before.cost_usd !== task.cost_usd || before.api_equivalent_usd !== task.api_equivalent_usd;
+}
+
+/** Troca a tarefa nas listas por item (de origem ou citado); se ela é nova num item listado, a lista relê. */
+function syncSourceTasks(qc: QueryClient, task: Task) {
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
+    const [, , provider, ids] = key as ReturnType<typeof keys.sourceTasks>;
+    if (!itemRefs(task).some((ref) => ref.provider === provider && ids.includes(ref.id))) continue;
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, tasks.map((t) => (t.id === task.id ? task : t)));
+    } else {
+      void qc.invalidateQueries({ queryKey: key, exact: true });
+    }
+  }
+}
+
+/**
+ * Troca a conversa nas listas dos projetos, ou a tira de lá se perdeu a marca; uma conversa que a lista não tem
+ * (nova, ou de outro projeto) faz a lista reler.
+ */
+function syncConversations(qc: QueryClient, task: Task) {
+  const marked = isProjectConversation(task);
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["project-conversations"] })) {
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, marked ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
+    } else if (marked) void qc.invalidateQueries({ queryKey: key, exact: true });
+  }
+}
+
+/**
+ * As conversas de cada projeto: a que já está numa lista é trocada ou sai dela; uma conversa nova faz a lista
+ * ser relida, porque só o daemon sabe de qual projeto ela é (projetos aninhados ficam de fora do de cima).
+ */
+function syncProjectChats(qc: QueryClient, task: Task, mine: boolean) {
+  for (const [key, tasks] of qc.getQueriesData<Task[]>({ queryKey: ["project-chats"] })) {
+    if (tasks?.some((t) => t.id === task.id)) {
+      qc.setQueryData<Task[]>(key, mine ? tasks.map((t) => (t.id === task.id ? task : t)) : tasks.filter((t) => t.id !== task.id));
+    } else if (mine) void qc.invalidateQueries({ queryKey: key, exact: true });
+  }
+}
+
+export function removeTask(qc: QueryClient, id: string) {
+  void qc.invalidateQueries({ queryKey: keys.dashboard });
+  qc.setQueryData<TaskPages>(keys.tasks, (old) =>
+    old && {
+      ...old,
+      pages: old.pages.map((page) => ({ ...page, tasks: page.tasks.filter((t) => t.id !== id) })),
+    },
+  );
+  qc.setQueryData(keys.task(id), null);
+  qc.setQueryData<Task[]>(keys.chats, (old) => old?.filter((t) => t.id !== id));
+  qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old?.filter((t) => t.id !== id));
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["source-tasks"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["project-conversations"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
+  for (const [key, data] of qc.getQueriesData<Task[]>({ queryKey: ["project-chats"] })) {
+    if (data?.some((t) => t.id === id)) qc.setQueryData(key, data.filter((t) => t.id !== id));
+  }
+  for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
+    if (data) qc.setQueryData(key, withoutTask(data, id));
+  }
+  refreshSoon(qc, ["board-counts"]);
+  qc.removeQueries({ queryKey: keys.activity(id) });
+  qc.removeQueries({ queryKey: keys.events(id) });
+  qc.removeQueries({ queryKey: keys.review(id) });
+  void qc.invalidateQueries({ queryKey: ["tree"] });
+  refreshSoon(qc, keys.counts);
+}
+
+function withoutTask(data: TaskPages, id: string): TaskPages {
+  return { ...data, pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.filter((t) => t.id !== id) })) };
+}
+
+/**
+ * Leva a tarefa atualizada às colunas do quadro em cache: troca no lugar se ela continua na
+ * mesma coluna, tira de onde não cabe mais e recarrega a coluna em que ela deve aparecer.
+ */
+function syncBoard(qc: QueryClient, task: Task, moved: boolean) {
+  const projects = qc.getQueryData<Project[]>(keys.projects) ?? [];
+  const target = columnOf(task);
+  for (const query of qc.getQueryCache().findAll({ queryKey: ["board"] })) {
+    const data = query.state.data as TaskPages | undefined;
+    if (!data) continue;
+    const [, filter, column] = query.queryKey as ReturnType<typeof keys.board>;
+    const fits = column === target && matchesBoard(task, filter, projects);
+    const has = data.pages.some((page) => page.tasks.some((t) => t.id === task.id));
+    if (has && fits) {
+      qc.setQueryData<TaskPages>(query.queryKey, {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, tasks: page.tasks.map((t) => (t.id === task.id ? task : t)) })),
+      });
+    } else if (has) {
+      qc.setQueryData(query.queryKey, withoutTask(data, task.id));
+    } else if (fits) {
+      void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    }
+  }
+  if (moved) refreshSoon(qc, ["board-counts"]);
+}
+
+// A resposta de criar uma tarefa pode chegar depois de o WebSocket já ter trazido estados mais novos dela.
+export function addTask(qc: QueryClient, task: Task) {
+  // Chats não ficam na lista paginada: o estado mais novo deles está em `keys.task` ou na lista de conversas.
+  const known = qc.getQueryData<Task | null>(keys.task(task.id))
+    ?? cachedTask(qc, task.id)
+    ?? qc.getQueryData<Task[]>(keys.chats)?.find((t) => t.id === task.id);
+  if (!known) upsertTask(qc, task);
+}
