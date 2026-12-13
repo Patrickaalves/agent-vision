@@ -488,3 +488,33 @@ test("os campos de data e seleção devolvem valores estáveis", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true,
     { id: "f", values: { date: "2026-12-15", level: "high" } }));
 });
+
+test("a tela ganha navegação própria, abas, busca imediata, progresso e grupos", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "f", label: "Lista pessoal", location: "screen", navigation: true, window: true, icon: "list_checks" },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "", fields: {}, blocks: [
+    { type: "tabs", id: "views", label: "Visão", value: "all", options: [{ id: "all", label: "Tudo" }, { id: "late", label: "Atraso", count: 2 }] },
+    { type: "progress", label: "Feitas", value: 2, max: 5 },
+    { type: "search", id: "busca", label: "Pesquisar registros", value: "" },
+    { type: "list", id: "l", group: "Prioridade", tone: "danger", items: [{ id: "i", label: "Ler" }], menu: [] },
+    { type: "form", id: "f", label: "Gravar", inputs: [
+      { id: "body", kind: "textarea", label: "Descrição longa", required: true },
+      { id: "time", kind: "time", label: "Horário local", required: true },
+    ] },
+  ] });
+  renderApp();
+  fireEvent.click(await screen.findByRole("link", { name: "Lista pessoal" }));
+  expect(await screen.findByRole("progressbar", { name: "Feitas" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: /Atraso/ }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "views", values: { value: "late" } }));
+  fireEvent.change(screen.getByLabelText("Pesquisar registros"), { target: { value: "texto" } });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "busca", values: { query: "texto" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Prioridade" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Prioridade" }).getAttribute("aria-expanded")).toBe("false"));
+  fireEvent.change(screen.getByLabelText("Descrição longa"), { target: { value: "a\nb" } });
+  fireEvent.change(screen.getByLabelText("Horário local"), { target: { value: "13:22" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gravar" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "f", values: { body: "a\nb", time: "13:22" } }));
+});

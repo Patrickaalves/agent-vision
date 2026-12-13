@@ -1,14 +1,16 @@
 id = "todo"
 name = "My TODO"
-version = "0.1.0"
+version = "0.2.0"
 description = "Organize pendências pessoais por prazo, prioridade, categoria e tags."
 api = 1
 command = ["/usr/bin/node", "../main.ts"]
 
 [contributes]
+events = true
+tools = true
 settings = "settings.schema.json"
 actions = [
-  { id = "agenda", label = "Meus TODOs", location = "screen", sidebar = true, window = true, badge = true },
+  { id = "agenda", label = "Meus TODOs", location = "screen", navigation = true, icon = "list_checks", sidebar = true, window = true, badge = true },
   { id = "capture", label = "Criar TODO", location = "palette" },
   { id = "pending", label = "Consultar pendências", location = "palette" },
   { id = "review", label = "Adicionar aos meus TODOs", location = "task" }

@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { run, PluginError } from "./av-plugin-sdk.ts";
-import { Agenda } from "./database.ts";
-import { render, type Interaction } from "./views.ts";
+import { Agenda, reference } from "./database.ts";
+import { render } from "./views.ts";
+import { catalog, invoke } from "./tools.ts";
 
 let db: Agenda;
 void run({
@@ -9,15 +10,20 @@ void run({
     db = new Agenda(join(init.data_dir, "todo.db"));
     return { name: "My TODO" };
   },
-  extension(ctx, method, params) {
-    if (method !== "ui/render" && method !== "ui/action") return;
-    const id = String(params.id);
-    if (!(method === "ui/render" ? id === "agenda" : ["capture", "pending", "review"].includes(id))) {
+  panel(ctx, request, screen) {
+    if (!(screen ? request.id === "agenda" : ["capture", "pending", "review"].includes(request.id))) {
       throw PluginError.invalidParams("Ação desconhecida.");
     }
-    const task = id === "review" ? String(params.task_id ?? "") : "";
-    if (id === "review" && !/^[\da-f-]{36}$/i.test(task)) throw PluginError.invalidParams("Tarefa inválida.");
-    return render(db, ctx.config, { id, task_id: task, interaction: params.interaction as Interaction | undefined });
+    if (request.id === "review" && !reference(request.task_id ?? "")) throw PluginError.invalidParams("Tarefa inválida.");
+    return render(db, ctx.config, request);
+  },
+  tools(ctx) { return { tools: catalog(ctx.config) }; },
+  callTool(ctx, name, args, context) { return invoke(db, ctx.config, name, args, context); },
+  changes(ctx, batch) {
+    if (ctx.config.auto_complete !== true) return;
+    for (const change of batch.changes) {
+      if (change.to_status === "completed" || change.to_status === "review") db.finish(change.task_id, change.seq);
+    }
   },
   shutdown() { db.close(); },
 });

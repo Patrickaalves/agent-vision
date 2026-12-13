@@ -8,6 +8,10 @@
       {"value":"all","label":"Todos"},{"value":"pending","label":"Pendentes"},{"value":"done","label":"Concluídos"}
     ]},
     {"key":"completed","label":"Mostrar concluídos em Hoje, Próximos e Todos","type":"boolean","default":true},
+    {"key":"allow_read","label":"Permitir aos agents consultar os TODOs pessoais","type":"boolean","default":false},
+    {"key":"allow_write","label":"Permitir também criar, editar e concluir via MCP","type":"boolean","default":false},
+    {"key":"delegate","label":"Permitir preparar delegações para agents","type":"boolean","default":false},
+    {"key":"auto_complete","label":"Concluir quando a tarefa vinculada terminar com sucesso","type":"boolean","default":false},
     {"key":"badge","label":"Mostrar contador de pendências","type":"boolean","default":true}
   ]
 }

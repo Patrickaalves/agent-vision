@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agenda, day, Invalid, type Values, type View } from "../database.ts";
+import { catalog, invoke } from "../tools.ts";
 import { render } from "../views.ts";
+
+function firstId(panel: ReturnType<typeof render>) {
+  const first = panel.blocks[0];
+  assert.ok("id" in first);
+  return first.id;
+}
 
 const now = new Date(2026, 11, 31, 23, 59);
 const today = "2026-12-31";
@@ -80,16 +87,16 @@ test("mantém a pesquisa ao editar e só exclui com confirmação", (t) => {
   const { db, list, act } = setup(t);
   const item = String(db.save(draft).id);
   db.save({ ...draft, title: "Outro" });
-  const filtered = act("filter_today_0_", { query: "revisar", view: "all" });
+  const filtered = act("search_all", { query: "revisar" });
   const listId = String(filtered.blocks.find((b) => b.type === "list")?.id);
   const edit = act(listId, { item, action: "edit" });
-  const saved = act(String(edit.blocks[0].id), { ...draft, description: "**Importante**" });
+  const saved = act(firstId(edit), { ...draft, description: "**Importante**" });
   assert.match(JSON.stringify(saved.blocks), /revisar/);
   assert.doesNotMatch(JSON.stringify(saved.blocks), /Outro/);
   assert.match(JSON.stringify(act(listId, { item, action: "open" })), /\*\*Importante\*\*/);
   const confirm = act(listId, { item, action: "remove" });
   assert.equal(list("all").length, 2);
-  act(String(confirm.blocks[0].id));
+  act(firstId(confirm));
   assert.equal(list("all").length, 1);
 });
 
@@ -99,9 +106,9 @@ test("pagina, preserva o progresso global e permite esconder o contador", (t) =>
   db.check(1, true);
   const first = render(db, { badge: false }, { id: "agenda" }, now);
   assert.ok(!("badge" in first) || first.badge === undefined);
-  assert.match(first.text, /1 de 21/);
-  const next = first.blocks.find((b) => b.label === "Próxima página");
-  assert.ok(next);
+  assert.match(JSON.stringify(first.blocks), /1 de 21/);
+  const next = first.blocks.find((b) => "label" in b && b.label === "Próxima página");
+  assert.ok(next && "id" in next);
   const second = act(String(next.id));
   assert.match(JSON.stringify(second.blocks), /Página 2 de 2/);
   assert.ok("badge" in second && second.badge === 20);
@@ -113,6 +120,94 @@ test("captura pela tarefa só grava após o envio e aplica a prioridade escolhid
   const capture = render(db, { priority: "low" }, params, now);
   assert.equal(list("all").length, 0);
   assert.match(JSON.stringify(capture.blocks), /"value":"low"/);
-  render(db, {}, { ...params, interaction: { id: String(capture.blocks[0].id), values: draft } }, now);
+  render(db, {}, { ...params, interaction: { id: firstId(capture), values: draft } }, now);
   assert.equal(list("all")[0].task, params.task_id);
+});
+
+test("MCP exige opt-in, valida a autonomia e não permite trocar vínculos", (t) => {
+  const { db } = setup(t);
+  const read = { allow_read: true };
+  const write = { ...read, allow_write: true };
+  const agent = { autonomy: "edit" };
+  assert.equal(catalog({}).length, 0);
+  assert.equal(catalog(read).length, 3);
+  assert.equal(catalog(write).length, 6);
+  assert.ok(invoke(db, {}, "today", {}, agent).isError);
+  assert.ok(invoke(db, read, "create", draft, agent).isError);
+  assert.ok(invoke(db, write, "create", draft, { autonomy: "read_only" }).isError);
+  assert.ok(invoke(db, write, "create", draft, { ...agent, config: { allow_write: false } }).isError);
+  assert.equal(invoke(db, write, "create", draft, agent).isError, undefined);
+  assert.ok(invoke(db, write, "update", { id: 1, project: "aa" }, agent).isError);
+  invoke(db, write, "update", { id: 1, description: "Rascunho" }, agent);
+  for (const [name, args] of [["today", {}], ["list", {}], ["search", { query: "rascunho" }]] as const) {
+    assert.match(String(invoke(db, read, name, args, agent, now).content[0].text), /Rascunho/);
+  }
+  invoke(db, write, "complete", { id: 1 }, agent);
+  assert.equal(db.get(1).done, 1);
+});
+
+test("vínculo, evento repetido e conclusão desfeita", (t) => {
+  const { db, act } = setup(t);
+  const id = db.save(draft).id;
+  const task = "abcdefab-1234-1234-1234-123456789abc";
+  act("linked_today_0__1", { task });
+  db.finish(task, 7);
+  assert.equal(db.get(id).done, 1);
+  act("undo_today_0__1");
+  db.finish(task, 7);
+  assert.equal(db.get(id).done, 0);
+  db.finish(task, 8);
+  assert.equal(db.get(id).done, 1);
+});
+
+test("duplica a checklist sem o vínculo e restaura uma exclusão", (t) => {
+  const { db, act } = setup(t);
+  db.save(draft, undefined, "tarefa");
+  act("child_today_0__1", { title: "Validar" });
+  act("children_today_0__1", { item: "2", checked: "true" });
+  assert.equal(db.children(1)[0].done, 1);
+  act("normal_today_0_", { item: "1", action: "copy" });
+  assert.equal(db.get(3).task, "");
+  assert.equal(db.children(3)[0].done, 0);
+  act("delete_today_0__1");
+  assert.throws(() => db.get(2), Invalid);
+  act("restore_today_0__1");
+  assert.equal(db.get(2).title, "Validar");
+  assert.equal(db.stats(today).total, 2);
+});
+
+test("filtra por horário, adia sete dias e troca de aba", (t) => {
+  const { db, act } = setup(t);
+  db.save({ ...draft, clock: "12:00" });
+  assert.throws(() => db.save({ ...draft, clock: "24:00" }), Invalid);
+  const late = act("tabs_today_0_", { value: "late" });
+  assert.match(JSON.stringify(late.blocks), /Atrasado · Hoje/);
+  act("normal_today_0_", { item: "1", action: "week" });
+  assert.equal(db.get(1).due, "2027-01-07");
+  act("reschedule_today_0__1", { due: "2027-02-01", clock: "15:00" });
+  assert.equal(db.get(1).clock, "15:00");
+});
+
+test("migra o banco da versão 0.1 sem perder itens, datas e vínculos", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const dir = mkdtempSync(join(tmpdir(), "av-migration-"));
+  try {
+    const path = join(dir, "todo.db");
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE todo (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, description TEXT, priority TEXT, due TEXT,
+      category TEXT, tags TEXT, task TEXT, done INTEGER DEFAULT 0
+    ) STRICT;
+    INSERT INTO todo VALUES(5,'Conferir','Descrição','low','2026-12-31','Pessoal','PR','tarefa',1);`);
+    old.close();
+    const migrated = new Agenda(path);
+    try {
+      const row = migrated.get(5);
+      assert.equal(row.task, "tarefa");
+      assert.equal(row.due, today);
+      assert.equal(row.clock, "");
+      assert.equal(row.done, 1);
+      assert.equal(migrated.save(draft).id, 6);
+    } finally { migrated.close(); }
+  } finally { rmSync(dir, { recursive: true }); }
 });

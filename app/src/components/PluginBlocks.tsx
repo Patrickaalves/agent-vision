@@ -2,10 +2,14 @@ import { useTranslation } from "react-i18next";
 import { CheckIcon, EllipsisIcon } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "@ui-sdk/react/collapsible";
+import { ChevronDownIcon } from "lucide-react";
+import { PluginDelegate, PluginField, PluginProject, PluginSearch, PluginTaskLink } from "./PluginControls";
 import { Streamdown } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
-import { Input } from "@ui-sdk/react/input";
+
 import type { PluginBlock, PluginInteraction } from "@/api";
 import { count } from "@/lib/format";
 
@@ -13,7 +17,8 @@ import { count } from "@/lib/format";
 const elements = ["p", "strong", "em", "del", "blockquote", "ul", "ol", "li", "br", "hr",
   "h1", "h2", "h3", "h4", "h5", "h6", "pre", "code"];
 
-export default function PluginBlocks({ blocks, busy, send }: {
+export default function PluginBlocks({ blocks, busy, send, dismiss }: {
+  dismiss?: () => void;
   blocks: PluginBlock[]; busy: boolean; send: (input: PluginInteraction) => void;
 }) {
   const { t } = useTranslation();
@@ -46,8 +51,32 @@ export default function PluginBlocks({ blocks, busy, send }: {
           </div>)}
         </figure>;
       }
-      case "list":
-        return <ul key={key} className="divide-y divide-line">
+      case "delegate":
+        return <PluginDelegate key={key} block={block} busy={busy} send={send} dismiss={dismiss} />;
+      case "search":
+        return <PluginSearch key={block.id} block={block} busy={busy} send={send} />;
+      case "tabs":
+        return <Tabs key={key} value={block.value} onValueChange={(value) => {
+          if (value && !busy) send({ id: block.id, values: { value: String(value) } });
+        }}>
+          <TabsList className="max-w-full overflow-x-auto" aria-label={block.label}>
+            {block.options.map((o) => <TabsTab key={o.id} value={o.id} className="shrink-0">
+              {o.label} {o.count != null && <span className="rounded-pill bg-muted px-1.5 text-xs tabular-nums">{count(o.count)}</span>}
+            </TabsTab>)}
+          </TabsList>
+        </Tabs>;
+      case "progress":
+        return <div key={key} className="grid gap-1.5">
+          <div className="flex justify-between gap-2 text-xs text-muted-fg"><span>{block.label}</span>
+            <span>{count(Math.round(block.value * 100 / block.max))}%</span></div>
+          <Progress aria-label={block.label} value={block.value} max={block.max}>
+            <ProgressTrack className="h-2 overflow-hidden rounded-pill bg-muted">
+              <ProgressIndicator className="h-full rounded-pill bg-primary" />
+            </ProgressTrack>
+          </Progress>
+        </div>;
+      case "list": {
+        const list = <ul key={key} className="divide-y divide-line">
           {block.items.map((row) => {
             const text = <span className="min-w-0 flex-1">
               <span className={row.checked ? "text-muted-fg line-through" : undefined}>{row.label}</span>
@@ -74,29 +103,38 @@ export default function PluginBlocks({ blocks, busy, send }: {
                 <MenuContent>{block.menu.map((choice) =>
                   <MenuItem key={choice.id} value={choice.id} disabled={busy}>{choice.label}</MenuItem>)}</MenuContent>
               </Menu> : content}
+              {(row.project || row.task) && <div className="ml-6 flex flex-wrap items-center gap-2">
+                {row.project && <PluginProject id={row.project} />}
+                {row.task && <PluginTaskLink id={row.task} dismiss={dismiss} />}
+              </div>}
             </li>;
           })}
         </ul>;
+        if (!block.group) return list;
+        const color = { danger: "bg-failed", warning: "bg-waiting", success: "bg-completed", muted: "bg-muted-fg" };
+        return <Collapsible defaultOpen key={block.id}>
+          <CollapsibleTrigger className="flex w-full items-center gap-2 py-2 font-medium">
+            <ChevronDownIcon aria-hidden className="size-4" />
+            {block.tone && <span aria-hidden className={"size-2 rounded-pill " + color[block.tone]} />}
+            {block.group}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>{list}</CollapsiblePanel>
+        </Collapsible>;
+      }
       case "button":
         return <Button key={key} disabled={busy} onClick={() => send({ id: block.id, values: {} })}>{block.label}</Button>;
       case "form":
-        return <form key={key + block.id} autoComplete="off" className="grid gap-3 rounded-md border border-line p-3"
+        return <form key={key + block.id} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
+            if (block.inline) e.currentTarget.reset();
             send({ id: block.id, values: Object.fromEntries(block.inputs.map((f) => [f.id, String(data.get(f.id) ?? "")])) });
           }}>
-          {block.inputs.map((field) => <label className="grid gap-1" key={field.id}>
-            {field.label}
-            {field.kind === "select" ?
-              <Select name={field.id} required={field.required} disabled={busy} defaultValue={field.value || null}
-                items={(field.options ?? []).map((o) => ({ value: o.id, label: o.label }))}>
-                <SelectTrigger aria-label={field.label} className="justify-between"><SelectValue placeholder={t("plugins.choose")} /></SelectTrigger>
-                <SelectContent>{field.options?.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}</SelectContent>
-              </Select> :
-              <Input type={field.kind === "date" ? "date" : "text"} defaultValue={field.value ?? ""}
-                name={field.id} required={field.required} maxLength={1024} disabled={busy} />}
-          </label>)}
+          {block.inputs.map((field) => <div className="grid min-w-0 flex-1 gap-1" key={field.id}>
+            {!block.inline && <span>{field.label}</span>}
+            <PluginField field={field} busy={busy} />
+          </div>)}
           <Button type="submit" disabled={busy} className="justify-self-start bg-primary text-primary-fg">{block.label}</Button>
         </form>;
     }

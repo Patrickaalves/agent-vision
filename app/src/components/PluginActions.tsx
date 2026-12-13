@@ -31,7 +31,7 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
       <DialogBackdrop />
       <DialogContent className="modal-md max-h-[80dvh] overflow-auto">
         <DialogTitle>{panel.title}</DialogTitle>
-        <PluginPanel {...panel} />
+        <PluginPanel {...panel} dismiss={() => setPanel(undefined)} />
         <DialogClose>{t("shortcuts.close")}</DialogClose>
       </DialogContent>
     </Dialog>
@@ -41,7 +41,8 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
 
 const PluginBlocks = lazy(() => import("./PluginBlocks"));
 
-export function PluginPanel({ data: original, plugin, action, task, screen = false }: {
+export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss }: {
+  dismiss?: () => void;
   data: PluginPanelData; plugin: string; action: string; task?: string; screen?: boolean;
 }) {
   const client = useQueryClient();
@@ -66,7 +67,7 @@ export function PluginPanel({ data: original, plugin, action, task, screen = fal
         ))}
       </dl>
       {!!data.blocks?.length && <Suspense fallback={null}>
-        <PluginBlocks blocks={data.blocks} busy={update.isPending}
+        <PluginBlocks dismiss={dismiss} blocks={data.blocks} busy={update.isPending}
           send={(input) => update.mutate(input, { onSuccess: setResult })} />
       </Suspense>}
       {update.isError && <p role="alert" className="text-failed">{update.error.message}</p>}

@@ -68,12 +68,14 @@ O autor pode sugerir ações no manifesto. O usuário pode copiá-las para o ras
 id = "resumo"
 label = "Resumo"
 location = "screen"
+navigation = true
+icon = "list_checks"
 sidebar = true
 window = true
 badge = true
 ```
 
-Em telas, `sidebar` cria um link e `window` disponibiliza uma janela de ferramentas compartilhada. `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+Em telas, `navigation` cria uma entrada no menu principal, `sidebar` cria um link lateral e `window` ganha um botão próprio na faixa de ferramentas. A posição de encaixe é compartilhada. Os ícones aceitos são `list_checks`, `notebook`, `timer`, `calendar` e `puzzle` (padrão). `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
 
 ### Blocos interativos
 
@@ -99,6 +101,17 @@ O app envia a interação explicitamente para a mesma ação, preservando a tare
 ```json
 {"interaction":{"id":"filtrar","values":{"autor":"Maria"}}}
 ```
+
+No SDK TypeScript, implemente `panel(ctx, request, screen)` e devolva `PluginPanelData`. O método recebe `PanelRequest` com `id`, `task_id` opcional e `interaction` opcional. O método genérico `extension` continua tendo precedência. Todos os SDKs aceitam estes blocos por JSON.
+
+| Bloco | Campos e interação |
+|---|---|
+| `tabs` | `id`, `label`, `value` e de 1 a 12 `options` com `id`, `label` e `count` opcional. A aba ativa precisa existir. Envia `values.value`. |
+| `search` | `id`, `label` e `value` inicial opcional. Após uma pausa na digitação envia `values.query`. Mantenha o mesmo id para preservar o foco. |
+| `progress` | `label`, `value` e `max` inteiros sem sinal, máximo positivo e valor até o máximo. |
+| `delegate` | `id`, `prompt` de até 8192 bytes e UUID `project` opcional. Abre o formulário nativo só após clique. O usuário decide o envio. A interação devolve o ID da tarefa principal em `values.task`. |
+
+Em `form`, `inline: true` permite um único campo de texto com botão ao lado. Os campos aceitam também `kind` igual a `textarea` (multilinha), `time` (HH:MM), `project` e `task`. Os seletores locais enviam só o UUID escolhido ou texto vazio. Em `list`, `group` dá nome ao grupo recolhível e `tone` escolhe o indicador (`danger`, `warning`, `success`, `muted`). Uma linha pode referenciar UUIDs em `project` e `task` para mostrar o projeto e um link com o estado atual da tarefa. Nenhum desses controles concede acesso à API.
 
 O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.
 

@@ -416,6 +416,7 @@ impl Hosts {
                             changed
                         };
                         if changed && let Some(peer) = host.status.borrow().peer.clone() {
+                            *host.catalog.lock().unwrap() = None;
                             host.log.host("configuração alterada");
                             let _ = peer.notify("config_changed", json!({ "config": plugin.config }));
                         }

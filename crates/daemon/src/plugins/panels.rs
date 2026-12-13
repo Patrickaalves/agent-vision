@@ -19,12 +19,38 @@ enum Block {
         label: String,
         points: Vec<Point>,
     },
+    Progress {
+        label: String,
+        value: u32,
+        max: u32,
+    },
+    Tabs {
+        id: String,
+        label: String,
+        value: String,
+        options: Vec<Tab>,
+    },
+    Search {
+        id: String,
+        label: String,
+        #[serde(default)]
+        value: String,
+    },
+    Delegate {
+        id: String,
+        prompt: String,
+        project: Option<uuid::Uuid>,
+    },
     Form {
+        #[serde(default)]
+        inline: bool,
         id: String,
         label: String,
         inputs: Vec<Input>,
     },
     List {
+        group: Option<String>,
+        tone: Option<Tone>,
         id: String,
         items: Vec<Row>,
         #[serde(default)]
@@ -35,6 +61,23 @@ enum Block {
         label: String,
     },
 }
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Tab {
+    id: String,
+    label: String,
+    count: Option<u32>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Tone {
+    Danger,
+    Warning,
+    Success,
+    Muted,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Point {
@@ -50,6 +93,8 @@ struct Choice {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
+    task: Option<uuid::Uuid>,
+    project: Option<uuid::Uuid>,
     id: String,
     label: String,
     #[serde(default)]
@@ -63,6 +108,10 @@ struct Row {
 enum Kind {
     #[default]
     Text,
+    Textarea,
+    Time,
+    Project,
+    Task,
     Date,
     Select,
 }
@@ -97,6 +146,17 @@ impl Input {
     fn valid(&self) -> bool {
         match self.kind {
             Kind::Text => self.options.is_empty() && self.value.chars().count() <= 1024,
+            Kind::Textarea => self.options.is_empty() && self.value.len() <= 4096,
+            Kind::Time => {
+                self.options.is_empty()
+                    && (self.value.is_empty()
+                        || (self.value.len() == 5
+                            && chrono::NaiveTime::parse_from_str(&self.value, "%H:%M").is_ok()))
+            }
+            Kind::Project | Kind::Task => {
+                self.options.is_empty()
+                    && (self.value.is_empty() || self.value.parse::<uuid::Uuid>().is_ok())
+            }
             Kind::Date => {
                 self.options.is_empty()
                     && (self.value.is_empty()
@@ -130,7 +190,36 @@ fn valid(b: &Block) -> bool {
                     .iter()
                     .all(|p| label(&p.label) && p.value.is_finite() && p.value >= 0.0)
         }
+        Block::Progress {
+            label: l,
+            value,
+            max,
+        } => label(l) && *max > 0 && value <= max,
+        Block::Tabs {
+            id,
+            label: l,
+            options,
+            value,
+        } => {
+            let mut ids = HashSet::new();
+            valid_id(id)
+                && label(l)
+                && (1..=12).contains(&options.len())
+                && options.iter().any(|o| o.id == *value)
+                && options
+                    .iter()
+                    .all(|o| valid_id(&o.id) && ids.insert(&o.id) && label(&o.label))
+        }
+        Block::Search {
+            id,
+            label: l,
+            value,
+        } => valid_id(id) && label(l) && value.len() <= 1024,
+        Block::Delegate { id, prompt, .. } => {
+            valid_id(id) && !prompt.trim().is_empty() && prompt.len() <= 8192
+        }
         Block::Form {
+            inline,
             id,
             label: l,
             inputs,
@@ -139,13 +228,21 @@ fn valid(b: &Block) -> bool {
             valid_id(id)
                 && label(l)
                 && (1..=16).contains(&inputs.len())
+                && (!inline || (inputs.len() == 1 && matches!(inputs[0].kind, Kind::Text)))
                 && inputs
                     .iter()
                     .all(|i| valid_id(&i.id) && ids.insert(&i.id) && label(&i.label) && i.valid())
         }
-        Block::List { id, items, menu } => {
+        Block::List {
+            id,
+            items,
+            menu,
+            group,
+            ..
+        } => {
             let mut ids = HashSet::new();
             valid_id(id)
+                && group.as_ref().is_none_or(|s| label(s))
                 && items.len() <= 100
                 && choices(menu, 12)
                 && items.iter().all(|row| {
@@ -226,4 +323,24 @@ fn valida_listas_datas_e_seletores() {
     assert_eq!(filtered.as_array().unwrap().len(), 2);
     assert_eq!(filtered[0]["items"][0]["checked"], false);
     assert_eq!(filtered[1]["inputs"][1]["value"], "a");
+}
+
+#[test]
+fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
+    use serde_json::json;
+    let data = json!([
+        {"type":"progress","label":"A","value":2,"max":1},
+        {"type":"tabs","id":"abc","label":"A","value":"bb","options":[{"id":"aa","label":"A"}]},
+        {"type":"delegate","id":"abc","prompt":"A","project":"../b"},
+        {"type":"list","id":"a","items":[{"id":"a","label":"A","task":"file:///etc"}]},
+        {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"time","value":"25:01"}]},
+        {"type":"progress","label":"A","value":2,"max":3},
+        {"type":"tabs","id":"abc","label":"A","value":"aa","options":[{"id":"aa","label":"A","count":0}]},
+        {"type":"delegate","id":"abc","prompt":"A"},
+        {"type":"search","id":"abc","label":"A"},
+        {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"textarea","value":"A\nB"}]}
+    ]);
+    let result = blocks(&data).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 5);
+    assert_eq!(result[0]["max"], 3);
 }

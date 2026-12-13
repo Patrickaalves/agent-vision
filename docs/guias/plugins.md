@@ -12,7 +12,7 @@ Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incl
 
 ### Integrar uma tela ao app
 
-Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar links com contadores à barra de projetos e telas à janela encaixável **Janelas de plugins**. O botão ao lado do link abre a janela sem sair da conversa. Se houver várias telas, selecione uma na parte superior da janela.
+Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu principal, links com contadores à barra de projetos e botões próprios à faixa de ferramentas. O botão ao lado do link abre a janela sem sair da conversa. Se houver várias telas, selecione uma na parte superior da janela.
 
 Em **Configurações → Atalhos**, procure o nome do plugin para escolher as teclas das ações de paleta e telas aprovadas. O autor não escolhe combinações pelo usuário. Ao desligar o plugin ou revogar as ações, elas deixam de responder aos atalhos.
 

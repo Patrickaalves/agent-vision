@@ -63,6 +63,31 @@ export class PluginError extends Error {
 
 export type Config = Record<string, unknown>;
 
+/** Blocos declarativos das respostas de ui/render e ui/action. */
+export interface PluginChoice { id: string; label: string }
+export interface PluginInput extends PluginChoice {
+  required?: boolean; kind?: "text" | "select" | "date" | "time" | "textarea" | "project" | "task"; options?: PluginChoice[]; value?: string;
+}
+export type PluginBlock =
+  | { type: "progress"; label: string; value: number; max: number }
+  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null })[] }
+  | { type: "search"; id: string; label: string; value: string }
+  | { type: "delegate"; id: string; prompt: string; project?: string | null }
+  | { type: "list"; id: string; group?: string | null; tone?: "danger" | "warning" | "success" | "muted" | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu?: PluginChoice[] }
+  | { type: "markdown"; text: string }
+  | { type: "chart"; label: string; points: { label: string; value: number }[] }
+  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
+  | { type: "button"; id: string; label: string };
+export interface PluginPanelData { badge?: number; text?: string; fields?: Record<string, string>; blocks?: PluginBlock[] }
+export interface PluginInteraction { id: string; values: Record<string, string> }
+
+export interface PanelRequest {
+  id: string;
+  task_id?: string | null;
+  interaction?: PluginInteraction;
+}
+
 export interface Init {
   protocol?: {version: string; capabilities: string[]};
   credentials?: Record<string, string>;
@@ -98,6 +123,13 @@ export interface Tool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+}
+
+export interface ToolContext {
+  autonomy?: string;
+  project_id?: string | null;
+  task_id?: string;
+  config?: Config;
 }
 
 export interface ToolList {
@@ -159,6 +191,7 @@ type Maybe<T> = T | Promise<T>;
 
 /** Os manipuladores. Todos são opcionais: implemente os do que o manifesto declara em `[contributes]`. */
 export interface Plugin {
+  panel?(ctx: Context, request: PanelRequest, screen: boolean): Maybe<PluginPanelData>;
   extension?(ctx: Context, method: string, params: Record<string, unknown>): Maybe<unknown>;
   notify?(ctx: Context, method: "schedule" | "event", params: Record<string, unknown>): Maybe<void>;
   /** O primeiro pedido; devolva um objeto qualquer (o daemon só registra). Erro deixa o plugin `crashed`. */
@@ -166,7 +199,7 @@ export interface Plugin {
   /** Um lote do feed: terminar sem erro confirma o lote; erro faz o daemon repetir. */
   changes?(ctx: Context, changes: Changes): Maybe<void>;
   tools?(ctx: Context): Maybe<ToolList>;
-  callTool?(ctx: Context, name: string, args: Record<string, unknown>): Maybe<ToolResult>;
+  callTool?(ctx: Context, name: string, args: Record<string, unknown>, context: ToolContext): Maybe<ToolResult>;
   listWorkItems?(ctx: Context, project: Project, query: string | null): Maybe<WorkItem[]>;
   getWorkItem?(ctx: Context, project: Project, id: string): Maybe<WorkItem | null>;
   commentWorkItem?(ctx: Context, project: Project, id: string, body: string): Maybe<void>;
@@ -310,6 +343,10 @@ async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Re
     const result = await plugin.extension(ctx, method, params);
     if (result !== undefined) return result;
   }
+  if ((method === "ui/render" || method === "ui/action") && plugin.panel) {
+    if (typeof params.id !== "string") throw PluginError.invalidParams("falta `id`");
+    return plugin.panel(ctx, params as unknown as PanelRequest, method === "ui/render");
+  }
   switch (method) {
     case "initialize": {
       const init = params as unknown as Init;
@@ -332,7 +369,7 @@ async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Re
     case "tools/call": {
       if (typeof params.name !== "string") throw PluginError.invalidParams("falta `name`");
       const args = (params.arguments ?? {}) as Record<string, unknown>;
-      return await call(plugin.callTool?.bind(plugin), method)(ctx, params.name, args);
+      return await call(plugin.callTool?.bind(plugin), method)(ctx, params.name, args, params.context ?? {});
     }
     case "work_items/list": {
       const query = typeof params.query === "string" ? params.query : null;

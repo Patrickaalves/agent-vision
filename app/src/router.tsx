@@ -22,7 +22,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
-import { usePluginWindows } from "@/components/PluginWindows";
+import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -181,7 +181,7 @@ function AppShell() {
           </span>
           <span className="xl:max-[1440px]:sr-only">agent-vision</span>
         </div>
-        <nav aria-label={t("nav.main")} className="flex shrink-0 items-center gap-0.5 min-[1800px]:gap-1">
+        <nav aria-label={t("nav.main")} className="flex min-w-0 items-center gap-0.5 overflow-x-auto min-[1800px]:gap-1">
           <Button
             render={<Link to="/" search={(s) => validateRootSearch(s)} activeOptions={{ exact: true, includeSearch: false }} />}
             className={NAV_LINK}
@@ -210,6 +210,11 @@ function AppShell() {
           <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
             <ChartColumnIcon aria-hidden /> {t("nav.usage")}
           </Button>
+          {pluginWindows.navigation.map((a) => <Button key={a.key}
+            render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} />}
+            title={a.title} className={cx(NAV_LINK, "shrink-0")}>
+            <a.Icon aria-hidden /> {a.label}
+          </Button>)}
         </nav>
         <div className="text-muted-fg hidden min-w-0 items-center gap-3 overflow-hidden text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
           <Stat
@@ -270,6 +275,7 @@ function AppShell() {
         <UserSettingsContext value={settings}>
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
+          <PluginStripes value={pluginWindows.stripes}>
           <Workbench
             available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
             stripes={settings.toolWindowStripes}
@@ -293,6 +299,7 @@ function AppShell() {
           >
             <Outlet />
           </Workbench>
+          </PluginStripes>
           <SetupDialog connection={connection} />
           <CloseGuard />
         </TaskWorkspaceProvider>

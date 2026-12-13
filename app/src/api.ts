@@ -735,14 +735,18 @@ export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_au
 
 export interface PluginChoice { id: string; label: string }
 export interface PluginInput extends PluginChoice {
-  required: boolean; kind?: "text" | "select" | "date"; options?: PluginChoice[]; value?: string;
+  required: boolean; kind?: "text" | "select" | "date" | "time" | "textarea" | "project" | "task"; options?: PluginChoice[]; value?: string;
 }
 export type PluginBlock =
-  | { type: "list"; id: string; items: (PluginChoice & { detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
+  | { type: "progress"; label: string; value: number; max: number }
+  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null })[] }
+  | { type: "search"; id: string; label: string; value: string }
+  | { type: "delegate"; id: string; prompt: string; project?: string | null }
+  | { type: "list"; id: string; group?: string | null; tone?: "danger" | "warning" | "success" | "muted" | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
   | { type: "markdown"; text: string }
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }
-  | { type: "form"; id: string; label: string; inputs: PluginInput[] }
+  | { type: "form"; id: string; label: string; inline?: boolean; inputs: PluginInput[] }
   | { type: "button"; id: string; label: string };
 export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
@@ -757,6 +761,8 @@ export interface PluginDiagnostics {
 }
 
 export interface PluginAction {
+  navigation?: boolean;
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;

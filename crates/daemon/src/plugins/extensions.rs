@@ -24,7 +24,7 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     let mut ids = std::collections::HashSet::new();
     if actions.len() > 24
         || actions.iter().any(|a| {
-            ((a.sidebar || a.window || a.badge) && a.location != Location::Screen)
+            ((a.sidebar || a.window || a.badge || a.navigation || a.icon.is_some()) && a.location != Location::Screen)
                 || (a.badge && !a.sidebar)
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
@@ -210,6 +210,20 @@ pub struct Action {
     pub window: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub badge: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub navigation: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ScreenIcon>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenIcon {
+    ListChecks,
+    Notebook,
+    Calendar,
+    Timer,
+    Puzzle,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

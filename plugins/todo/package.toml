@@ -2,4 +2,4 @@ category = "productivity"
 runtime = "TypeScript (Node.js)"
 license = "MIT"
 tags = ["todo", "productivity", "organization"]
-files = ["plugin.toml", "settings.schema.json", "package.json", "av-plugin-sdk.ts", "main.ts", "database.ts", "views.ts", "LICENSE", "README.md"]
+files = ["plugin.toml", "settings.schema.json", "package.json", "av-plugin-sdk.ts", "main.ts", "tools.ts", "database.ts", "views.ts", "LICENSE", "README.md"]
