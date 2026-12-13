@@ -335,6 +335,7 @@ impl Hosts {
             return;
         }
         let _guard = self.sync_lock.lock().await;
+        if self.closing.load(Ordering::SeqCst) { return; }
         let (registry, manager) = (self.registry.clone(), self.manager.clone());
         let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
             Ok(Ok(list)) => list,
@@ -413,9 +414,6 @@ impl Hosts {
                 if was_running { "; reiniciando o processo" } else { "" }
             ));
             self.stop_host(&old).await;
-            // Enquanto o antigo encerrava, uma chamada sob demanda (`demand_host`) pode ter criado o
-            // hospedeiro novo, já com o conteúdo de agora: fica o que está no mapa. Trocar por cima
-            // deixaria aquele processo rodando sem ninguém para encerrá-lo.
             let host = self
                 .hosts
                 .lock()
@@ -458,20 +456,25 @@ impl Hosts {
     /// Encerra todos os plugins (desligamento do daemon). Depois disso, nada sobe mais.
     pub async fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);
+        let _guard = self.sync_lock.lock().await;
         let hosts: Vec<Arc<Host>> = self.hosts.lock().unwrap().drain().map(|(_, h)| h).collect();
         futures_util::future::join_all(hosts.iter().map(|h| self.stop_host(h))).await;
     }
 
     /// Pede ao supervisor para parar e espera ele terminar (processo encerrado).
     async fn stop_host(&self, host: &Host) {
-        host.stop.send_replace(true);
-        let task = host.task.lock().unwrap().take();
+        let task = {
+            let mut task = host.task.lock().unwrap();
+            host.stop.send_replace(true);
+            task.take()
+        };
         if let Some(mut task) = task {
             let t = &self.options.timings;
             let limit = t.shutdown + t.stop_grace + Duration::from_secs(5);
             if tokio::time::timeout(limit, &mut task).await.is_err() {
                 tracing::warn!(plugin = %host.id, "o plugin não encerrou no prazo; abortando o supervisor");
                 task.abort();
+                let _ = task.await;
             }
         }
     }
@@ -485,7 +488,8 @@ impl Hosts {
         if task.as_ref().is_some_and(|t| !t.is_finished()) {
             return;
         }
-        host.stop.send_replace(false);
+        // Um Arc obtido antes de restart nunca pode relançar o supervisor retirado do mapa.
+        if *host.stop.borrow() { return; }
         host.status.send_modify(|s| s.runtime = Runtime::Starting);
         *task = Some(tokio::spawn(self.clone().supervise(host.clone())));
     }
@@ -757,6 +761,7 @@ impl Hosts {
 
     /// O hospedeiro de um plugin ligado, aprovado e que contribui `what` (cria se ainda não existe).
     async fn demand_host(self: &Arc<Self>, id: &str, what: Demand) -> Result<Arc<Host>, String> {
+        let _guard = self.sync_lock.lock().await;
         if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
             return Err("os plugins não rodam neste daemon".into());
         }
