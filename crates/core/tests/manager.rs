@@ -249,6 +249,9 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     let (mgr, project, feature, tasks, lead) = coordinating(&dir, false, &["Regras"]).await;
     let child = deliver(&mgr, lead.id, tasks[0]).await;
     assert_eq!(mgr.work_item(project, tasks[0]).unwrap().status, WorkStatus::Accepted, "sem revisão exigida, aceita sozinha");
+    // O sinal da primeira tentativa não pode liberar a coordenadora nem a próxima worktree no merge.
+    let dir_filha = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    std::fs::rename(dir_filha.join("liberar"), dir_filha.join("entrega")).unwrap();
     let child = mgr.merge_worktree(child.id).await.unwrap();
 
     let again = mgr.send_to_child(lead.id, &child, "títulos parecidos também contam como duplicados".into()).unwrap();
@@ -260,7 +263,10 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     assert_eq!((item.status, item.execution_id), (WorkStatus::InProgress, Some(again.id)));
     assert!(item.note.unwrap().starts_with("Devolvido pela coordenadora"));
     assert_eq!(mgr.work_item(project, feature).unwrap().status, WorkStatus::InProgress);
-    // O merge levou o `liberar` da subtarefa para a raiz: a coordenadora e a nova tentativa terminam.
+    running(&mgr, again.id).await;
+    let retry = mgr.get_task(again.id).unwrap();
+    std::fs::write(PathBuf::from(&retry.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+    std::fs::write(dir.join("liberar"), "").unwrap();
     wait_terminal(&mgr, again.id).await;
     wait_terminal(&mgr, lead.id).await;
     cleanup(dir);
