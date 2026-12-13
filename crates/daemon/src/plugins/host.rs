@@ -612,6 +612,7 @@ impl Hosts {
         });
         let handler = Arc::new(PluginHandler {
             hosts: Arc::downgrade(self),
+            policy: Arc::new(plugin.extensions.clone()),
             limits: plugin.extensions.limits.clone(),
             plugin_id: plugin.manifest.id.clone(),
             caller: caller_for(&plugin),
@@ -663,6 +664,7 @@ impl Hosts {
             .contributes
             .events
             .then(|| tokio::spawn(self.clone().follow_changes(host.clone(), peer.clone())));
+        let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
         let scopes = {
             let p = host.plugin.lock().unwrap();
             (p.extensions.live_events && p.manifest.contributes.events).then(|| p.manifest.permissions.scopes.clone())
@@ -681,15 +683,21 @@ impl Hosts {
                     }
                 }
                 msg = async { bus.as_mut().expect("assinatura ativa").recv().await }, if scopes.is_some() => match msg {
-                    Ok(msg) => if let Some(data) = super::extensions::event(msg, scopes.as_deref().unwrap_or_default()) {
-                        let _ = peer.notify("event", data);
+                    Ok(msg) => {
+                        let msg = if policy.restricted() {
+                            let (manager, policy) = (self.manager.clone(), policy.clone());
+                            tokio::task::spawn_blocking(move || policy.filter_event(&manager, msg)).await.ok().flatten()
+                        } else { Some(msg) };
+                        if let Some(data) = msg.and_then(|m| super::extensions::event(m, scopes.as_deref().unwrap_or_default())) {
+                            let _ = peer.notify("event", data);
+                        }
                     },
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => host.log.host("eventos ao vivo perdidos"),
                     Err(_) => break End::Stopped,
                 },
                 status = child.wait() => break End::Crashed(exit_reason(status)),
                 reason = peer.closed() => break End::Crashed(reason),
-                _ = stop.wait_for(|s| *s) => break End::Stopped,
+                _ = async { let _ = stop.wait_for(|s| *s).await; } => break End::Stopped,
                 _ = tokio::time::sleep_until(idle_at), if !host.always_on => {
                     if host.last_used.lock().unwrap().elapsed() >= t.idle {
                         host.log.host("ocioso: encerrando até a próxima chamada");
@@ -894,6 +902,13 @@ impl Hosts {
 
     pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>, screen: bool) -> Result<Value, String> {
         let host = self.demand_host(id, Demand::Extension).await?;
+        if let Some(id) = task {
+            let manager = self.manager.clone();
+            let policy = host.plugin.lock().unwrap().extensions.clone();
+            if !tokio::task::spawn_blocking(move || policy.permits_task(&manager,id)).await.unwrap_or(false) {
+                return Err("tarefa fora dos projetos autorizados".into());
+            }
+        }
         {
             let plugin = host.plugin.lock().unwrap();
             let allowed = plugin.extensions.actions.iter().any(|a| {
@@ -925,6 +940,7 @@ impl Hosts {
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.
     async fn follow_changes(self: Arc<Self>, host: Arc<Host>, peer: Peer) {
         let t = self.options.timings.clone();
+        let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
         let key = format!("{CURSOR_KEY}{}", host.id);
         let mut bus = self.manager.subscribe();
         let mut cursor = match self.load_cursor(&key).await {
@@ -941,7 +957,13 @@ impl Hosts {
                 return;
             }
             let manager = self.manager.clone();
-            let page = match tokio::task::spawn_blocking(move || manager.changes(cursor, CHANGES_BATCH)).await {
+            let filter = policy.clone();
+            let page = match tokio::task::spawn_blocking(move || {
+                manager.changes(cursor, CHANGES_BATCH).map(|mut page| {
+                    if filter.restricted() { page.changes.retain(|change| filter.permits_task(&manager, change.task_id)); }
+                    page
+                })
+            }).await {
                 Ok(Ok(page)) => page,
                 _ => {
                     tokio::time::sleep(t.events_retry).await;
@@ -1034,6 +1056,7 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    policy: Arc<super::extensions::Extensions>,
     limits: super::limits::Limits,
     plugin_id: String,
     hosts: Weak<Hosts>,
@@ -1081,12 +1104,19 @@ impl Handler for PluginHandler {
                 })
             }
             "api" => {
-                let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge));
+                let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge, h.manager.clone()));
+                let policy = self.policy.clone();
                 let caller = self.caller.clone();
                 Box::pin(async move {
-                    let Some((Some(router), limits)) = target else {
+                    let Some((Some(router), limits, manager)) = target else {
                         return Err(RpcError::new(rpc::CLOSED, "a API do daemon não está disponível"));
                     };
+                    if policy.restricted() {
+                        let request = params.clone();
+                        if !tokio::task::spawn_blocking(move || policy.permits_bridge(&manager,&request)).await.unwrap_or(false) {
+                            return Err(RpcError::new(rpc::REFUSED,"rota fora dos projetos autorizados"));
+                        }
+                    }
                     bridge::call(router, caller, params, limits).await
                 })
             }

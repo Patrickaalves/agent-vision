@@ -15,6 +15,7 @@
 //!   `av_daemon::plugin_dev`.
 
 pub mod extensions;
+mod access;
 pub mod bridge;
 pub mod dev;
 pub mod digest;

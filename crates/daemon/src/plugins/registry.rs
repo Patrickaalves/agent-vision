@@ -744,10 +744,10 @@ max_autonomy = "edit"
         assert_eq!(aprovados[0].data_dir, data);
         assert_eq!(aprovados[0].config.get("limit"), Some(&json!(3)));
 
-        // Só a versão mudou: continua ligado.
+        // A versão também está no conteúdo aprovado.
         let manifesto = MANIFESTO.replace("0.1.0", "0.2.0");
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
-        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
+        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::NeedsApproval);
 
         // Passou a oferecer ferramentas aos agents: o alcance mudou, pede aprovação de novo.
         let com_ferramentas = manifesto.replace("events = true", "events = true\ntools = true");
@@ -757,7 +757,7 @@ max_autonomy = "edit"
         assert_eq!(mudou.changes, vec!["contributes"]);
         assert!(registry.approved(&m).unwrap().is_empty());
         std::fs::write(dir.join("plugin.toml"), manifesto.replace("ID", "fluxo")).unwrap();
-        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::Enabled);
+        assert_eq!(registry.get(&m, "fluxo").unwrap().status, PluginStatus::NeedsApproval);
 
         // Pediu rede: volta para aprovação, e o hospedeiro não o vê mais.
         let manifesto = manifesto.replace("network = false", "network = true");

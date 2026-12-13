@@ -48,10 +48,33 @@ impl Extensions {
         {
             return Err(PluginError::Invalid("ação inválida ou repetida".into()));
         }
-        if self.credentials.len() > 8 {
+        if self.restricted() && !self.credentials.is_empty() {
+            return Err(PluginError::Invalid(
+                "use credenciais no projeto, não globais".into(),
+            ));
+        }
+        if self.projects.values().any(|p| !p.credentials.is_empty())
+            && (!self.only_listed_projects
+                || self.projects.len() != 1
+                || !self.projects.values().all(|p| p.enabled))
+        {
+            return Err(PluginError::Invalid(
+                "credenciais de projeto exigem um único projeto habilitado e lista fechada".into(),
+            ));
+        }
+        for p in self.projects.values_mut() {
+            Self::validate_credentials(&mut p.credentials)?;
+        }
+        Self::validate_credentials(&mut self.credentials)
+    }
+
+    fn validate_credentials(
+        credentials: &mut BTreeMap<String, CredentialSource>,
+    ) -> Result<(), PluginError> {
+        if credentials.len() > 8 {
             return Err(PluginError::Invalid("máximo de oito credenciais".into()));
         }
-        for (name, src) in &mut self.credentials {
+        for (name, src) in credentials {
             if name.is_empty()
                 || name.len() > 64
                 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
@@ -66,7 +89,13 @@ impl Extensions {
     pub async fn resolve(&self) -> Result<BTreeMap<String, String>, String> {
         let resolver = crate::credentials::Credentials::new(std::time::Duration::ZERO);
         let mut values = BTreeMap::new();
-        for (name, src) in &self.credentials {
+        let credentials = self
+            .projects
+            .values()
+            .next()
+            .map(|p| &p.credentials)
+            .unwrap_or(&self.credentials);
+        for (name, src) in credentials {
             let value = resolver
                 .get(src)
                 .await
@@ -129,6 +158,8 @@ fn ignora_mensagens_internas() {
 pub struct ProjectPolicy {
     #[serde(default)]
     pub read_files: Vec<String>,
+    #[serde(default)]
+    pub credentials: BTreeMap<String, CredentialSource>,
     pub enabled: bool,
     #[serde(default)]
     pub config: serde_json::Map<String, serde_json::Value>,
