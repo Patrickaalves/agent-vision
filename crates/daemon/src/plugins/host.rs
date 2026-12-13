@@ -763,6 +763,25 @@ impl Hosts {
         Ok(catalog)
     }
 
+    pub(crate) async fn intercept(self: &Arc<Self>, hook: super::extensions::Hook, input: Value) -> Result<(), String> {
+        let mut ids = self.hosts.lock().unwrap().values()
+            .filter(|h| h.plugin.lock().unwrap().extensions.hooks.contains(&hook))
+            .map(|h| h.id.clone()).collect::<Vec<_>>();
+        ids.sort();
+        for id in ids {
+            let host = self.demand_host(&id, Demand::Extension).await?;
+            if !host.plugin.lock().unwrap().extensions.hooks.contains(&hook) { continue; }
+            let peer = self.ensure_running(&host).await?;
+            let answer = peer.request("hook", json!({"kind":hook,"input":input}), Duration::from_secs(5))
+                .await.map_err(|_|format!("falha no gancho de {id}"))?;
+            if answer["allow"] != true {
+                let reason = answer["reason"].as_str().unwrap_or("operação não autorizada");
+                return Err(format!("{id}: {}", super::logs_safe(reason)));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>, screen: bool) -> Result<Value, String> {
         let host = self.demand_host(id, Demand::Extension).await?;
         {

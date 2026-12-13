@@ -33,3 +33,7 @@ O resultado da ação abre um painel de texto simples. O objeto opcional `fields
 ## Telas
 
 A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.
+
+## Interceptação
+
+`hooks:["before_submit","before_merge"]` consulta o plugin antes do envio pela rota de tarefas e antes do merge da worktree pela API. O pedido `hook` contém `kind` e `input` com agent, preset e autonomia solicitados no envio ou id da tarefa no merge. Responda `{"allow":true}` ou `{"allow":false,"reason":"..."}`. Erros e prazo esgotado (5 s por resposta) bloqueiam a operação. Os ganchos acompanham o registro ativo do daemon. Não chamam nas submissões internas do core. Evite criar tarefas dentro do próprio gancho.

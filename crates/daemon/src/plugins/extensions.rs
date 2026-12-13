@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
+    pub hooks: Vec<Hook>,
     pub actions: Vec<Action>,
     pub projects: BTreeMap<String, ProjectPolicy>,
     pub only_listed_projects: bool,
@@ -181,3 +182,7 @@ fn painel_descarta_codigo_e_campos_desconhecidos() {
         json!({"text":"","fields":{"b":"ok"}})
     );
 }
+
+#[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum Hook { BeforeSubmit, BeforeMerge }
