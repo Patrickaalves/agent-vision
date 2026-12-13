@@ -688,6 +688,14 @@ impl Client {
         self.post(&format!("/plugins/{}/restart", encode(id)), None::<&()>).await
     }
 
+    pub async fn plugin_extensions(&self, id: &str, update: Option<&serde_json::Value>) -> anyhow::Result<serde_json::Value> {
+        let path = format!("/plugins/{}/extensions", encode(id));
+        match update {
+            Some(policy) => self.put(&path, policy).await,
+            None => self.get(&path).await,
+        }
+    }
+
     pub async fn plugin_config(&self, id: &str) -> anyhow::Result<crate::plugin::PluginConfig> {
         self.get(&format!("/plugins/{}/config", encode(id))).await
     }

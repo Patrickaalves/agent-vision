@@ -27,6 +27,19 @@ use crate::render;
 
 #[derive(Subcommand)]
 pub enum PluginAction {
+    /// Mostra a política JSON de um plugin ligado ou substitui as concessões após confirmação.
+    Extensions {
+        id: String,
+        /// Arquivo JSON com a política completa. Use só referências a segredos.
+        #[arg(long, conflicts_with = "revoke")]
+        apply: Option<PathBuf>,
+        /// Remove todas as concessões adicionais.
+        #[arg(long)]
+        revoke: bool,
+        /// Confirma a alteração sem perguntar.
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Lista os plugins da pasta do daemon: estado, estado de execução, versão e o motivo quando estão
     /// inválidos, bloqueados ou caídos.
     Ls,
@@ -286,6 +299,21 @@ pub struct PluginLogLine {
 /// Roda um `av plugin ...`.
 pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyhow::Result<ExitCode> {
     match action {
+        PluginAction::Extensions { id, apply, revoke, yes } => {
+            client.ensure_daemon().await?;
+            let update = if let Some(path) = apply {
+                let value: Value = serde_json::from_slice(&std::fs::read(&path).context("erro ao abrir a política")?)?;
+                if !value.is_object() { bail!("a política precisa ser um objeto JSON") }
+                Some(value)
+            } else { revoke.then(|| json!({})) };
+            if let Some(policy) = &update {
+                eprintln!("Nova política de {id} (comandos de credencial rodam fora do sandbox):\n{}", serde_json::to_string_pretty(policy)?);
+                if !confirm("Substituir as concessões e reiniciar o plugin?", yes)? {
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+            print_json(&client.plugin_extensions(&id, update.as_ref()).await?)?;
+        }
         PluginAction::Validate { dir } => {
             let validation = av_daemon::plugin_dev::validate(&dir);
             if json_out {
@@ -861,6 +889,13 @@ mod tests {
         assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
         assert!(tmp.path().join("plugins/fluxo/data").is_dir());
 
+        let policy = tmp.path().join("policy.json");
+        std::fs::write(&policy, r#"{"interval_secs":120}"#).unwrap();
+        for revoke in [false, true] {
+            let cmd = PluginAction::Extensions { id: "fluxo".into(), apply: (!revoke).then(||policy.clone()), revoke, yes:true };
+            assert_eq!(run(&client,cmd,true).await.unwrap(), ExitCode::SUCCESS);
+            assert_eq!(client.plugin_extensions("fluxo",None).await.unwrap()["interval_secs"],json!((!revoke).then_some(120)));
+        }
         let set = PluginConfigAction::Set { id: "fluxo".into(), values: vec![("limit".into(), "5".into())] };
         assert_eq!(run(&client, PluginAction::Config { action: set }, true).await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(client.plugin_config("fluxo").await.unwrap().values["limit"], json!(5));
@@ -886,6 +921,10 @@ mod tests {
         let plugins_dir = plugins_dir(&client).await.unwrap();
         assert_eq!(plugins_dir, tmp.path().join("plugins"));
 
+        // Só o desenvolvimento sem privilégios recarrega sem pedir nova aprovação.
+        let manifest = source.join("plugin.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        std::fs::write(manifest, text.replace("[\"tasks:read\"]","[]")).unwrap();
         let (id, _) = dev_cycle(&client, &source, &plugins_dir).await.unwrap();
         assert_eq!(id.as_deref(), Some("fluxo"));
         assert!(plugins_dir.join("fluxo/plugin.toml").is_file());
@@ -934,7 +973,7 @@ mod tests {
         assert!(installed.join("novo.txt").is_file());
         assert_eq!(std::fs::read_to_string(installed.join("data/estado")).unwrap(), "meu");
         assert_eq!(client.plugin_config("fluxo").await.unwrap().values["limit"], json!(9));
-        assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
+        assert_eq!(client.plugins().await.unwrap()[0].status, "needs_approval");
 
         // Não é pasta nem .tar.gz.
         let solto = tmp.path().join("solto.txt");

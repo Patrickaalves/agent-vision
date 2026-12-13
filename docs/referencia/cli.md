@@ -951,7 +951,25 @@ Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuraçã
 av plugin <subcomando>
 ```
 
-Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin new`, `av plugin install`, `av plugin rm`, `av plugin dev`.
+Subcomandos: `av plugin extensions`, `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin new`, `av plugin install`, `av plugin rm`, `av plugin dev`.
+
+### `av plugin extensions`
+
+Mostra a política JSON de um plugin ligado ou substitui as concessões após confirmação.
+
+```sh
+av plugin extensions [opções] <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | - |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--apply <APPLY>` | - | Arquivo JSON com a política completa. Use só referências a segredos. |
+| `--revoke` | - | Remove todas as concessões adicionais. |
+| `-y, --yes` | - | Confirma a alteração sem perguntar. |
 
 ### `av plugin ls`
 
