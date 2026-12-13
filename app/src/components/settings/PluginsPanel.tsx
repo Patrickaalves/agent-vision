@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, RotateCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -27,6 +27,7 @@ import {
   usePluginConfig,
   usePluginLogs,
   usePlugins,
+  useRestartPlugin,
   useSavePluginConfig,
 } from "@/lib/plugins";
 
@@ -110,6 +111,7 @@ function EmptyPlugins() {
 function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () => void }) {
   const { t } = useTranslation();
   const disable = useDisablePlugin();
+  const restart = useRestartPlugin();
   const [open, setOpen] = useState<"config" | "logs" | null>(null);
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
@@ -163,9 +165,14 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
       {manifest && (
         <div className="flex flex-wrap items-center gap-2">
           {plugin.status === "enabled" ? (
-            <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
-              <PowerOffIcon aria-hidden /> {t("plugins.disable")}
-            </Button>
+            <>
+              <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+                <PowerOffIcon aria-hidden /> {t("plugins.disable")}
+              </Button>
+              <Button disabled={restart.isPending} onClick={() => restart.mutate(plugin.id)}>
+                <RotateCwIcon aria-hidden /> {t("plugins.restart")}
+              </Button>
+            </>
           ) : (
             <Button onClick={onApprove} className="bg-primary text-primary-fg border-primary">
               <PowerIcon aria-hidden /> {t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}
@@ -187,6 +194,7 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
         </div>
       )}
       {disable.isError && <p role="alert" className="text-failed text-sm">{disable.error.message}</p>}
+      {restart.isError && <p role="alert" className="text-failed text-sm">{restart.error.message}</p>}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li>

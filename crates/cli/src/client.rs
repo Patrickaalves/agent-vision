@@ -683,6 +683,11 @@ impl Client {
         self.post(&format!("/plugins/{}/disable", encode(id)), None::<&()>).await
     }
 
+    /// Reinicia o processo de um plugin ligado (o daemon responde depois de encerrar o antigo).
+    pub async fn restart_plugin(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/{}/restart", encode(id)), None::<&()>).await
+    }
+
     pub async fn plugin_config(&self, id: &str) -> anyhow::Result<crate::plugin::PluginConfig> {
         self.get(&format!("/plugins/{}/config", encode(id))).await
     }

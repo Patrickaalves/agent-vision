@@ -13,8 +13,9 @@
 //!   reiniciar não conserta um plugin que não sobe.
 //! - **Queda** depois de rodando: reinicia com espera crescente ([`Timings::backoff`], dobrando até
 //!   [`Timings::backoff_max`]); depois de [`Timings::crash_limit`] quedas em [`Timings::crash_window`],
-//!   fica `crashed` até o usuário desligar e ligar. O plugin sob demanda não reinicia sozinho: volta na
-//!   próxima chamada (as quedas contam do mesmo jeito).
+//!   fica `crashed` até o usuário desligar e ligar, ou reiniciar ([`Hosts::restart`], que também serve
+//!   ao `av plugin dev`). O plugin sob demanda não reinicia sozinho: volta na próxima chamada (as quedas
+//!   contam do mesmo jeito).
 //! - **Encerramento:** pedido `shutdown` (prazo [`Timings::shutdown`]), depois [`crate::sandbox::stop`]
 //!   (`SIGTERM`, `SIGKILL` depois de [`Timings::stop_grace`]). Vale para desligar o plugin, para o
 //!   manifesto que mudou (volta a `needs_approval`, sai de [`Registry::approved`]) e para o desligamento
@@ -364,6 +365,26 @@ impl Hosts {
         for host in to_start {
             self.launch(&host);
         }
+    }
+
+    /// Reinicia o plugin a pedido do usuário: encerra o processo (pelo `shutdown` e pelo sandbox), esquece as
+    /// quedas e o `crashed`, e reconcilia, o que sobe de novo o plugin que roda com o daemon (o sob demanda
+    /// volta na próxima chamada). Quem chama confere antes que ele está ligado e aprovado.
+    pub async fn restart(self: &Arc<Self>, id: &str) {
+        if !self.started.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst) {
+            return;
+        }
+        {
+            // Com a trava da reconciliação, ninguém sobe outro processo antes de este encerrar.
+            let _guard = self.sync_lock.lock().await;
+            let host = self.hosts.lock().unwrap().remove(id);
+            self.log_for(id).host("reiniciando a pedido do usuário");
+            if let Some(host) = host {
+                self.stop_host(&host).await;
+                self.manager.notify_plugins_changed();
+            }
+        }
+        self.sync().await;
     }
 
     /// Encerra todos os plugins (desligamento do daemon). Depois disso, nada sobe mais.

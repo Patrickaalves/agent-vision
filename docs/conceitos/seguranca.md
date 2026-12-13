@@ -267,7 +267,8 @@ sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falh
 bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
 primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
 **Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. Não existe o caminho contrário, de rodar sem
-sandbox.
+sandbox. O `av plugin check --run` também abre o plugin por `sandbox::command`, numa cópia temporária da
+pasta e sem daemon (a ponte `api` responde erro).
 
 O que o sandbox garante:
 

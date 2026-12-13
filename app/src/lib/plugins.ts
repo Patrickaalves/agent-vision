@@ -40,6 +40,12 @@ export function useDisablePlugin() {
   return useMutation({ mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
 }
 
+/** Reinicia o processo de um plugin ligado (também o tira de "Caiu"); o daemon responde com o antigo encerrado. */
+export function useRestartPlugin() {
+  const update = useListUpdate();
+  return useMutation({ mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
+}
+
 export function usePluginConfig(id: string, enabled: boolean) {
   return useQuery({ queryKey: [...KEY, id, "config"], queryFn: () => api.pluginConfig(id), enabled, retry: false });
 }

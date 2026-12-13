@@ -143,6 +143,30 @@ test("desligar um plugin ligado", async () => {
   expect(await within(card).findByText("Desligado")).toBeTruthy();
 });
 
+test("reiniciar um plugin ligado, e o erro do daemon aparece no cartão", async () => {
+  setupDaemon();
+  const crashed: PluginInfo = { ...enabled, runtime: "crashed", runtime_reason: "o initialize falhou" };
+  vi.spyOn(api, "plugins").mockResolvedValue([crashed]);
+  const restart = vi.spyOn(api, "restartPlugin").mockResolvedValue({ ...enabled, runtime: "starting" });
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText(/o initialize falhou/)).toBeTruthy();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, runtime: "starting" }]);
+  {
+    const result = await agent.act({ steps: [{ ref: "Reiniciar", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(restart).toHaveBeenCalledWith("workflow"));
+  expect(await within(card).findByText(/Iniciando/)).toBeTruthy();
+
+  // O plugin foi desligado por fora: o daemon recusa e a mensagem traduzida aparece.
+  restart.mockRejectedValue(
+    new ApiError("Este plugin está desligado (ou precisa de nova aprovação): ligue para reiniciar.", 409, "plugin_not_enabled"),
+  );
+  fireEvent.click(within(card).getByRole("button", { name: /Reiniciar/ }));
+  expect((await within(card).findByRole("alert")).textContent).toContain("ligue para reiniciar");
+});
+
 test("manifesto que mudou pede aprovação e mostra o que mudou", async () => {
   setupDaemon();
   const changed: PluginInfo = {

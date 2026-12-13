@@ -243,6 +243,9 @@ pub enum PluginError {
     /// As permissões aprovadas não batem com o manifesto atual (409).
     #[error("as permissões aprovadas não batem com as do manifesto atual")]
     ApprovalMismatch,
+    /// O pedido só vale para um plugin ligado e aprovado (409).
+    #[error("o plugin {0} não está ligado (ou precisa de nova aprovação)")]
+    NotEnabled(String),
     #[error("{0}")]
     Io(String),
     #[error(transparent)]
@@ -256,6 +259,7 @@ impl PluginError {
             PluginError::Invalid(_) => "invalid",
             PluginError::ManifestInvalid(_) => "plugin_invalid",
             PluginError::ApprovalMismatch => "approval_mismatch",
+            PluginError::NotEnabled(_) => "plugin_not_enabled",
             PluginError::Io(_) => "internal",
             PluginError::Manager(e) => e.code(),
         }
@@ -297,7 +301,7 @@ impl Registry {
         Ok(out)
     }
 
-    #[cfg(test)]
+    /// Um plugin da pasta, como na lista.
     pub fn get(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
         let folder = self.folder(id)?;
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))

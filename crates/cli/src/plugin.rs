@@ -1,11 +1,14 @@
 //! `av plugin`: os plugins do daemon pela API (`/api/plugins*`, só com o token mestre) e, para quem escreve
-//! um plugin, `validate`, que confere uma pasta sem daemon e sem executar nada.
+//! um plugin, `validate` (confere uma pasta sem daemon e sem executar nada), `check --run` (abre no sandbox
+//! de verdade, numa cópia) e `dev` (copia para a pasta dos plugins, reinicia e segue o log a cada mudança).
 //!
 //! Regras:
 //!
 //! - **Nenhum comando liga um plugin sozinho.** `enable` mostra o que ele pede (rede, cada escopo, a
 //!   autonomia máxima, o comando e o que oferece) antes de perguntar, e manda de volta exatamente o que
 //!   mostrou; o `--yes` pula só a pergunta, não a lista.
+//! - **O `dev` também não liga:** com o plugin desligado (ou pedindo outra coisa desde a aprovação), ele
+//!   copia e avisa para rodar `av plugin enable`.
 //! - A saída é montada pelas funções puras de `render.rs`; aqui ficam a conversa com o daemon e as regras
 //!   que a CLI aplica antes de pedir (tipo dos valores da configuração, linhas novas do log).
 
@@ -37,6 +40,12 @@ pub enum PluginAction {
         #[arg(short, long)]
         yes: bool,
     },
+    /// Reinicia o processo de um plugin ligado (também tira do estado "caiu"). O que só sobe sob demanda
+    /// volta na próxima chamada.
+    Restart {
+        /// Id do plugin (o nome da pasta; veja `av plugin ls`).
+        id: String,
+    },
     /// Desliga um plugin e encerra o processo dele (a configuração e a pasta `data` ficam).
     Disable {
         /// Id do plugin (o nome da pasta; veja `av plugin ls`).
@@ -60,6 +69,23 @@ pub enum PluginAction {
     /// se algo impede o plugin de rodar.
     Validate {
         /// Pasta do plugin (a de origem pode ter outro nome que não o id).
+        dir: PathBuf,
+    },
+    /// Confere a pasta como o `validate` e, com `--run`, abre o plugin no sandbox de verdade (numa cópia
+    /// temporária, sem daemon) e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`,
+    /// relatando o que falhou. Sem sandbox disponível, diz isso e sai com erro.
+    Check {
+        /// Pasta do plugin.
+        dir: PathBuf,
+        /// Abre o plugin no sandbox (sem isto, só confere).
+        #[arg(long)]
+        run: bool,
+    },
+    /// Ciclo de desenvolvimento: valida a pasta, copia para a pasta dos plugins do daemon (sem seguir links;
+    /// a `data` instalada fica), reinicia o plugin e segue o log; a cada mudança nos arquivos da pasta,
+    /// repete. Não liga o plugin: desligado, avisa para ligar com `av plugin enable`. Ctrl+C para.
+    Dev {
+        /// Pasta de origem do plugin.
         dir: PathBuf,
     },
 }
@@ -266,6 +292,41 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 println!("{}", render::plugin_line(&info, color()));
             }
         }
+        PluginAction::Restart { id } => {
+            client.ensure_daemon().await?;
+            let info = client.restart_plugin(&id).await?;
+            if json_out {
+                print_json(&info)?;
+            } else {
+                println!("{}", render::plugin_line(&info, color()));
+            }
+        }
+        PluginAction::Check { dir, run } => {
+            let validation = av_daemon::plugin_dev::validate(&dir);
+            if !json_out {
+                print!("{}", render::plugin_validation(&validation, color()));
+            }
+            if !validation.ok() || !run {
+                if json_out {
+                    print_json(&json!({ "validation": validation }))?;
+                } else if validation.ok() {
+                    eprintln!("para abrir no sandbox: av plugin check --run {}", dir.display());
+                }
+                return Ok(if validation.ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+            }
+            let report = av_daemon::plugin_dev::check_run(&dir).await.map_err(anyhow::Error::msg)?;
+            if json_out {
+                print_json(&json!({ "validation": validation, "run": report }))?;
+            } else {
+                print!("{}", render::plugin_check_report(&report, color()));
+            }
+            return Ok(if report.ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        }
+        PluginAction::Dev { dir } => {
+            client.ensure_daemon().await?;
+            let plugins_dir = plugins_dir(client).await?;
+            dev(client, &dir, &plugins_dir, json_out).await?;
+        }
         PluginAction::Disable { id } => {
             client.ensure_daemon().await?;
             let info = client.disable_plugin(&id).await?;
@@ -318,6 +379,99 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
 
 /// De quanto em quanto tempo o `logs -f` relê o log (o daemon não manda as linhas pelo barramento).
 const LOG_POLL: Duration = Duration::from_secs(1);
+/// De quanto em quanto tempo o `dev` olha a pasta de origem.
+const WATCH_POLL: Duration = Duration::from_millis(500);
+/// Depois de perceber uma mudança, quanto o `dev` espera a pasta parar de mudar (um editor grava em partes).
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// A pasta dos plugins do daemon (`plugins_dir` de `GET /api/system`), onde o `dev` e o `install` copiam.
+async fn plugins_dir(client: &Client) -> anyhow::Result<PathBuf> {
+    let system = client.system_info().await?;
+    let Some(dir) = system["plugins_dir"].as_str() else {
+        bail!("o daemon não tem pasta de plugins (banco em memória?)");
+    };
+    Ok(PathBuf::from(dir))
+}
+
+/// O laço do `av plugin dev`: copia, reinicia e segue o log; repete a cada mudança na pasta de origem.
+async fn dev(client: &Client, dir: &std::path::Path, plugins_dir: &std::path::Path, json_out: bool) -> anyhow::Result<()> {
+    let source = dir.canonicalize().with_context(|| format!("não deu para abrir {}", dir.display()))?;
+    eprintln!("copiando {} para {} a cada mudança (Ctrl+C para parar)", source.display(), plugins_dir.display());
+    loop {
+        let snapshot = av_daemon::plugin_dev::source_snapshot(&source);
+        let (id, mut seen) = match dev_cycle(client, &source, plugins_dir).await {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("erro: {e:#}");
+                (None, Vec::new())
+            }
+        };
+        let mut last_poll = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(WATCH_POLL).await;
+            if let Some(id) = &id
+                && last_poll.elapsed() >= LOG_POLL
+            {
+                last_poll = std::time::Instant::now();
+                if let Ok(current) = client.plugin_logs(id).await {
+                    for line in new_log_lines(&seen, &current) {
+                        print_log(line, json_out)?;
+                    }
+                    seen = current;
+                }
+            }
+            if av_daemon::plugin_dev::source_snapshot(&source) != snapshot {
+                // Espera a pasta parar de mudar.
+                let mut last = av_daemon::plugin_dev::source_snapshot(&source);
+                loop {
+                    tokio::time::sleep(SETTLE).await;
+                    let now = av_daemon::plugin_dev::source_snapshot(&source);
+                    if now == last {
+                        break;
+                    }
+                    last = now;
+                }
+                eprintln!("a pasta mudou: copiando de novo");
+                break;
+            }
+        }
+    }
+}
+
+/// Uma volta do `dev`: valida, copia e reinicia o plugin ligado. Devolve o id e o log de antes do reinício
+/// (o que vier depois é mostrado).
+async fn dev_cycle(
+    client: &Client,
+    source: &std::path::Path,
+    plugins_dir: &std::path::Path,
+) -> anyhow::Result<(Option<String>, Vec<PluginLogLine>)> {
+    let validation = av_daemon::plugin_dev::validate(source);
+    if !validation.ok() {
+        eprint!("{}", render::plugin_validation(&validation, false));
+        bail!("a pasta não passa no validate: corrija e salve, que o dev tenta de novo");
+    }
+    let (from, to) = (source.to_owned(), plugins_dir.to_owned());
+    let installed = tokio::task::spawn_blocking(move || av_daemon::plugin_dev::install_dir(&from, &to))
+        .await?
+        .map_err(anyhow::Error::msg)?;
+    eprint!("{}", render::plugin_installed(&installed));
+    let id = installed.manifest.id.clone();
+    let seen = client.plugin_logs(&id).await.unwrap_or_default();
+    let entry = find(client, &id).await?;
+    match entry.status.as_str() {
+        "enabled" => {
+            let info = client.restart_plugin(&id).await?;
+            eprintln!("reiniciado: {}", render::plugin_line(&info, false));
+        }
+        "needs_approval" => eprintln!(
+            "{id} pede outra coisa desde a aprovação ({}): aprove de novo com `av plugin enable {id}`",
+            entry.changes.join(", ")
+        ),
+        "invalid" => eprintln!("o daemon vê {id} como inválido: {}", entry.error.as_deref().unwrap_or("sem detalhe")),
+        _ => eprintln!("{id} não está ligado: ligue com `av plugin enable {id}` (o dev não liga sozinho); as próximas mudanças também são copiadas"),
+    }
+    Ok((Some(id), seen))
+}
 
 async fn find(client: &Client, id: &str) -> anyhow::Result<PluginEntry> {
     client
@@ -549,6 +703,39 @@ mod tests {
         assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
         let err = run(&client, PluginAction::Enable { id: "nada".into(), yes: true }, true).await.unwrap_err();
         assert!(err.to_string().contains("plugin não encontrado: nada"), "{err}");
+        let _ = stop.send(());
+        daemon.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn dev_copia_e_so_reinicia_o_que_ja_esta_ligado() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A origem, com outro nome, fora da pasta dos plugins.
+        instalar(&tmp.path().join("origem"));
+        let source = tmp.path().join("origem/fluxo");
+        let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
+        let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
+        let plugins_dir = plugins_dir(&client).await.unwrap();
+        assert_eq!(plugins_dir, tmp.path().join("plugins"));
+
+        let (id, _) = dev_cycle(&client, &source, &plugins_dir).await.unwrap();
+        assert_eq!(id.as_deref(), Some("fluxo"));
+        assert!(plugins_dir.join("fluxo/plugin.toml").is_file());
+        // Copiou, mas não ligou.
+        assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
+
+        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
+        std::fs::write(source.join("novo.txt"), "x").unwrap();
+        dev_cycle(&client, &source, &plugins_dir).await.unwrap();
+        assert!(plugins_dir.join("fluxo/novo.txt").is_file());
+        assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
+        let log = client.plugin_logs("fluxo").await.unwrap();
+        assert!(log.iter().any(|l| l.line.contains("reiniciando a pedido do usuário")), "{log:?}");
+
+        // Uma origem inválida não é copiada.
+        std::fs::write(source.join("plugin.toml"), "id = \"fluxo\"\n").unwrap();
+        assert!(dev_cycle(&client, &source, &plugins_dir).await.is_err());
+        assert!(plugins_dir.join("fluxo/novo.txt").is_file());
         let _ = stop.send(());
         daemon.await.unwrap().unwrap();
     }

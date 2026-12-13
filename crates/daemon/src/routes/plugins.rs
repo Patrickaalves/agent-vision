@@ -1,5 +1,5 @@
 //! Plugins (seção Plugins das Configurações): lista com o estado de execução, ligar com aprovação das
-//! permissões, desligar, configuração e logs. Ligar, desligar e configurar já pedem ao hospedeiro
+//! permissões, desligar, reiniciar, configuração e logs. Ligar, desligar e configurar já pedem ao hospedeiro
 //! (`crate::plugins::host`) para reconciliar: o plugin sobe, para ou recebe `config_changed` logo em
 //! seguida. Rotas só do token mestre, fora da tabela de escopos.
 
@@ -22,6 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
+        .route("/api/plugins/{id}/restart", post(restart))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
 }
@@ -63,7 +64,7 @@ fn plugin_error(e: PluginError) -> Response {
     let status = match &e {
         PluginError::NotFound(_) => StatusCode::NOT_FOUND,
         PluginError::Invalid(_) => StatusCode::BAD_REQUEST,
-        PluginError::ManifestInvalid(_) | PluginError::ApprovalMismatch => StatusCode::CONFLICT,
+        PluginError::ManifestInvalid(_) | PluginError::ApprovalMismatch | PluginError::NotEnabled(_) => StatusCode::CONFLICT,
         PluginError::Io(message) => {
             tracing::error!("plugins: {message}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -87,6 +88,21 @@ async fn enable(State(s): State<AppState>, Path(id): Path<String>, Json(body): J
 
 async fn disable(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<PluginInfo>> {
     change(&s, move |registry, manager| registry.disable(manager, &id)).await
+}
+
+/// Reinicia o processo de um plugin ligado e aprovado (também tira do `crashed`). Responde depois de o
+/// processo antigo encerrar.
+async fn restart(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<PluginInfo>> {
+    let check = id.clone();
+    let info = blocking(&s, move |registry, manager| {
+        if registry.approved_plugin(manager, &check)?.is_none() {
+            return Err(PluginError::NotEnabled(crate::plugins::manifest::clip(&check, 64)));
+        }
+        registry.get(manager, &check)
+    })
+    .await?;
+    s.plugin_hosts.restart(&id).await;
+    Ok(Json(with_runtime(&s, info)))
 }
 
 async fn config(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
@@ -171,6 +187,7 @@ scopes = ["tasks:read"]
             (Method::GET, "/api/plugins", None),
             (Method::POST, "/api/plugins/fluxo/enable", Some(aprovado.clone())),
             (Method::POST, "/api/plugins/fluxo/disable", None),
+            (Method::POST, "/api/plugins/fluxo/restart", None),
             (Method::GET, "/api/plugins/fluxo/config", None),
             (Method::PUT, "/api/plugins/fluxo/config", Some(json!({}))),
             (Method::GET, "/api/plugins/fluxo/logs", None),
@@ -218,8 +235,14 @@ scopes = ["tasks:read"]
         assert_eq!((status, &config["values"]), (200, &json!({ "dry": true })));
 
         assert_eq!(call(&app, Method::GET, "/api/plugins/fluxo/logs", None, t).await, (200, json!([])));
+        // Reiniciar vale para o ligado (o roteador dos testes não sobe plugin nenhum).
+        let (status, info) = call(&app, Method::POST, "/api/plugins/fluxo/restart", None, t).await;
+        assert_eq!((status, info["status"].as_str()), (200, Some("enabled")));
         let (status, info) = call(&app, Method::POST, "/api/plugins/fluxo/disable", None, t).await;
         assert_eq!((status, info["status"].as_str()), (200, Some("disabled")));
+        let (status, body) = call(&app, Method::POST, "/api/plugins/fluxo/restart", None, t).await;
+        assert_eq!((status, body["code"].as_str()), (409, Some("plugin_not_enabled")));
+        assert_eq!(call(&app, Method::POST, "/api/plugins/nada/restart", None, t).await.0, 404);
 
         let (status, _) = call(&app, Method::GET, "/api/plugins/nada/logs", None, t).await;
         assert_eq!(status, 404);

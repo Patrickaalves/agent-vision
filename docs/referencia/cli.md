@@ -951,7 +951,7 @@ Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuraçã
 av plugin <subcomando>
 ```
 
-Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`.
+Subcomandos: `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin dev`.
 
 ### `av plugin ls`
 
@@ -976,6 +976,18 @@ av plugin enable [opções] <ID>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-y, --yes` | - | Não pergunta (as permissões continuam sendo mostradas antes). |
+
+### `av plugin restart`
+
+Reinicia o processo de um plugin ligado (também tira do estado "caiu"). O que só sobe sob demanda volta na próxima chamada.
+
+```sh
+av plugin restart <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | Id do plugin (o nome da pasta; veja `av plugin ls`). |
 
 ### `av plugin disable`
 
@@ -1051,4 +1063,32 @@ av plugin validate <DIR>
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
 | `<DIR>` | sim | Pasta do plugin (a de origem pode ter outro nome que não o id). |
+
+### `av plugin check`
+
+Confere a pasta como o `validate` e, com `--run`, abre o plugin no sandbox de verdade (numa cópia temporária, sem daemon) e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`, relatando o que falhou. Sem sandbox disponível, diz isso e sai com erro.
+
+```sh
+av plugin check [opções] <DIR>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<DIR>` | sim | Pasta do plugin. |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--run` | - | Abre o plugin no sandbox (sem isto, só confere). |
+
+### `av plugin dev`
+
+Ciclo de desenvolvimento: valida a pasta, copia para a pasta dos plugins do daemon (sem seguir links; a `data` instalada fica), reinicia o plugin e segue o log; a cada mudança nos arquivos da pasta, repete. Não liga o plugin: desligado, avisa para ligar com `av plugin enable`. Ctrl+C para.
+
+```sh
+av plugin dev <DIR>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<DIR>` | sim | Pasta de origem do plugin. |
 

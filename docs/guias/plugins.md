@@ -57,7 +57,7 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
   consultada, e para depois de 10 minutos sem uso.
 - **Quedas:** se o processo cai, o daemon o abre de novo depois de 1 s, dobrando a espera a cada queda
   (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
-  novo. Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
+  novo, ou **Reiniciar** (botão da seção Plugins, `av plugin restart`). Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
   **Caiu** na hora.
 - **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
   2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
@@ -72,7 +72,7 @@ A seção Plugins mostra, para cada plugin ligado:
 | Iniciando | Abrindo o processo, esperando o `initialize`, ou esperando para reiniciar depois de uma queda. |
 | Rodando | O processo está de pé e respondeu ao `initialize`. |
 | Bloqueado | Não pode rodar aqui, com o motivo: sem sandbox (o bubblewrap não está instalado, ou o teste real dele falhou) ou com o interpretador fora do sandbox. Nada foi executado. |
-| Caiu | Não iniciou ou caiu vezes demais, com o motivo. Desligue e ligue para tentar de novo. |
+| Caiu | Não iniciou ou caiu vezes demais, com o motivo. Reinicie (ou desligue e ligue) para tentar de novo. |
 | Parado | Ficou ocioso (sob demanda) ou caiu sendo sob demanda; volta na próxima chamada. |
 
 A seção também mostra o estado do sandbox: a ferramenta e a versão (no Linux, o bubblewrap, que
@@ -131,6 +131,16 @@ Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referên
 | `av plugin ls` | Os plugins da pasta, com o estado, o estado de execução e o motivo (inválido, bloqueado, caiu). |
 | `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. |
 | `av plugin disable <id>` | Desliga e encerra o processo. |
+| `av plugin restart <id>` | Reinicia o processo de um plugin ligado (como o botão **Reiniciar**); também o tira de **Caiu**. |
 | `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |
 | `av plugin config get <id>` / `set <id> chave=valor...` | A configuração; o `set` converte cada valor pelo tipo do campo (número, `true`/`false`, uma das opções) e `chave=` volta ao padrão. |
 | `av plugin validate <pasta>` | Confere uma pasta de plugin **sem daemon e sem executar nada**: o `plugin.toml`, o esquema das configurações e se o sandbox aceita o executável (o do `command` e o da linha `#!` de um script). Quando o interpretador fica fora do sandbox (um `node` do nvm, por exemplo), diz a saída. Sai com código 1 se algo impede o plugin de rodar. A pasta de origem pode ter outro nome que não o id. |
+| `av plugin check --run <pasta>` | Abre o plugin **no sandbox de verdade**, numa cópia temporária da pasta e sem daemon, e faz `initialize`, `tools/list` (se ele oferece ferramentas) e `shutdown`, relatando cada passo, o log e a saída de erro. A ponte `api` responde erro (não há daemon). Sem sandbox, diz isso e sai com erro. Sem `--run`, só confere, como o `validate`. |
+| `av plugin dev <pasta>` | O ciclo de desenvolvimento: valida, copia para a pasta dos plugins do daemon, reinicia o plugin e segue o log; a cada arquivo salvo na pasta de origem, repete. **Não liga o plugin**: desligado (ou pedindo outra coisa desde a aprovação), ele copia e avisa para rodar `av plugin enable`. |
+
+### O que a cópia leva
+
+O `dev` copia a pasta **sem seguir links simbólicos** (cada link fica de fora, com aviso) e deixa de fora as
+entradas ocultas (`.git`...), a `data/` da origem e, com um `Cargo.toml` na raiz, a `target/`. A cópia vai
+primeiro para uma pasta oculta ao lado, é conferida como o daemon a leria e só então troca de lugar com a
+instalada; a `data/` instalada passa para a nova, e a configuração (guardada no banco pelo id) continua.

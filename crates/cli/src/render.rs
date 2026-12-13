@@ -2558,6 +2558,55 @@ pub fn plugin_config_text(c: &crate::plugin::PluginConfig) -> String {
     out
 }
 
+/// `av plugin check --run`: cada passo, a saída de erro e o que o plugin registrou.
+pub fn plugin_check_report(r: &av_daemon::plugin_dev::CheckReport, color: bool) -> String {
+    let mut out = String::from("no sandbox:\n");
+    for step in &r.steps {
+        let mark = match (color, step.ok) {
+            (true, true) => "✔".green().to_string(),
+            (true, false) => "✘".red().to_string(),
+            (false, true) => "ok:".to_owned(),
+            (false, false) => "erro:".to_owned(),
+        };
+        out.push_str(&format!("{mark} {} ({} ms): {}\n", step.name, step.millis, step.detail));
+    }
+    if !r.log.is_empty() {
+        out.push_str("log do plugin:\n");
+        for line in &r.log {
+            out.push_str(&format!("  {line}\n"));
+        }
+    }
+    if !r.stderr.is_empty() {
+        out.push_str("saída de erro:\n");
+        for line in &r.stderr {
+            out.push_str(&format!("  {line}\n"));
+        }
+    }
+    out
+}
+
+/// Depois de copiar para a pasta dos plugins (`av plugin dev`, `av plugin install`).
+pub fn plugin_installed(i: &av_daemon::plugin_dev::Installed) -> String {
+    let mut out = format!("{} {} instalado em {} ({} arquivos)\n", i.manifest.id, i.manifest.version, i.dir.display(), i.files);
+    match &i.replaced {
+        Some(changes) if changes.is_empty() => out.push_str("substituiu o instalado; o manifesto é o mesmo\n"),
+        Some(changes) => {
+            out.push_str("substituiu o instalado; mudou no manifesto:\n");
+            for change in changes {
+                out.push_str(&format!("  {change}\n"));
+            }
+        }
+        None => {}
+    }
+    if i.kept_data {
+        out.push_str("a pasta data do instalado foi mantida\n");
+    }
+    if !i.skipped.is_empty() {
+        out.push_str(&format!("ficou de fora: {}\n", i.skipped.join("; ")));
+    }
+    out
+}
+
 #[cfg(test)]
 mod plugin_tests {
     use super::*;
@@ -2642,6 +2691,22 @@ mod plugin_tests {
         assert!(plugin_log_line(&line, false).ends_with(" [plugin] warn cuidado"));
         let line = PluginLogLine { level: None, stream: "stderr".into(), ..line };
         assert!(plugin_log_line(&line, false).ends_with(" [stderr] cuidado"));
+    }
+
+    #[test]
+    fn relatorio_do_check_e_da_instalacao() {
+        let report: av_daemon::plugin_dev::CheckReport = serde_json::from_value(json!({
+            "steps": [
+                { "name": "initialize", "ok": true, "detail": "respondeu", "millis": 12 },
+                { "name": "shutdown", "ok": false, "detail": "não saiu", "millis": 2000 }
+            ],
+            "stderr": ["no ar"], "log": ["[info] oi"]
+        }))
+        .unwrap();
+        assert_eq!(
+            plugin_check_report(&report, false),
+            "no sandbox:\nok: initialize (12 ms): respondeu\nerro: shutdown (2000 ms): não saiu\nlog do plugin:\n  [info] oi\nsaída de erro:\n  no ar\n"
+        );
     }
 
     #[test]

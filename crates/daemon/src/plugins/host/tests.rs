@@ -644,3 +644,121 @@ async fn resposta_fora_do_formato_da_fonte_do_plugin_e_descartada() {
     d.wait_log("ruim", 5, |l| l.contains("resposta de work_items/states fora do formato")).await;
     d.hosts.shutdown().await;
 }
+
+/// Quantas vezes o hospedeiro abriu o processo do plugin.
+fn launches(d: &Daemon, id: &str) -> usize {
+    d.log(id).iter().filter(|l| l.contains("processo aberto no sandbox")).count()
+}
+
+#[tokio::test]
+async fn reiniciar_encerra_sobe_de_novo_e_tira_do_crashed() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::new(HostOptions { timings: Timings { init: Duration::from_millis(800), ..fast() }, ..HostOptions::default() });
+    let marca = "reinicio-do-plugin-5";
+    let script = format!(r#"read l; echo '{{"jsonrpc":"2.0","id":1,"result":{{}}}}'; while read l; do :; done # {marca}"#);
+    d.install("ciclo", &manifesto_sh("ciclo", &script), None);
+
+    // Desligado, não reinicia: 409.
+    let (status, body) = d.call(Method::POST, "/api/plugins/ciclo/restart", None).await;
+    assert_eq!((status, body["code"].as_str()), (409, Some("plugin_not_enabled")));
+
+    d.enable("ciclo").await;
+    d.wait_runtime("ciclo", 10, running).await;
+    assert_eq!(launches(&d, "ciclo"), 1);
+    let (status, info) = d.call(Method::POST, "/api/plugins/ciclo/restart", None).await;
+    assert_eq!(status, 200, "{info}");
+    d.wait_runtime("ciclo", 10, running).await;
+    assert_eq!(launches(&d, "ciclo"), 2, "{:#?}", d.log("ciclo"));
+    assert!(d.log("ciclo").iter().any(|l| l.contains("reiniciando a pedido do usuário")));
+    // Só um processo de pé (fora os do bwrap, que citam o mesmo comando).
+    let out = std::process::Command::new("ps").args(["-A", "-o", "args="]).output().unwrap();
+    let vivos = String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.contains(marca) && !l.contains("bwrap")).count();
+    assert!(vivos <= 1, "{vivos} processos do plugin de pé");
+
+    // Um plugin que não sobe fica `crashed`; reiniciar tenta de novo (sem desligar e ligar).
+    let travado = "travado-no-reinicio-3";
+    d.install("travado", &manifesto_sh("travado", &format!("while read l; do :; done # {travado}")), None);
+    d.enable("travado").await;
+    d.wait_runtime("travado", 10, |r| matches!(r, Some(Runtime::Crashed(_)))).await;
+    assert_eq!(launches(&d, "travado"), 1);
+    d.call(Method::POST, "/api/plugins/travado/restart", None).await;
+    d.wait_runtime("travado", 10, |r| matches!(r, Some(Runtime::Crashed(_))) && launches(&d, "travado") == 2).await;
+    d.hosts.shutdown().await;
+    wait_gone(marca).await;
+    wait_gone(travado).await;
+}
+
+/// Uma pasta de origem do plugin de exemplo (fora da pasta dos plugins, com outro nome).
+fn example_source(base: &Path, binary: &Path) -> PathBuf {
+    let src = base.join("origem-exemplo");
+    std::fs::create_dir_all(src.join("bin")).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugin-exemplo");
+    std::fs::copy(examples.join("plugin.toml"), src.join("plugin.toml")).unwrap();
+    std::fs::copy(examples.join("settings.schema.json"), src.join("settings.schema.json")).unwrap();
+    std::fs::copy(binary, src.join("bin/plugin")).unwrap();
+    src
+}
+
+#[tokio::test]
+async fn check_run_abre_no_sandbox_e_relata_cada_passo() {
+    if !sandbox_ready() {
+        return;
+    }
+    let Some(binary) = example_binary() else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let src = example_source(tmp.path(), &binary);
+    let report = crate::plugin_dev::check_run(&src).await.unwrap();
+    let steps: Vec<(&str, bool)> = report.steps.iter().map(|s| (s.name.as_str(), s.ok)).collect();
+    assert_eq!(steps, [("sandbox", true), ("initialize", true), ("tools/list", true), ("shutdown", true)], "{report:#?}");
+    assert!(report.steps[2].detail.contains("eco, contar_tarefas"), "{report:#?}");
+    assert!(report.stderr.iter().any(|l| l.contains("AV_PLUGIN_ID=exemplo")), "{report:#?}");
+    assert!(report.log.iter().any(|l| l.contains("iniciado")), "{report:#?}");
+    // A origem não ganha `data` nem nada.
+    assert!(!src.join("data").exists());
+
+    // Um que sai antes de responder: o initialize falha com o código de saída.
+    let ruim = tmp.path().join("ruim");
+    std::fs::create_dir_all(&ruim).unwrap();
+    std::fs::write(ruim.join("plugin.toml"), manifesto_sh("ruim", "echo quebrei >&2; exit 4")).unwrap();
+    let report = crate::plugin_dev::check_run(&ruim).await.unwrap();
+    assert!(!report.ok());
+    let init = report.steps.iter().find(|s| s.name == "initialize").unwrap();
+    assert!(!init.ok && init.detail.contains('4'), "{report:#?}");
+    assert!(report.stderr.iter().any(|l| l.contains("quebrei")), "{report:#?}");
+}
+
+#[tokio::test]
+async fn instalar_por_cima_do_plugin_rodando_preserva_data_e_reinicia() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let src = d.root.join("origem");
+    std::fs::create_dir_all(&src).unwrap();
+    let marca = "versao-instalada";
+    let script = |v: u32| {
+        format!(r#"echo "{marca}-{v}" >&2; echo {v} > "$HOME/versao"; read l; echo '{{"jsonrpc":"2.0","id":1,"result":{{}}}}'; while read l; do :; done"#)
+    };
+    std::fs::write(src.join("plugin.toml"), manifesto_sh("vivo", &script(1))).unwrap();
+    let plugins = d.root.join("plugins");
+    crate::plugin_dev::install_dir(&src, &plugins).unwrap();
+    d.enable("vivo").await;
+    d.wait_runtime("vivo", 10, running).await;
+    d.wait_log("vivo", 5, |l| l.contains(&format!("{marca}-1"))).await;
+    std::fs::write(plugins.join("vivo/data/meu-estado"), "fica").unwrap();
+
+    // Só um arquivo ao lado muda (o script é argumento do `command`, que pediria aprovação de novo): o
+    // manifesto pede o mesmo e a aprovação continua valendo.
+    std::fs::write(src.join("leia-me.txt"), "nova versão").unwrap();
+    let installed = crate::plugin_dev::install_dir(&src, &plugins).unwrap();
+    assert!(installed.kept_data && installed.replaced.as_deref() == Some(&[][..]), "{installed:?}");
+    assert_eq!(std::fs::read_to_string(plugins.join("vivo/data/meu-estado")).unwrap(), "fica");
+    assert!(plugins.join("vivo/leia-me.txt").is_file());
+    let (status, _) = d.call(Method::POST, "/api/plugins/vivo/restart", None).await;
+    assert_eq!(status, 200);
+    d.wait_runtime("vivo", 10, |r| running(r) && launches(&d, "vivo") == 2).await;
+    assert_eq!(std::fs::read_to_string(plugins.join("vivo/data/versao")).unwrap(), "1\n");
+    d.hosts.shutdown().await;
+}

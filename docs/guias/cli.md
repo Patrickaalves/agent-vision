@@ -368,10 +368,13 @@ para o terminal e as do projeto da pasta. Ver [Conexões e skills](conexoes.md).
 av plugin ls                             # plugins da pasta do daemon, estado e estado de execução
 av plugin enable fluxo                   # mostra o que ele pede e pergunta antes de ligar
 av plugin disable fluxo                  # desliga e encerra o processo
+av plugin restart fluxo                  # reinicia o processo (também tira do "caiu")
 av plugin logs fluxo -f                  # segue o log
 av plugin config get fluxo               # valores e o que cada campo aceita
 av plugin config set fluxo limit=5       # muda (conferido contra o esquema)
 av plugin validate ./meu-plugin          # confere uma pasta, sem daemon e sem executar nada
+av plugin check --run ./meu-plugin       # abre no sandbox: initialize, tools/list e shutdown
+av plugin dev ./meu-plugin               # copia, reinicia e segue o log a cada mudança
 ```
 
 O `enable` sempre mostra as permissões antes; `--yes` pula só a pergunta. Ver [Plugins](plugins.md#pela-cli).

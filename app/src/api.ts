@@ -1213,6 +1213,7 @@ const ERROR_CODES = new Set([
   "unauthorized",
   "plugin_not_found",
   "approval_mismatch",
+  "plugin_not_enabled",
   "docbot_not_found",
   "schedule_not_found",
   "link_in_use",
@@ -1537,6 +1538,7 @@ export const api = {
   enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
