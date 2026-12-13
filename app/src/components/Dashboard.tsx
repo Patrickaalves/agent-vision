@@ -26,6 +26,7 @@ import {
   CircleStopIcon,
 } from "lucide-react";
 import { AGENT_LABEL, type Project, type Task } from "@/api";
+import { Ago, TaskDuration } from "./LiveTime";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { agentStats, type AgentStat } from "@/lib/agent-stats";
@@ -44,7 +45,7 @@ import { useAgents, useModelName, useProjects, useSchedules, useSubmitTask, useT
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
-import { count, cost, duration, elapsed, fromNow, relative } from "@/lib/format";
+import { count, cost, elapsed, fromNow } from "@/lib/format";
 import { upcomingSchedules } from "@/lib/bots-home";
 import { nextRunOf } from "@/lib/schedules";
 import { projectOf } from "@/lib/projects";
@@ -70,7 +71,6 @@ export function Dashboard() {
   const projectsQuery = useProjects();
   const projects = projectsQuery.data ?? [];
   const agents = useAgents().data ?? [];
-  const now = useNow();
   const actions = useTaskActions();
   const [layout, setLayout] = useHomeLayout();
   const [editing, setEditing] = useState(false);
@@ -103,7 +103,7 @@ export function Dashboard() {
                   key={task.id}
                   task={task}
                   projects={projects}
-                  time={relative(task.finished_at ?? task.started_at ?? task.created_at, now)}
+                  time={<Ago iso={task.finished_at ?? task.started_at ?? task.created_at} />}
                   reason={review ? <span className="text-primary">{t("home.attentionReason.review")}</span>
                     : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
                     : waitsForYou(task) || task.asking ? false : undefined}
@@ -133,7 +133,7 @@ export function Dashboard() {
               key={task.id}
               task={task}
               projects={projects}
-              time={duration(task, now)}
+              time={<TaskDuration task={task} />}
               action={
                 <Button
                   aria-label={t("home.cancel", { title: homeTitle(task) })}
@@ -702,7 +702,7 @@ function TaskRow({
 }: {
   task: Task;
   projects: Project[];
-  time: string;
+  time: ReactNode;
   action: ReactNode;
   reason?: ReactNode;
 }) {
