@@ -7,7 +7,7 @@
 //!   execução ou um link: o resumo muda.
 //! - **Não é assinatura.** Diz se o que está na pasta é o que estava quando o usuário aprovou; não diz quem fez.
 //!   O registro exige o mesmo resumo para reutilizar privilégios.
-//! - **Barato de repetir:** o resumo de cada arquivo fica guardado pela identidade dele (tamanho, datas de
+//! - **Barato de repetir:** no Unix o resumo de cada arquivo fica guardado pela identidade dele (tamanho, datas de
 //!   modificação e de mudança, inode); só o arquivo que mudou é relido. Tetos de entradas e de bytes, como na cópia.
 
 use std::collections::HashMap;
@@ -77,8 +77,8 @@ struct Walk {
 fn walk(dir: &Path, rel: &Path, hasher: &mut Sha256, state: &mut Walk) -> Result<(), String> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .map_err(|e| format!("não deu para ler {}: {e}", dir.display()))?
-        .filter_map(Result::ok)
-        .collect();
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("não deu para listar {}: {e}", dir.display()))?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let name = entry.file_name();
@@ -90,14 +90,14 @@ fn walk(dir: &Path, rel: &Path, hasher: &mut Sha256, state: &mut Walk) -> Result
             return Err(format!("a pasta passa de {MAX_ENTRIES} entradas"));
         }
         let path = rel.join(&name);
-        let shown = path.to_string_lossy().into_owned();
+        let shown = path.to_str().ok_or("caminho de plugin fora de UTF-8")?;
         // `file_type` e `symlink_metadata` não seguem link.
         let kind = entry.file_type().map_err(|e| format!("{shown}: {e}"))?;
         if kind.is_symlink() {
             let target = std::fs::read_link(entry.path()).map_err(|e| format!("{shown}: {e}"))?;
-            record(hasher, b'L', &shown, target.to_string_lossy().as_bytes());
+            record(hasher, b'L', shown, target.as_os_str().as_encoded_bytes());
         } else if kind.is_dir() {
-            record(hasher, b'D', &shown, b"");
+            record(hasher, b'D', shown, b"");
             walk(&entry.path(), &path, hasher, state)?;
         } else if kind.is_file() {
             let meta = entry.metadata().map_err(|e| format!("{shown}: {e}"))?;
@@ -109,9 +109,9 @@ fn walk(dir: &Path, rel: &Path, hasher: &mut Sha256, state: &mut Walk) -> Result
             let mut payload = Vec::with_capacity(33);
             payload.push(executable(&meta) as u8);
             payload.extend_from_slice(&content);
-            record(hasher, b'F', &shown, &payload);
+            record(hasher, b'F', shown, &payload);
         } else {
-            record(hasher, b'O', &shown, b"");
+            record(hasher, b'O', shown, b"");
         }
     }
     Ok(())
@@ -140,7 +140,8 @@ fn executable(_meta: &std::fs::Metadata) -> bool {
 /// O resumo do conteúdo de um arquivo, do cache quando ele não mudou.
 fn file_hash(path: &Path, meta: &std::fs::Metadata) -> Result<[u8; 32], String> {
     let key = FileKey::of(meta);
-    if let Some((cached, hash)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(path)
+    // No Windows, tamanho e data podem coincidir após uma regravação.
+    if cfg!(unix) && let Some((cached, hash)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(path)
         && *cached == key
     {
         return Ok(*hash);
@@ -156,6 +157,7 @@ fn file_hash(path: &Path, meta: &std::fs::Metadata) -> Result<[u8; 32], String> 
         hasher.update(&buf[..n]);
     }
     let hash: [u8; 32] = hasher.finalize().into();
+    if !cfg!(unix) { return Ok(hash); }
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= MAX_CACHED {
         cache.clear();
