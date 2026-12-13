@@ -225,6 +225,10 @@ scopes = ["tasks:read"]
         let aprovado = json!({ "network": true, "scopes": ["tasks:read"], "command": ["bin/plugin"] });
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
+            (Method::GET, "/api/plugins/fluxo/extensions", None),
+            (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),
+            (Method::POST, "/api/plugins/fluxo/actions/revisar", Some(json!({}))),
+            (Method::POST, "/api/plugins/fluxo/projects/p/items", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/enable", Some(aprovado.clone())),
             (Method::POST, "/api/plugins/fluxo/disable", None),
             (Method::GET, "/api/plugins/fluxo/config", None),
@@ -239,6 +243,37 @@ scopes = ["tasks:read"]
         // Nada mudou sem credencial.
         let (_, list) = call(&app, Method::GET, "/api/plugins", None, Some(TEST_TOKEN)).await;
         assert_eq!(list[0]["status"], "disabled");
+    }
+
+    #[tokio::test]
+    async fn concessoes_exigem_aprovacao_e_nao_sobrevivem_ao_desligamento() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let t = Some(TEST_TOKEN);
+        let uri = "/api/plugins/fluxo/extensions";
+        let approval = json!({"network":true,"scopes":["tasks:read"],"command":["bin/plugin"]});
+        let policy = json!({"credentials":{"api":{"from":"env","var":"API_TOKEN"}},
+            "actions":[{"id":"resumo","label":"Resumo","location":"screen"}],
+            "interval_secs":90,"limits":{"cpu_secs":20},"hooks":["before_merge"]});
+        assert_eq!(call(&app, Method::PUT, uri, Some(policy.clone()), t).await.0, 409);
+        for round in 0..2 {
+            assert_eq!(call(&app, Method::POST, "/api/plugins/fluxo/enable", Some(approval.clone()), t).await.0, 200);
+            let (_, empty) = call(&app, Method::GET, uri, None, t).await;
+            assert_eq!(empty["credentials"], json!({}));
+            assert_eq!(empty["actions"], json!([]));
+            if round == 1 { break; }
+            for invalid in [json!({"interval_secs":1}),json!({"limits":{"file_mib":0}}),json!({"actions":[policy["actions"][0],policy["actions"][0]]})] {
+                assert_eq!(call(&app, Method::PUT, uri, Some(invalid), t).await.0, 400);
+            }
+            let (status, saved) = call(&app, Method::PUT, uri, Some(policy.clone()), t).await;
+            assert_eq!(status, 200, "{saved}");
+            let (_, read) = call(&app, Method::GET, uri, None, t).await;
+            assert_eq!(read,saved);
+            let (_, list) = call(&app, Method::GET, "/api/plugins", None, t).await;
+            assert_eq!(list[0]["actions"],policy["actions"]);
+            assert!(!list.to_string().contains("API_TOKEN"));
+            assert_eq!(call(&app, Method::POST, "/api/plugins/fluxo/disable", None, t).await.0,200);
+        }
     }
 
     #[tokio::test]

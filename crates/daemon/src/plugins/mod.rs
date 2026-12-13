@@ -14,6 +14,7 @@
 pub mod extensions;
 pub mod bridge;
 pub mod host;
+pub mod limits;
 pub mod logs;
 pub mod manifest;
 pub mod registry;

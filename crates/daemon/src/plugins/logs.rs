@@ -90,13 +90,17 @@ impl PluginLog {
         *self.secrets.lock().unwrap() = values;
     }
 
-    /// Acrescenta uma linha. `stream`: `stdout`, `stderr`, `plugin` (método `log`) ou `host`.
-    pub fn push(&self, stream: &str, level: Option<&str>, text: &str) {
+    pub fn redact(&self, text: &str) -> String {
         let mut safe = text.to_owned();
         for secret in self.secrets.lock().unwrap().iter() {
-            safe = safe.replace(secret, "[oculto]");
+            safe = safe.replace(secret, "…");
         }
-        let line = clean(&safe);
+        safe
+    }
+
+    /// Acrescenta uma linha. `stream`: `stdout`, `stderr`, `plugin` (método `log`) ou `host`.
+    pub fn push(&self, stream: &str, level: Option<&str>, text: &str) {
+        let line = clean(&self.redact(text));
         let level = level.map(clean_level);
         let entry = LogLine { at: Utc::now(), stream: stream.to_owned(), level, line };
         if let Some(file) = &self.file {

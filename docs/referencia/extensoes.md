@@ -49,3 +49,9 @@ Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede lei
 ## Itens
 
 `work_items/list` pode devolver `next_cursor`. A próxima página recebe `cursor` (até 512 bytes). Até cinco páginas de 50 itens em 30 segundos. `work_items/create` e `work_items/update` recebem `project`, `title`, `body` e `id` na atualização. Devolvem `{item}` como em `work_items/get`.
+
+## Limites e HTTPS
+
+A política `{"limits":{"cpu_secs":120,"address_space_mib":1024,"file_mib":32,"https_hosts":["api.github.com"]}}` limita no Linux o tempo de CPU acumulado por processo, o espaço de endereçamento virtual por processo e o tamanho de cada arquivo. São limites opcionais. Eles não representam cotas agregadas da árvore nem do volume.
+
+Uma lista de domínios não vazia desliga a rede direta no sandbox mesmo quando aprovada e autoriza `https/get` com `url` nos nomes exatos da lista. Só HTTPS público na porta padrão, sem redirecionamento, credenciais ou proxy. Resposta `{status,text}` até 64 KiB em 10 s. Lista vazia mantém a permissão de rede original do manifesto.

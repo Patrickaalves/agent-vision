@@ -475,7 +475,7 @@ impl Hosts {
             plugin_dir: canon(&plugin.dir)?,
             data_dir: canon(&plugin.data_dir)?,
             command,
-            network: plugin.manifest.permissions.network,
+            network: plugin.manifest.permissions.network && plugin.extensions.limits.https_hosts.is_empty(),
             env: vec![
                 ("AV_PLUGIN_ID".into(), plugin.manifest.id.clone()),
                 ("AV_PLUGIN_API".into(), plugin.manifest.api.to_string()),
@@ -501,6 +501,8 @@ impl Hosts {
             .await
             .map_err(|e| LaunchError::Failed(e.to_string()))?
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
+        #[cfg(target_os = "linux")]
+        plugin.extensions.limits.apply(&mut command);
         let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Blocked)?;
         host.log.protect(secrets.values().cloned().collect());
         let mut child = command.spawn().map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
@@ -520,6 +522,7 @@ impl Hosts {
         });
         let handler = Arc::new(PluginHandler {
             hosts: Arc::downgrade(self),
+            limits: plugin.extensions.limits.clone(),
             plugin_id: plugin.manifest.id.clone(),
             caller: caller_for(&plugin),
             log: host.log.clone(),
@@ -548,7 +551,7 @@ impl Hosts {
             Some(failed) => {
                 let reason = match failed {
                     Ok(_) => "o initialize devolveu algo que não é um objeto".to_owned(),
-                    Err(e) => format!("o initialize falhou: {}", e.message),
+                    Err(e) => format!("o initialize falhou: {}", host.log.redact(&e.message)),
                 };
                 peer.close(reason.clone());
                 sandbox::stop(&mut child, self.options.timings.stop_grace).await;
@@ -578,7 +581,7 @@ impl Hosts {
         let period = Duration::from_secs(interval.unwrap_or(3600));
         let mut schedule = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
         schedule.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut bus = self.manager.subscribe();
+        let mut bus = scopes.as_ref().map(|_| self.manager.subscribe());
         let end = loop {
             let idle_at = tokio::time::Instant::from_std(*host.last_used.lock().unwrap() + t.idle);
             tokio::select! {
@@ -587,7 +590,7 @@ impl Hosts {
                         host.log.host("agenda perdida: canal indisponível");
                     }
                 }
-                msg = bus.recv(), if scopes.is_some() => match msg {
+                msg = async { bus.as_mut().expect("assinatura ativa").recv().await }, if scopes.is_some() => match msg {
                     Ok(msg) => if let Some(data) = super::extensions::event(msg, scopes.as_deref().unwrap_or_default()) {
                         let _ = peer.notify("event", data);
                     },
@@ -686,6 +689,12 @@ impl Hosts {
             _ => {}
         }
         let mut hosts = self.hosts.lock().unwrap();
+        if let Some(current) = hosts.get(id) {
+            let old = current.plugin.lock().unwrap();
+            if old.extensions != plugin.extensions || old.manifest != plugin.manifest {
+                return Err("permissões em transição, tente novamente".into());
+            }
+        }
         let host = hosts.entry(id.to_owned()).or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(id))));
         Ok(host.clone())
     }
@@ -934,6 +943,7 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    limits: super::limits::Limits,
     plugin_id: String,
     hosts: Weak<Hosts>,
     caller: Caller,
@@ -954,6 +964,14 @@ impl PluginHandler {
 impl Handler for PluginHandler {
     fn request(&self, method: String, params: Value) -> BoxFuture<'static, Result<Value, RpcError>> {
         match method.as_str() {
+            "https/get" => {
+                let limits = self.limits.clone();
+                Box::pin(async move {
+                    let url = params["url"].as_str().unwrap_or_default();
+                    tokio::time::timeout(Duration::from_secs(10), limits.get(url)).await.ok().flatten()
+                        .ok_or_else(|| RpcError::new(rpc::REFUSED, "destino indisponível ou não autorizado"))
+                })
+            }
             "project/read" => {
                 let hosts = self.hosts.upgrade();
                 let id = self.plugin_id.clone();
