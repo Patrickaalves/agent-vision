@@ -520,6 +520,7 @@ impl Hosts {
         });
         let handler = Arc::new(PluginHandler {
             hosts: Arc::downgrade(self),
+            plugin_id: plugin.manifest.id.clone(),
             caller: caller_for(&plugin),
             log: host.log.clone(),
         });
@@ -924,6 +925,7 @@ pub fn caller_for(plugin: &ApprovedPlugin) -> Caller {
 
 /// O que o plugin pede ao daemon: `api` (pela ponte) e `log`.
 struct PluginHandler {
+    plugin_id: String,
     hosts: Weak<Hosts>,
     caller: Caller,
     log: Arc<PluginLog>,
@@ -943,6 +945,23 @@ impl PluginHandler {
 impl Handler for PluginHandler {
     fn request(&self, method: String, params: Value) -> BoxFuture<'static, Result<Value, RpcError>> {
         match method.as_str() {
+            "project/read" => {
+                let hosts = self.hosts.upgrade();
+                let id = self.plugin_id.clone();
+                Box::pin(async move {
+                    let denied = || RpcError::new(-32003, "arquivo indisponível");
+                    let hosts = hosts.ok_or_else(denied)?;
+                    tokio::task::spawn_blocking(move || {
+                        let key = params["project_id"].as_str()?;
+                        let path = params["path"].as_str()?;
+                        let plugin = hosts.registry.approved_plugin(&hosts.manager, &id).ok()??;
+                        let policy = plugin.extensions.project(Some(key)).ok()??;
+                        if !policy.read_files.iter().any(|f| f == path) { return None; }
+                        let root = hosts.manager.project_path(key.parse().ok()?).ok()?;
+                        super::extensions::read_file(&root, path).map(|text| json!({"text":text}))
+                    }).await.ok().flatten().ok_or_else(denied)
+                })
+            }
             "api" => {
                 let target = self.hosts.upgrade().map(|h| (h.router.get().cloned(), h.options.bridge));
                 let caller = self.caller.clone();

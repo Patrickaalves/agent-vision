@@ -37,3 +37,7 @@ A localização `screen` registra uma tela na paleta e na rota `/plugins/$plugin
 ## Interceptação
 
 `hooks:["before_submit","before_merge"]` consulta o plugin antes do envio pela rota de tarefas e antes do merge da worktree pela API. O pedido `hook` contém `kind` e `input` com agent, preset e autonomia solicitados no envio ou id da tarefa no merge. Responda `{"allow":true}` ou `{"allow":false,"reason":"..."}`. Erros e prazo esgotado (5 s por resposta) bloqueiam a operação. Os ganchos acompanham o registro ativo do daemon. Não chamam nas submissões internas do core. Evite criar tarefas dentro do próprio gancho.
+
+## Arquivos
+
+Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede leitura de até 64 arquivos específicos. O plugin chama `project/read` com `project_id` e `path` e recebe `text` em UTF-8 (64 KiB). Sem links, pastas ocultas, caminhos absolutos ou escrita. Escolha apenas arquivos que o plugin pode receber integralmente.

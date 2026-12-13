@@ -18,6 +18,13 @@ pub struct Extensions {
 
 impl Extensions {
     pub fn validate(&mut self) -> Result<(), PluginError> {
+        if self
+            .projects
+            .values()
+            .any(|p| p.read_files.len() > 64 || p.read_files.iter().any(|f| !file_allowed(f)))
+        {
+            return Err(PluginError::Invalid("lista de arquivos inválida".into()));
+        }
         let mut ids = std::collections::HashSet::new();
         if self.actions.len() > 24
             || self.actions.iter().any(|a| {
@@ -109,6 +116,8 @@ fn ignora_mensagens_internas() {
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectPolicy {
+    #[serde(default)]
+    pub read_files: Vec<String>,
     pub enabled: bool,
     #[serde(default)]
     pub config: serde_json::Map<String, serde_json::Value>,
@@ -183,6 +192,61 @@ fn painel_descarta_codigo_e_campos_desconhecidos() {
     );
 }
 
-#[derive(Clone,Copy,Debug,PartialEq,Serialize,Deserialize)]
-#[serde(rename_all="snake_case")]
-pub enum Hook { BeforeSubmit, BeforeMerge }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hook {
+    BeforeSubmit,
+    BeforeMerge,
+}
+
+pub fn file_allowed(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 512
+        && !path.contains(['\\', ':'])
+        && !path.chars().any(char::is_control)
+        && path
+            .split('/')
+            .all(|s| !s.is_empty() && !s.starts_with('.'))
+}
+
+pub fn read_file(root: &std::path::Path, path: &str) -> Option<String> {
+    use std::io::Read;
+    if !file_allowed(path) {
+        return None;
+    }
+    let mut dir = av_core::nofollow::Dir::open(root).ok()?;
+    let mut parts = path.split('/');
+    let file = parts.next_back()?;
+    for part in parts {
+        dir = dir.open_dir(part.as_ref()).ok()?;
+    }
+    let file = dir.open_regular(file.as_ref()).ok()??;
+    let mut buf = String::new();
+    file.take(65537).read_to_string(&mut buf).ok()?;
+    (buf.len() <= 65536 && !buf.contains('\0')).then_some(buf)
+}
+
+#[test]
+fn leitura_recusa_escape_ocultos_e_arquivos_grandes() {
+    for path in [
+        "../x",
+        "/etc/passwd",
+        "a//x",
+        ".git/config",
+        "src/.env",
+        "a\\b",
+    ] {
+        assert!(!file_allowed(path));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a");
+    std::fs::write(&file, "ok").unwrap();
+    assert_eq!(read_file(dir.path(), "a").as_deref(), Some("ok"));
+    std::fs::write(&file, vec![1; 65537]).unwrap();
+    assert!(read_file(dir.path(), "a").is_none());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(file, dir.path().join("b")).unwrap();
+        assert!(read_file(dir.path(), "b").is_none());
+    }
+}
