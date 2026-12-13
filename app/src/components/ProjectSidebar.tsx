@@ -147,10 +147,12 @@ const SESSION_FILTERS = ["all", "claude_code", "codex", "omp", "agy"] as const;
 const ALL_LABELS = "all labels";
 
 export function ProjectSidebar({
+  pluginLinks,
   disabled,
   indicator = "count",
   sessionActivity = "recent",
 }: {
+  pluginLinks?: React.ReactNode;
   disabled?: boolean;
   indicator?: ActivityIndicator;
   sessionActivity?: SessionActivity;
@@ -206,6 +208,7 @@ export function ProjectSidebar({
 
   return (
     <aside aria-label={t("sidebar.projects")} className="flex min-h-0 min-w-0 flex-col">
+      {pluginLinks}
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">{t("sidebar.projects")}</h2>

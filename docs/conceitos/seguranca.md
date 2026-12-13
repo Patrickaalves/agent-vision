@@ -163,7 +163,7 @@ continuam confiáveis dentro da autonomia escolhida.
 - **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
   `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
   conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
-  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens na lista, 20 rótulos, 50 filhos); o
+  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens por página, 20 rótulos, 50 filhos); o
   provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
   item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
   Cada pedido tem 30 s.
@@ -267,7 +267,8 @@ sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falh
 bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
 primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
 **Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. Não existe o caminho contrário, de rodar sem
-sandbox.
+sandbox. O `av plugin check --run` também abre o plugin por `sandbox::command`, numa cópia temporária da
+pasta e sem daemon (a ponte `api` responde erro).
 
 O que o sandbox garante:
 
@@ -289,11 +290,8 @@ O que ele **não** garante:
 
 - **Sem filtro de syscalls** (seccomp): o plugin fala com o kernel inteiro. Uma falha do kernel ou do
   bwrap é uma fuga.
-- **Sem limite de CPU, memória, disco ou número de processos**: um plugin pode deixar a máquina lenta
-  ou encher o disco pela pasta `data`.
-- **Com a permissão de rede, a rede é a sua**: o plugin alcança a internet, a rede local e todo
-  serviço em `127.0.0.1`, inclusive a porta do daemon (que pede token) e os serviços dos projetos. Não
-  há lista de domínios.
+- **Sem cotas agregadas.** Os [limites opcionais](../referencia/extensoes.md#limites-e-https) cobrem CPU e espaço virtual por processo e tamanho por arquivo. Vários processos ou arquivos ainda podem esgotar recursos.
+- **Rede direta** permite alcançar a internet, a rede local e serviços em `127.0.0.1`. Uma lista não vazia em `limits.https_hosts` desliga a rede direta e permite GET pela ponte HTTPS nos domínios especificados.
 - **O sistema fica legível**: `/usr` inteiro e, de `/etc`, o `ld.so.cache`, o `localtime` e o
   `alternatives` (com rede, também a configuração de DNS e os certificados públicos). `passwd` e
   `group` ficam de fora.
@@ -309,6 +307,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
   ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
   qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
@@ -318,13 +317,14 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 - **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer
   tarefa, com `tasks:delete` apaga qualquer uma. As tarefas que ele cria ou reenvia levam `meta`
   `<id>.by = "plugin"`, para você saber a origem.
-- **Ferramentas para agents** só chegam às tarefas cujo preset lista o plugin, e o que elas devolvem é
+- **Ferramentas para agents** exigem um preset que liste o plugin ou concessão explícita para tarefas sem preset. O resultado é
   conteúdo não confiável (acima).
 - **Fonte de work items** (`contributes.work_items`): o daemon pergunta ao plugin, e a resposta é conteúdo
   não confiável (acima). A contribuição não dá acesso a outras fontes: para ler ou mudar itens do GitHub,
   do Azure DevOps ou de outro plugin, ele precisa dos escopos `work_items:*` na ponte, como qualquer rota.
 - **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
   autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
+- **Origem.** Com rede, escopos ou extensões, o daemon exige o SHA-256 aprovado antes de reutilizar privilégios. Resumo ausente, inclusive em uma aprovação antiga, ou diferente bloqueia o processo até novo aceite. O resumo não autentica o autor nem cobre `data/`, o interpretador do sistema ou alterações feitas após a conferência. Não instale código de origem desconhecida. Desligar ou aprovar novamente limpa as extensões, mas preserva arquivos em `data/`.
 - **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta
   `data`: ele não apaga nem reescreve o que registrou.
 

@@ -665,6 +665,61 @@ impl Client {
         check(resp).await.map(|_| ())
     }
 
+    /// `GET /api/system`, só com o que a CLI usa (a pasta dos plugins e o sandbox).
+    pub async fn system_info(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/system").await
+    }
+
+    pub async fn plugin_catalog(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/plugins/catalog").await
+    }
+
+    pub async fn install_official(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/catalog/{}/install", encode(id)), None::<&()>).await
+    }
+
+    pub async fn plugins(&self) -> anyhow::Result<Vec<crate::plugin::PluginEntry>> {
+        self.get("/plugins").await
+    }
+
+    /// Liga o plugin com as permissões que o usuário viu (o daemon recusa se não forem as do manifesto atual).
+    pub async fn enable_plugin(&self, id: &str, approval: &serde_json::Value) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/{}/enable", encode(id)), Some(approval)).await
+    }
+
+    pub async fn disable_plugin(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/{}/disable", encode(id)), None::<&()>).await
+    }
+
+    /// Reinicia o processo de um plugin ligado (o daemon responde depois de encerrar o antigo).
+    pub async fn restart_plugin(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/{}/restart", encode(id)), None::<&()>).await
+    }
+
+    pub async fn plugin_extensions(&self, id: &str, update: Option<&serde_json::Value>) -> anyhow::Result<serde_json::Value> {
+        let path = format!("/plugins/{}/extensions", encode(id));
+        match update {
+            Some(policy) => self.put(&path, policy).await,
+            None => self.get(&path).await,
+        }
+    }
+
+    pub async fn plugin_config(&self, id: &str) -> anyhow::Result<crate::plugin::PluginConfig> {
+        self.get(&format!("/plugins/{}/config", encode(id))).await
+    }
+
+    pub async fn set_plugin_config(
+        &self,
+        id: &str,
+        values: &serde_json::Map<String, serde_json::Value>,
+    ) -> anyhow::Result<crate::plugin::PluginConfig> {
+        self.put(&format!("/plugins/{}/config", encode(id)), values).await
+    }
+
+    pub async fn plugin_logs(&self, id: &str) -> anyhow::Result<Vec<crate::plugin::PluginLogLine>> {
+        self.get(&format!("/plugins/{}/logs", encode(id))).await
+    }
+
     /// Aceita o UUID completo ou um prefixo único (como no `docker ps`).
     pub async fn resolve(&self, id_or_prefix: &str) -> anyhow::Result<Uuid> {
         if let Ok(id) = id_or_prefix.parse() {
@@ -1012,7 +1067,7 @@ pub(crate) mod tests {
     }
 
     /// Sobe um `serve` de teste numa porta livre e espera ele responder.
-    async fn test_daemon(
+    pub(crate) async fn test_daemon(
         config: av_daemon::Config,
     ) -> (Client, tokio::task::JoinHandle<anyhow::Result<()>>, tokio::sync::oneshot::Sender<()>) {
         let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();

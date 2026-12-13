@@ -164,6 +164,10 @@ impl Manager {
 
     /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
+        if self.inner.task_gate.get().is_some() {
+            let manager = self.clone();
+            blocking_op(move || manager.check_gate(&manager.get_task(id)?.spec, None, Some(id))).await?;
+        }
         self.with_worktree(id, |task, mut wt| {
             let summary = task.spec.prompt.lines().next().unwrap_or_default().trim().to_owned();
             let summary: String = summary.chars().take(72).collect();

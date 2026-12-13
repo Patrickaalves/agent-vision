@@ -29,6 +29,7 @@ pub const FILE_MAX_BYTES: u64 = 1024 * 1024;
 pub const MAX_LINE_CHARS: usize = 2000;
 
 pub struct PluginLog {
+    secrets: Mutex<Vec<String>>,
     lines: Mutex<VecDeque<LogLine>>,
     file: Option<Mutex<LogFile>>,
 }
@@ -82,12 +83,24 @@ impl PluginLog {
             builder.create(dir).ok()?;
             Some(Mutex::new(LogFile { path: dir.join(format!("{id}.log")), open: None }))
         });
-        Self { lines: Mutex::new(VecDeque::new()), file }
+        Self { secrets: Mutex::default(), lines: Mutex::new(VecDeque::new()), file }
+    }
+
+    pub fn protect(&self, values: Vec<String>) {
+        *self.secrets.lock().unwrap() = values;
+    }
+
+    pub fn redact(&self, text: &str) -> String {
+        let mut safe = text.to_owned();
+        for secret in self.secrets.lock().unwrap().iter() {
+            safe = safe.replace(secret, "…");
+        }
+        safe
     }
 
     /// Acrescenta uma linha. `stream`: `stdout`, `stderr`, `plugin` (método `log`) ou `host`.
     pub fn push(&self, stream: &str, level: Option<&str>, text: &str) {
-        let line = clean(text);
+        let line = clean(&self.redact(text));
         let level = level.map(clean_level);
         let entry = LogLine { at: Utc::now(), stream: stream.to_owned(), level, line };
         if let Some(file) = &self.file {

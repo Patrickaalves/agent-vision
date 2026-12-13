@@ -149,7 +149,7 @@ export function readKeymap(value: unknown): Keymap {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const out: Keymap = {};
   for (const [id, keys] of Object.entries(value)) {
-    if (!Array.isArray(keys) || id.length > 80) continue;
+    if (!Array.isArray(keys) || id.length > (id.startsWith("plugin.") ? 104 : 80)) continue;
     const list = keys
       .filter((key): key is string => typeof key === "string" && key.trim().length > 0 && key.length <= 40)
       .map((key) => parseBinding(key).join(" "));

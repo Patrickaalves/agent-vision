@@ -1,0 +1,18 @@
+[package]
+name = "{{id}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# `cargo build --release` gera `target/release/plugin`, que vai para `bin/plugin`.
+[[bin]]
+name = "plugin"
+path = "src/main.rs"
+
+[dependencies]
+# Uma cópia do SDK do agent-vision {{sdk_version}} (`av plugin new` a pôs em `sdk/`).
+av-plugin-sdk = { path = "sdk" }
+serde_json = "1"
+
+# Fora de qualquer workspace: o plugin compila sozinho.
+[workspace]

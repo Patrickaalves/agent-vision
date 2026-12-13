@@ -719,19 +719,54 @@ export interface PluginManifest {
   api: number;
   description?: string;
   command: string[];
-  contributes: { events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
   permissions: PluginPermissions;
 }
 
 export interface PluginApproval extends PluginPermissions {
   command: string[];
   version: string;
+  /** Resumo do conteúdo da pasta na aprovação (`sha256:...`); aprovações antigas não têm. */
+  digest?: string;
 }
 
 /** Campo que muda e pede nova aprovação. */
-export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
+export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
+
+export interface PluginChoice { id: string; label: string }
+export interface PluginInput extends PluginChoice {
+  required: boolean; kind?: "text" | "select" | "date"; options?: PluginChoice[]; value?: string;
+}
+export type PluginBlock =
+  | { type: "list"; id: string; items: (PluginChoice & { detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
+  | { type: "markdown"; text: string }
+  | { type: "chart"; label: string; points: { label: string; value: number }[] }
+  | { type: "table"; columns: string[]; rows: string[][] }
+  | { type: "form"; id: string; label: string; inputs: PluginInput[] }
+  | { type: "button"; id: string; label: string };
+export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
+export interface PluginInteraction { id: string; values: Record<string, string> }
+export interface PluginDiagnostics {
+  methods: Record<string, { count: number; errors: number; total_us: number; max_us: number }>;
+  usage: { rss_bytes: number; cpu_ms: number } | null;
+  protocol: { version: string; capabilities: string[] } | null;
+  next: string | null;
+  pending: number;
+  dropped: number;
+  history: { at: string; finished: string; status: "ok" | "retry" | "sent"; delivery_id: string }[];
+}
+
+export interface PluginAction {
+  sidebar?: boolean;
+  badge?: boolean;
+  window?: boolean;
+  id: string;
+  label: string;
+  location: "palette" | "task" | "screen";
+}
 
 export interface PluginInfo {
+  actions?: PluginAction[];
   id: string;
   status: PluginStatus;
   error?: string;
@@ -742,6 +777,10 @@ export interface PluginInfo {
   approved?: PluginApproval;
   approved_at?: string;
   changes: PluginChange[];
+  /** Resumo SHA-256 do conteúdo atual da pasta (sem `data/`): a origem do que roda. */
+  digest?: string;
+  /** O conteúdo mudou desde a aprovação, com o mesmo manifesto (não pede aprovação; o daemon reinicia o processo). */
+  content_changed?: boolean;
   /** Estado de execução (o hospedeiro do daemon). */
   runtime: PluginRuntime;
   /** Motivo, em `blocked` e `crashed`. Texto do daemon (pode citar o que o plugin escreveu). */
@@ -1213,6 +1252,7 @@ const ERROR_CODES = new Set([
   "unauthorized",
   "plugin_not_found",
   "approval_mismatch",
+  "plugin_not_enabled",
   "docbot_not_found",
   "schedule_not_found",
   "link_in_use",
@@ -1532,11 +1572,22 @@ export const api = {
     request<CliLinks>(`/hub/clis/${agent}/skill${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
+  pluginExtensions: (id: string) => request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`),
+  setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
+  pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction) =>
+    request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
+      method: "POST", body: JSON.stringify({ task_id, screen, interaction }),
+    }),
+  pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
+  installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
-  enablePlugin: (id: string, approval: PluginPermissions & { command: string[] }) =>
+  enablePlugin: (id: string, approval: PluginPermissions & { command: string[]; digest?: string }) =>
     request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify(approval) }),
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),

@@ -1,0 +1,154 @@
+# Extensões de plugins
+
+Com o token mestre, leia a política em `/api/plugins/{id}/extensions` e envie o objeto completo por PUT. Campos ausentes voltam ao padrão. Mudanças reiniciam o processo. Para revogar tudo, envie `{}`.
+
+## Credenciais
+
+Exemplo de política para um plugin de confiança que precisa autenticar no GitHub.
+
+```json
+{"credentials":{"github":{"from":"env","var":"GITHUB_TOKEN"}}}
+```
+
+Também aceita `{"from":"command","command":["pass","show","github"]}`. O comando roda como o usuário do daemon, fora do sandbox. Só cadastre comandos confiáveis. Até oito referências. O daemon entrega cada valor em `initialize.credentials` pelo stdin, pois o bubblewrap expõe os argumentos de ambiente. O plugin recebe o segredo em claro e pode copiá-lo ou transmiti-lo. Confira o código inclusive ao atualizar. Não devolva segredos em resultados ou logs.
+
+## Ferramentas
+
+`tools_without_preset: true` oferece o plugin a novas tarefas sem preset nos projetos permitidos. Só o usuário concede esse acesso. No máximo oito plugins ativos podem receber a opção. Ela vem desligada. Na revogação, as tarefas que já tinham o plugin sem preset perdem o acesso nas próximas chamadas.
+
+O daemon inclui em `tools/call.context` os campos `task_id`, `agent`, `project_id` e `preset_id`. Os dois últimos podem ser nulos. Argumentos do modelo ficam separados em `arguments`.
+
+## Eventos ao vivo
+
+Com `live_events: true` e contribuição `events`, a mensagem `event` traz `event.kind`. Com `tasks:read`, chegam `turn_result` (custo, duração, erro), `permission_request` e `permission_decision` com `task_id` e `seq`. Com `work_items:read`, chega `work_items_changed` com a contagem. `services_changed` sinaliza mudança sem detalhes. Com `projects:read`, o daemon envia também uma transição de serviço com o identificador do projeto e do serviço. Os estados são `started`, `ready`, `unhealthy`, `stopped` e `exited`. A saída inesperada informa o código, inclusive quando o processo retornou zero. Nunca são enviados o comando, as variáveis ou o log.
+
+```json
+{"delivery_id":"a2ea4bba-dcfa-414d-ae99-27cff2e8b09b","event":{"kind":"service_status","service_id":"19a243ac-9a36-46d3-a453-435d3980d27e","project_id":"11111111-1111-4111-8111-111111111111","status":"exited","exit_code":1}}
+```
+
+### Entrega e recuperação
+
+Com [protocolo 1.1](plugins.md#initialize), `event_ack` e `schedule_ack` transformam as respectivas notificações em pedidos JSON-RPC. O daemon grava a entrega no SQLite antes do envio. Responda com sucesso depois de concluir o trabalho. Queda, erro ou falta de resposta em 30 s deixam a entrega pendente. Após cinco segundos e com o processo disponível, o daemon tenta novamente. A fila persiste ao reiniciar o daemon. Use `delivery_id` para deduplicar efeitos, pois o mesmo pedido pode voltar se a confirmação se perder. Sem a capacidade correspondente, a entrega termina ao enfileirar a notificação no canal, sem confirmação de execução.
+
+A fila é compartilhada por eventos e agenda. Cada categoria preserva a ordem de chegada. Durante a espera por nova tentativa, a outra categoria pode avançar. A fila aceita 512 pendências por plugin. Excesso de eventos e atrasos no barramento contam em `dropped`. A garantia começa após a gravação. Eventos ainda no barramento não são recuperados após a queda do daemon. Uma nova aprovação ou troca de política inicia uma fila e histórico novos para impedir que permissões antigas sejam reutilizadas. O feed durável `changes` mantém seu próprio cursor.
+
+## Projetos
+
+`projects` associa o UUID de cada projeto a `{"enabled":true,"config":{}}`. Use `only_listed_projects:true` para excluir projetos sem regra e tarefas sem projeto. A regra vale no catálogo e chamada das ferramentas e nas fontes de work items. As chaves locais sobrepõem as globais em `context.config` das ferramentas e `config` de work items. Com uma regra de projeto ou lista fechada, o daemon filtra o feed, os eventos, as ações de tarefa e os ganchos por projeto. Sem projeto identificável, omite os eventos, inclusive exclusões sem tarefa disponível. Notificações globais de serviços ficam de fora. A ponte REST restrita aceita somente GET de tarefa pelo UUID e GET de `health`, `git` ou `commits` do projeto, ainda sujeitos aos escopos do manifesto.
+
+Com restrição de projeto, coloque as referências de credenciais dentro do projeto e use um único projeto habilitado em lista fechada. Cada instalação usa um processo e uma pasta de dados. Para separar segredos de equipes diferentes, use instalações com IDs distintos. Não compartilhe a mesma pasta de dados entre equipes.
+
+```json
+{
+  "only_listed_projects": true,
+  "projects": {
+    "11111111-1111-4111-8111-111111111111": {
+      "enabled": true,
+      "credentials": {"github":{"from":"env","var":"GITHUB_TOKEN"}},
+      "read_files": ["README.md"]
+    }
+  }
+}
+```
+
+## Ações
+
+Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais de tarefas encerradas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
+
+O resultado da ação abre um painel com texto simples e blocos opcionais. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.
+
+## Telas
+
+A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.
+
+O autor pode sugerir ações no manifesto. O usuário pode copiá-las para o rascunho e revisar antes de conceder. Só as ações da política aprovada aparecem no app. Um exemplo de declaração é
+
+```toml
+[[contributes.actions]]
+id = "resumo"
+label = "Resumo"
+location = "screen"
+sidebar = true
+window = true
+badge = true
+```
+
+Em telas, `sidebar` cria um link e `window` disponibiliza uma janela de ferramentas compartilhada. `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+
+### Blocos interativos
+
+Com a capacidade `ui_blocks`, uma resposta de `ui/action` ou `ui/render` pode incluir até 24 blocos, totalizando 64 KiB. Blocos desconhecidos ou inválidos são descartados.
+
+```json
+{
+  "text": "Execuções da equipe",
+  "blocks": [
+    {"type":"markdown","text":"**Últimas 24 horas**"},
+    {"type":"table","columns":["Projeto","Estado"],"rows":[["Site","Pronto"]]},
+    {"type":"chart","label":"Tarefas","points":[{"label":"Prontas","value":8},{"label":"Em curso","value":2}]},
+    {"type":"form","id":"filtrar","label":"Filtrar","inputs":[{"id":"autor","label":"Autor","required":true}]},
+    {"type":"button","id":"limpar","label":"Limpar filtro"}
+  ]
+}
+```
+
+Markdown só admite formatação local, sem HTML, links ou mídia externa. Tabelas aceitam 12 colunas e 100 linhas. O gráfico de barras aceita até 50 valores não negativos. Formulários têm até 16 entradas de texto. Não solicite senhas ou tokens por formulários. Use referências de credenciais.
+
+O app envia a interação explicitamente para a mesma ação, preservando a tarefa e a tela. Exemplo de campo adicional em `params` para o formulário acima.
+
+```json
+{"interaction":{"id":"filtrar","values":{"autor":"Maria"}}}
+```
+
+O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.
+
+```json
+{"type":"form","id":"filtro","label":"Aplicar","inputs":[
+  {"id":"dia","label":"Data","kind":"date"},
+  {"id":"nivel","label":"Prioridade","kind":"select","value":"normal","options":[{"id":"normal","label":"Normal"},{"id":"alta","label":"Alta"}]}
+]}
+```
+
+Uma lista aceita até 100 linhas com ids distintos e até 12 itens de menu comuns. Para cada linha, informe `checked` para habilitar um checkbox e `detail` para o texto secundário. O menu abre pelo botão ou pelo clique direito.
+
+```json
+{"type":"list","id":"registros","items":[{"id":"ab","label":"Relatório","detail":"Equipe","checked":false}],"menu":[{"id":"abrir","label":"Abrir"}]}
+```
+
+A interação tem o id do bloco e envia `values` como `{"item":"ab","checked":"true"}` ou `{"item":"ab","action":"abrir"}`. A resposta do plugin determina o novo estado. Valide o id do item, a operação e as permissões antes de alterar dados.
+
+Um botão envia `values` vazio. Valide os dados no plugin e devolva o painel atualizado. O daemon confere novamente a autorização da ação. A interação não escolhe método RPC, URL nem outro plugin.
+
+## Interceptação
+
+`hooks:["before_submit","before_merge"]` consulta o plugin antes de gravar novas tarefas no daemon, inclusive nas delegações, reenvios e envios internos, e antes de mesclar uma worktree. O pedido `hook` contém `kind` e `input` com agent, preset, autonomia efetiva, `project_id`, `parent_id` na delegação e `task_id` no merge. Não há veto de novas mensagens numa tarefa existente. Responda `{"allow":true}` ou `{"allow":false,"reason":"..."}`. Falha, resposta sem aprovação ou prazo vencido interrompem a operação. O prazo é de 5 s por resposta e 15 s no total. A ponte `api` do plugin fica bloqueada durante o gancho para evitar recursão.
+
+## Arquivos
+
+Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede leitura de até 64 arquivos específicos. O plugin chama `project/read` com `project_id` e `path` e recebe `text` em UTF-8 (64 KiB). Sem links, pastas ocultas, caminhos absolutos ou escrita. Escolha apenas arquivos que o plugin pode receber integralmente.
+
+## Agenda
+
+Escolha `interval_secs` de 60 a 604800 ou `cron` em UTC com cinco campos (minuto, hora, dia do mês, mês, dia da semana). Exemplo para dias úteis às 9h UTC com o formato da biblioteca Rust `cron`.
+
+```json
+{"cron":"0 9 * * MON-FRI"}
+```
+
+A agenda mantém o processo ativo. O primeiro disparo é futuro. A mensagem `schedule` inclui o horário original `at` em UTC e `delivery_id`. O daemon persiste a próxima ocorrência junto com a fila. Se várias datas passaram durante uma parada, recupera uma ocorrência atrasada e preserva o alinhamento dos horários futuros.
+
+## Diagnóstico
+
+`GET /api/plugins/{id}/diagnostics` exige o token mestre. Traz a negociação da sessão em `protocol`, o próximo horário em `next`, os contadores `pending` e `dropped` e as 50 últimas tentativas de agenda em `history`. Cada uma tem `at`, `finished`, `delivery_id` e `status` (`ok` confirmado, `retry` pendente, `sent` enviado sem confirmação).
+
+`methods` agrupa pedidos do daemon por método, desde a inicialização do daemon. Cada grupo traz `count`, `errors`, `total_us` e `max_us`. No Linux, `usage` estima RSS em bytes e CPU acumulada em milissegundos lendo o processo do sandbox e até 255 descendentes vivos em `/proc`. Memória compartilhada pode contar mais de uma vez. Com o processo parado, versão e consumo são nulos. Dados de pedidos e credenciais ficam fora do diagnóstico.
+
+## Itens
+
+`work_items/list` pode devolver `next_cursor`. A próxima página recebe `cursor` (até 512 bytes). Até cinco páginas de 50 itens em 30 segundos. `work_items/create` e `work_items/update` recebem `project`, `title`, `body` e `id` na atualização. Devolvem `{item}` como em `work_items/get`.
+
+## Limites e HTTPS
+
+A política `{"limits":{"cpu_secs":120,"address_space_mib":1024,"file_mib":32,"https_hosts":["api.github.com"]}}` limita no Linux o tempo de CPU acumulado por processo, o espaço de endereçamento virtual por processo e o tamanho de cada arquivo. São limites opcionais. Eles não representam cotas agregadas da árvore nem do volume.
+
+Uma lista de domínios não vazia desliga a rede direta no sandbox mesmo quando aprovada e autoriza `https/get` com `url` nos nomes exatos da lista. Só HTTPS público na porta padrão, sem redirecionamento, credenciais ou proxy. Resposta `{status,text}` até 64 KiB em 10 s. Lista vazia mantém a permissão de rede original do manifesto.

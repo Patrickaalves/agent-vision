@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
+import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, SquareTerminalIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
@@ -33,6 +33,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   services: { icon: ServerIcon, label: "services.title", action: "view.toggleServices" },
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
+  plugins: { icon: PuzzleIcon, label: "plugins.window", action: "view.togglePluginWindow" },
   review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
 };
 

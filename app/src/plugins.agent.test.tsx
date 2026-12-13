@@ -48,7 +48,8 @@ const workflow: PluginManifest = {
 
 const base = { dir: "/dados/plugins/workflow", has_settings: true, enabled: false, changes: [], runtime: "not_started" } satisfies Partial<PluginInfo>;
 
-const disabled: PluginInfo = { ...base, id: "workflow", status: "disabled", manifest: workflow };
+const digest = `sha256:${"0a".repeat(32)}`;
+const disabled: PluginInfo = { ...base, id: "workflow", status: "disabled", manifest: workflow, digest };
 const enabled: PluginInfo = {
   ...disabled,
   status: "enabled",
@@ -99,6 +100,9 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   expect(view.getByRole("note").textContent).toContain("Pode editar");
   expect(view.getByText("bin/plugin --stdio")).toBeTruthy();
   expect(view.getByText("Plugins rodam em sandbox e não abrem sem ele.")).toBeTruthy();
+  // A origem: o resumo do conteúdo da pasta, que vai junto com a aprovação.
+  expect(view.getByText("Conteúdo (SHA-256)")).toBeTruthy();
+  expect(view.getByText(digest)).toBeTruthy();
 
   {
     const result = await agent.act({ steps: [{ ref: "Aprovar e ligar", action: "press" }] });
@@ -106,6 +110,7 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   }
   // Manda de volta exatamente o que mostrou.
   expect(enable).toHaveBeenCalledWith("workflow", {
+    digest,
     network: false,
     scopes: ["events:read", "tasks:read", "tasks:write"],
     max_autonomy: "edit",
@@ -141,6 +146,40 @@ test("desligar um plugin ligado", async () => {
   fireEvent.click(within(card).getByRole("button", { name: /Desligar/ }));
   await waitFor(() => expect(disable).toHaveBeenCalledWith("workflow"));
   expect(await within(card).findByText("Desligado")).toBeTruthy();
+});
+
+test("reiniciar um plugin ligado, e o erro do daemon aparece no cartão", async () => {
+  setupDaemon();
+  const crashed: PluginInfo = { ...enabled, runtime: "crashed", runtime_reason: "o initialize falhou" };
+  vi.spyOn(api, "plugins").mockResolvedValue([crashed]);
+  const restart = vi.spyOn(api, "restartPlugin").mockResolvedValue({ ...enabled, runtime: "starting" });
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText(/o initialize falhou/)).toBeTruthy();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, runtime: "starting" }]);
+  {
+    const result = await agent.act({ steps: [{ ref: "Reiniciar", action: "press" }] });
+    expect(result.ok, result.error?.message).toBe(true);
+  }
+  await waitFor(() => expect(restart).toHaveBeenCalledWith("workflow"));
+  expect(await within(card).findByText(/Iniciando/)).toBeTruthy();
+
+  // O plugin foi desligado por fora: o daemon recusa e a mensagem traduzida aparece.
+  restart.mockRejectedValue(
+    new ApiError("Este plugin está desligado (ou precisa de nova aprovação): ligue para reiniciar.", 409, "plugin_not_enabled"),
+  );
+  fireEvent.click(within(card).getByRole("button", { name: /Reiniciar/ }));
+  expect((await within(card).findByRole("alert")).textContent).toContain("ligue para reiniciar");
+});
+
+test("conteúdo que mudou com o mesmo manifesto só avisa no cartão", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, content_changed: true, runtime: "running" }]);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText("Ligado")).toBeTruthy();
+  expect(within(card).getByText(/Os arquivos mudaram desde a aprovação/)).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: /Revisar e ligar/ })).toBeNull();
 });
 
 test("manifesto que mudou pede aprovação e mostra o que mudou", async () => {
@@ -296,4 +335,156 @@ test("o aviso plugins_changed do WebSocket relê a lista", async () => {
   list.mockResolvedValue([{ ...enabled, runtime: "running" }]);
   act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "plugins_changed" }) }));
   expect(await within(card).findByText("Rodando")).toBeTruthy();
+});
+
+test("a tela do plugin renderiza texto e campos sem interpretar HTML", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "resumo", label: "Resumo do fluxo", location: "screen" }] }]);
+  const action = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "<b>Teste</b>", fields: { Estado: "Revisado" } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/resumo"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  expect(await screen.findByText("<b>Teste</b>", {}, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByText("Revisado")).toBeTruthy();
+  expect(action).toHaveBeenCalledWith("workflow", "resumo", undefined, true);
+});
+
+test("revisa permissões antes de salvar e revoga pelo cartão do plugin", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({ interval_secs: 60 });
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const dialog = await openPlugins();
+  const view = within(dialog);
+  fireEvent.click(await view.findByRole("button", { name: "Acessos e extensões" }));
+  const credentials = await view.findByLabelText("Credenciais (referências JSON)");
+  fireEvent.change(credentials, { target: { value: "{" } });
+  fireEvent.click(view.getByText("Revisar alterações"));
+  expect(view.getByText("Confira os campos JSON e os limites numéricos.")).toBeTruthy();
+  const refs = { key: { from: "env", var: "PLUGIN_TEST_KEY" } };
+  fireEvent.change(credentials, { target: { value: JSON.stringify(refs) } });
+  fireEvent.change(view.getByLabelText("Intervalo (s)"), { target: { value: "90" } });
+  fireEvent.click(view.getByText("Revisar alterações"));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow", expect.objectContaining({ credentials: refs, interval_secs: 90 })));
+  fireEvent.click(await view.findByText("Revogar extensões"));
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("workflow", {}));
+});
+
+test("a tela interativa mantém a ação original e mostra a resposta do formulário", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "resumo", label: "Painel", location: "screen" }] }]);
+  const action = vi.spyOn(api, "pluginAction").mockImplementation(async (_plugin, _id, _task, _screen, input) => input
+    ? { text: "Salvo", fields: {} }
+    : { text: "Dados", fields: {}, blocks: [
+      { type: "markdown", text: "**Resumo do projeto local**\n\n![rastreio](https://example.org/x) <script>ruim()</script>" },
+      { type: "table", columns: ["Projeto"], rows: [["Teste"]] },
+      { type: "chart", label: "Execuções", points: [{ label: "Sucesso", value: 15 }] },
+      { type: "form", id: "editar", label: "Gravar", inputs: [{ id: "nome", label: "Nome", required: true }] },
+      { type: "button", id: "atualizar", label: "Atualizar dados" },
+    ] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/resumo"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  const field = await screen.findByLabelText("Nome", {}, { timeout: 5000 });
+  expect(screen.getByText("Resumo do projeto local").closest("strong")).toBeTruthy();
+  expect(screen.queryByAltText("rastreio")).toBeNull();
+  expect(screen.getByRole("cell", { name: "Teste" })).toBeTruthy();
+  expect(screen.getByText("Sucesso")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Atualizar dados" })).toBeTruthy();
+  fireEvent.change(field, { target: { value: "Novo" } });
+  fireEvent.click(screen.getByRole("button", { name: "Gravar" }));
+  expect(await screen.findByText("Salvo")).toBeTruthy();
+  expect(action).toHaveBeenLastCalledWith("workflow", "resumo", undefined, true, { id: "editar", values: { nome: "Novo" } });
+});
+
+test("consulta o histórico e configura cron e acesso sem preset", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([enabled]);
+  vi.spyOn(api, "pluginExtensions").mockResolvedValue({});
+  vi.spyOn(api, "pluginDiagnostics").mockResolvedValue({
+    protocol: { version: "1.1", capabilities: ["schedule_ack"] },
+    pending: 2, dropped: 0, next: null, usage: { cpu_ms: 9, rss_bytes: 1048576 },
+    history: [{ at: "2026-12-13T09:00:00Z", finished: "2026-12-13T09:00:01Z", status: "ok", delivery_id: "teste" }],
+    methods: { schedule: { count: 1, errors: 0, total_us: 2500, max_us: 2500 } },
+  });
+  const save = vi.spyOn(api, "setPluginExtensions").mockImplementation(async (_, value) => value);
+  const view = within(await openPlugins());
+  fireEvent.click(await view.findByRole("button", { name: "Acessos e extensões" }));
+  fireEvent.click(await view.findByText("Diagnóstico e histórico"));
+  expect(await view.findByText("schedule")).toBeTruthy();
+  expect(view.getByText(/Confirmada/)).toBeTruthy();
+  fireEvent.change(view.getByLabelText(/Cron \(UTC/), { target: { value: "0 10 * * *" } });
+  fireEvent.click(view.getByRole("switch", { name: /Oferecer ferramentas/ }));
+  fireEvent.click(view.getByText("Revisar alterações"));
+  fireEvent.click(view.getByText("Aplicar e reiniciar"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("workflow",
+    expect.objectContaining({ cron: "0 10 * * *", tools_without_preset: true, hooks: [] })));
+});
+
+test("catálogo instala sem ligar e não oferece substituir um id existente", async () => {
+  setupDaemon();
+  let list: PluginInfo[] = [];
+  vi.spyOn(api, "plugins").mockImplementation(async () => list);
+  vi.spyOn(api, "pluginCatalog").mockResolvedValue({ version: 1, plugins: [
+    { id: workflow.id, name: workflow.name, version: workflow.version, runtime: "rust", description: "Teste" },
+  ] });
+  const enable = vi.spyOn(api, "enablePlugin");
+  const install = vi.spyOn(api, "installOfficialPlugin").mockImplementation(async () => { list = [disabled]; return disabled; });
+  const view = within(await openPlugins());
+  fireEvent.click(await view.findByText("Plugins oficiais"));
+  fireEvent.click(await view.findByRole("button", { name: "Instalar" }));
+  expect(await view.findByText("Instalado")).toBeTruthy();
+  expect(install).toHaveBeenCalledWith("workflow", expect.anything());
+  expect(enable).not.toHaveBeenCalled();
+  expect(view.queryByRole("button", { name: "Instalar" })).toBeNull();
+});
+
+test("atalho configurado abre a tela e a lista envia mudanças e ações de contexto", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", keymap: { "plugin.workflow/painel": ["ctrl+shift+u"] } }));
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "painel", label: "Minha visão", location: "screen", sidebar: true, window: true, badge: true },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockImplementation(async (_, __, ___, ____, interaction) => ({
+    text: "Situação da equipe", fields: {}, badge: 19,
+    blocks: [{ type: "list", id: "linhas", items: [{ id: "a", label: "Revisão", checked: interaction?.values.checked === "true" }],
+      menu: [{ id: "archive", label: "Guardar item" }] }],
+  }));
+  renderApp();
+  const nav = await screen.findByRole("navigation", { name: "Janelas de plugins" });
+  expect(await within(nav).findByText("19")).toBeTruthy();
+  fireEvent.keyDown(document.body, { key: "u", ctrlKey: true, shiftKey: true });
+  const checkbox = await screen.findByRole("checkbox", { name: "Revisão" });
+  fireEvent.click(checkbox);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "painel", undefined, true,
+    { id: "linhas", values: { item: "a", checked: "true" } }));
+  await waitFor(() => expect(checkbox.getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(screen.getByRole("button", { name: "Ações de Revisão" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Guardar item" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "painel", undefined, true,
+    { id: "linhas", values: { item: "a", action: "archive" } }));
+  fireEvent.click(within(nav).getByRole("button", { name: "Encaixar Minha visão" }));
+  await waitFor(() => expect(screen.getAllByText("Situação da equipe")).toHaveLength(2));
+});
+
+test("os campos de data e seleção devolvem valores estáveis", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "f", label: "Filtro do projeto", location: "screen" }] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({
+    text: "", fields: {}, blocks: [{ type: "form", id: "f", label: "Aplicar filtro", inputs: [
+      { id: "date", label: "Prazo", kind: "date", value: "2026-12-13", required: true },
+      { id: "level", label: "Nível", kind: "select", required: true, value: "high",
+        options: [{ id: "high", label: "Alto" }, { id: "low", label: "Baixo" }] },
+    ] }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/f"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  fireEvent.change(await screen.findByLabelText("Prazo"), { target: { value: "2026-12-15" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtro" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true,
+    { id: "f", values: { date: "2026-12-15", level: "high" } }));
 });

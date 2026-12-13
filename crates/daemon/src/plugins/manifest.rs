@@ -73,6 +73,8 @@ struct RawManifest {
 #[serde(deny_unknown_fields)]
 struct RawContributes {
     #[serde(default)]
+    actions: Vec<super::extensions::Action>,
+    #[serde(default)]
     events: bool,
     #[serde(default)]
     tools: bool,
@@ -124,6 +126,9 @@ pub struct Manifest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Contributes {
+    /// Propostas do autor. O usuário precisa aplicá-las na política do plugin.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<super::extensions::Action>,
     /// Recebe as mudanças das tarefas.
     pub events: bool,
     /// Oferece ferramentas MCP aos agents.
@@ -169,20 +174,28 @@ impl Permissions {
 
 /// Lê e confere `<dir>/plugin.toml`. `is_known_scope` diz quais escopos da API existem.
 pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
-    let root = dir
-        .canonicalize()
-        .map_err(|e| format!("não deu para abrir a pasta do plugin: {e}"))?;
     let folder = dir
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("nome de pasta inválido")?;
+    load_as(dir, Some(folder), is_known_scope)
+}
+
+/// Como [`load`], mas o `id` precisa ser igual a `folder` só quando ele vem. Sem `folder`, é a leitura de uma
+/// pasta de origem (`av plugin validate`), que pode ter outro nome: instalada, ela vira `plugins/<id>`.
+pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
+    let root = dir
+        .canonicalize()
+        .map_err(|e| format!("não deu para abrir a pasta do plugin: {e}"))?;
     let text = read_limited(&dir.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
     let raw: RawManifest = toml::from_str(&text).map_err(|e| clip_error(&format!("{MANIFEST_FILE} inválido: {e}")))?;
 
     if !valid_id(&raw.id) {
         return Err("`id` precisa seguir ^[a-z][a-z0-9-]{1,31}$".into());
     }
-    if raw.id != folder {
+    if let Some(folder) = folder
+        && raw.id != folder
+    {
         return Err(format!("`id` ({}) precisa ser igual ao nome da pasta ({})", raw.id, clip(folder, 64)));
     }
     let name = clean_line("name", &raw.name, MAX_NAME)?;
@@ -199,6 +212,7 @@ pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifes
         Some(d) if !d.trim().is_empty() => Some(clean_text("description", d.trim(), MAX_DESCRIPTION)?),
         _ => None,
     };
+    super::extensions::validate_actions(&raw.contributes.actions).map_err(|e|e.to_string())?;
     let program = check_command(&root, &raw.command)?;
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
@@ -231,6 +245,7 @@ pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifes
         description,
         command: raw.command,
         contributes: Contributes {
+            actions: raw.contributes.actions,
             events: raw.contributes.events,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
@@ -612,6 +627,18 @@ max_autonomy = "edit"
         assert_eq!(m.program, dir.canonicalize().unwrap().join("bin/plugin"));
         assert!(m.contributes.events && m.contributes.tools);
         assert_eq!(m.settings_schema.unwrap().fields.len(), 4);
+    }
+
+    #[test]
+    fn sugere_telas_e_recusa_contador_sem_barra_lateral() {
+        let com = VALIDO.replace("tools = true", r#"tools = true
+actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true,window=true}]"#);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com);
+        let m = load(&dir, &known).unwrap();
+        assert!(m.contributes.actions[0].window);
+        assert!(erro(&com.replace("sidebar=true", "sidebar=false")).contains("ação inválida"));
+        assert!(erro(&com.replace("screen", "palette")).contains("ação inválida"));
     }
 
     #[test]

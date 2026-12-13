@@ -42,6 +42,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Automação pela API](guias/automacao.md): um sistema externo com token com escopo, envio idempotente,
   `meta` e o feed de mudanças.
 - [Plugins](guias/plugins.md): onde ficam, aprovação das permissões, quando rodam, estados e logs.
+- [Escrever um plugin](guias/escrever-um-plugin.md): do `av plugin new` ao plugin ligado, com o SDK, o
+  `check --run`, o `dev` e o `install`.
 
 ### Integrações
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { AlertTriangleIcon, PowerIcon, PowerOffIcon, RefreshCwIcon, RotateCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -14,6 +14,8 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { PluginInfo, PluginManifest, PluginRuntime, PluginSettingField, PluginStatus } from "@/api";
+import { PluginCatalog } from "./PluginCatalog";
+import { PluginExtensions } from "./PluginExtensions";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
@@ -27,6 +29,7 @@ import {
   usePluginConfig,
   usePluginLogs,
   usePlugins,
+  useRestartPlugin,
   useSavePluginConfig,
 } from "@/lib/plugins";
 
@@ -59,6 +62,7 @@ export function PluginsPanel() {
       </div>
 
       <SandboxStatus />
+      <PluginCatalog installed={list} />
 
       {plugins.isError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
@@ -110,10 +114,11 @@ function EmptyPlugins() {
 function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () => void }) {
   const { t } = useTranslation();
   const disable = useDisablePlugin();
-  const [open, setOpen] = useState<"config" | "logs" | null>(null);
+  const restart = useRestartPlugin();
+  const [open, setOpen] = useState<"config" | "logs" | "extensions" | null>(null);
   const manifest = plugin.manifest;
   const name = manifest?.name ?? plugin.id;
-  const toggle = (panel: "config" | "logs") => setOpen((current) => (current === panel ? null : panel));
+  const toggle = (panel: "config" | "logs" | "extensions") => setOpen((current) => (current === panel ? null : panel));
 
   return (
     <li
@@ -150,6 +155,12 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
           )}
         </div>
       )}
+      {plugin.status === "enabled" && plugin.content_changed && (
+        <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span>{t("plugins.contentChanged")}</span>
+        </p>
+      )}
       {plugin.status === "enabled" && (plugin.runtime === "blocked" || plugin.runtime === "crashed") && (
         <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
           <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -163,9 +174,17 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
       {manifest && (
         <div className="flex flex-wrap items-center gap-2">
           {plugin.status === "enabled" ? (
-            <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
-              <PowerOffIcon aria-hidden /> {t("plugins.disable")}
-            </Button>
+            <>
+              <Button disabled={disable.isPending} onClick={() => disable.mutate(plugin.id)}>
+                <PowerOffIcon aria-hidden /> {t("plugins.disable")}
+              </Button>
+              <Button aria-expanded={open === "extensions"} onClick={() => toggle("extensions")}>
+                <ShieldCheckIcon aria-hidden /> {t("plugins.extensions")}
+              </Button>
+              <Button disabled={restart.isPending} onClick={() => restart.mutate(plugin.id)}>
+                <RotateCwIcon aria-hidden /> {t("plugins.restart")}
+              </Button>
+            </>
           ) : (
             <Button onClick={onApprove} className="bg-primary text-primary-fg border-primary">
               <PowerIcon aria-hidden /> {t(plugin.status === "needs_approval" ? "plugins.review" : "plugins.enable")}
@@ -187,6 +206,8 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
         </div>
       )}
       {disable.isError && <p role="alert" className="text-failed text-sm">{disable.error.message}</p>}
+      {restart.isError && <p role="alert" className="text-failed text-sm">{restart.error.message}</p>}
+      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li>
@@ -249,7 +270,7 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
   const confirm = async () => {
     if (!shown || !manifest) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest });
+      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
@@ -333,6 +354,16 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
                   {manifest.command.join(" ")}
                 </code>
               </dd>
+
+              {shown.digest && (
+                <>
+                  <dt className="text-muted-fg">{t("plugins.approve.digest")}</dt>
+                  <dd className="flex flex-col gap-1">
+                    <code className="font-mono text-xs break-all">{shown.digest}</code>
+                    <span className="text-muted-fg text-xs">{t("plugins.approve.digestHelp")}</span>
+                  </dd>
+                </>
+              )}
             </dl>
 
             <p className="text-muted-fg flex items-start gap-1.5 text-xs">

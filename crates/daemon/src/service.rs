@@ -548,6 +548,7 @@ impl Services {
         // A marca pode ter anunciado o fim antes da saída. Falha ou interrupção também pode deixar arquivos.
         let preparing = Arc::new(AtomicBool::new(prepare.is_some()));
         let project_id = config.project_id;
+        let service_id = config.id;
         let on_exit = {
             let phase = phase.clone();
             let preparing = preparing.clone();
@@ -567,6 +568,7 @@ impl Services {
                 if preparing.swap(false, Ordering::Relaxed) {
                     manager.notify_service_suggestions_changed(project_id);
                 }
+                manager.service_transition(project_id, service_id, if stopped { "stopped" } else { "exited" }, Some(code));
                 manager.notify_services_changed();
             }
         };
@@ -621,9 +623,10 @@ impl Services {
         let run = Arc::new(Run { pty, tree, started_at: Utc::now(), started_by: by, phase, port });
         self.inner.runs.lock().unwrap().insert(config.id, run.clone());
         let state = run.state();
+        self.inner.manager.service_transition(project_id, service_id, "started", None);
 
         if let Some(url) = config.input.health_url.clone().filter(|_| mode == Mode::Full) {
-            tokio::spawn(watch_health(run.clone(), url, self.inner.health_every, self.inner.manager.clone()));
+            tokio::spawn(watch_health(project_id, service_id, run.clone(), url, self.inner.health_every, self.inner.manager.clone()));
         }
 
         let manager = self.inner.manager.clone();
@@ -715,7 +718,7 @@ impl MarkWatch {
 }
 
 /// Consulta a saúde enquanto a execução tem processo e move `running` ↔ `ready`.
-async fn watch_health(run: Arc<Run>, url: String, every: Duration, manager: Manager) {
+async fn watch_health(project: Uuid, service: Uuid, run: Arc<Run>, url: String, every: Duration, manager: Manager) {
     let client = match health_client() {
         Ok(client) => client,
         Err(e) => {
@@ -743,6 +746,7 @@ async fn watch_health(run: Arc<Run>, url: String, every: Duration, manager: Mana
             next.is_some()
         };
         if changed {
+            manager.service_transition(project, service, if healthy { "ready" } else { "unhealthy" }, None);
             manager.notify_services_changed();
         }
         tokio::time::sleep(every).await;

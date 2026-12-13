@@ -22,6 +22,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
 import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
+import { usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -133,6 +134,7 @@ function AppShell() {
   const connection = useDaemonSync();
   const { data: counts } = useTaskCounts(settings.countSubtasks);
   const layout = useLayout();
+  const pluginWindows = usePluginWindows();
   const sidebarCollapsed = !isVisible(layout, "projects");
   const toggleSidebar = () => toolWindows.toggle("projects");
   useCommand("toggle-sidebar", toggleSidebar);
@@ -269,16 +271,18 @@ function AppShell() {
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <Workbench
-            available={settings.helpBot ? ["projects", "console", "services", "workItems", "activity", "review", "help"] : ["projects", "console", "services", "workItems", "activity", "review"]}
+            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
             stripes={settings.toolWindowStripes}
             contents={{
               projects: (
                 <ProjectSidebar
+                  pluginLinks={pluginWindows.links}
                   disabled={connection !== "online"}
                   indicator={settings.activityIndicator}
                   sessionActivity={settings.sessionActivity}
                 />
               ),
+              plugins: pluginWindows.panel,
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,
               services: <Suspense fallback={null}><ServicesPanel /></Suspense>,
               workItems: <Suspense fallback={null}><WorkItemsPanel /></Suspense>,
@@ -559,6 +563,15 @@ const terminalRoute = createRoute({
   },
 });
 
+const PluginScreen = lazyScreen(() => import("@/components/PluginScreen").then((m) => m.PluginScreen));
+const pluginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/plugins/$pluginId/$screenId",
+  component: function PluginPage() {
+    return <PluginScreen {...pluginRoute.useParams()} />;
+  },
+});
+
 const botsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/bots", component: () => <BotsScreen /> });
 
 const botRoute = createRoute({
@@ -635,6 +648,7 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   sessionRoute,
   terminalRoute,
+  pluginRoute,
   botsRoute,
   botRoute,
   agentsRoute,

@@ -18,6 +18,8 @@ mod mcp;
 mod mcp_client;
 mod integrations;
 pub(crate) mod plugins;
+/// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
+pub use plugins::dev as plugin_dev;
 mod project_context;
 mod remote_image;
 mod routes;
@@ -282,6 +284,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let follow_tasks = services.follow_tasks();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     plugin_hosts.start();
+    plugin_hosts.sync().await;
     let work_watch = work_watch::spawn(state.clone());
     let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
