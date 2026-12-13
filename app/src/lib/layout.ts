@@ -40,7 +40,7 @@ export const HOME_BLOCKS = [
   "limits",
   "commsPending",
 ] as const;
-export type HomeBlock = (typeof HOME_BLOCKS)[number];
+export type HomeBlock = (typeof HOME_BLOCKS)[number] | `plugin.${string}`;
 
 /** Zonas da visão geral: faixa de cima, coluna principal e coluna lateral. */
 export const HOME_ZONES = ["top", "main", "side"] as const;
@@ -60,10 +60,12 @@ export const DEFAULT_HOME_LAYOUT: HomeLayout = {
   hidden: [],
 };
 
-const isBlock = (value: unknown): value is HomeBlock => HOME_BLOCKS.includes(value as HomeBlock);
+
 
 /** Confere o que veio do armazenamento: sem repetidos nem desconhecidos, e blocos novos no lugar padrão. */
-export function readHomeLayout(raw: unknown): HomeLayout {
+export function readHomeLayout(raw: unknown, extras: HomeBlock[] = []): HomeLayout {
+  const known = new Set<HomeBlock>([...HOME_BLOCKS, ...extras]);
+  const isBlock = (value: unknown): value is HomeBlock => known.has(value as HomeBlock);
   const value = (raw ?? {}) as Partial<{ zones: Partial<Record<string, unknown>>; hidden: unknown }>;
   const seen = new Set<HomeBlock>();
   const zones = {} as Record<HomeZone, HomeBlock[]>;
@@ -80,13 +82,14 @@ export function readHomeLayout(raw: unknown): HomeLayout {
       if (!seen.has(block)) zones[zone].push(block);
     }
   }
+  zones.side.unshift(...extras.filter((block) => !seen.has(block)));
   const hidden = Array.isArray(value.hidden) ? [...new Set(value.hidden.filter(isBlock))] : [];
   return { zones, hidden };
 }
 
-export function useHomeLayout() {
+export function useHomeLayout(extras: HomeBlock[] = []) {
   const [stored, setStored] = usePersistentState<unknown>(`${PREFIX}home`, null);
-  const layout = readHomeLayout(stored);
+  const layout = readHomeLayout(stored, extras);
   return [layout, (next: HomeLayout | null) => setStored(next)] as const;
 }
 

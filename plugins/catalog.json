@@ -4,7 +4,7 @@
     {
       "id": "todo",
       "name": "My TODO",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "api": 1,
       "description": "Organize pendências pessoais por prazo, prioridade, categoria e tags.",
       "publisher": "agent-vision",
@@ -25,32 +25,32 @@
         },
         {
           "path": "README.md",
-          "sha256": "513763885f03ff33b3b4d9310ba95f6023fe1c3b687601eb8dcef1f6d985f07d",
+          "sha256": "11a235bfaead63593186b9c65228f1130af246a1ad9d91832ac6370ff4c782dc",
           "executable": false
         },
         {
           "path": "av-plugin-sdk.ts",
-          "sha256": "e31eade10c36516c41fe8b6ec14cbfc8eb471a72a86e3e036c1edaf0236eee3d",
+          "sha256": "3f2a35b6306cce594ddecbe804f18a1b41159219ed7c0bfe4095e5d60237a08d",
           "executable": false
         },
         {
           "path": "database.ts",
-          "sha256": "5b57cc07a3d854534f191b143444c4e525f02bec69e17cf2ca649a2c0c3e3d71",
+          "sha256": "e075586e6f61caae4dd2ace506292fcc5a384fe081cd74ac2f15a30258bf2e53",
           "executable": false
         },
         {
           "path": "main.ts",
-          "sha256": "fc36351d5c1b36f66e2b7efb34f74145ae20e50cb6ee827fff79cb81fca10ca7",
+          "sha256": "224d49e895568f1d34d928fd92ee80da88e93144a0f0796e9e2170d032eeebd2",
           "executable": false
         },
         {
           "path": "package.json",
-          "sha256": "23626bf1f373c69bf26fa7e31dd21bc4933043f441f6af8c10dacc10589223f0",
+          "sha256": "8d296e0a44e234117d93bb49f139e1da6ea339c693f62b223c188117a2ea104b",
           "executable": false
         },
         {
           "path": "plugin.toml",
-          "sha256": "ff91b47bc7967cacefb3201a80bc165162917f01153511aeaf99de4d249e911c",
+          "sha256": "95b299766d3a928e8ed31344063a501a8435462218882a55e75f82063b259a86",
           "executable": false
         },
         {
@@ -65,7 +65,7 @@
         },
         {
           "path": "views.ts",
-          "sha256": "9340c09a6ab14b1d2188b31da5c336452cf069571c023702bea775013e066a5a",
+          "sha256": "f63794c5f0ff37f38151d4d8ff9867510b9bbba2a62e361b7382c40059247471",
           "executable": false
         }
       ]

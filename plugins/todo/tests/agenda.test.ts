@@ -211,3 +211,50 @@ test("migra o banco da versão 0.1 sem perder itens, datas e vínculos", async (
     } finally { migrated.close(); }
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+test("cartão do Início limita a lista, conta atrasos e alterna a conclusão", (t) => {
+  const { db } = setup(t);
+  db.save({ ...draft, due: "2026-12-30" });
+  for (let i = 0; i < 6; i++) db.save(draft);
+  const home = { id: "today", surface: "dashboard" } as const;
+  const panel = render(db, {}, home, now);
+  assert.match(panel.text, /Atrasados · 1/);
+  const rows = panel.blocks.find((b) => b.type === "list")!;
+  assert.equal(rows.items.length, 5);
+  for (const checked of ["true", "false"]) {
+    const interaction = { id: rows.id, values: { item: rows.items[0].id, checked } };
+    const progress = render(db, {}, { ...home, interaction }, now).blocks.find((b) => b.type === "progress")!;
+    assert.equal(progress.value, Number(checked === "true"));
+    assert.equal(progress.max, 6);
+  }
+});
+
+test("chat filtra por projeto e vínculo, captura mensagem e só vincula a delegação confirmada", (t) => {
+  const { db } = setup(t);
+  const project_id = "11111111-1111-4111-8111-111111111111";
+  const task_id = "22222222-2222-4222-8222-222222222222";
+  const chat = { id: "conversation", surface: "chat", project_id, task_id } as const;
+  const act = (id: string, values: Values, delegate = false) =>
+    render(db, { delegate }, { ...chat, interaction: { id, values } }, now);
+  const foreign = db.save({ ...draft, project: task_id });
+  const row = db.save({ ...draft, project: project_id });
+  db.save(draft, undefined, task_id);
+  assert.equal(render(db, {}, chat, now).badge, 2);
+  act("rows_project_0", { item: String(foreign.id), checked: "true" });
+  assert.equal(db.get(foreign.id).done, 0);
+  render(db, {}, { ...chat, surface: "message", id: "frommessage",
+    interaction: { id: "capture", values: { title: "Revisado", description: "Trecho" } } }, now);
+  const linked = act("scope", { value: "linked" }).blocks.find((b) => b.type === "list")!;
+  assert.equal(linked.items.length, 2);
+  const saved = db.get(Number(linked.items.find((r) => r.label === "Revisado")!.id));
+  assert.equal(saved.project, project_id);
+  assert.equal(saved.task, task_id);
+  const values = { item: String(row.id), action: "compose" };
+  for (const delegate of [false, true]) {
+    const block = act("rows_project_0", values, delegate).blocks[0];
+    assert.ok(block.type === "compose" && block.delegate === delegate);
+    assert.equal(db.get(row.id).task, "");
+    act(block.id, {}, delegate);
+    assert.equal(db.get(row.id).task, delegate ? task_id : "");
+  }
+});

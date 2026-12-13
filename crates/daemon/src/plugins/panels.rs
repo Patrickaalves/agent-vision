@@ -36,6 +36,12 @@ enum Block {
         #[serde(default)]
         value: String,
     },
+    Compose {
+        id: String,
+        prompt: String,
+        #[serde(default)]
+        delegate: bool,
+    },
     Delegate {
         id: String,
         prompt: String,
@@ -219,7 +225,7 @@ fn valid(b: &Block) -> bool {
             label: l,
             value,
         } => valid_id(id) && label(l) && value.len() <= 1024,
-        Block::Delegate { id, prompt, .. } => {
+        Block::Compose { id, prompt, .. } | Block::Delegate { id, prompt, .. } => {
             valid_id(id) && !prompt.trim().is_empty() && prompt.len() <= 8192
         }
         Block::Form {
@@ -348,4 +354,43 @@ fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
     assert_eq!(result.as_array().unwrap().len(), 5);
     assert_eq!(result[0]["max"], 3);
     assert_eq!(result[1]["options"][0]["tone"], "info");
+}
+
+use super::extensions::Location;
+
+#[derive(Deserialize)]
+pub(crate) struct ActionInput {
+    pub task_id: Option<uuid::Uuid>,
+    pub project_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub screen: bool,
+    pub interaction: Option<Interaction>,
+    pub surface: Option<Location>,
+}
+
+impl ActionInput {
+    pub fn location(&self) -> Result<Location, String> {
+        use Location::*;
+        match (&self.surface, self.screen, self.task_id, self.project_id) {
+            (None, false, None, None) => Ok(Palette),
+            (None, false, Some(_), None) => Ok(Task),
+            (None, true, None, None) => Ok(Screen),
+            (Some(Dashboard), true, None, None) => Ok(Dashboard),
+            (Some(Chat), true, None, _) | (Some(Chat), true, Some(_), None) => Ok(Chat),
+            (Some(Message), false, Some(_), None) if self.interaction.is_some() => Ok(Message),
+            _ => Err("contexto de ação inválido".into()),
+        }
+    }
+}
+
+#[test]
+fn contexto_nao_permite_trocar_o_projeto_da_conversa() {
+    use serde_json::json;
+    let id = uuid::Uuid::new_v4();
+    let location = |v| serde_json::from_value::<ActionInput>(v).unwrap().location();
+    assert_eq!(location(json!({"screen":true})), Ok(Location::Screen));
+    assert_eq!(location(json!({"screen":true,"surface":"chat","task_id":id})), Ok(Location::Chat));
+    assert!(location(json!({"screen":true,"surface":"chat","task_id":id,"project_id":id})).is_err());
+    assert!(location(json!({"surface":"message","task_id":id})).is_err());
+    assert!(location(json!({"surface":"dashboard","screen":true,"task_id":id})).is_err());
 }

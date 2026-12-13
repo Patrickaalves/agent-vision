@@ -73,6 +73,7 @@ export type PluginBlock =
   | { type: "progress"; label: string; value: number; max: number }
   | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null; tone?: PluginTone | null })[] }
   | { type: "search"; id: string; label: string; value: string }
+  | { type: "compose"; id: string; prompt: string; delegate?: boolean }
   | { type: "delegate"; id: string; prompt: string; project?: string | null }
   | { type: "list"; id: string; group?: string | null; tone?: PluginTone | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu?: PluginChoice[] }
   | { type: "markdown"; text: string }
@@ -84,6 +85,8 @@ export interface PluginPanelData { badge?: number; text?: string; fields?: Recor
 export interface PluginInteraction { id: string; values: Record<string, string> }
 
 export interface PanelRequest {
+  surface?: "dashboard" | "chat" | "message";
+  project_id?: string | null;
   id: string;
   task_id?: string | null;
   interaction?: PluginInteraction;

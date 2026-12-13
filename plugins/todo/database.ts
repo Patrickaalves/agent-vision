@@ -7,7 +7,7 @@ export const views = {
 };
 export type View = keyof typeof views;
 export type Priority = keyof typeof priorities;
-export type Filter = { view: View; query: string; page: number };
+export type Filter = { view: View; query: string; page: number; scope?: { project: string; task: string; linked: boolean } };
 export type Values = Record<string, string>;
 export type Todo = {
   id: number; title: string; description: string; priority: Priority;
@@ -159,6 +159,16 @@ export class Agenda {
     }
     where = "parent IS NULL AND deleted=0 AND " + where;
     if (!completed && view !== "done") where += " AND done=0";
+    if (filter.scope) {
+      const { project, task, linked } = filter.scope;
+      if (linked) {
+        where += " AND task=? AND task!=''";
+        args.push(task);
+      } else {
+        where += " AND (project=? OR (task=? AND task!=''))";
+        args.push(project, task);
+      }
+    }
     if (query) {
       where += " AND instr(normalize(title || ' ' || description || ' ' || tags || ' ' || category || ' ' || task), ?) > 0";
       args.push(normalize(query));

@@ -41,24 +41,35 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
 
 const PluginBlocks = lazy(() => import("./PluginBlocks"));
 
-export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss }: {
+export type PanelContext = { surface: "dashboard" | "chat"; project_id?: string };
+export const surfaceKey = (plugin: string, action: string, task?: string, project?: string) =>
+  ["plugin-surface", plugin, action, task, project];
+
+export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss, context }: {
+  context?: PanelContext;
   dismiss?: () => void;
   data: PluginPanelData; plugin: string; action: string; task?: string; screen?: boolean;
 }) {
   const client = useQueryClient();
   const update = useMutation({
     onSuccess: (value) => {
-      if (screen) client.setQueryData(["plugin-screen", plugin, action], value);
+      const key = surfaceKey(plugin, action, task, context?.project_id);
+      if (context) client.setQueryData(key, value);
+      void client.invalidateQueries({ queryKey: ["plugin-surface", plugin],
+        predicate: (q) => !context || !key.every((v, i) => v === q.queryKey[i]) });
+      if (screen && !context) client.setQueryData(["plugin-screen", plugin, action], value);
       else void client.invalidateQueries({ queryKey: ["plugin-screen", plugin] });
       void client.invalidateQueries({ queryKey: ["plugin-badge", plugin] });
     },
-    mutationFn: (input: PluginInteraction) => api.pluginAction(plugin, action, task, screen, input),
+    mutationFn: (input: PluginInteraction) => context
+      ? api.pluginAction(plugin, action, task, true, input, context)
+      : api.pluginAction(plugin, action, task, screen, input),
   });
   const [result, setResult] = useState<PluginPanelData>();
   const data = screen ? original : result ?? original;
   return (
     <div className="space-y-3 text-sm wrap-anywhere">
-      <p className="whitespace-pre-wrap">{data.text}</p>
+      {data.text && <p className="whitespace-pre-wrap">{data.text}</p>}
       <dl className="divide-line divide-y">
         {Object.entries(data.fields).map(([key, value]) => (
           <div className="grid grid-cols-2 gap-3 py-2" key={key}>

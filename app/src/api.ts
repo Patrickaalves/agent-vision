@@ -742,6 +742,7 @@ export type PluginBlock =
   | { type: "progress"; label: string; value: number; max: number }
   | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null; tone?: PluginTone | null })[] }
   | { type: "search"; id: string; label: string; value: string }
+  | { type: "compose"; id: string; prompt: string; delegate?: boolean }
   | { type: "delegate"; id: string; prompt: string; project?: string | null }
   | { type: "list"; id: string; group?: string | null; tone?: PluginTone | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
   | { type: "markdown"; text: string }
@@ -769,7 +770,7 @@ export interface PluginAction {
   window?: boolean;
   id: string;
   label: string;
-  location: "palette" | "task" | "screen";
+  location: "palette" | "task" | "screen" | "dashboard" | "chat" | "message";
 }
 
 export interface PluginInfo {
@@ -1583,9 +1584,9 @@ export const api = {
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
-  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction) =>
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
-      method: "POST", body: JSON.stringify({ task_id, screen, interaction }),
+      method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
     }),
   pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
   installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),

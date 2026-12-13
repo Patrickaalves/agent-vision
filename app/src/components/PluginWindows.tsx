@@ -10,7 +10,7 @@ import { useActionHandler } from "@/lib/actions";
 import { toolWindows } from "@/lib/tool-windows";
 import { count } from "@/lib/format";
 
-const icons = { list_checks: ListChecksIcon, notebook: NotebookIcon, timer: TimerIcon, calendar: CalendarIcon, puzzle: PuzzleIcon };
+export const pluginIcons = { list_checks: ListChecksIcon, notebook: NotebookIcon, timer: TimerIcon, calendar: CalendarIcon, puzzle: PuzzleIcon };
 export type PluginStripe = { key: string; label: string; icon: LucideIcon; selected: boolean; show: () => void };
 export const PluginStripes = createContext<PluginStripe[]>([]);
 
@@ -32,7 +32,7 @@ export function usePluginWindows() {
   const [active, setActive] = useState("");
   const screens = (data ?? []).flatMap((plugin) => plugin.status !== "enabled" ? [] :
     (plugin.actions ?? []).filter((a) => a.location === "screen")
-      .map((a) => ({ ...a, Icon: icons[a.icon ?? "puzzle"], plugin: plugin.id, key: plugin.id + "/" + a.id, title: plugin.id + " · " + a.label })));
+      .map((a) => ({ ...a, Icon: pluginIcons[a.icon ?? "puzzle"], plugin: plugin.id, key: plugin.id + "/" + a.id, title: plugin.id + " · " + a.label })));
   const links = screens.filter((a) => a.sidebar);
   const windows = screens.filter((a) => a.window);
   const selected = windows.find((a) => a.key === active) ?? windows[0];

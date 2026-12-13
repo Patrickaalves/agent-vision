@@ -24,8 +24,9 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     let mut ids = std::collections::HashSet::new();
     if actions.len() > 24
         || actions.iter().any(|a| {
-            ((a.sidebar || a.window || a.badge || a.navigation || a.icon.is_some()) && a.location != Location::Screen)
-                || (a.badge && !a.sidebar)
+            ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
+                || (a.badge && !a.sidebar && a.location != Location::Chat)
+                || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task))
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
                 || a.label.trim().is_empty()
@@ -231,6 +232,9 @@ pub enum Location {
     Palette,
     Task,
     Screen,
+    Dashboard,
+    Chat,
+    Message,
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()

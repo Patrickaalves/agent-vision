@@ -8,10 +8,18 @@ No Linux, use Node.js 22.18+ em `/usr/bin/node`, com suporte a TypeScript e a `n
 
 1. Abra **Configurações → Plugins → Plugins oficiais** e instale **My TODO**. Pela CLI, use `av plugin install-official todo`. Se o daemon ainda não incluir esta versão, use `av plugin install ./plugins/todo` na raiz do repositório.
 2. Confira as permissões e ligue o plugin.
-3. Em **Acessos e extensões**, escolha **Substituir ações do rascunho pelas sugestões do plugin**. Revise as quatro ações e aplique as que quiser usar.
-4. Abra **Meus TODOs** no menu principal, na barra de projetos ou na paleta. O ícone de checklist na faixa de ferramentas encaixa a agenda ao lado da conversa. Para captura rápida, associe uma combinação livre a **todo · Criar TODO** em **Configurações → Atalhos**.
+3. Em **Acessos e extensões**, escolha **Substituir ações do rascunho pelas sugestões do plugin**. Revise as sete ações e aplique as que quiser usar.
+4. Abra **Meus TODOs** na barra de projetos ou na paleta. O ícone de checklist na faixa de ferramentas encaixa a agenda ao lado da conversa. Para captura rápida, associe uma combinação livre a **todo · Criar TODO** em **Configurações → Atalhos**.
 
-Na atualização da 0.1, instale a nova versão preservando a pasta de dados, confira as permissões e aplique novamente as sugestões de ações para receber o botão do menu. O banco é migrado na primeira abertura.
+Na atualização da 0.1 ou 0.2, instale a nova versão preservando a pasta de dados, confira as permissões e aplique novamente as sugestões de ações para receber os novos painéis. O banco é migrado na primeira abertura. Para exibir a agenda também na barra superior, adicione `"navigation": true` à ação `agenda` antes de aplicar.
+
+## Início e Chat
+
+O cartão do Início mostra o progresso de hoje, a quantidade de atrasados e até cinco itens. Use a edição do layout para mover ou ocultar o cartão. **Ver todos** abre a agenda.
+
+No Chat, o checklist mostra pendências do projeto e itens vinculados à conversa. Sem projeto, mostra os pessoais sem projeto e os vinculados. Filtre por **Nesta conversa** para ver também os concluídos. Capturar pelo painel vincula a tarefa atual. No botão da mensagem, revise o título e o trecho antes de salvar. Só o texto revisado é enviado ao plugin.
+
+No menu do item, **Usar no chat** permite revisar e inserir o texto no rascunho. Com delegações habilitadas, também é possível enviar ao agent da conversa aberta e atualizar o vínculo. Se ele estiver ocupado, a mensagem entra na fila.
 
 ## Agenda
 

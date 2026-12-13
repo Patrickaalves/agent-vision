@@ -24,6 +24,7 @@ import { useTaskWorkspace } from "@/lib/task-workspace";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
+import { PluginChat, MessageActions } from "./PluginSurfaces";
 import { Transcript } from "./Transcript";
 import { taskRoots } from "./ChangedFiles";
 import { ConversationHeader } from "./ConversationHeader";
@@ -78,6 +79,9 @@ export function ChatView({ task, compact = false, details }: {
           <WaitReason task={task} />
         </>}
         actions={<>
+          {!compact && <PluginChat key={task.id} task={task.id}
+            insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+            submit={closed ? undefined : chat.send} />}
           {cancelAll && (
             <Button
               className={cx(ghost, "text-failed text-xs")}
@@ -114,8 +118,10 @@ export function ChatView({ task, compact = false, details }: {
           {...pointerFocusProps}
         >
           <ScrollAreaContent className={cx("mx-auto flex max-w-4xl flex-col gap-4 py-3", compact ? "px-3" : "px-4")}>
+            <MessageActions key={task.id} task={compact ? undefined : task.id}>
             <Transcript key={task.id} messages={chat.messages} running={running} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)}
               face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
+            </MessageActions>
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar>

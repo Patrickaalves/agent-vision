@@ -18,6 +18,7 @@ import { useChatDetailsOpen } from "@/lib/layout";
 import { projectOf } from "@/lib/projects";
 import { taskName } from "@/lib/task-name";
 import { ChatDetails } from "./ChatDetails";
+import { PluginChat } from "./PluginSurfaces";
 import { ChatView } from "./ChatView";
 import { NewChatForm } from "./NewChatForm";
 import { StatusDot } from "./StatusBadge";
@@ -74,8 +75,10 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
             prominent
             className="max-w-none p-0"
             input={{ prompt, setPrompt }}
-            heading={({ agent, agentOk }) => (
+            heading={({ agent, agentOk, project }) => (
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
+                <PluginChat key={project?.id} project={project?.id}
+                  insert={(text) => setPrompt((old) => [old, text].filter(Boolean).join("\n\n"))} />
                 {agentOk && (
                   <div className="mb-0.5 flex items-center justify-center">
                     <AgentFace

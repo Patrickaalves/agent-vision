@@ -63,19 +63,13 @@ async fn write_item(State(s): State<AppState>, Path((id, project)): Path<(String
     Ok(Json(item))
 }
 
-#[derive(serde::Deserialize)]
-struct ActionInput {
-    task_id: Option<uuid::Uuid>,
-    #[serde(default)]
-    screen: bool,
-    interaction: Option<crate::plugins::panels::Interaction>,
-}
+use crate::plugins::panels::ActionInput;
 
 async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
     if input.interaction.as_ref().is_some_and(|i|!i.valid()) {
         return Err(super::error(StatusCode::BAD_REQUEST,"interação inválida").into());
     }
-    let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen, input.interaction).await
+    let value = s.plugin_hosts.action(&id, &action, input).await
         .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(crate::plugins::extensions::panel(&value)))
 }

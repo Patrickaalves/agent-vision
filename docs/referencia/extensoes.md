@@ -165,3 +165,33 @@ A agenda mantém o processo ativo. O primeiro disparo é futuro. A mensagem `sch
 A política `{"limits":{"cpu_secs":120,"address_space_mib":1024,"file_mib":32,"https_hosts":["api.github.com"]}}` limita no Linux o tempo de CPU acumulado por processo, o espaço de endereçamento virtual por processo e o tamanho de cada arquivo. São limites opcionais. Eles não representam cotas agregadas da árvore nem do volume.
 
 Uma lista de domínios não vazia desliga a rede direta no sandbox mesmo quando aprovada e autoriza `https/get` com `url` nos nomes exatos da lista. Só HTTPS público na porta padrão, sem redirecionamento, credenciais ou proxy. Resposta `{status,text}` até 64 KiB em 10 s. Lista vazia mantém a permissão de rede original do manifesto.
+
+### Início, Chat e mensagens
+
+Cada ponto de entrada é uma ação independente, sujeita à aprovação em **Acessos e extensões**. Exemplo de sugestões no manifesto:
+
+```toml
+[[contributes.actions]]
+id = "today"
+label = "Meu dia"
+location = "dashboard"
+icon = "list_checks"
+
+[[contributes.actions]]
+id = "conversation"
+label = "Pendências"
+location = "chat"
+badge = true
+icon = "list_checks"
+
+[[contributes.actions]]
+id = "frommessage"
+label = "Guardar mensagem"
+location = "message"
+icon = "list_checks"
+```
+
+- `dashboard` usa `ui/render` com `surface: "dashboard"`. O cartão entra na coluna lateral e pode ser movido ou ocultado. **Ver todos** abre a primeira tela aprovada do plugin.
+- `chat` usa `ui/render` com `surface: "chat"`, `task_id` e `project_id` opcionais. Na conversa existente, o daemon resolve o projeto da tarefa. Na nova, valida o projeto escolhido. Aqui `badge` pode ser usado sem `sidebar`. A consulta do contador pode ocorrer com o painel fechado.
+- `message` usa `ui/action` com `surface: "message"`, o contexto da tarefa e `interaction: {id: "capture", values: {title, description}}`. O usuário revisa o título e um trecho de até 1024 caracteres antes de enviar. Não há leitura automática do histórico.
+- O bloco `{"type":"compose","id":"sent","prompt":"Revisar testes","delegate":true}` só oferece controles no painel do Chat. O usuário pode editar o texto e acrescentá-lo ao rascunho. Com `delegate` em uma conversa aberta, pode também enviar ao agent atual. Só após o envio aceito o app retorna uma interação com o id do bloco e valores vazios. O plugin não escolhe o destinatário.

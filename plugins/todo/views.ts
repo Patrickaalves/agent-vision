@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Config, PanelRequest, PluginBlock, PluginChoice } from "./av-plugin-sdk.ts";
-import { Agenda, day, Invalid, priorities, views, type Filter, type Todo, type Values, type View } from "./database.ts";
+import { Agenda, day, reference, Invalid, priorities, views, type Filter, type Todo, type Values, type View } from "./database.ts";
 
 const options = (labels: Record<string, string>) =>
   Object.entries(labels).map(([id, label]) => ({ id, label }));
@@ -107,6 +107,7 @@ function details(db: Agenda, row: Todo, rowKey: string, back: PluginBlock): Pane
 
 export function render(db: Agenda, config: Config, request: PanelRequest, now = new Date()): Panel {
   const today = day(now);
+  if (request.surface) return compact(db, config, request, now);
   const { interaction } = request;
   const [op, tab, page, key, target] = interaction?.id.split("_") ?? [];
   const values = interaction?.values ?? {};
@@ -230,4 +231,84 @@ export function render(db: Agenda, config: Config, request: PanelRequest, now = 
 
 export function fields({ title, description, priority, due, clock, project, category, tags }: Todo) {
   return { title, description, priority, due, clock, project, category, tags };
+}
+
+// O projeto e a tarefa vêm do hospedeiro a cada interação, nunca dos campos do formulário.
+function compact(db: Agenda, config: Config, request: PanelRequest, now: Date): Panel {
+  const today = day(now);
+  const time = now.toTimeString().slice(0, 5);
+  const task = reference(request.task_id ?? "");
+  const project = reference(request.project_id ?? "");
+  const { surface, interaction } = request;
+  const chat = surface === "chat";
+  const [op, tab, page, target] = interaction?.id.split("_") ?? [];
+  const values = interaction?.values ?? {};
+  const linked = chat && !!task && (op === "scope" ? values.value : tab) === "linked";
+  const filter: Filter = {
+    view: chat ? linked ? "all" : "pending" : "today", query: "",
+    page: chat && /^\d{1,9}$/.test(page) ? Number(page) : 0,
+    scope: chat ? { task, project, linked } : undefined,
+  };
+  const priority = String(config.priority ?? "normal");
+  let text = "";
+  if (surface === "message") {
+    if (!task || op !== "capture") throw new Invalid("Mensagem inválida.");
+    const row = db.save({ title: values.title, description: values.description, priority, project, due: today }, undefined, task);
+    return { text: "TODO salvo · " + row.title, blocks: [] };
+  }
+  if (op === "prev" || op === "next") filter.page = Math.max(0, filter.page + (op === "next" ? 1 : -1));
+  const pending = () => db.count({ ...filter, view: "pending", scope: { project, task, linked: false } }, today, false, time);
+  const badge = () => chat && config.badge !== false ? pending() : undefined;
+  const suffix = (linked ? "linked" : "project") + "_" + filter.page;
+  try {
+    if (op === "quick") {
+      db.save({ title: values.title, priority, project, due: today }, undefined, task);
+    } else if (op === "rows" || op === "sent") {
+      const row = db.get(Number(op === "sent" ? target : values.item));
+      if (row.parent || (chat ? !(task && task === row.task) && (linked || project !== row.project) : row.due !== today))
+        throw new Invalid("Item fora desta visão.");
+      if (chat && op === "sent" && task && config.delegate === true) {
+        db.link(row.id, task);
+        text = "Enviado ao agent e vinculado à conversa.";
+      } else if (chat && values.action === "compose") {
+        return { text: "", badge: badge(), blocks: [
+          { type: "compose", id: "sent_" + suffix + "_" + row.id, delegate: !!task && config.delegate === true,
+            prompt: [row.title, row.description].filter(Boolean).join("\n\n") },
+          button("back_" + suffix, "Voltar à lista"),
+        ] };
+      } else if (["true", "false"].includes(values.checked)) {
+        db.check(row.id, values.checked === "true");
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof Invalid)) throw error;
+    text = error.message;
+  }
+  const blocks: PluginBlock[] = [];
+  if (chat && task) {
+    blocks.push({ type: "tabs", id: "scope", label: "Vínculo", value: linked ? "linked" : "project", options: [
+      { id: "project", label: project ? "Projeto" : "Pessoais", count: pending(), tone: "info" },
+      { id: "linked", label: "Nesta conversa", tone: "accent",
+        count: db.count({ ...filter, view: "all", scope: { project, task, linked: true } }, today, true, time) },
+    ] });
+  } else if (!chat) {
+    const { total, finished } = db.stats(today);
+    const late = db.count({ ...filter, view: "late" }, today, false, time);
+    blocks.push({ type: "progress", label: total ? finished + " de " + total + " concluídos hoje" : "Sem vencimentos hoje",
+      value: finished, max: total || 1 });
+    if (late) text = [text, "Atrasados · " + late].filter(Boolean).join("\n");
+  }
+  blocks.push(inline("quick_" + suffix, "Adicionar para hoje"));
+  const { rows, pages, page: current } = db.list(filter, today, chat || config.completed !== false, time);
+  if (!rows.length && chat) blocks.push(markdown("Nenhum TODO nesta visão."));
+  if (rows.length) blocks.push({
+    type: "list", id: "rows_" + suffix, items: rows.slice(0, chat ? rows.length : 5).map((row) => {
+      const entry = item(row, today, time);
+      return { ...entry, detail: priorities[row.priority] + " · " + entry.detail, project: undefined,
+        task: row.task === task || !chat ? undefined : entry.task };
+    }), menu: chat ? options({ compose: "Usar no chat" }) : [],
+  });
+  if (chat && current) blocks.push(button("prev_" + suffix, "Página anterior"));
+  if (chat && current + 1 < pages) blocks.push(button("next_" + suffix, "Próxima página"));
+  return { text, badge: badge(), blocks };
 }

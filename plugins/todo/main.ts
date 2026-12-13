@@ -11,7 +11,11 @@ void run({
     return { name: "My TODO" };
   },
   panel(ctx, request, screen) {
-    if (!(screen ? request.id === "agenda" : ["capture", "pending", "review"].includes(request.id))) {
+    if (request.surface) {
+      const expected = { dashboard: "today", chat: "conversation", message: "frommessage" };
+      if (request.id !== expected[request.surface] || screen !== (request.surface !== "message"))
+        throw PluginError.invalidParams("Contexto inválido.");
+    } else if (!(screen ? request.id === "agenda" : ["capture", "pending", "review"].includes(request.id))) {
       throw PluginError.invalidParams("Ação desconhecida.");
     }
     if (request.id === "review" && !reference(request.task_id ?? "")) throw PluginError.invalidParams("Tarefa inválida.");

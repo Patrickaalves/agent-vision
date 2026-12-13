@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "@ui-sdk/react/collapsible";
 import { ChevronDownIcon } from "lucide-react";
+import { PluginCompose } from "./PluginCompose";
 import { PluginDelegate, PluginField, PluginProject, PluginSearch, PluginTaskLink } from "./PluginControls";
 import { Streamdown } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
@@ -57,6 +58,8 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
           </div>)}
         </figure>;
       }
+      case "compose":
+        return <PluginCompose key={block.id} block={block} send={send} busy={busy} />;
       case "delegate":
         return <PluginDelegate key={key} block={block} busy={busy} send={send} dismiss={dismiss} />;
       case "search":
@@ -140,6 +143,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
         return <form key={key + block.id} autoComplete="off" className={block.inline ? "flex items-center gap-2" : "grid gap-3 rounded-md border border-line p-3"}
           onSubmit={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             const data = new FormData(e.currentTarget);
             if (block.inline) e.currentTarget.reset();
             send({ id: block.id, values: Object.fromEntries(block.inputs.map((f) => [f.id, String(data.get(f.id) ?? "")])) });
