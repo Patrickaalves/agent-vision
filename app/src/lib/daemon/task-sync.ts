@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { isIdle, type Project, type Task } from "@/api";
+import { isIdle, type Project, type Task, type TaskSummary } from "@/api";
 import { refreshSoon } from "@/lib/task-invalidations";
 import { COMMS_KEY } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
@@ -19,7 +19,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
     if (changed || finished || !!before?.asking !== !!task.asking || before?.waiting !== task.waiting) {
       void qc.invalidateQueries({ queryKey: keys.dashboard });
     } else {
-      qc.setQueryData<Task[]>(keys.dashboard, (rows) =>
+      qc.setQueryData<TaskSummary[]>(keys.dashboard, (rows) =>
         rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
     }
   }

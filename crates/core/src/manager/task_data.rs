@@ -26,7 +26,7 @@ impl Manager {
     }
 
     /// Ativas, pendências e as últimas concluídas da visão geral.
-    pub fn dashboard_tasks(&self) -> Result<Vec<Task>> {
+    pub fn dashboard_tasks(&self) -> Result<Vec<crate::TaskSummary>> {
         Ok(self.inner.store.dashboard_tasks()?)
     }
 

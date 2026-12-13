@@ -25,7 +25,7 @@ import {
   SlidersHorizontalIcon,
   CircleStopIcon,
 } from "lucide-react";
-import { AGENT_LABEL, type Project, type Task } from "@/api";
+import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
 import { useNow } from "@/hooks/use-now";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -702,7 +702,7 @@ function TaskRow({
   action,
   reason,
 }: {
-  task: Task;
+  task: TaskSummary;
   projects: Project[];
   time: ReactNode;
   action: ReactNode;

@@ -2868,6 +2868,12 @@ account?: string | null, };
 export type TaskStatus = "queued" | "running" | "waiting" | "blocked" | "review" | "completed" | "failed" | "cancelled";
 
 /**
+ * Projeção de leitura do Início. Desserializada diretamente do JSON de uma tarefa,
+ * sem carregar instruções, anexos, fila de mensagens ou histórico de consumo.
+ */
+export type TaskSummary = { id: string, status: TaskStatus, created_at: string, started_at: string | null, finished_at: string | null, session_id: string | null, cost_usd: number | null, cost_estimated?: boolean, api_equivalent_usd?: number | null, summary: string | null, retry_of: string | null, worktree: TaskWorktree | null, parent_id: string | null, failure?: FailureKind | null, asking?: boolean, waiting?: WaitReason | null, meta?: { [key in string]: string }, title?: string, agent: AgentKind, prompt: string, cwd: string, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
+
+/**
  * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
  * para rodar de novo com um clique.
  */

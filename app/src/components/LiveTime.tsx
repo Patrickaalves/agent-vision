@@ -16,7 +16,7 @@ export function Ago({ iso }: { iso: string }) {
 }
 
 /** A duração da tarefa, correndo enquanto o trabalho não acabou. */
-export function TaskDuration({ task }: { task: Task }) {
+export function TaskDuration({ task }: { task: Pick<Task, "started_at" | "finished_at" | "status"> }) {
   return <>{duration(task, useNow(isSettled(task.status) ? SLOW : TICK))}</>;
 }
 

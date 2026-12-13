@@ -12,12 +12,12 @@ export function useTaskActions() {
   const retry = useRetryTask();
   const merge = useMergeWorktree();
   return {
-    cancel: (task: Task) =>
+    cancel: (task: Pick<Task, "id">) =>
       cancel.mutateAsync(task.id).then(
         () => void toast(t("board.cancelled")),
         (e: Error) => void toast.error(t("task.cancelError"), { description: e.message }),
       ),
-    retry: (task: Task) =>
+    retry: (task: Pick<Task, "id">) =>
       retry.mutateAsync(task.id).then(
         () => void toast.success(t("home.retried")),
         (e: Error) => void toast.error(t("task.retryError"), { description: e.message }),
