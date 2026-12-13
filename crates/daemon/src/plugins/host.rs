@@ -237,6 +237,20 @@ impl Host {
     }
 }
 
+/// O conteúdo da pasta é o mesmo de quando o processo subiu? Só é outro com dois resumos lidos e diferentes.
+/// Sem o de agora (a pasta não deu para ler nesta volta, ou passa dos tetos), fica como está: senão uma leitura
+/// que falha no meio de uma cópia reiniciaria o processo duas vezes. Sem o de antes, o de agora só passa a valer.
+fn same_content(running: &mut Option<String>, now: &Option<String>) -> bool {
+    match (&*running, now) {
+        (Some(before), Some(now)) => before == now,
+        (None, Some(_)) => {
+            *running = now.clone();
+            true
+        }
+        (_, None) => true,
+    }
+}
+
 impl Hosts {
     pub fn new(registry: Arc<Registry>, manager: Manager, logs_dir: Option<PathBuf>, options: HostOptions) -> Arc<Self> {
         Arc::new(Self {
@@ -332,8 +346,9 @@ impl Hosts {
                 let host = hosts[&id].clone();
                 let (same, same_content) = match current {
                     Some(p) => {
-                        let running = host.plugin.lock().unwrap();
-                        (running.manifest == p.manifest, running.digest == p.digest)
+                        let mut running = host.plugin.lock().unwrap();
+                        let same_content = same_content(&mut running.digest, &p.digest);
+                        (running.manifest == p.manifest, same_content)
                     }
                     None => (false, false),
                 };
@@ -388,12 +403,20 @@ impl Hosts {
                 if was_running { "; reiniciando o processo" } else { "" }
             ));
             self.stop_host(&old).await;
-            let host = Arc::new(Host::new(plugin, self.log_for(&old.id)));
-            self.hosts.lock().unwrap().insert(old.id.clone(), host.clone());
+            // Enquanto o antigo encerrava, uma chamada sob demanda (`demand_host`) pode ter criado o
+            // hospedeiro novo, já com o conteúdo de agora: fica o que está no mapa. Trocar por cima
+            // deixaria aquele processo rodando sem ninguém para encerrá-lo.
+            let host = self
+                .hosts
+                .lock()
+                .unwrap()
+                .entry(old.id.clone())
+                .or_insert_with(|| Arc::new(Host::new(plugin, self.log_for(&old.id))))
+                .clone();
+            if host.always_on && !host.active() && matches!(host.runtime(), Runtime::NotStarted) {
+                self.launch(&host);
+            }
             if host.always_on || was_running {
-                if host.always_on {
-                    self.launch(&host);
-                }
                 self.manager.notify_plugins_changed();
             }
         }

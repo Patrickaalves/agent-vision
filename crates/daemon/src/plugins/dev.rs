@@ -41,6 +41,12 @@ use super::manifest;
 pub use crate::sandbox::Availability;
 use crate::sandbox;
 
+/// Um texto que veio do plugin (saída de erro, `log`, nome de arquivo, resposta) pronto para o terminal: sem
+/// caracteres de controle (uma sequência de escape poderia reescrever o que a CLI já mostrou), menos a tabulação.
+pub(crate) fn printable(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() && c != '\t' { ' ' } else { c }).collect()
+}
+
 /// Os escopos da API com a descrição, na ordem da tabela de escopos (a mesma dos tokens com escopo).
 pub fn scope_descriptions() -> &'static [(&'static str, &'static str)] {
     crate::scopes::ALL

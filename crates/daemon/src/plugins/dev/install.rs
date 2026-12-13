@@ -82,7 +82,8 @@ fn copy_dir(src: &Path, dst: &Path, rel: &Path, cargo: bool, out: &mut Copied) -
     for entry in entries {
         let name = entry.file_name();
         let path = rel.join(&name);
-        let shown = path.display().to_string();
+        // O nome vai para o relatório, que a CLI mostra no terminal.
+        let shown = super::printable(&path.display().to_string());
         let Some(name) = name.to_str() else {
             out.skipped.push(format!("{shown}: nome que não é UTF-8"));
             continue;

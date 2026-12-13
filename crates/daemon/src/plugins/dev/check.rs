@@ -59,7 +59,9 @@ impl CheckReport {
     }
 
     fn step(&mut self, name: &str, ok: bool, detail: impl Into<String>, started: Instant) {
-        self.steps.push(Step { name: name.into(), ok, detail: detail.into(), millis: started.elapsed().as_millis() as u64 });
+        // O detalhe cita o que o plugin respondeu (nome, ferramentas, erro): vai limpo para o terminal.
+        let detail = super::printable(&detail.into());
+        self.steps.push(Step { name: name.into(), ok, detail, millis: started.elapsed().as_millis() as u64 });
     }
 }
 
@@ -72,7 +74,7 @@ impl Drop for TempCopy {
     }
 }
 
-/// Linhas guardadas, com teto.
+/// Linhas guardadas, com teto e sem caracteres de controle (são texto do plugin, mostrado no terminal).
 #[derive(Clone, Default)]
 struct Lines(Arc<Mutex<Vec<String>>>);
 
@@ -80,7 +82,7 @@ impl Lines {
     fn push(&self, line: String) {
         let mut lines = self.0.lock().unwrap();
         if lines.len() < MAX_LINES {
-            lines.push(line);
+            lines.push(super::printable(&line));
         }
     }
 
@@ -167,14 +169,16 @@ pub async fn check_run(dir: &Path) -> Result<CheckReport, String> {
 /// Copia a pasta para `<tmp>/av-plugin-check-*/<id>`, com `data/` (0700) dentro.
 fn prepare(source: &Path, id: &str) -> Result<(TempCopy, PathBuf), String> {
     let root = std::env::temp_dir().join(format!("av-plugin-check-{}", uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir_all(&root).map_err(|e| format!("não deu para criar {}: {e}", root.display()))?;
-    let copy = TempCopy(root.canonicalize().map_err(|e| e.to_string())?);
-    let plugin_dir = copy.0.join(id);
-    copy_tree(source, &plugin_dir)?;
+    // Só do usuário: a pasta temporária do sistema é de todos, e a cópia tem o código do plugin. `create`
+    // falha se o nome já existir (ninguém prepara a pasta antes).
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&root).map_err(|e| format!("não deu para criar {}: {e}", root.display()))?;
+    let copy = TempCopy(root.canonicalize().map_err(|e| e.to_string())?);
+    let plugin_dir = copy.0.join(id);
+    copy_tree(source, &plugin_dir)?;
     builder.create(plugin_dir.join("data")).map_err(|e| format!("não deu para criar a pasta data: {e}"))?;
     Ok((copy, plugin_dir))
 }

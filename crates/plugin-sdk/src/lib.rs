@@ -532,7 +532,10 @@ pub fn run_with<P: Plugin, R: BufRead, W: Write + Send + 'static>(plugin: P, inp
                 let (plugin, ctx) = (plugin.clone(), ctx.clone());
                 let params = message.get("params").cloned().unwrap_or(Value::Null);
                 std::thread::spawn(move || {
-                    let result = dispatch(&*plugin, &ctx, &method, params);
+                    // Um manipulador que entra em pânico ainda responde: sem resposta, o daemon esperaria o
+                    // prazo inteiro do pedido (e repetiria o lote de `changes`) sem saber por quê.
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(&*plugin, &ctx, &method, params)))
+                        .unwrap_or_else(|_| Err(Error::with_code(codes::INTERNAL, format!("o manipulador de {method} entrou em pânico"))));
                     ctx.respond(&id, result);
                 });
             }
@@ -737,6 +740,7 @@ mod tests {
                     let reply = ctx.get("/api/tasks/counts")?;
                     Ok(ToolResult::text(format!("{} {}", reply.status, reply.body)))
                 }
+                "panico" => panic!("de propósito"),
                 _ => Ok(ToolResult::error("desconhecida")),
             }
         }
@@ -748,6 +752,18 @@ mod tests {
 
     fn init() -> Value {
         json!({ "api": 1, "plugin": { "id": "ex", "version": "1.0" }, "config": { "recusar": false }, "data_dir": "/d" })
+    }
+
+    #[test]
+    fn manipulador_em_panico_responde_com_erro_e_o_laco_continua() {
+        let mut d = Daemon::start(Exemplo { seen: Mutex::new(Vec::new()) });
+        d.request(1, "initialize", init());
+        let reply = d.request(2, "tools/call", json!({ "name": "panico", "arguments": {} }));
+        assert_eq!(reply["error"]["code"], json!(codes::INTERNAL), "{reply}");
+        assert!(reply["error"]["message"].as_str().unwrap().contains("tools/call"), "{reply}");
+        // O laço segue atendendo.
+        let reply = d.request(3, "tools/list", json!({}));
+        assert_eq!(reply["result"]["tools"][0]["name"], json!("contar"));
     }
 
     #[test]

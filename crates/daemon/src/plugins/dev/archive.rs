@@ -19,7 +19,8 @@ use super::install::{MAX_BYTES, MAX_ENTRIES};
 /// `dest`, se o `plugin.toml` está no topo, ou a única pasta do topo, se ele está nela.
 pub fn extract_tar_gz(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
     let file = std::fs::File::open(archive).map_err(|e| format!("não deu para abrir {}: {e}", archive.display()))?;
-    extract(flate2::read::GzDecoder::new(file), dest)?;
+    // As mensagens citam nomes de dentro do arquivo: vão limpas para o terminal.
+    extract(flate2::read::GzDecoder::new(file), dest).map_err(|e| super::printable(&e))?;
     plugin_root(dest)
 }
 

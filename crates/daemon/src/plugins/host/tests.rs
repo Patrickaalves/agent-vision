@@ -795,3 +795,19 @@ async fn conteudo_novo_com_o_mesmo_manifesto_reinicia_sem_pedir_aprovacao() {
     assert_eq!(launches(&d, "mutante"), 2);
     d.hosts.shutdown().await;
 }
+
+#[test]
+fn conteudo_so_e_outro_com_dois_resumos_lidos_e_diferentes() {
+    let some = |s: &str| Some(s.to_owned());
+    let mut running = some("sha256:a");
+    assert!(super::same_content(&mut running, &some("sha256:a")));
+    assert!(!super::same_content(&mut running, &some("sha256:b")));
+    // A pasta não deu para ler nesta volta: não reinicia, e o resumo de quando subiu fica.
+    assert!(super::same_content(&mut running, &None));
+    assert_eq!(running, some("sha256:a"));
+    // Subiu sem resumo: o primeiro lido só passa a valer.
+    let mut running = None;
+    assert!(super::same_content(&mut running, &some("sha256:c")));
+    assert_eq!(running, some("sha256:c"));
+    assert!(!super::same_content(&mut running, &some("sha256:d")));
+}
