@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
+    pub actions: Vec<Action>,
     pub projects: BTreeMap<String, ProjectPolicy>,
     pub only_listed_projects: bool,
     pub live_events: bool,
@@ -16,6 +17,18 @@ pub struct Extensions {
 
 impl Extensions {
     pub fn validate(&mut self) -> Result<(), PluginError> {
+        let mut ids = std::collections::HashSet::new();
+        if self.actions.len() > 24
+            || self.actions.iter().any(|a| {
+                !valid_id(&a.id)
+                    || !ids.insert(&a.id)
+                    || a.label.trim().is_empty()
+                    || a.label.len() > 100
+                    || a.label.chars().any(char::is_control)
+            })
+        {
+            return Err(PluginError::Invalid("ação inválida ou repetida".into()));
+        }
         if self.credentials.len() > 8 {
             return Err(PluginError::Invalid("máximo de oito credenciais".into()));
         }
@@ -116,4 +129,25 @@ fn lista_fechada_recusa_tarefa_sem_projeto() {
     };
     assert!(p.project(None).is_err());
     assert!(Extensions::default().project(None).is_ok());
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    pub location: Location,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Location {
+    Palette,
+    Task,
+}
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }

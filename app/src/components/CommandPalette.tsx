@@ -1,3 +1,4 @@
+import { usePluginActions } from "./PluginActions";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -85,6 +86,7 @@ export function CommandPalette() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const plugins = usePluginActions("palette", open);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
@@ -110,7 +112,10 @@ export function CommandPalette() {
   const run = (value: string) => {
     setOpen(false);
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
-    if (kind === "action") {
+    if (kind === "plugin") {
+      const action = plugins.items.find((a) => a.key === id);
+      if (action) setTimeout(() => plugins.run(action), 0);
+    } else if (kind === "action") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
       setTimeout(() => runAction(id), 0);
     } else if (kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: id } });
@@ -191,6 +196,9 @@ export function CommandPalette() {
               <CommandGroup>
                 <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
                 {actions.map(item)}
+                {plugins.items.map((a) => (
+                  <CommandItem key={a.key} value={`plugin:${a.key}`} label={a.title}>{a.title}</CommandItem>
+                ))}
               </CommandGroup>
               {templates.length > 0 && <CommandSeparator />}
               {templates.length > 0 && (

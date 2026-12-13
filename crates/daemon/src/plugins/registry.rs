@@ -167,6 +167,8 @@ impl Runtime {
 /// Um plugin na lista de `GET /api/plugins`.
 #[derive(Debug, Clone, Serialize)]
 pub struct PluginInfo {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<super::extensions::Action>,
     /// O nome da pasta (cortado, se o plugin for inválido).
     pub id: String,
     pub status: PluginStatus,
@@ -453,6 +455,7 @@ impl Registry {
             Err(e) => (None, Some(e)),
         };
         PluginInfo {
+            actions: if status == PluginStatus::Enabled { stored.extensions.actions.clone() } else { Vec::new() },
             id,
             status,
             error,

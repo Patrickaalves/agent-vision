@@ -19,6 +19,7 @@ use crate::plugins::{PluginError, PluginInfo};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/plugins/{id}/actions/{action}", post(action))
         .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
@@ -28,6 +29,17 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 use crate::plugins::extensions::Extensions;
+
+#[derive(serde::Deserialize)]
+struct ActionInput {
+    task_id: Option<uuid::Uuid>,
+}
+
+async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
+    let value = s.plugin_hosts.action(&id, &action, input.task_id).await
+        .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
+    Ok(Json(json!({"text": value["text"].as_str().unwrap_or_default().chars().take(8000).collect::<String>()})))
+}
 
 async fn extensions(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Extensions>> {
     Ok(Json(blocking(&s, move |r, m| r.extensions(m, &id, None)).await?))

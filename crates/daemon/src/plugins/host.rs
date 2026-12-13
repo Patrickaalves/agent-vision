@@ -173,6 +173,7 @@ struct Status {
 /// O que se pede de um plugin sob demanda.
 #[derive(Clone, Copy)]
 enum Demand {
+    Extension,
     Tools,
     WorkItems,
 }
@@ -760,6 +761,20 @@ impl Hosts {
         };
         *host.catalog.lock().unwrap() = Some((Instant::now(), catalog.clone()));
         Ok(catalog)
+    }
+
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>) -> Result<Value, String> {
+        let host = self.demand_host(id, Demand::Extension).await?;
+        {
+            let plugin = host.plugin.lock().unwrap();
+            let allowed = plugin.extensions.actions.iter().any(|a| {
+                a.id == action && (a.location == super::extensions::Location::Task) == task.is_some()
+            });
+            if !allowed { return Err("ação não registrada".into()); }
+        }
+        let peer = self.ensure_running(&host).await?;
+        peer.request("ui/action", json!({"id":action,"task_id":task}), crate::tool_sources::CALL_TIMEOUT)
+            .await.map_err(|_| "falha na ação do plugin".to_owned())
     }
 
     /// `tools/call` no plugin.
