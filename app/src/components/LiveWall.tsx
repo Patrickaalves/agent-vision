@@ -98,14 +98,14 @@ export function LiveWall() {
   // Cartões que entram, saem e mudam de lugar conforme tarefas, sessões e serviços começam e terminam.
   const flipServices = useFlip<HTMLUListElement>();
   const flipAgents = useFlip<HTMLUListElement>();
-  const boardTasks = useTasks().data ?? [];
-  const chats = (useChats().data ?? []).filter(isUserChat);
+  const boardTasks = useTasks().data;
+  const chats = useChats().data;
   // Chats do usuário ficam fora de `useTasks` e fora das sessões locais (`skipped`); entram aqui junto
   // com as tarefas para aparecerem enquanto trabalham e nas recém-terminadas.
   const tasks = useMemo(() => {
     const byId = new Map<string, Task>();
-    for (const task of boardTasks) byId.set(task.id, task);
-    for (const chat of chats) if (!byId.has(chat.id)) byId.set(chat.id, chat);
+    for (const task of boardTasks ?? []) byId.set(task.id, task);
+    for (const chat of chats ?? []) if (isUserChat(chat) && !byId.has(chat.id)) byId.set(chat.id, chat);
     return [...byId.values()];
   }, [boardTasks, chats]);
   const minutes = Number(useUserSettings().liveSessionMinutes);
@@ -115,17 +115,21 @@ export function LiveWall() {
   const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
-  const running = tasks.filter((task) => !isSettled(task.status));
-  const onWall = (id: string | null | undefined) => !!id && running.some((task) => task.id === id);
-  // Sem a mãe no mural (já terminou), a subtarefa não tem onde aparecer: vira cartão.
-  const active = running.filter((task) => subtaskCards || !onWall(task.parent_id));
-  const hasSubtasks = running.some((task) => onWall(task.parent_id));
-  const subtasksOf = (parent: Task) =>
-    tasks.filter(
-      (task) =>
-        task.parent_id === parent.id &&
-        (!isSettled(task.status) || (!!task.finished_at && Date.now() - Date.parse(task.finished_at) < SUBTASK_LINGER_MS)),
-    );
+  const { running, active, hasSubtasks, activeIds, children } = useMemo(() => {
+    const running = tasks.filter((task) => !isSettled(task.status));
+    const ids = new Set(running.map((task) => task.id));
+    const nested = (task: Task) => !!task.parent_id && ids.has(task.parent_id);
+    // Sem a mãe no mural, a subtarefa vira cartão.
+    const active = subtaskCards ? running : running.filter((task) => !nested(task));
+    const children = new Map<string, Task[]>();
+    for (const task of tasks) {
+      if (!task.parent_id) continue;
+      const group = children.get(task.parent_id) ?? [];
+      group.push(task);
+      children.set(task.parent_id, group);
+    }
+    return { running, active, hasSubtasks: running.some(nested), activeIds: new Set(active.map((task) => task.id)), children };
+  }, [tasks, subtaskCards]);
   const projects = useProjects().data ?? [];
   const services = (useServices().data ?? [])
     .filter((service) => hasProcess(service.status))
@@ -146,10 +150,13 @@ export function LiveWall() {
     return () => clearInterval(timer);
   }, [busy]);
 
+  const subtasksOf = (parent: Task) => (children.get(parent.id) ?? []).filter((task) =>
+    !isSettled(task.status) || (!!task.finished_at && now - Date.parse(task.finished_at) < SUBTASK_LINGER_MS),
+  );
   // As subtarefas sem cartão próprio falam no cartão da mãe.
   const narrationKeys = (task: Task) => [
     `task:${task.id}`,
-    ...subtasksOf(task).filter((sub) => !active.some((a) => a.id === sub.id)).map((sub) => `task:${sub.id}`),
+    ...subtasksOf(task).filter((sub) => !activeIds.has(sub.id)).map((sub) => `task:${sub.id}`),
   ];
   const [savedView, setView] = usePersistentState("av.live.view", "grid");
   const view = savedView === "list" ? "list" : "grid";
