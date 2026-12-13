@@ -38,6 +38,7 @@ import {
   type UsageSource,
   type UsageForecastParams,
 } from "@/api";
+import { refreshSoon } from "@/lib/task-invalidations";
 import { COMMS_KEY } from "@/lib/comms";
 import { itemHome } from "@/lib/work-item-sources";
 import { itemRefs, type ItemSource } from "@/lib/work-items";
@@ -548,8 +549,19 @@ export function usePrefetchModels() {
 }
 
 function upsertTask(qc: QueryClient, task: Task) {
-  void qc.invalidateQueries({ queryKey: keys.dashboard });
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
+  const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
+  const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
+  const worktreeChanged = before?.worktree?.state !== task.worktree?.state;
+  if (!task.chat || !before?.chat) {
+    // Só o daemon sabe quais conclusões e reenvios entram no recorte.
+    if (changed || finished || !!before?.asking !== !!task.asking || before?.waiting !== task.waiting) {
+      void qc.invalidateQueries({ queryKey: keys.dashboard });
+    } else {
+      qc.setQueryData<Task[]>(keys.dashboard, (rows) =>
+        rows?.some((row) => row.id === task.id) ? rows.map((row) => row.id === task.id ? task : row) : rows);
+    }
+  }
   // Chats ficam fora da lista (o daemon também os tira da lista e das contagens); só os do usuário vão às listas
   // de conversas.
   if (task.chat || before?.chat) {
@@ -587,21 +599,23 @@ function upsertTask(qc: QueryClient, task: Task) {
   // Etiquetas mudaram: a contagem das colunas filtradas por etiqueta e a lista de etiquetas mudam junto.
   const relabeled = !!before && (before.labels ?? []).join("\n") !== (task.labels ?? []).join("\n");
   if (relabeled) void qc.invalidateQueries({ queryKey: keys.labels });
-  syncBoard(qc, task, !before || columnOf(before) !== columnOf(task) || relabeled);
+  syncBoard(qc, task, changed || relabeled || before?.finished_at !== task.finished_at);
   if (task.parent_id) {
     qc.setQueryData<Task[]>(keys.boardSubtasks, (old) => old && [task, ...old.filter((t) => t.id !== task.id)]);
   }
   if (task.source || task.related?.length) syncSourceTasks(qc, task);
   syncConversations(qc, task);
-  void qc.invalidateQueries({ queryKey: keys.counts });
+  if (changed) refreshSoon(qc, keys.counts);
   // O estado da execução muda o que o item planejado aceita (`blocked`).
   if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
   // Um turno que terminou provavelmente mexeu nos arquivos.
-  if (isIdle(task.status)) {
-    void qc.invalidateQueries({ queryKey: ["git"] });
-    void qc.invalidateQueries({ queryKey: keys.worktreeChecks });
-    void qc.invalidateQueries({ queryKey: ["usage"] });
-    void qc.invalidateQueries({ queryKey: ["costliest-tasks"] });
+  if (finished || worktreeChanged) {
+    refreshSoon(qc, ["git"]);
+    refreshSoon(qc, keys.worktreeChecks);
+  }
+  if (finished || worktreeChanged || (isIdle(task.status) && costChanged(before, task))) {
+    refreshSoon(qc, ["usage"]);
+    refreshSoon(qc, ["costliest-tasks"]);
   } else if (costChanged(before, task)) {
     // O daemon grava o uso a cada turno (`Runner::save_usage`) e publica a tarefa com o custo novo: só
     // então o uso das tarefas (o custo de hoje, a tela Uso) relê, não a cada evento da conversa.
@@ -676,12 +690,12 @@ function removeTask(qc: QueryClient, id: string) {
   for (const [key, data] of qc.getQueriesData<TaskPages>({ queryKey: ["board"] })) {
     if (data) qc.setQueryData(key, withoutTask(data, id));
   }
-  void qc.invalidateQueries({ queryKey: ["board-counts"] });
+  refreshSoon(qc, ["board-counts"]);
   qc.removeQueries({ queryKey: keys.activity(id) });
   qc.removeQueries({ queryKey: keys.events(id) });
   qc.removeQueries({ queryKey: keys.review(id) });
   void qc.invalidateQueries({ queryKey: ["tree"] });
-  void qc.invalidateQueries({ queryKey: keys.counts });
+  refreshSoon(qc, keys.counts);
 }
 
 function withoutTask(data: TaskPages, id: string): TaskPages {
@@ -712,7 +726,7 @@ function syncBoard(qc: QueryClient, task: Task, moved: boolean) {
       void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
     }
   }
-  if (moved) void qc.invalidateQueries({ queryKey: ["board-counts"] });
+  if (moved) refreshSoon(qc, ["board-counts"]);
 }
 
 /** Guarda a resposta parcial, se ela ainda não foi substituída por um evento gravado. */
