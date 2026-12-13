@@ -554,7 +554,7 @@ async fn after_install(client: &Client, id: &str, replaced: bool) -> anyhow::Res
             eprintln!("estava ligado: reiniciado ({})", render::plugin_line(&info, false));
         }
         "enabled" => {}
-        "needs_approval" => eprintln!("o manifesto pede outra coisa desde a aprovação: aprove de novo com `av plugin enable {id}`"),
+        "needs_approval" => eprintln!("código ou permissões mudaram desde a aprovação: aprove de novo com `av plugin enable {id}`"),
         "invalid" => eprintln!("o daemon vê {id} como inválido: {}", entry.error.as_deref().unwrap_or("sem detalhe")),
         _ => eprintln!("instalado e desligado: ligue com `av plugin enable {id}`, que mostra as permissões antes"),
     }

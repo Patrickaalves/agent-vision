@@ -6,8 +6,7 @@
 //!   conteúdo; num link simbólico, o texto do alvo (o link não é seguido). Mudou um byte, um nome, um modo de
 //!   execução ou um link: o resumo muda.
 //! - **Não é assinatura.** Diz se o que está na pasta é o que estava quando o usuário aprovou; não diz quem fez.
-//!   Conteúdo que muda sem mudar o manifesto **não pede nova aprovação** (o que o plugin pede é o mesmo): o
-//!   hospedeiro reinicia o processo e registra um aviso no log do plugin.
+//!   O registro exige o mesmo resumo para reutilizar privilégios.
 //! - **Barato de repetir:** o resumo de cada arquivo fica guardado pela identidade dele (tamanho, datas de
 //!   modificação e de mudança, inode); só o arquivo que mudou é relido. Tetos de entradas e de bytes, como na cópia.
 

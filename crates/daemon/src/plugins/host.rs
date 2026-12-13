@@ -21,7 +21,7 @@
 //!   manifesto que mudou (volta a `needs_approval`, sai de [`Registry::approved`]) e para o desligamento
 //!   do daemon ([`Hosts::shutdown`], dentro do `tokio::join!` do `serve`). A reconciliação
 //!   ([`Hosts::sync`]) roda a cada [`Timings::reconcile`] e logo depois de ligar, desligar ou configurar.
-//! - **Conteúdo novo, mesmo manifesto** (o resumo de [`super::digest`] mudou): não pede aprovação de novo; o
+//! - **Conteúdo novo sem privilégios** (o resumo de [`super::digest`] mudou): o
 //!   processo é encerrado e sobe de novo (o sob demanda, na próxima chamada), com um aviso no log do plugin.
 //! - **Eventos** ([`Hosts::follow_changes`]): o feed durável (`Manager::changes`) vai em lotes de até
 //!   [`CHANGES_BATCH`] pelo pedido `changes`; o cursor de cada plugin fica em `settings`
@@ -583,6 +583,13 @@ impl Hosts {
         #[cfg(target_os = "linux")]
         plugin.extensions.limits.apply(&mut command);
         let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Blocked)?;
+        // Um comando de credencial pode demorar. Confira novamente antes de entregar os valores.
+        let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
+        let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await
+            .ok().and_then(Result::ok).flatten();
+        if !current.is_some_and(|p| p.manifest == plugin.manifest && p.extensions == plugin.extensions && p.digest == plugin.digest) {
+            return Err(LaunchError::Blocked("o código ou as permissões mudaram durante a inicialização".into()));
+        }
         host.log.protect(secrets.values().cloned().collect());
         let mut child = command.spawn().map_err(|e| LaunchError::Failed(format!("não deu para abrir o processo: {e}")))?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {

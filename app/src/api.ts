@@ -731,7 +731,7 @@ export interface PluginApproval extends PluginPermissions {
 }
 
 /** Campo que muda e pede nova aprovação. */
-export type PluginChange = "command" | "network" | "scopes" | "max_autonomy";
+export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
 
 export interface PluginPanelData { text: string; fields: Record<string, string> }
 
