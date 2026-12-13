@@ -116,8 +116,7 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 - `type`: `text` (até 4096 caracteres), `number`, `boolean` ou `select` (com 1 a 50 `options`; só ele as aceita).
 - `default`: opcional, do tipo do campo.
 - **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
-  banco em texto claro e aparece na tela. Plugin que precisa de credencial usa o login de uma CLI, como as
-  integrações do daemon.
+  banco em texto claro e aparece na tela. Para autenticação, vincule [referências de credenciais](extensoes.md#credenciais) pelo token mestre.
 
 ## O processo
 
@@ -304,7 +303,7 @@ preset depois não muda tarefas existentes); uma tarefa enviada sem preset não 
 
 ## Fonte de work items
 
-Um plugin com `contributes.work_items` é uma fonte de work items para **todo projeto cadastrado**, enquanto
+Um plugin com `contributes.work_items` é uma fonte de work items por padrão para todo projeto cadastrado, salvo [restrições por projeto](extensoes.md#projetos), enquanto
 está ligado, aprovado e não bloqueado (uso em [Fonte por plugin](../guias/integracoes/fonte-por-plugin.md)).
 O daemon faz os pedidos abaixo quando a janela Work items, o Delegar, o board ou a API consultam a fonte; o
 plugin sobe sob demanda e cada pedido tem **30 s** (contando a subida). Todo pedido leva `project`, com
@@ -342,7 +341,7 @@ usuário (502 na API).
   últimos `comments` com até 4.000 caracteres cada, até 50 `states`.
 - `url` só `https://` (até 2.048 caracteres, sem espaço); outro esquema vira vazio.
 - Datas em RFC 3339 (`updated_at`, `created_at`, `state_changed_at`, `due_at`); o que não for vira `null`.
-- A lista passa de 50 itens: o resto é descartado, com aviso.
+- Cada página aceita até 50 itens. Consulte [paginação, criação e atualização](extensoes.md#itens).
 - Resposta sem `items`/`states` em lista, ou `result` fora do formato: erro 502 e aviso no log.
 
 A lista fica guardada por 1 min (o botão de atualizar pula a cópia), e mudar o estado descarta as listas

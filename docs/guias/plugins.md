@@ -107,7 +107,11 @@ ferramentas de orquestração. As outras tarefas não as veem nem conseguem cham
 ## Fonte de work items
 
 Um plugin com `contributes.work_items` vira mais uma fonte de work items, ao lado do GitHub e do Azure
-DevOps, para todo projeto cadastrado: ver [Fonte por plugin](integracoes/fonte-por-plugin.md).
+DevOps, por padrão para todo projeto cadastrado. Veja [Fonte por plugin](integracoes/fonte-por-plugin.md).
+
+## Extensões
+
+O token mestre permite configurar [extensões pela API](../referencia/extensoes.md), incluindo credenciais, arquivos, restrições por projeto, agenda, ações da paleta, telas e limites. Confira as concessões antes de atualizar o código do plugin.
 
 ## Tarefas criadas por um plugin
 

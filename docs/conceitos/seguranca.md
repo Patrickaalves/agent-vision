@@ -163,7 +163,7 @@ continuam confiáveis dentro da autonomia escolhida.
 - **Work items de uma fonte de plugin** (`crates/daemon/src/plugins/work_items.rs`, regras em
   `av_core::integrations::untrusted`): o que o plugin devolve vai para a tela e para o prompt. Só os campos
   conhecidos de um item passam, sem caracteres de controle e com tetos (título 300 caracteres, descrição
-  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens na lista, 20 rótulos, 50 filhos); o
+  20.000, comentários os 10 últimos com 4.000 cada, até 50 itens por página, 20 rótulos, 50 filhos); o
   provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
   item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
   Cada pedido tem 30 s.
@@ -290,11 +290,8 @@ O que ele **não** garante:
 
 - **Sem filtro de syscalls** (seccomp): o plugin fala com o kernel inteiro. Uma falha do kernel ou do
   bwrap é uma fuga.
-- **Sem limite de CPU, memória, disco ou número de processos**: um plugin pode deixar a máquina lenta
-  ou encher o disco pela pasta `data`.
-- **Com a permissão de rede, a rede é a sua**: o plugin alcança a internet, a rede local e todo
-  serviço em `127.0.0.1`, inclusive a porta do daemon (que pede token) e os serviços dos projetos. Não
-  há lista de domínios.
+- **Sem cotas agregadas.** Os [limites opcionais](../referencia/extensoes.md#limites-e-https) cobrem CPU e espaço virtual por processo e tamanho por arquivo. Vários processos ou arquivos ainda podem esgotar recursos.
+- **Rede direta** permite alcançar a internet, a rede local e serviços em `127.0.0.1`. Uma lista não vazia em `limits.https_hosts` desliga a rede direta e permite GET pela ponte HTTPS nos domínios especificados.
 - **O sistema fica legível**: `/usr` inteiro e, de `/etc`, o `ld.so.cache`, o `localtime` e o
   `alternatives` (com rede, também a configuração de DNS e os certificados públicos). `passwd` e
   `group` ficam de fora.
@@ -310,6 +307,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
   ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
   qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Código novo com o mesmo manifesto herda essas concessões. Revogue-as antes de instalar uma atualização que ainda não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no

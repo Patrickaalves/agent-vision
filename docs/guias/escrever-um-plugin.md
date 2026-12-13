@@ -55,8 +55,7 @@ O que vale para qualquer plugin, em qualquer linguagem:
   diz a saída.
 - **A API só alcança os escopos aprovados.** Peça em `permissions.scopes` só o que o plugin usa; fora deles a
   ponte responde `403`. Com `tasks:write`, ele cria tarefas, e a tela avisa que pode executar código.
-- **Nada de segredo na configuração:** o esquema recusa campo secreto. Para credenciais, use o login de uma CLI,
-  como as integrações do daemon.
+- **Nada de segredo na configuração:** o esquema recusa campo secreto. O usuário pode vincular [credenciais](../referencia/extensoes.md#credenciais) pelo token mestre. O daemon envia os valores em `initialize.credentials` pelo canal privado. Nunca os inclua em respostas ou logs.
 
 ### TypeScript e Python
 
