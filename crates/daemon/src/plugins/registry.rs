@@ -56,6 +56,8 @@ fn setting_key(id: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
     #[serde(default)]
+    generation: uuid::Uuid,
+    #[serde(default)]
     extensions: super::extensions::Extensions,
     #[serde(default)]
     enabled: bool,
@@ -237,6 +239,7 @@ pub struct LogLine {
 /// Um plugin ligado e com a aprovação batendo com o manifesto atual: o que o hospedeiro pode subir.
 #[derive(Debug, Clone)]
 pub struct ApprovedPlugin {
+    pub generation: uuid::Uuid,
     pub extensions: super::extensions::Extensions,
     pub manifest: Manifest,
     /// Pasta do plugin (só leitura para ele).
@@ -347,6 +350,14 @@ impl Registry {
         if policy != Default::default() && stored.approved.as_ref().and_then(|a| a.digest.as_ref()) != plugin.digest.as_ref() {
             return Err(PluginError::ApprovalMismatch);
         }
+        if policy.tools_without_preset && !plugin.manifest.contributes.tools {
+            return Err(PluginError::Invalid("plugin sem ferramentas".into()));
+        }
+        if policy.tools_without_preset && !stored.extensions.tools_without_preset
+            && self.approved(manager)?.iter().filter(|p| p.extensions.tools_without_preset).count() >= av_core::model::MAX_PLUGIN_TOOLS {
+            return Err(PluginError::Invalid(format!("até {} plugins para tarefas sem preset", av_core::model::MAX_PLUGIN_TOOLS)));
+        }
+        if stored.extensions != policy { stored.generation = uuid::Uuid::new_v4(); }
         stored.extensions = policy.clone();
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(policy)
@@ -370,6 +381,7 @@ impl Registry {
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
         stored.extensions = Default::default();
+        stored.generation = uuid::Uuid::new_v4();
         stored.enabled = true;
         stored.approved = Some(Approval { digest, ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
@@ -383,6 +395,7 @@ impl Registry {
         let folder = self.folder(id)?;
         let mut stored = load_stored(manager, id)?;
         stored.extensions = Default::default();
+        stored.generation = uuid::Uuid::new_v4();
         stored.enabled = false;
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -459,7 +472,7 @@ impl Registry {
             .unwrap_or_default();
         let digest = digest_of(folder);
         if requires_approval(&stored, digest.as_ref()) { return Ok(None); }
-        Ok(Some(ApprovedPlugin { extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
+        Ok(Some(ApprovedPlugin { generation: stored.generation, extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {

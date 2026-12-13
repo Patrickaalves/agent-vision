@@ -56,7 +56,7 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
 
 ## Quando o plugin roda
 
-- **Com o daemon:** o plugin que recebe eventos (`contributes.events`), ou que não oferece ferramentas nem
+- **Com o daemon:** o plugin com agenda, o que recebe eventos (`contributes.events`), ou que não oferece ferramentas nem
   fonte de work items, sobe quando o daemon sobe, e logo depois de ser ligado.
 - **Sob demanda:** o plugin que só oferece ferramentas (`contributes.tools`) ou uma fonte de work items
   (`contributes.work_items`) sobe na primeira vez que uma tarefa pede as ferramentas dele ou que a fonte é
@@ -93,7 +93,13 @@ Um plugin com `contributes.events` recebe as mudanças das tarefas (criada, mudo
 desligado ou com o daemon fora do ar recebe, quando volta, o que aconteceu no meio (dentro da retenção do
 feed). Ligado pela primeira vez, ele começa do que acontecer dali em diante.
 
+## Agenda e diagnóstico
+
+Em **Acessos e extensões**, escolha um intervalo em segundos ou uma expressão cron de cinco campos em UTC. Limpe o outro campo. Em **Diagnóstico e histórico**, consulte o próximo disparo, as últimas tentativas, as entregas pendentes, a versão negociada, os tempos por método e o uso de CPU e memória. A atualização ocorre a cada cinco segundos enquanto o painel está aberto.
+
 ## Ferramentas para os agents
+
+Para tarefas sem preset, marque **Oferecer ferramentas a novas tarefas sem preset** no plugin e revise o alcance por projeto antes de aplicar. A lista é copiada no envio. Revogar o acesso também impede chamadas futuras em tarefas antigas. Tarefas com preset continuam usando a lista do preset.
 
 Um plugin com `contributes.tools` oferece ferramentas às tarefas de um preset que o lista (campo
 `plugin_tools` do preset; no app, a seção **Plugins** do diálogo de presets mostra os plugins ligados que

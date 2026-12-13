@@ -1429,7 +1429,7 @@ async fn servidores_mcp_do_preset_viram_conexoes_e_a_tarefa_copia_os_nomes() {
 }
 
 #[tokio::test]
-async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
+async fn plugins_com_ferramentas_sao_copiados_no_envio_e_nao_escolhidos_pelo_cliente() {
     let mgr = manager(fake_claude("true"));
     let bad = |ids: &[&str]| {
         let plugin_tools = ids.iter().map(|s| s.to_string()).collect();
@@ -1459,7 +1459,7 @@ async fn plugins_com_ferramentas_vem_so_do_preset_e_sao_copiados_no_envio() {
 
     // Sem preset, o envio não escolhe plugins.
     let err = mgr.submit(TaskSpec { plugin_tools: vec!["fluxo".into()], ..spec() }).unwrap_err();
-    assert!(err.to_string().contains("só valem num preset"), "{err}");
+    assert!(err.to_string().contains("não pode escolher ferramentas de plugin"), "{err}");
     // O Oh My Pi não recebe (a extensão dele só conhece a orquestração).
     let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, ..task.spec.clone() }, ..task };
     assert!(!Manager::uses_plugin_tools(&omp));

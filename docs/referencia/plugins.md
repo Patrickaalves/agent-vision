@@ -167,7 +167,7 @@ mensagem.
 #### `initialize`
 
 O primeiro pedido, logo depois de abrir o processo. O plugin tem **10 s** para responder com um objeto
-(qualquer um; o daemon só registra). Erro, resposta que não é objeto, processo que sai ou prazo vencido
+compatível. Erro, versão incompatível, resposta que não é objeto, processo que sai ou prazo vencido
 deixam o plugin `crashed` sem reiniciar.
 
 ```json
@@ -175,7 +175,15 @@ deixam o plugin `crashed` sem reiniciar.
 {"jsonrpc":"2.0","id":1,"result":{"name":"plugin-exemplo","implements":["changes","tools"]}}
 ```
 
-`config` é a configuração efetiva (com os padrões do esquema); `data_dir`, a pasta gravável.
+`config` é a configuração efetiva, com os padrões do esquema. `data_dir` indica a pasta gravável.
+
+O manifesto mantém `api = 1`. Além dos campos acima, o hospedeiro envia em `params.protocol` o objeto abaixo.
+
+```json
+{"version":"1.1","capabilities":["event_ack","schedule_ack","ui_blocks"]}
+```
+
+Em `result.protocol`, devolva a versão e o subconjunto de capacidades aceito. Omitir o objeto mantém 1.0, sem capacidades. Versões desconhecidas, capacidades fora da oferta ou capacidades na versão 1.0 falham tanto na partida quanto em `check --run`. Os SDKs novos aceitam a oferta 1.1 por padrão e permitem personalizar a resposta de `initialize`. A negociação não concede permissões. Veja [entregas e painéis](extensoes.md).
 
 #### `changes`
 
@@ -200,7 +208,7 @@ Só com `contributes.events`. Um **pedido** (não notificação), com até **100
 
 #### `tools/list` e `tools/call`
 
-Só com `contributes.tools`, e só quando uma tarefa cujo preset lista o plugin abre o MCP do daemon
+Só com `contributes.tools`, quando uma tarefa autorizada abre o MCP do daemon
 ([Ferramentas](#ferramentas)). Mesmo formato do MCP:
 
 ```json
@@ -288,9 +296,7 @@ Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}
 
 ## Ferramentas
 
-Um plugin com `contributes.tools` oferece ferramentas às tarefas **cujo preset lista o plugin** (campo
-`plugin_tools` do preset, uma lista de ids; até 8). O envio copia a lista do preset para a tarefa (editar o
-preset depois não muda tarefas existentes); uma tarefa enviada sem preset não escolhe plugins.
+Com `contributes.tools`, tarefas com preset recebem a lista `plugin_tools` do preset. Para novas tarefas sem preset, o daemon copia os plugins com `tools_without_preset: true` autorizados para o projeto. O limite é de oito em cada modalidade. O envio sem preset continua proibido de preencher a lista. O hospedeiro confere a concessão ao listar e chamar as ferramentas.
 
 - As ferramentas chegam pelo MCP do daemon (`/mcp/{id da tarefa}`), com o nome `<id do plugin>__<ferramenta>`.
 - Valem as mesmas regras das outras fontes de fora ([Segurança](../conceitos/seguranca.md#conteúdo-não-confiável)):

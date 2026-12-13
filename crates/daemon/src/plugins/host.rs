@@ -33,6 +33,7 @@
 //! - **Estado** em [`Runtime`], publicado no barramento (`BusMessage::PluginsChanged`) a cada mudança, e
 //!   **log** por plugin em [`PluginLog`] (memória + arquivo fora da pasta do plugin).
 
+pub(super) mod delivery;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -149,6 +150,9 @@ pub struct Hosts {
     closing: AtomicBool,
     /// Serializa as reconciliações.
     sync_lock: tokio::sync::Mutex<()>,
+    metrics: Mutex<HashMap<String, super::protocol::Metrics>>,
+    workers: Mutex<HashMap<String, (uuid::Uuid, tokio::sync::oneshot::Sender<()>)>>,
+    defaults: Mutex<Vec<(String, super::extensions::Extensions)>>,
     /// Registro independente do processo. Um restart não abre uma janela sem veto.
     hooks: Mutex<Vec<(String, Vec<super::extensions::Hook>)>>,
 }
@@ -199,6 +203,13 @@ enum LaunchError {
 }
 
 impl Host {
+    fn authorize_tools(&self, context: &Value) -> Result<(), String> {
+        if context["preset_id"].is_null() && !self.plugin.lock().unwrap().extensions.tools_without_preset {
+            return Err("ferramentas sem preset não autorizadas".into())
+        }
+        Ok(())
+    }
+
     fn project_config(&self, project: &Value) -> Result<Option<Value>, String> {
         let plugin = self.plugin.lock().unwrap();
         Ok(plugin.extensions.project(project.as_str())?.map(|p| {
@@ -211,7 +222,7 @@ impl Host {
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
-        let always_on = plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
+        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
         Self {
             in_hook: Arc::default(),
             id: plugin.manifest.id.clone(),
@@ -279,6 +290,9 @@ impl Hosts {
             closing: AtomicBool::new(false),
             sync_lock: tokio::sync::Mutex::new(()),
             hooks: Mutex::default(),
+            defaults: Mutex::default(),
+            workers: Mutex::default(),
+            metrics: Mutex::default(),
         })
     }
 
@@ -295,6 +309,13 @@ impl Hosts {
         // O teste real do sandbox leva alguns segundos na primeira vez: já adianta.
         drop(tokio::task::spawn_blocking(self.options.availability));
         self.install_gate();
+        let source = Arc::downgrade(self);
+        self.manager.set_default_plugins(Arc::new(move |project| {
+            let Some(hosts) = source.upgrade() else { return vec![] };
+            let project = project.map(|id| id.to_string());
+            hosts.defaults.lock().unwrap().iter().filter(|(_, p)| p.project(project.as_deref()).is_ok())
+                .map(|(id, _)| id.clone()).collect()
+        }));
         let weak = Arc::downgrade(self);
         let every = self.options.timings.reconcile;
         tokio::spawn(async move {
@@ -351,6 +372,10 @@ impl Hosts {
             }
             Err(_) => return,
         };
+        *self.defaults.lock().unwrap() = approved.iter()
+            .filter(|p| p.extensions.tools_without_preset && p.manifest.contributes.tools)
+            .map(|p| (p.manifest.id.clone(),p.extensions.clone())).collect();
+        self.sync_workers(&approved);
         *self.hooks.lock().unwrap() = approved.iter()
             .filter(|p| !p.extensions.hooks.is_empty())
             .map(|p| (p.manifest.id.clone(), p.extensions.hooks.clone())).collect();
@@ -368,7 +393,7 @@ impl Hosts {
                     Some(p) => {
                         let mut running = host.plugin.lock().unwrap();
                         let same_content = same_content(&mut running.digest, &p.digest);
-                        (running.manifest == p.manifest && running.extensions == p.extensions, same_content)
+                        (running.generation == p.generation && running.manifest == p.manifest && running.extensions == p.extensions, same_content)
                     }
                     None => (false, false),
                 };
@@ -466,6 +491,7 @@ impl Hosts {
     pub async fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);
         let _guard = self.sync_lock.lock().await;
+        self.workers.lock().unwrap().clear();
         let hosts: Vec<Arc<Host>> = self.hosts.lock().unwrap().drain().map(|(_, h)| h).collect();
         futures_util::future::join_all(hosts.iter().map(|h| self.stop_host(h))).await;
     }
@@ -629,9 +655,12 @@ impl Hosts {
             log: host.log.clone(),
         });
         let log = host.log.clone();
-        let peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
+        let mut peer = rpc::start(stdout, stdin, handler, Arc::new(move |line| log.host(&line)));
         host.log.host(&format!("processo aberto no sandbox (pid {})", child.id().unwrap_or_default()));
+        peer.metrics = self.metrics.lock().unwrap().entry(host.id.clone()).or_default().clone();
+        peer.pid = child.id();
         let mut init = json!({
+            "protocol":super::protocol::offer(),
             "api": plugin.manifest.api,
             "plugin": { "id": plugin.manifest.id, "version": plugin.manifest.version },
             "config": plugin.config,
@@ -642,18 +671,19 @@ impl Hosts {
             result = peer.request("initialize", init, self.options.timings.init) => Some(result),
             _ = stop.wait_for(|s| *s) => None,
         };
-        match result {
-            Some(Ok(Value::Object(_))) => Ok((child, peer)),
+        match result.map(|reply| reply
+            .map_err(|e| format!("o initialize falhou: {}", host.log.redact(&e.message)))
+            .and_then(|v| super::protocol::negotiate(&v))) {
+            Some(Ok(protocol)) => {
+                peer.protocol = protocol;
+                Ok((child, peer))
+            }
             None => {
                 peer.close("encerrado pelo hospedeiro durante o initialize");
                 sandbox::stop(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Stopped)
             }
-            Some(failed) => {
-                let reason = match failed {
-                    Ok(_) => "o initialize devolveu algo que não é um objeto".to_owned(),
-                    Err(e) => format!("o initialize falhou: {}", host.log.redact(&e.message)),
-                };
+            Some(Err(reason)) => {
                 peer.close(reason.clone());
                 sandbox::stop(&mut child, self.options.timings.stop_grace).await;
                 Err(LaunchError::Failed(reason))
@@ -674,37 +704,9 @@ impl Hosts {
             .contributes
             .events
             .then(|| tokio::spawn(self.clone().follow_changes(host.clone(), peer.clone())));
-        let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
-        let scopes = {
-            let p = host.plugin.lock().unwrap();
-            (p.extensions.live_events && p.manifest.contributes.events).then(|| p.manifest.permissions.scopes.clone())
-        };
-        let interval = host.plugin.lock().unwrap().extensions.interval_secs;
-        let period = Duration::from_secs(interval.unwrap_or(3600));
-        let mut schedule = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-        schedule.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut bus = scopes.as_ref().map(|_| self.manager.subscribe());
         let end = loop {
             let idle_at = tokio::time::Instant::from_std(*host.last_used.lock().unwrap() + t.idle);
             tokio::select! {
-                _ = schedule.tick(), if interval.is_some() => {
-                    if peer.notify("schedule", json!({"at":chrono::Utc::now()})).is_err() {
-                        host.log.host("agenda perdida: canal indisponível");
-                    }
-                }
-                msg = async { bus.as_mut().expect("assinatura ativa").recv().await }, if scopes.is_some() => match msg {
-                    Ok(msg) => {
-                        let msg = if policy.restricted() {
-                            let (manager, policy) = (self.manager.clone(), policy.clone());
-                            tokio::task::spawn_blocking(move || policy.filter_event(&manager, msg)).await.ok().flatten()
-                        } else { Some(msg) };
-                        if let Some(data) = msg.and_then(|m| super::extensions::event(m, scopes.as_deref().unwrap_or_default())) {
-                            let _ = peer.notify("event", data);
-                        }
-                    },
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => host.log.host("eventos ao vivo perdidos"),
-                    Err(_) => break End::Stopped,
-                },
                 status = child.wait() => break End::Crashed(exit_reason(status)),
                 reason = peer.closed() => break End::Crashed(reason),
                 _ = async { let _ = stop.wait_for(|s| *s).await; } => break End::Stopped,
@@ -869,6 +871,7 @@ impl Hosts {
     /// Catálogo de ferramentas do plugin (`tools/list`), com cache curto enquanto ele roda.
     pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str, context: &Value) -> Result<SourceCatalog, String> {
         let host = self.tools_host(id).await?;
+        host.authorize_tools(context)?;
         host.project_config(&context["project_id"])?;
         if let Some((at, catalog)) = host.catalog.lock().unwrap().clone()
             && at.elapsed() < CATALOG_TTL
@@ -946,7 +949,7 @@ impl Hosts {
         Ok(())
     }
 
-    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>, screen: bool) -> Result<Value, String> {
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, task: Option<uuid::Uuid>, screen: bool, interaction: Option<super::panels::Interaction>) -> Result<Value, String> {
         let host = self.demand_host(id, Demand::Extension).await?;
         if let Some(id) = task {
             let manager = self.manager.clone();
@@ -963,13 +966,23 @@ impl Hosts {
             if !allowed { return Err("ação não registrada".into()); }
         }
         let peer = self.ensure_running(&host).await?;
-        peer.request(if screen { "ui/render" } else { "ui/action" }, json!({"id":action,"task_id":task}), crate::tool_sources::CALL_TIMEOUT)
-            .await.map_err(|_| "falha na ação do plugin".to_owned())
+        let mut params = json!({"id":action,"task_id":task});
+        if let Some(input) = interaction {
+            if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }
+            params["interaction"] = json!(input);
+        }
+        let mut reply = peer.request(if screen { "ui/render" } else { "ui/action" }, params, crate::tool_sources::CALL_TIMEOUT)
+            .await.map_err(|_| "falha na ação do plugin".to_owned())?;
+        if !peer.supports("ui_blocks") && let Some(obj) = reply.as_object_mut() {
+            obj.remove("blocks");
+        }
+        Ok(reply)
     }
 
     /// `tools/call` no plugin.
     pub(crate) async fn call_tool(self: &Arc<Self>, id: &str, tool: &str, arguments: &Value, context: &Value) -> Result<Value, String> {
         let host = self.tools_host(id).await?;
+        host.authorize_tools(context)?;
         let peer = self.ensure_running(&host).await?;
         let mut context = context.clone();
         if let Some(config) = host.project_config(&context["project_id"])? {

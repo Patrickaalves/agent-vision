@@ -4,6 +4,8 @@ Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da
 `localStorage` do app, que guarda só preferências de interface. O código do banco está em
 `crates/core/src/store.rs`.
 
+O hospedeiro de plugins mantém a fila e o histórico de tentativas em `settings`, chave `plugin-queue:<id>`. A geração identifica a política que autorizou os dados. A fila deixa de valer quando a geração muda. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação).
+
 ## O banco do daemon
 
 O daemon guarda tudo num arquivo SQLite (via `rusqlite`, com o SQLite embutido no build):

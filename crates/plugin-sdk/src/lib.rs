@@ -115,6 +115,8 @@ impl std::error::Error for Error {}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Init {
     pub api: u32,
+    #[serde(default)]
+    pub protocol: Value,
     pub plugin: PluginRef,
     /// A configuração efetiva (com os padrões do esquema).
     #[serde(default)]
@@ -624,7 +626,14 @@ fn dispatch<P: Plugin>(plugin: &P, ctx: &Context, method: &str, raw: Value) -> R
             *ctx.shared.config.lock().unwrap_or_else(|e| e.into_inner()) = init.config.clone();
             *ctx.shared.plugin.lock().unwrap_or_else(|e| e.into_inner()) = Some(init.plugin.clone());
             *ctx.shared.data_dir.lock().unwrap_or_else(|e| e.into_inner()) = Some(init.data_dir.clone());
-            plugin.initialize(ctx, init).map(Value::Object)
+            let offered = init.protocol.clone();
+            let mut reply = plugin.initialize(ctx, init)?;
+            if offered["version"] == "1.1" { reply.entry("protocol").or_insert(offered); }
+            Ok(Value::Object(reply))
+        }
+        "event" | "schedule" => {
+            plugin.notify(ctx, method, raw);
+            Ok(json!({}))
         }
         "changes" => plugin.changes(ctx, params(raw)?).map(|()| json!({})),
         "tools/list" => to_value(plugin.tools(ctx)?),

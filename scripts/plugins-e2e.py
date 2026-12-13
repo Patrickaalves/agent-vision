@@ -20,6 +20,7 @@ CASES = {
     "rust": ("src/main.rs", "    fn initialize(", '''
     fn extension(&self, ctx: &Context, method: &str, p: &Value) -> Option<Result<Value, Error>> {
         match method {
+            "ui/render" => Some(Ok(json!({"blocks":[{"type":"markdown","text":p["interaction"]["values"]["title"]}]}))),
             "ui/action" => Some(ctx.read_file(p["id"].as_str()?, "README.md").map(|v| json!({
                 "text":v["text"],"fields":{"ref":(ctx.credential("demo").as_deref()==Some("fixture")).to_string()}
             }))),
@@ -38,6 +39,7 @@ CASES = {
     if (method === "work_items/list") return p.cursor === "next"
       ? {items:[{id:"B",title:"B"}]} : {items:[{id:"A",title:"A"}],next_cursor:"next"};
     if (method === "work_items/create" || method === "work_items/update") return {item: {id: "ITEM-3", title:p.title}};
+    if (method === "ui/render") return {blocks:[{type:"markdown", text:p.interaction.values.title}]};
     if (method === "ui/action") {
       const result = await ctx.readFile(String(p.id), "README.md") as {text:string};
       return { text: result.text, fields: {ref:String(ctx.credential("demo") === "fixture")} };
@@ -54,6 +56,8 @@ CASES = {
             return {"items":[{"id":"A","title":"A"}],"next_cursor":"next"}
         if method in ("work_items/create", "work_items/update"):
             return {"item":{"id":"ITEM-3","title":p["title"]}}
+        if method == "ui/render":
+            return {"blocks":[{"type":"markdown","text":p["interaction"]["values"]["title"]}]}
         if method == "ui/action":
             data = ctx.read_file(p["id"], "README.md")
             return {"text":data["text"], "fields":{"ref":str(ctx.credential("demo") == "fixture").lower()}}
@@ -91,7 +95,8 @@ def exercise(tmp, env, api, lang, project, folder):
         "only_listed_projects": True,
         "projects": {project: {"enabled": True, "read_files": ["README.md"],
                                "credentials": {"demo": {"from": "env", "var": "PLUGIN_DEMO"}}}},
-        "actions": [{"id": project, "location": "palette", "label": "Ler"}],
+        "actions": [{"id": project, "location": "palette", "label": "Ler"},
+                    {"id":"panel","location":"screen","label":"Painel"}],
         "hooks": ["before_submit"],
     }
     config = tmp / "policy.json"
@@ -99,6 +104,12 @@ def exercise(tmp, env, api, lang, project, folder):
     cli("extensions", name, "--apply", config, "--yes")
     base = "/plugins/" + name
     assert api(base + "/actions/" + project, {}) == {"text":"local", "fields":{"ref":"true"}}
+    render = api(base + "/actions/panel", {"screen":True,"interaction":{"id":"form","values":{"title":"**OK**"}}})
+    assert render["blocks"] == [{"type":"markdown","text":"**OK**"}]
+    diag = api(base + "/diagnostics")
+    assert diag["protocol"]["version"] == "1.1"
+    assert sorted(diag["protocol"]["capabilities"]) == ["event_ack","schedule_ack","ui_blocks"]
+    assert diag["methods"]["ui/action"]["count"] == 1 and diag["usage"]["rss_bytes"] > 0
     item = api(base + "/projects/" + project + "/items", {"title":"Contrato"})
     assert item["id"] == "ITEM-3"
     edited = api(base + "/projects/" + project + "/items", {"id":"ITEM-3", "title":"Editado"})

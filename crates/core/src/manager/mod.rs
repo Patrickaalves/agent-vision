@@ -242,7 +242,20 @@ pub struct Manager {
 /// O callback não pode fazer mutações no Manager (o chamador pode estar com claims).
 pub type TaskGate = dyn Fn(&crate::model::TaskSpec, Option<Uuid>, Option<Uuid>) -> std::result::Result<(), String> + Send + Sync;
 
+/// Transições de serviços para o hospedeiro. Não expõe o comando nem o log.
+#[derive(Clone)]
+pub struct ServiceTransition {
+    pub project: Uuid,
+    pub service: Uuid,
+    pub status: &'static str,
+    pub code: Option<i32>,
+}
+
+type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
+
 struct Inner {
+    service_transitions: broadcast::Sender<ServiceTransition>,
+    default_plugins: OnceLock<Arc<DefaultPlugins>>,
     task_gate: OnceLock<Arc<TaskGate>>,
     store: Store,
     bus: broadcast::Sender<BusMessage>,
@@ -656,6 +669,8 @@ impl Manager {
         let manager = Self {
             inner: Arc::new(Inner {
                 task_gate: OnceLock::new(),
+                service_transitions: broadcast::channel(512).0,
+                default_plugins: OnceLock::new(),
                 store,
                 bus,
                 local_session_events: broadcast::channel(1024).0,
@@ -770,6 +785,18 @@ impl Manager {
     /// Endpoint MCP de orquestração (sem o id da tarefa), se estiver ligado.
     pub fn orchestration_url(&self) -> Option<&str> {
         self.inner.orchestration.get().map(|o| o.url.as_str())
+    }
+
+    pub fn set_default_plugins(&self, select: Arc<DefaultPlugins>) {
+        let _ = self.inner.default_plugins.set(select);
+    }
+
+    pub fn service_transition(&self, project: Uuid, service: Uuid, status: &'static str, code: Option<i32>) {
+        let _ = self.inner.service_transitions.send(ServiceTransition { project, service, status, code });
+    }
+
+    pub fn service_transitions(&self) -> broadcast::Receiver<ServiceTransition> {
+        self.inner.service_transitions.subscribe()
     }
 
     pub fn set_task_gate(&self, gate: Arc<TaskGate>) {

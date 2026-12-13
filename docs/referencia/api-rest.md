@@ -599,6 +599,7 @@ ou recebe `config_changed` antes da resposta.
 | POST | `/api/plugins/{id}/disable` | Desliga e encerra o processo (responde depois de encerrado). Devolve o plugin. |
 | POST | `/api/plugins/{id}/restart` | Reinicia o processo de um plugin ligado e aprovado: pede `shutdown`, encerra pelo sandbox e sobe de novo o que roda com o daemon (o sob demanda volta na próxima chamada). Também tira do `crashed` e zera a contagem de quedas. Responde depois de o processo antigo encerrar, com o plugin. Desligado ou precisando de aprovação, `409` com `code` `plugin_not_enabled`. |
 | GET, PUT | `/api/plugins/{id}/config` | `{schema, values}`: o esquema das configurações (`{fields: [{key, label, type, options, default, description}]}` ou `null`) e os valores, com os padrões. O PUT recebe o objeto de valores, confere contra o esquema (`400` se não bater) e devolve o mesmo formato. |
+| GET | `/api/plugins/{id}/diagnostics` | [Protocolo, métricas, fila e histórico](extensoes.md#diagnóstico) de um plugin aprovado. Só o token mestre. |
 | GET | `/api/plugins/{id}/logs` | As últimas 500 linhas do log do plugin, mais antigas primeiro: `[{at, stream, level?, line}]`. `stream` é `stderr` (saída de erro do processo), `plugin` (método `log`, com `level`) ou `host` (avisos do daemon: subiu, caiu, linha inválida, lote não confirmado). Vazio se ele nunca rodou desde que o daemon subiu; o histórico fica no arquivo `plugin-logs/<id>.log` ao lado do banco. |
 
 Plugin que não existe responde `404` com `code` `plugin_not_found`.
@@ -767,6 +768,6 @@ result?, cancellable, cancel_requested}`:
 
 `GET /api/plugins/{id}/extensions` lê e `PUT /api/plugins/{id}/extensions` substitui as concessões de um plugin ligado. Só o token mestre. Desligar ou aprovar de novo remove as concessões. Consulte [Extensões](extensoes.md).
 
-`POST /api/plugins/{id}/actions/{action}` executa uma ação registrada, com `{task_id?}`, só pelo token mestre.
+`POST /api/plugins/{id}/actions/{action}` executa uma ação registrada com `{task_id?,screen?,interaction?}`, só pelo token mestre. A [interação](extensoes.md#blocos-interativos) traz `{id,values}` e a resposta contém o painel atualizado.
 
 `POST /api/plugins/{id}/projects/{project}/items` cria um item com `{title,body?}` ou atualiza com `{id,title,body?}`. Só o token mestre.

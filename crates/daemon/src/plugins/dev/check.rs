@@ -235,12 +235,17 @@ async fn talk(plugin_dir: &Path, report: &mut CheckReport) -> Result<(), String>
         manifest.settings_schema.as_ref().map(|schema| schema.effective(&Map::new())).unwrap_or_default();
     let init = json!({
         "api": manifest.api,
+        "protocol": crate::plugins::protocol::offer(),
         "plugin": { "id": manifest.id, "version": manifest.version },
         "config": config,
         "data_dir": data_dir,
     });
     let started = Instant::now();
     let initialized = match peer.request("initialize", init, INIT).await {
+        Ok(ref reply) if crate::plugins::protocol::negotiate(reply).is_err() => {
+            report.step("initialize", false, crate::plugins::protocol::negotiate(reply).unwrap_err(), started);
+            false
+        }
         Ok(Value::Object(result)) => {
             let name = result.get("name").and_then(Value::as_str).map(|n| format!(" ({})", manifest::clip(n, 80))).unwrap_or_default();
             report.step("initialize", true, format!("respondeu{name}"), started);

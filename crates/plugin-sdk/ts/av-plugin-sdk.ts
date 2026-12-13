@@ -64,6 +64,7 @@ export class PluginError extends Error {
 export type Config = Record<string, unknown>;
 
 export interface Init {
+  protocol?: {version: string; capabilities: string[]};
   credentials?: Record<string, string>;
   api: number;
   plugin: { id: string; version: string };
@@ -317,8 +318,12 @@ async function dispatch(plugin: Plugin, ctx: Context, method: string, params: Re
       ctx.plugin = init.plugin ?? null;
       ctx.dataDir = init.data_dir ?? null;
       const info = plugin.initialize ? await plugin.initialize(ctx, init) : undefined;
-      return info && typeof info === "object" ? info : {};
+      return { ...(init.protocol?.version === "1.1" ? {protocol:init.protocol} : {}), ...info };
     }
+    case "schedule":
+    case "event":
+      await plugin.notify?.(ctx, method, params);
+      return {};
     case "changes":
       await call(plugin.changes?.bind(plugin), method)(ctx, params as unknown as Changes);
       return {};

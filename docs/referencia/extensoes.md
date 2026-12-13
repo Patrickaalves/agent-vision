@@ -14,11 +14,23 @@ Também aceita `{"from":"command","command":["pass","show","github"]}`. O comand
 
 ## Ferramentas
 
+`tools_without_preset: true` oferece o plugin a novas tarefas sem preset nos projetos permitidos. Só o usuário concede esse acesso. No máximo oito plugins ativos podem receber a opção. Ela vem desligada. Na revogação, as tarefas que já tinham o plugin sem preset perdem o acesso nas próximas chamadas.
+
 O daemon inclui em `tools/call.context` os campos `task_id`, `agent`, `project_id` e `preset_id`. Os dois últimos podem ser nulos. Argumentos do modelo ficam separados em `arguments`.
 
 ## Eventos ao vivo
 
-Com `live_events: true` e contribuição `events`, a notificação `event` traz `event.kind`. Com `tasks:read`, chegam `turn_result` (custo, duração, erro), `permission_request` e `permission_decision` com `task_id` e `seq`. Com `work_items:read`, chega `work_items_changed` com a contagem. `services_changed` sinaliza mudança sem detalhes. Entrega ao vivo sem replay, independente de `changes`.
+Com `live_events: true` e contribuição `events`, a mensagem `event` traz `event.kind`. Com `tasks:read`, chegam `turn_result` (custo, duração, erro), `permission_request` e `permission_decision` com `task_id` e `seq`. Com `work_items:read`, chega `work_items_changed` com a contagem. `services_changed` sinaliza mudança sem detalhes. Com `projects:read`, o daemon envia também uma transição de serviço com o identificador do projeto e do serviço. Os estados são `started`, `ready`, `unhealthy`, `stopped` e `exited`. A saída inesperada informa o código, inclusive quando o processo retornou zero. Nunca são enviados o comando, as variáveis ou o log.
+
+```json
+{"delivery_id":"a2ea4bba-dcfa-414d-ae99-27cff2e8b09b","event":{"kind":"service_status","service_id":"19a243ac-9a36-46d3-a453-435d3980d27e","project_id":"11111111-1111-4111-8111-111111111111","status":"exited","exit_code":1}}
+```
+
+### Entrega e recuperação
+
+Com [protocolo 1.1](plugins.md#initialize), `event_ack` e `schedule_ack` transformam as respectivas notificações em pedidos JSON-RPC. O daemon grava a entrega no SQLite antes do envio. Responda com sucesso depois de concluir o trabalho. Queda, erro ou falta de resposta em 30 s deixam a entrega pendente. Após cinco segundos e com o processo disponível, o daemon tenta novamente. A fila persiste ao reiniciar o daemon. Use `delivery_id` para deduplicar efeitos, pois o mesmo pedido pode voltar se a confirmação se perder. Sem a capacidade correspondente, a entrega termina ao enfileirar a notificação no canal, sem confirmação de execução.
+
+A fila é compartilhada por eventos e agenda. Cada categoria preserva a ordem de chegada. Durante a espera por nova tentativa, a outra categoria pode avançar. A fila aceita 512 pendências por plugin. Excesso de eventos e atrasos no barramento contam em `dropped`. A garantia começa após a gravação. Eventos ainda no barramento não são recuperados após a queda do daemon. Uma nova aprovação ou troca de política inicia uma fila e histórico novos para impedir que permissões antigas sejam reutilizadas. O feed durável `changes` mantém seu próprio cursor.
 
 ## Projetos
 
@@ -43,11 +55,38 @@ Com restrição de projeto, coloque as referências de credenciais dentro do pro
 
 Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais de tarefas encerradas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
 
-O resultado da ação abre um painel de texto simples. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.
+O resultado da ação abre um painel com texto simples e blocos opcionais. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.
 
 ## Telas
 
 A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.
+
+### Blocos interativos
+
+Com a capacidade `ui_blocks`, uma resposta de `ui/action` ou `ui/render` pode incluir até 24 blocos, totalizando 64 KiB. Blocos desconhecidos ou inválidos são descartados.
+
+```json
+{
+  "text": "Execuções da equipe",
+  "blocks": [
+    {"type":"markdown","text":"**Últimas 24 horas**"},
+    {"type":"table","columns":["Projeto","Estado"],"rows":[["Site","Pronto"]]},
+    {"type":"chart","label":"Tarefas","points":[{"label":"Prontas","value":8},{"label":"Em curso","value":2}]},
+    {"type":"form","id":"filtrar","label":"Filtrar","inputs":[{"id":"autor","label":"Autor","required":true}]},
+    {"type":"button","id":"limpar","label":"Limpar filtro"}
+  ]
+}
+```
+
+Markdown só admite formatação local, sem HTML, links ou mídia externa. Tabelas aceitam 12 colunas e 100 linhas. O gráfico de barras aceita até 50 valores não negativos. Formulários têm até 16 entradas de texto. Não solicite senhas ou tokens por formulários. Use referências de credenciais.
+
+O app envia a interação explicitamente para a mesma ação, preservando a tarefa e a tela. Exemplo de campo adicional em `params` para o formulário acima.
+
+```json
+{"interaction":{"id":"filtrar","values":{"autor":"Maria"}}}
+```
+
+Um botão envia `values` vazio. Valide os dados no plugin e devolva o painel atualizado. O daemon confere novamente a autorização da ação. A interação não escolhe método RPC, URL nem outro plugin.
 
 ## Interceptação
 
@@ -59,7 +98,19 @@ Em cada projeto habilitado, `read_files:["README.md","src/main.rs"]` concede lei
 
 ## Agenda
 
-`interval_secs` de 60 a 604800 mantém o plugin ativo. O primeiro aviso `schedule` com `at` em UTC chega após um intervalo completo de sessão. Reiniciar recomeça o intervalo. Não há recuperação dos avisos perdidos.
+Escolha `interval_secs` de 60 a 604800 ou `cron` em UTC com cinco campos (minuto, hora, dia do mês, mês, dia da semana). Exemplo para dias úteis às 9h UTC com o formato da biblioteca Rust `cron`.
+
+```json
+{"cron":"0 9 * * MON-FRI"}
+```
+
+A agenda mantém o processo ativo. O primeiro disparo é futuro. A mensagem `schedule` inclui o horário original `at` em UTC e `delivery_id`. O daemon persiste a próxima ocorrência junto com a fila. Se várias datas passaram durante uma parada, recupera uma ocorrência atrasada e preserva o alinhamento dos horários futuros.
+
+## Diagnóstico
+
+`GET /api/plugins/{id}/diagnostics` exige o token mestre. Traz a negociação da sessão em `protocol`, o próximo horário em `next`, os contadores `pending` e `dropped` e as 50 últimas tentativas de agenda em `history`. Cada uma tem `at`, `finished`, `delivery_id` e `status` (`ok` confirmado, `retry` pendente, `sent` enviado sem confirmação).
+
+`methods` agrupa pedidos do daemon por método, desde a inicialização do daemon. Cada grupo traz `count`, `errors`, `total_us` e `max_us`. No Linux, `usage` estima RSS em bytes e CPU acumulada em milissegundos lendo o processo do sandbox e até 255 descendentes vivos em `/proc`. Memória compartilhada pode contar mais de uma vez. Com o processo parado, versão e consumo são nulos. Dados de pedidos e credenciais ficam fora do diagnóstico.
 
 ## Itens
 

@@ -16,6 +16,8 @@
 
 pub mod extensions;
 mod access;
+mod protocol;
+pub(crate) mod panels;
 pub mod bridge;
 pub mod dev;
 pub mod digest;

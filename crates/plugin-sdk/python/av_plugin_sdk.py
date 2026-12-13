@@ -238,7 +238,13 @@ def _dispatch(plugin, ctx, method, params):
         ctx.plugin = params.get("plugin")
         ctx.data_dir = params.get("data_dir")
         info = plugin.initialize(ctx, params)
-        return info if isinstance(info, dict) else {}
+        reply = dict(info) if isinstance(info, dict) else {}
+        if params.get("protocol", {}).get("version") == "1.1":
+            reply.setdefault("protocol", params["protocol"])
+        return reply
+    if method in ("event", "schedule"):
+        plugin.notify(ctx, method, params)
+        return {}
     if method == "changes":
         plugin.changes(ctx, params)
         return {}

@@ -508,7 +508,7 @@ async fn cursor_so_avanca_com_confirmacao_e_parado_nao_perde_nada() {
 }
 
 #[tokio::test]
-async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
+async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
     if !sandbox_ready() {
         return;
     }
@@ -590,6 +590,14 @@ async fn ferramentas_so_para_o_preset_que_lista_o_plugin() {
     wait_gone(&dir.join("bin/plugin").display().to_string()).await;
     let eco = rpc(com.id, "tools/call", json!({ "name": "exemplo__eco", "arguments": { "texto": "de novo" } })).await;
     assert_eq!(eco["result"]["content"][0]["text"], "de novo");
+    let route="/api/plugins/exemplo/extensions";
+    assert_eq!(d.call(Method::PUT,route,Some(json!({"tools_without_preset":true}))).await.0,200);
+    let nova=d.manager.submit(d.task_spec(true)).unwrap();
+    assert_eq!(nova.spec.plugin_tools,["exemplo"]);
+    assert!(names(&rpc(nova.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
+    assert!(!names(&rpc(sem.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
+    assert_eq!(d.call(Method::PUT,route,Some(json!({}))).await.0,200);
+    assert!(!names(&rpc(nova.id,"tools/list",json!({})).await).iter().any(|n|n=="exemplo__eco"));
     d.hosts.shutdown().await;
 }
 
@@ -870,5 +878,71 @@ async fn chamada_sob_demanda_espera_o_fim_do_shutdown_e_nao_ressuscita_o_antigo(
     assert!(!old.active());
     d.wait_runtime("fila",10,running).await;
     assert_eq!(launches(&d,"fila"),2);
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn recupera_evento_apos_queda_e_confirma_agenda_persistida() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let script = r#"while read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\),.*/\1/p')
+res='{}'
+case "$line" in
+*'"method":"initialize"'*) res='{"protocol":{"version":"1.1","capabilities":["event_ack","schedule_ack"]}}';;
+*'"method":"event"'*) echo "$line" >> seen; if [ ! -e once ]; then touch once; exit 1; fi;;
+esac
+[ -z "$id" ] || echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$res}"
+done"#;
+    let manifest = manifesto_sh("fila", "exec /bin/sh ../fixture.sh")
+        + "\n[contributes]\nevents=true\n[permissions]\nscopes=[\"projects:read\"]\n";
+    let dir = d.install("fila", &manifest, None);
+    std::fs::write(dir.join("fixture.sh"), script).unwrap();
+    d.enable("fila").await;
+    let policy = json!({"live_events":true,"interval_secs":60});
+    let policy = serde_json::from_value(policy).unwrap();
+    d.hosts.registry.extensions(&d.manager, "fila", Some(policy)).unwrap();
+    let g = d
+        .hosts
+        .registry
+        .approved_plugin(&d.manager, "fila")
+        .unwrap()
+        .unwrap()
+        .generation;
+    d.manager
+        .save_setting(
+            "plugin-queue:fila",
+            &json!({"generation":g,"next":chrono::Utc::now()-chrono::Duration::seconds(180),
+        "history":[],"pending":[],"dropped":0}),
+        )
+        .unwrap();
+    d.hosts.sync().await;
+    d.wait_runtime("fila", 5, running).await;
+    d.manager
+        .service_transition(uuid::Uuid::new_v4(), uuid::Uuid::new_v4(), "exited", Some(17));
+    let state = tokio::time::timeout(Duration::from_secs(18), async {
+        loop {
+            let state = d.hosts.diagnostics("fila".into()).await.unwrap();
+            if state["methods"]["event"]["count"] == 2 && state["pending"] == 0 && state["history"][0]["status"] == "ok" {
+                break state;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("log: {:?}", d.log("fila")));
+    assert_eq!(state["methods"]["event"]["errors"], 1);
+    assert_eq!(state["history"].as_array().unwrap().len(), 1);
+    let seen = std::fs::read_to_string(dir.join("data/seen")).unwrap();
+    let lines: Vec<Value> = seen
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["params"].clone())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0], lines[1]);
+    assert!(lines[0]["delivery_id"].is_string());
+    assert_eq!(lines[0]["event"]["exit_code"], 17);
     d.hosts.shutdown().await;
 }

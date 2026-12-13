@@ -21,6 +21,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/plugins/{id}/projects/{project}/items", post(write_item))
         .route("/api/plugins/{id}/actions/{action}", post(action))
+        .route("/api/plugins/{id}/diagnostics", get(diagnostics))
         .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
@@ -65,12 +66,20 @@ struct ActionInput {
     task_id: Option<uuid::Uuid>,
     #[serde(default)]
     screen: bool,
+    interaction: Option<crate::plugins::panels::Interaction>,
 }
 
 async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
-    let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen).await
+    if input.interaction.as_ref().is_some_and(|i|!i.valid()) {
+        return Err(super::error(StatusCode::BAD_REQUEST,"interação inválida").into());
+    }
+    let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen, input.interaction).await
         .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(crate::plugins::extensions::panel(&value)))
+}
+
+async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    s.plugin_hosts.diagnostics(id).await.map(Json).map_err(|e|super::error(StatusCode::BAD_REQUEST,&e).into())
 }
 
 async fn extensions(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Extensions>> {
@@ -242,6 +251,7 @@ scopes = ["tasks:read"]
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
             (Method::GET, "/api/plugins/fluxo/extensions", None),
+            (Method::GET, "/api/plugins/fluxo/diagnostics", None),
             (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/actions/revisar", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/projects/p/items", Some(json!({}))),

@@ -14,7 +14,7 @@
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
 //!
-//! - as dos plugins que o preset lista (`TaskSpec::plugin_tools`, `Manager::uses_plugin_tools`), com o
+//! - as dos plugins autorizados no envio, pelo preset ou pela política sem preset (`TaskSpec::plugin_tools`, `Manager::uses_plugin_tools`), com o
 //!   prefixo `<id do plugin>__`, se o plugin está ligado, aprovado e tem `contributes.tools` (o
 //!   hospedeiro o sobe sob demanda).
 //!

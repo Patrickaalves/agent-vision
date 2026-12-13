@@ -140,6 +140,8 @@ A configuração guardada no banco fica e volta se o plugin voltar.
 
 Para atualizar um plugin gerado antes dessas capacidades, atualize a cópia local do SDK. Gere outro plugin em uma pasta temporária e compare os arquivos do SDK com os seus.
 
+Os SDKs atuais negociam o protocolo 1.1. O método `notify` trata eventos e agenda antes de confirmar o pedido. Para sinalizar falha em Rust, trate o método em `extension` e retorne `Some(Err(...))`. Em Python ou TypeScript, lance uma exceção. Grave o `delivery_id` junto ao efeito da operação para tolerar repetições. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação) e [blocos interativos](../referencia/extensoes.md#blocos-interativos).
+
 O manipulador opcional `extension(ctx, method, params)` recebe os parâmetros completos dos pedidos, inclusive `tools/call.context`, `work_items/list.cursor`, `work_items/create`, `work_items/update`, `hook`, `ui/action` e `ui/render`. Veja os [formatos de resposta](../referencia/extensoes.md). O método `initialize` continua próprio. Para deixar o SDK usar o manipulador original, devolva `None` em Rust, `undefined` em TypeScript ou `NotImplemented` em Python.
 
 | Operação | Rust | TypeScript | Python |

@@ -317,7 +317,7 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
 - **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer
   tarefa, com `tasks:delete` apaga qualquer uma. As tarefas que ele cria ou reenvia levam `meta`
   `<id>.by = "plugin"`, para você saber a origem.
-- **Ferramentas para agents** só chegam às tarefas cujo preset lista o plugin, e o que elas devolvem é
+- **Ferramentas para agents** exigem um preset que liste o plugin ou concessão explícita para tarefas sem preset. O resultado é
   conteúdo não confiável (acima).
 - **Fonte de work items** (`contributes.work_items`): o daemon pergunta ao plugin, e a resposta é conteúdo
   não confiável (acima). A contribuição não dá acesso a outras fontes: para ler ou mudar itens do GitHub,

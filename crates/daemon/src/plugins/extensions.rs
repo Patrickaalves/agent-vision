@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 #[serde(default, deny_unknown_fields)]
 pub struct Extensions {
     pub limits: super::limits::Limits,
+    pub cron: Option<String>,
+    pub tools_without_preset: bool,
     pub interval_secs: Option<u64>,
     pub hooks: Vec<Hook>,
     pub actions: Vec<Action>,
@@ -34,6 +36,10 @@ impl Extensions {
             return Err(PluginError::Invalid(
                 "intervalo entre 60 e 604800 segundos".into(),
             ));
+        }
+        if let Some(expr) = &self.cron
+            && (self.interval_secs.is_some() || super::host::delivery::cron(expr).is_none()) {
+            return Err(PluginError::Invalid("use intervalo ou cron UTC de cinco campos com próxima ocorrência".into()));
         }
         self.limits.validate()?;
         let mut ids = std::collections::HashSet::new();
@@ -222,7 +228,9 @@ pub fn panel(value: &serde_json::Value) -> serde_json::Value {
             }
         }
     }
-    json!({"text":text(&value["text"],8000),"fields":rows})
+    let mut panel=json!({"text":text(&value["text"],8000),"fields":rows});
+    if let Some(blocks)=super::panels::blocks(&value["blocks"]){panel["blocks"]=blocks;}
+    panel
 }
 
 #[test]

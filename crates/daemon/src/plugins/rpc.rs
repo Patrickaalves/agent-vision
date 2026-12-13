@@ -96,12 +96,26 @@ struct Shared {
 /// O lado do daemon de uma conexão: faz pedidos e notificações ao plugin. Clonável.
 #[derive(Clone)]
 pub struct Peer {
+    pub metrics: super::protocol::Metrics,
+    pub protocol: Value,
+    pub pid: Option<u32>,
     shared: Arc<Shared>,
 }
 
 impl Peer {
     /// Pede `method` ao plugin e espera a resposta até `timeout`.
     pub async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
+        let start = std::time::Instant::now();
+        let reply = self.send_request(method, params, timeout).await;
+        self.metrics.lock().unwrap().entry(method.to_owned()).or_default().record(start.elapsed(),reply.is_err());
+        reply
+    }
+
+    pub fn supports(&self, name: &str) -> bool {
+        self.protocol["capabilities"].as_array().is_some_and(|c|c.iter().any(|v|v==name))
+    }
+
+    async fn send_request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
@@ -110,13 +124,16 @@ impl Peer {
             map.insert(id, tx);
         }
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
-        if self.shared.out.send(line).await.is_err() {
-            self.forget(id);
-            return Err(self.closed_error());
-        }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(self.closed_error()),
+        // O prazo inclui o envio. Um processo que parou de ler não pode travar a fila.
+        let wait = async {
+            self.shared.out.send(line).await.map_err(|_| self.closed_error())?;
+            rx.await.map_err(|_| self.closed_error())?
+        };
+        match tokio::time::timeout(timeout, wait).await {
+            Ok(result) => {
+                self.forget(id);
+                result
+            },
             Err(_) => {
                 self.forget(id);
                 Err(RpcError::new(TIMEOUT, format!("o plugin não respondeu a {method} em {} s", timeout.as_secs_f32())))
@@ -197,6 +214,7 @@ where
     let (out, rx) = mpsc::channel(OUTGOING_QUEUE);
     let (closed, _) = watch::channel(None);
     let peer = Peer {
+        metrics: Default::default(), protocol: Value::Null, pid: None,
         shared: Arc::new(Shared { out, pending: Mutex::new(Some(HashMap::new())), next_id: AtomicU64::new(1), closed }),
     };
     tokio::spawn(write_loop(writer, rx, peer.clone()));
