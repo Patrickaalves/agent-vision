@@ -495,7 +495,7 @@ test("a tela ganha navegação própria, abas, busca imediata, progresso e grupo
     { id: "f", label: "Lista pessoal", location: "screen", navigation: true, window: true, icon: "list_checks" },
   ] }]);
   const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "", fields: {}, blocks: [
-    { type: "tabs", id: "views", label: "Visão", value: "all", options: [{ id: "all", label: "Tudo" }, { id: "late", label: "Atraso", count: 2 }] },
+    { type: "tabs", id: "views", label: "Visão", value: "all", options: [{ id: "all", label: "Tudo" }, { id: "late", label: "Atraso", count: 2, tone: "danger" }] },
     { type: "progress", label: "Feitas", value: 2, max: 5 },
     { type: "search", id: "busca", label: "Pesquisar registros", value: "" },
     { type: "list", id: "l", group: "Prioridade", tone: "danger", items: [{ id: "i", label: "Ler" }], menu: [] },
@@ -507,6 +507,7 @@ test("a tela ganha navegação própria, abas, busca imediata, progresso e grupo
   renderApp();
   fireEvent.click(await screen.findByRole("link", { name: "Lista pessoal" }));
   expect(await screen.findByRole("progressbar", { name: "Feitas" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /Atraso/ }).classList.contains("text-failed")).toBe(true);
   fireEvent.click(screen.getByRole("tab", { name: /Atraso/ }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true, { id: "views", values: { value: "late" } }));
   fireEvent.change(screen.getByLabelText("Pesquisar registros"), { target: { value: "texto" } });

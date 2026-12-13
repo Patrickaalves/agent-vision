@@ -64,6 +64,8 @@ enum Block {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Tab {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tone: Option<Tone>,
     id: String,
     label: String,
     count: Option<u32>,
@@ -72,6 +74,8 @@ struct Tab {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Tone {
+    Info,
+    Accent,
     Danger,
     Warning,
     Success,
@@ -335,7 +339,7 @@ fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
         {"type":"list","id":"a","items":[{"id":"a","label":"A","task":"file:///etc"}]},
         {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"time","value":"25:01"}]},
         {"type":"progress","label":"A","value":2,"max":3},
-        {"type":"tabs","id":"abc","label":"A","value":"aa","options":[{"id":"aa","label":"A","count":0}]},
+        {"type":"tabs","id":"abc","label":"A","value":"aa","options":[{"id":"aa","label":"A","count":0,"tone":"info"}]},
         {"type":"delegate","id":"abc","prompt":"A"},
         {"type":"search","id":"abc","label":"A"},
         {"type":"form","id":"a","label":"A","inputs":[{"id":"a","label":"A","kind":"textarea","value":"A\nB"}]}
@@ -343,4 +347,5 @@ fn valida_controles_de_painel_e_recusa_navegacao_arbitraria() {
     let result = blocks(&data).unwrap();
     assert_eq!(result.as_array().unwrap().len(), 5);
     assert_eq!(result[0]["max"], 3);
+    assert_eq!(result[1]["options"][0]["tone"], "info");
 }

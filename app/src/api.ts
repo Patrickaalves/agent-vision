@@ -733,16 +733,17 @@ export interface PluginApproval extends PluginPermissions {
 /** Campo que muda e pede nova aprovação. */
 export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
 
+export type PluginTone = "info" | "accent" | "danger" | "warning" | "success" | "muted";
 export interface PluginChoice { id: string; label: string }
 export interface PluginInput extends PluginChoice {
   required: boolean; kind?: "text" | "select" | "date" | "time" | "textarea" | "project" | "task"; options?: PluginChoice[]; value?: string;
 }
 export type PluginBlock =
   | { type: "progress"; label: string; value: number; max: number }
-  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null })[] }
+  | { type: "tabs"; id: string; label: string; value: string; options: (PluginChoice & { count?: number | null; tone?: PluginTone | null })[] }
   | { type: "search"; id: string; label: string; value: string }
   | { type: "delegate"; id: string; prompt: string; project?: string | null }
-  | { type: "list"; id: string; group?: string | null; tone?: "danger" | "warning" | "success" | "muted" | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
+  | { type: "list"; id: string; group?: string | null; tone?: PluginTone | null; items: (PluginChoice & { task?: string | null; project?: string | null; detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
   | { type: "markdown"; text: string }
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }

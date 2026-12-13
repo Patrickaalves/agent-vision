@@ -106,12 +106,12 @@ No SDK TypeScript, implemente `panel(ctx, request, screen)` e devolva `PluginPan
 
 | Bloco | Campos e interação |
 |---|---|
-| `tabs` | `id`, `label`, `value` e de 1 a 12 `options` com `id`, `label` e `count` opcional. A aba ativa precisa existir. Envia `values.value`. |
+| `tabs` | `id`, `label`, `value` e de 1 a 12 `options` com `id`, `label`, `count` e `tone` opcionais para contagem e cor. A aba ativa precisa existir. Envia `values.value`. |
 | `search` | `id`, `label` e `value` inicial opcional. Após uma pausa na digitação envia `values.query`. Mantenha o mesmo id para preservar o foco. |
 | `progress` | `label`, `value` e `max` inteiros sem sinal, máximo positivo e valor até o máximo. |
 | `delegate` | `id`, `prompt` de até 8192 bytes e UUID `project` opcional. Abre o formulário nativo só após clique. O usuário decide o envio. A interação devolve o ID da tarefa principal em `values.task`. |
 
-Em `form`, `inline: true` permite um único campo de texto com botão ao lado. Os campos aceitam também `kind` igual a `textarea` (multilinha), `time` (HH:MM), `project` e `task`. Os seletores locais enviam só o UUID escolhido ou texto vazio. Em `list`, `group` dá nome ao grupo recolhível e `tone` escolhe o indicador (`danger`, `warning`, `success`, `muted`). Uma linha pode referenciar UUIDs em `project` e `task` para mostrar o projeto e um link com o estado atual da tarefa. Nenhum desses controles concede acesso à API.
+Em `form`, `inline: true` permite um único campo de texto com botão ao lado. Os campos aceitam também `kind` igual a `textarea` (multilinha), `time` (HH:MM), `project` e `task`. Os seletores locais enviam só o UUID escolhido ou texto vazio. Em `list`, `group` dá nome ao grupo recolhível e `tone` escolhe o indicador (`info`, `accent`, `danger`, `warning`, `success`, `muted`, como nas abas). Uma linha pode referenciar UUIDs em `project` e `task` para mostrar o projeto e um link com o estado atual da tarefa. Nenhum desses controles concede acesso à API.
 
 O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.
 

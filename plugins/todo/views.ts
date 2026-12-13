@@ -8,6 +8,7 @@ const button = (id: string, label: string): PluginBlock => ({ type: "button", id
 const markdown = (text: string): PluginBlock => ({ type: "markdown", text });
 const isView = (v: unknown): v is View => typeof v === "string" && Object.hasOwn(views, v);
 const dateLabel = (due: string) => due ? due.split("-").reverse().join("/") : "Sem prazo";
+const tabTones = { today: "info", next: "accent", late: "danger", all: "muted", pending: "warning", done: "success" } as const;
 const tones = { high: "danger", normal: "warning", low: "success" } as const;
 type Panel = { text: string; blocks: PluginBlock[]; badge?: number };
 
@@ -66,7 +67,7 @@ function listing(db: Agenda, filter: Filter, config: Config, now: Date, notice =
   const { view, query } = filter;
   const suffix = suffixOf({ ...filter, page });
   const tabs = (Object.keys(views) as View[]).map((id) => ({
-    id, label: views[id], count: id === view ? total : db.count({ ...filter, view: id }, today, completed, time),
+    id, label: views[id], tone: tabTones[id], count: id === view ? total : db.count({ ...filter, view: id }, today, completed, time),
   }));
   const blocks: PluginBlock[] = [
     { type: "tabs", id: "tabs_" + suffix, label: "Visualização", value: view, options: tabs },

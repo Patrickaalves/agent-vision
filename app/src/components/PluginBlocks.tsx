@@ -11,7 +11,13 @@ import { Streamdown } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 
 import type { PluginBlock, PluginInteraction } from "@/api";
+import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+
+const tones = {
+  info: "text-running", accent: "text-preparing", danger: "text-failed",
+  warning: "text-cancelled", success: "text-completed", muted: "text-muted-fg",
+};
 
 // A origem não é confiável. Só formatação local, sem HTML, mídia, links ou embeds.
 const elements = ["p", "strong", "em", "del", "blockquote", "ul", "ol", "li", "br", "hr",
@@ -62,19 +68,23 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
           <TabsList aria-label={block.label}
             className="flex-wrap @max-[44rem]:grid @max-[44rem]:grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] @max-[44rem]:gap-1 @max-[44rem]:border-0">
             {block.options.map((o) => <TabsTab key={o.id} value={o.id}
-              className="h-auto min-h-8 min-w-0 max-w-full justify-center py-1 @max-[44rem]:mb-0 @max-[44rem]:gap-1 @max-[44rem]:rounded-md @max-[44rem]:border-0 @max-[44rem]:px-1 @max-[44rem]:text-xs @max-[44rem]:hover:bg-muted @max-[44rem]:data-selected:bg-primary/15 @max-[44rem]:data-selected:text-primary">
+              className={cx(
+                "h-auto min-h-8 min-w-0 max-w-full justify-center py-1 hover:bg-current/5 data-selected:border-current data-selected:bg-current/10 data-selected:font-semibold",
+                "@max-[44rem]:mb-0 @max-[44rem]:gap-1 @max-[44rem]:rounded-md @max-[44rem]:border-0 @max-[44rem]:px-1 @max-[44rem]:text-xs @max-[44rem]:data-selected:ring-1 @max-[44rem]:data-selected:ring-inset @max-[44rem]:data-selected:ring-current/60",
+                o.tone ? tones[o.tone] : "data-selected:text-primary",
+              )}>
               <span className="min-w-0 whitespace-normal wrap-anywhere">{o.label}</span>
-              {o.count != null && <span className="rounded-pill bg-muted px-1.5 text-xs tabular-nums">{count(o.count)}</span>}
+              {o.count != null && <span className="rounded-pill bg-current/15 px-1.5 text-xs tabular-nums">{count(o.count)}</span>}
             </TabsTab>)}
           </TabsList>
         </Tabs>;
       case "progress":
         return <div key={key} className="grid gap-1.5">
           <div className="flex justify-between gap-2 text-xs text-muted-fg"><span>{block.label}</span>
-            <span>{count(Math.round(block.value * 100 / block.max))}%</span></div>
+            <span className="font-medium text-completed">{count(Math.round(block.value * 100 / block.max))}%</span></div>
           <Progress aria-label={block.label} value={block.value} max={block.max}>
             <ProgressTrack className="h-2 overflow-hidden rounded-pill bg-muted">
-              <ProgressIndicator className="h-full rounded-pill bg-primary" />
+              <ProgressIndicator className="h-full rounded-pill bg-completed" />
             </ProgressTrack>
           </Progress>
         </div>;
@@ -99,6 +109,7 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
               }}>
                 <MenuContextTrigger className="flex items-center gap-2">
                   {content}
+                  {block.tone && !row.checked && <span aria-hidden className={cx("size-2 shrink-0 rounded-pill bg-current", tones[block.tone])} />}
                   <MenuTrigger disabled={busy} aria-label={t("plugins.rowMenu", { item: row.label })}>
                     <EllipsisIcon aria-hidden className="size-4" />
                   </MenuTrigger>
@@ -114,11 +125,10 @@ export default function PluginBlocks({ blocks, busy, send, dismiss }: {
           })}
         </ul>;
         if (!block.group) return list;
-        const color = { danger: "bg-failed", warning: "bg-waiting", success: "bg-completed", muted: "bg-muted-fg" };
         return <Collapsible defaultOpen key={block.id}>
-          <CollapsibleTrigger className="flex w-full items-center gap-2 py-2 font-medium">
+          <CollapsibleTrigger className={cx("flex w-full items-center gap-2 py-2 font-medium", block.tone && tones[block.tone])}>
             <ChevronDownIcon aria-hidden className="size-4" />
-            {block.tone && <span aria-hidden className={"size-2 rounded-pill " + color[block.tone]} />}
+            {block.tone && <span aria-hidden className="size-2 rounded-pill bg-current" />}
             {block.group}
           </CollapsibleTrigger>
           <CollapsiblePanel>{list}</CollapsiblePanel>
