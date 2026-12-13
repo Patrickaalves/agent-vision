@@ -43,6 +43,7 @@ pub enum Contribution {
 pub struct File {
     pub path: PathBuf,
     pub content: String,
+    #[cfg(unix)]
     pub executable: bool,
 }
 
@@ -132,7 +133,7 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &s
         ("modelo", false),
     ];
     let text = |template: &str| render(template, &vars, &flags);
-    let file = |path: &str, content: String| File { path: path.into(), content, executable: false };
+    let file = |path: &str, content: String| File { path: path.into(), content, #[cfg(unix)] executable: false };
     let mut out = vec![
         file("plugin.toml", text(MANIFEST)),
         file("settings.schema.json", SCHEMA.to_owned()),
@@ -146,7 +147,10 @@ pub fn files(id: &str, lang: Lang, contributes: &[Contribution], interpreter: &s
             out.push(file("sdk/Cargo.toml", text(RUST_SDK_CARGO)));
             // O SDK vai como está: os `{{...}}` dele são texto.
             out.push(file("sdk/src/lib.rs", RUST_SDK.to_owned()));
-            out.push(File { executable: true, ..file("bin/plugin", text(RUST_BIN)) });
+            let bin = file("bin/plugin", text(RUST_BIN));
+            #[cfg(unix)]
+            let bin = File { executable: true, ..bin };
+            out.push(bin);
         }
         Lang::Ts => {
             out.push(file("main.ts", text(TS_MAIN)));
