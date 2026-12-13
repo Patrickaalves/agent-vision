@@ -110,7 +110,8 @@ av plugin enable meu-plugin
 ```
 
 O `enable` mostra a rede, cada escopo com a descrição, a autonomia máxima, o comando e o que o plugin oferece, e
-pergunta. Mudar só o código não pede aprovação de novo; mudar o que o manifesto pede (`command`, rede, escopos,
+pergunta. Mudar só o código não pede aprovação de novo (o daemon reinicia o processo e registra um aviso no
+log; o `av plugin ls` mostra o resumo SHA-256 do conteúdo e se ele mudou desde a aprovação); mudar o que o manifesto pede (`command`, rede, escopos,
 autonomia, contribuições) pede, e o plugin para até você aprovar.
 
 Com o plugin ligado, `av plugin logs meu-plugin -f` segue o log, `av plugin restart meu-plugin` reinicia e

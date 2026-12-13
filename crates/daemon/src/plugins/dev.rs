@@ -26,6 +26,11 @@ pub use install::{
     source_snapshot,
 };
 
+/// O começo do resumo do conteúdo (`sha256:0123456789ab`), para a tela.
+pub fn short_digest(digest: &str) -> String {
+    super::digest::short(digest)
+}
+
 /// `id` de plugin válido (`^[a-z][a-z0-9-]{1,31}$`).
 pub fn valid_id(id: &str) -> bool {
     manifest::valid_id(id)

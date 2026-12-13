@@ -38,13 +38,17 @@ plugin de exemplo pronto para copiar ([referência](../referencia/plugins.md)).
 | Inválido | O manifesto ou o esquema tem erro; a tela mostra a mensagem. Não dá para ligar. |
 | Desligado | Padrão de um plugin novo, ou desligado por você. |
 | Ligado | Você aprovou as permissões e o manifesto continua pedindo as mesmas. |
-| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes`, `max_autonomy` ou o que o plugin oferece (`events`, `tools`, `work_items`) desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação. |
+| Precisa de aprovação | Estava ligado, mas o manifesto mudou `command`, `network`, `scopes`, `max_autonomy` ou o que o plugin oferece (`events`, `tools`, `work_items`) desde a aprovação. A tela mostra o que mudou, e o processo dele é encerrado. Mudar só a `version` não pede aprovação, nem mudar só os arquivos ([abaixo](#quando-o-plugin-roda)). |
 
 ## Aprovação
 
 Ligar abre um diálogo com o que o plugin pede: rede, cada escopo com a descrição, a autonomia máxima e, com
 `tasks:write`, o aviso de que ele **pode executar código** por meio de agents; e o comando que será
 executado. Plugins rodam em sandbox e não abrem sem ele ([Segurança](../conceitos/seguranca.md)).
+
+O diálogo também mostra o **conteúdo (SHA-256)**: um resumo dos arquivos da pasta do plugin, sem a `data/`,
+que fica gravado com a aprovação (o `av plugin ls` mostra o atual). Ele diz se o que está na pasta é o que
+estava quando você aprovou; não é uma assinatura, e não diz quem fez o plugin.
 
 O pedido de ligar leva de volta as permissões que o diálogo mostrou. Se o manifesto mudou entre abrir o
 diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta `data` do plugin com modo
@@ -61,6 +65,10 @@ diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta
   (até 30 s). Na terceira queda em 60 s, ele desiste: o plugin fica **Caiu** até você desligar e ligar de
   novo, ou **Reiniciar** (botão da seção Plugins, `av plugin restart`). Um plugin que não consegue nem iniciar (não responde ao `initialize` em 10 s, por exemplo) fica
   **Caiu** na hora.
+- **Arquivos novos, mesmo manifesto:** se o conteúdo da pasta muda (outro binário, um script editado) e o
+  manifesto continua pedindo o mesmo, o plugin **não** volta a pedir aprovação: o daemon reinicia o processo
+  na reconciliação seguinte (o sob demanda volta na próxima chamada) e registra um aviso no log do plugin, com
+  o resumo de antes e o de agora. A seção Plugins avisa que os arquivos mudaram desde a aprovação.
 - **Desligar, manifesto alterado e daemon saindo** encerram o processo: o daemon pede `shutdown`, espera
   2 s e encerra tudo o que estiver no sandbox. Nenhum processo de plugin fica rodando sem o daemon.
 

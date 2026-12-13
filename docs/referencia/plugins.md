@@ -62,7 +62,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | ----- | ----------- | ----- |
 | `id` | sim | `^[a-z][a-z0-9-]{1,31}$`, igual ao nome da pasta. É também o prefixo das ferramentas e o namespace de `meta` do plugin. |
 | `name` | sim | Até 80 caracteres, sem caracteres de controle. |
-| `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. Mudar só a versão não pede aprovação de novo. |
+| `version` | sim | Até 32 caracteres entre letras, números, `.`, `+` e `-`. Mudar só a versão (ou só os arquivos da pasta) não pede aprovação de novo. |
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
 | `description` | não | Até 300 caracteres. |
 | `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. No sandbox, ele precisa ser da pasta do plugin ou do sistema (`/usr`...): um `node` em `~/.nvm` deixa o plugin bloqueado. |

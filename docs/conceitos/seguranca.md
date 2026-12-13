@@ -326,6 +326,11 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   do Azure DevOps ou de outro plugin, ele precisa dos escopos `work_items:*` na ponte, como qualquer rota.
 - **Mudou o manifesto, para.** Um manifesto que passa a pedir outra coisa (`command`, rede, escopos,
   autonomia) volta a pedir aprovação, e o processo é encerrado na hora.
+- **Mudou só o conteúdo, reinicia.** A aprovação guarda o resumo SHA-256 da pasta do plugin (sem `data/`); se
+  os arquivos mudam e o manifesto pede o mesmo, o alcance não muda, então não há nova aprovação: o hospedeiro
+  reinicia o processo e registra um aviso no log do plugin, e a tela e o `av plugin ls` mostram que o conteúdo
+  mudou. O resumo não é assinatura: quem grava na pasta dos plugins troca o código (como quem grava no seu
+  `HOME`). Assinatura e repositório de plugins ficam fora.
 - **Log fora do alcance dele.** O log do plugin fica em `plugin-logs/` ao lado do banco, fora da pasta
   `data`: ele não apaga nem reescreve o que registrou.
 

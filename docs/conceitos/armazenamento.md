@@ -107,7 +107,7 @@ Chaves conhecidas de `settings`:
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |
-| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version}, approved_at, config}`. Ver [Plugins](../guias/plugins.md). |
+| `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |

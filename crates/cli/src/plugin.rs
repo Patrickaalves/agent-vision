@@ -163,6 +163,12 @@ pub struct PluginEntry {
     pub approved_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub changes: Vec<String>,
+    /// Resumo do conteúdo da pasta (`sha256:...`, sem `data/`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// O conteúdo mudou desde a aprovação (o manifesto pode ser o mesmo).
+    #[serde(default)]
+    pub content_changed: bool,
     #[serde(default)]
     pub runtime: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -313,6 +319,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 return Ok(ExitCode::SUCCESS);
             }
             eprint!("{}", render::plugin_permissions(manifest, &entry.changes, av_daemon::plugin_dev::scope_descriptions()));
+            if let Some(digest) = &entry.digest {
+                eprintln!("Conteúdo da pasta (SHA-256, sem data/): {digest}");
+            }
             if !confirm(&format!("Aprovar estas permissões e ligar {}?", manifest.name), yes)? {
                 eprintln!("nada mudou");
                 return Ok(ExitCode::FAILURE);

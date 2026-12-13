@@ -21,6 +21,8 @@
 //!   manifesto que mudou (volta a `needs_approval`, sai de [`Registry::approved`]) e para o desligamento
 //!   do daemon ([`Hosts::shutdown`], dentro do `tokio::join!` do `serve`). A reconciliação
 //!   ([`Hosts::sync`]) roda a cada [`Timings::reconcile`] e logo depois de ligar, desligar ou configurar.
+//! - **Conteúdo novo, mesmo manifesto** (o resumo de [`super::digest`] mudou): não pede aprovação de novo; o
+//!   processo é encerrado e sobe de novo (o sob demanda, na próxima chamada), com um aviso no log do plugin.
 //! - **Eventos** ([`Hosts::follow_changes`]): o feed durável (`Manager::changes`) vai em lotes de até
 //!   [`CHANGES_BATCH`] pelo pedido `changes`; o cursor de cada plugin fica em `settings`
 //!   (`plugin-cursor:<id>`, fora da configuração) e só avança quando o plugin responde sem erro. Na
@@ -320,18 +322,31 @@ impl Hosts {
         };
         let mut gone = Vec::new();
         let mut to_start = Vec::new();
+        // O conteúdo da pasta mudou sem mudar o manifesto: o processo reinicia, a aprovação vale.
+        let mut replaced: Vec<(Arc<Host>, ApprovedPlugin)> = Vec::new();
         {
             let mut hosts = self.hosts.lock().unwrap();
             let ids: Vec<String> = hosts.keys().cloned().collect();
             for id in ids {
                 let current = approved.iter().find(|p| p.manifest.id == id);
                 let host = hosts[&id].clone();
-                let same = current.is_some_and(|p| host.plugin.lock().unwrap().manifest == p.manifest);
+                let (same, same_content) = match current {
+                    Some(p) => {
+                        let running = host.plugin.lock().unwrap();
+                        (running.manifest == p.manifest, running.digest == p.digest)
+                    }
+                    None => (false, false),
+                };
                 if !same {
                     gone.push(hosts.remove(&id).expect("chave existe"));
+                } else if !same_content && let Some(plugin) = current {
+                    replaced.push((hosts.remove(&id).expect("chave existe"), plugin.clone()));
                 }
             }
             for plugin in &approved {
+                if replaced.iter().any(|(host, _)| host.id == plugin.manifest.id) {
+                    continue;
+                }
                 let host = match hosts.get(&plugin.manifest.id) {
                     Some(host) => {
                         let changed = {
@@ -361,6 +376,26 @@ impl Hosts {
             host.log.host("plugin desligado, sem aprovação ou com o manifesto alterado: encerrando");
             self.stop_host(&host).await;
             self.manager.notify_plugins_changed();
+        }
+        for (old, plugin) in replaced {
+            let before = old.plugin.lock().unwrap().digest.clone();
+            let short = |d: &Option<String>| d.as_deref().map(super::digest::short).unwrap_or_else(|| "?".into());
+            let was_running = old.active();
+            old.log.push("host", Some("warn"), &format!(
+                "o conteúdo da pasta mudou sem mudar o manifesto ({} → {}): a aprovação continua valendo{}",
+                short(&before),
+                short(&plugin.digest),
+                if was_running { "; reiniciando o processo" } else { "" }
+            ));
+            self.stop_host(&old).await;
+            let host = Arc::new(Host::new(plugin, self.log_for(&old.id)));
+            self.hosts.lock().unwrap().insert(old.id.clone(), host.clone());
+            if host.always_on || was_running {
+                if host.always_on {
+                    self.launch(&host);
+                }
+                self.manager.notify_plugins_changed();
+            }
         }
         for host in to_start {
             self.launch(&host);

@@ -2423,7 +2423,8 @@ pub fn plugin_line(p: &crate::plugin::PluginEntry, color: bool) -> String {
         (true, "invalid" | "needs_approval") => status.red().to_string(),
         (true, _) => status.dimmed().to_string(),
     };
-    let mut line = format!("{:<20} {:<10} {status}", p.id, version);
+    let digest = p.digest.as_deref().map(av_daemon::plugin_dev::short_digest).unwrap_or_else(|| "-".into());
+    let mut line = format!("{:<20} {:<10} {digest:<19} {status}", p.id, version);
     if p.status == "enabled" {
         line.push_str(&format!(" · {}", plugin_runtime_text(&p.runtime)));
     }
@@ -2435,6 +2436,9 @@ pub fn plugin_line(p: &crate::plugin::PluginEntry, color: bool) -> String {
     };
     if let Some(reason) = reason {
         line.push_str(&format!(": {}", reason.replace('\n', " ")));
+    }
+    if p.content_changed {
+        line.push_str(" (o conteúdo mudou desde a aprovação)");
     }
     line
 }
@@ -2626,6 +2630,7 @@ mod plugin_tests {
     fn entry(status: &str, runtime: &str) -> PluginEntry {
         serde_json::from_value(json!({
             "id": "fluxo", "status": status, "dir": "/p/fluxo", "manifest": manifest(), "enabled": status == "enabled",
+            "digest": format!("sha256:{}", "ab".repeat(32)),
             "changes": if status == "needs_approval" { json!(["network"]) } else { json!([]) },
             "runtime": runtime, "runtime_reason": if runtime == "blocked" { json!("sandbox indisponível") } else { json!(null) },
             "approved": { "network": false }
@@ -2655,14 +2660,18 @@ mod plugin_tests {
 
     #[test]
     fn linha_do_plugin_com_estado_e_motivo() {
-        assert_eq!(plugin_line(&entry("disabled", "not_started"), false), "fluxo                0.2.0      desligado");
-        assert_eq!(plugin_line(&entry("enabled", "running"), false), "fluxo                0.2.0      ligado · rodando");
+        assert_eq!(plugin_line(&entry("disabled", "not_started"), false), "fluxo                0.2.0      sha256:abababababab desligado");
+        assert_eq!(plugin_line(&entry("enabled", "running"), false), "fluxo                0.2.0      sha256:abababababab ligado · rodando");
+        let mut changed = entry("enabled", "running");
+        changed.content_changed = true;
+        assert!(plugin_line(&changed, false).ends_with("ligado · rodando (o conteúdo mudou desde a aprovação)"));
         assert!(plugin_line(&entry("enabled", "blocked"), false).ends_with("ligado · bloqueado: sandbox indisponível"));
         assert!(plugin_line(&entry("needs_approval", "not_started"), false).ends_with("precisa de aprovação: mudou: network"));
         let mut invalid = entry("invalid", "not_started");
         invalid.manifest = None;
         invalid.error = Some("api\nerrada".into());
-        assert_eq!(plugin_line(&invalid, false), "fluxo                -          inválido: api errada");
+        invalid.digest = None;
+        assert_eq!(plugin_line(&invalid, false), "fluxo                -          -                   inválido: api errada");
         // O que a CLI não usa continua no `--json`.
         assert_eq!(serde_json::to_value(entry("enabled", "running")).unwrap()["approved"], json!({ "network": false }));
     }

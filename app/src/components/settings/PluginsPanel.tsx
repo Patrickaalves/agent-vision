@@ -152,6 +152,12 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
           )}
         </div>
       )}
+      {plugin.status === "enabled" && plugin.content_changed && (
+        <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span>{t("plugins.contentChanged")}</span>
+        </p>
+      )}
       {plugin.status === "enabled" && (plugin.runtime === "blocked" || plugin.runtime === "crashed") && (
         <p role="alert" className="text-failed flex items-start gap-1.5 text-sm">
           <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -341,6 +347,16 @@ function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null; onClos
                   {manifest.command.join(" ")}
                 </code>
               </dd>
+
+              {shown.digest && (
+                <>
+                  <dt className="text-muted-fg">{t("plugins.approve.digest")}</dt>
+                  <dd className="flex flex-col gap-1">
+                    <code className="font-mono text-xs break-all">{shown.digest}</code>
+                    <span className="text-muted-fg text-xs">{t("plugins.approve.digestHelp")}</span>
+                  </dd>
+                </>
+              )}
             </dl>
 
             <p className="text-muted-fg flex items-start gap-1.5 text-xs">

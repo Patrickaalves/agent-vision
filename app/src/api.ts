@@ -726,6 +726,8 @@ export interface PluginManifest {
 export interface PluginApproval extends PluginPermissions {
   command: string[];
   version: string;
+  /** Resumo do conteúdo da pasta na aprovação (`sha256:...`); aprovações antigas não têm. */
+  digest?: string;
 }
 
 /** Campo que muda e pede nova aprovação. */
@@ -742,6 +744,10 @@ export interface PluginInfo {
   approved?: PluginApproval;
   approved_at?: string;
   changes: PluginChange[];
+  /** Resumo SHA-256 do conteúdo atual da pasta (sem `data/`): a origem do que roda. */
+  digest?: string;
+  /** O conteúdo mudou desde a aprovação, com o mesmo manifesto (não pede aprovação; o daemon reinicia o processo). */
+  content_changed?: boolean;
   /** Estado de execução (o hospedeiro do daemon). */
   runtime: PluginRuntime;
   /** Motivo, em `blocked` e `crashed`. Texto do daemon (pode citar o que o plugin escreveu). */

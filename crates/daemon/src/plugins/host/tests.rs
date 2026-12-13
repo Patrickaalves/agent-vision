@@ -758,7 +758,40 @@ async fn instalar_por_cima_do_plugin_rodando_preserva_data_e_reinicia() {
     assert!(plugins.join("vivo/leia-me.txt").is_file());
     let (status, _) = d.call(Method::POST, "/api/plugins/vivo/restart", None).await;
     assert_eq!(status, 200);
-    d.wait_runtime("vivo", 10, |r| running(r) && launches(&d, "vivo") == 2).await;
+    // A reconciliação também reinicia sozinha (o conteúdo mudou): duas ou três subidas.
+    d.wait_runtime("vivo", 10, |r| running(r) && launches(&d, "vivo") >= 2).await;
     assert_eq!(std::fs::read_to_string(plugins.join("vivo/data/versao")).unwrap(), "1\n");
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
+async fn conteudo_novo_com_o_mesmo_manifesto_reinicia_sem_pedir_aprovacao() {
+    if !sandbox_ready() {
+        return;
+    }
+    let d = Daemon::sandboxed();
+    let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; while read l; do :; done # conteudo-novo-4"#;
+    let dir = d.install("mutante", &manifesto_sh("mutante", script), None);
+    let info = d.enable("mutante").await;
+    let aprovado = info["approved"]["digest"].as_str().unwrap().to_owned();
+    assert!(aprovado.starts_with("sha256:"), "{info}");
+    d.wait_runtime("mutante", 10, running).await;
+    assert_eq!(launches(&d, "mutante"), 1);
+
+    // Só o conteúdo muda: a próxima reconciliação reinicia o processo e avisa no log.
+    std::fs::write(dir.join("leia-me.txt"), "versão nova").unwrap();
+    d.wait_log("mutante", 10, |l| l.contains("o conteúdo da pasta mudou sem mudar o manifesto")).await;
+    d.wait_runtime("mutante", 10, |r| running(r) && launches(&d, "mutante") == 2).await;
+    let warning = d.hosts.logs("mutante").into_iter().find(|l| l.line.contains("o conteúdo da pasta mudou")).unwrap();
+    assert_eq!(warning.level.as_deref(), Some("warn"));
+    assert!(warning.line.contains(&crate::plugins::digest::short(&aprovado)), "{}", warning.line);
+    let (_, list) = d.call(Method::GET, "/api/plugins", None).await;
+    let mutante = &list[0];
+    assert_eq!(mutante["status"], "enabled", "{mutante}");
+    assert_eq!(mutante["content_changed"], true);
+    assert_ne!(mutante["digest"], mutante["approved"]["digest"]);
+    // Sem mudança, nada reinicia.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(launches(&d, "mutante"), 2);
     d.hosts.shutdown().await;
 }

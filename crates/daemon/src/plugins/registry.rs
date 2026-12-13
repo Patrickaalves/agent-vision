@@ -11,6 +11,9 @@
 //!   manifesto atual (ele mudou entre a tela e o clique), é conflito. Ligar cria `<plugin>/data` (0700),
 //!   a única pasta gravável do plugin; o registro nunca a apaga.
 //! - **Configuração** do plugin: conferida contra o esquema dele (`manifest::SettingsSchema`).
+//! - **Origem:** a aprovação guarda o resumo do conteúdo da pasta ([`super::digest`], sem `data/`), e a lista
+//!   mostra o atual. Conteúdo que muda sem mudar o manifesto **não** volta a pedir aprovação (o que o plugin
+//!   pede é o mesmo): `content_changed` avisa, e o hospedeiro reinicia o processo com um aviso no log.
 //!
 //! Nada aqui executa o plugin: quem abre o processo é o hospedeiro (`host.rs`), que pergunta ao registro
 //! o que está ligado e aprovado ([`Registry::approved`]) e preenche o estado de execução da lista.
@@ -77,6 +80,9 @@ pub struct Approval {
     /// ferramentas aos agents ou itens à tela muda o alcance dele, então também pede nova aprovação.
     #[serde(default)]
     pub contributes: Vec<String>,
+    /// Resumo do conteúdo da pasta na aprovação (`sha256:...`). Só registro: aprovações antigas não têm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 /// As contribuições do manifesto que entram na aprovação, em ordem fixa.
@@ -184,6 +190,11 @@ pub struct PluginInfo {
     pub approved_at: Option<DateTime<Utc>>,
     /// Em `needs_approval`: o que mudou desde a aprovação (`command`, `network`, `scopes`, `max_autonomy`).
     pub changes: Vec<&'static str>,
+    /// Resumo do conteúdo atual da pasta (`sha256:...`, sem `data/`); `None` se não deu para ler.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// A aprovação tem um resumo e o conteúdo atual é outro (o manifesto pode ser o mesmo).
+    pub content_changed: bool,
     /// Estado de execução (preenchido pelo hospedeiro; ver [`PluginInfo::set_runtime`]).
     pub runtime: RuntimeState,
     /// Motivo, quando `runtime` é `blocked` ou `crashed`.
@@ -228,6 +239,8 @@ pub struct ApprovedPlugin {
     pub data_dir: PathBuf,
     /// Configuração efetiva (com os padrões do esquema).
     pub config: Map<String, Value>,
+    /// Resumo do conteúdo da pasta agora (o hospedeiro reinicia quando ele muda).
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -324,7 +337,7 @@ impl Registry {
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
         stored.enabled = true;
-        stored.approved = Some(approval_of(&manifest));
+        stored.approved = Some(Approval { digest: digest_of(&folder), ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -409,7 +422,7 @@ impl Registry {
             .as_ref()
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
-        Ok(Some(ApprovedPlugin { dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config }))
+        Ok(Some(ApprovedPlugin { dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest: digest_of(folder) }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -431,6 +444,9 @@ impl Registry {
             Ok(m) => (Some(m), None),
             Err(e) => (None, Some(e)),
         };
+        let digest = manifest.as_ref().and_then(|_| digest_of(folder));
+        let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
+        let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
         PluginInfo {
             id,
             status,
@@ -442,6 +458,8 @@ impl Registry {
             approved: stored.approved.clone(),
             approved_at: stored.approved_at,
             changes,
+            digest,
+            content_changed,
             runtime: RuntimeState::NotStarted,
             runtime_reason: None,
         }
@@ -495,7 +513,15 @@ fn approval_of(m: &Manifest) -> Approval {
         command: m.command.clone(),
         version: m.version.clone(),
         contributes: contributions(m),
+        digest: None,
     }
+}
+
+/// O resumo do conteúdo da pasta, ou `None` (com o motivo no log do daemon) se não deu para ler.
+fn digest_of(folder: &Path) -> Option<String> {
+    super::digest::content_digest(folder)
+        .map_err(|e| tracing::warn!("plugins: sem o resumo de {}: {e}", folder.display()))
+        .ok()
 }
 
 /// O que mudou no manifesto desde a aprovação, entre o que pede aprovação de novo.
@@ -703,6 +729,20 @@ max_autonomy = "edit"
         novo.network = true;
         assert_eq!(registry.enable(&m, "fluxo", novo).unwrap().status, PluginStatus::Enabled);
 
+        // Mudar só o conteúdo não pede aprovação: avisa que mudou desde a aprovação.
+        let aprovado = registry.get(&m, "fluxo").unwrap();
+        assert!(aprovado.approved.as_ref().unwrap().digest.is_some());
+        assert_eq!(aprovado.digest, aprovado.approved.as_ref().unwrap().digest);
+        assert!(!aprovado.content_changed);
+        std::fs::write(dir.join("bin/plugin"), "#!/bin/sh\necho novo\n").unwrap();
+        let mudou = registry.get(&m, "fluxo").unwrap();
+        assert_eq!(mudou.status, PluginStatus::Enabled);
+        assert!(mudou.content_changed && mudou.digest != aprovado.digest);
+        assert_eq!(registry.approved(&m).unwrap()[0].digest, mudou.digest);
+        // A `data` não conta.
+        std::fs::write(dir.join("data/estado"), "x").unwrap();
+        assert_eq!(registry.get(&m, "fluxo").unwrap().digest, mudou.digest);
+
         // Desligar mantém a pasta data.
         assert_eq!(registry.disable(&m, "fluxo").unwrap().status, PluginStatus::Disabled);
         assert!(data.is_dir());
@@ -724,6 +764,28 @@ max_autonomy = "edit"
         let info = registry.get(&m, "fluxo").unwrap();
         assert_eq!(info.status, PluginStatus::NeedsApproval);
         assert_eq!(info.changes, ["command", "scopes", "max_autonomy"]);
+    }
+
+    #[test]
+    fn aprovacao_antiga_sem_resumo_continua_lendo() {
+        let tmp = tempfile::tempdir().unwrap();
+        escrever(tmp.path(), "fluxo", MANIFESTO);
+        let registry = Registry::new(Some(tmp.path().to_owned()));
+        let m = manager();
+        // Como uma aprovação gravada antes do campo `digest`.
+        let antiga = json!({
+            "enabled": true,
+            "approved": { "network": false, "scopes": ["tasks:read", "tasks:write"], "max_autonomy": "edit",
+                          "command": ["bin/plugin"], "version": "0.1.0", "contributes": ["events"] },
+            "approved_at": "2026-11-28T10:00:00Z",
+            "config": {}
+        });
+        m.save_setting("plugin:fluxo", &antiga).unwrap();
+        let info = registry.get(&m, "fluxo").unwrap();
+        assert_eq!(info.status, PluginStatus::Enabled);
+        assert!(info.approved.as_ref().unwrap().digest.is_none() && info.digest.is_some());
+        assert!(!info.content_changed, "sem resumo aprovado, não há com o que comparar");
+        assert_eq!(registry.approved(&m).unwrap().len(), 1);
     }
 
     #[test]

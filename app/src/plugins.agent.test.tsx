@@ -48,7 +48,8 @@ const workflow: PluginManifest = {
 
 const base = { dir: "/dados/plugins/workflow", has_settings: true, enabled: false, changes: [], runtime: "not_started" } satisfies Partial<PluginInfo>;
 
-const disabled: PluginInfo = { ...base, id: "workflow", status: "disabled", manifest: workflow };
+const digest = `sha256:${"0a".repeat(32)}`;
+const disabled: PluginInfo = { ...base, id: "workflow", status: "disabled", manifest: workflow, digest };
 const enabled: PluginInfo = {
   ...disabled,
   status: "enabled",
@@ -99,6 +100,9 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   expect(view.getByRole("note").textContent).toContain("Pode editar");
   expect(view.getByText("bin/plugin --stdio")).toBeTruthy();
   expect(view.getByText("Plugins rodam em sandbox e não abrem sem ele.")).toBeTruthy();
+  // A origem: o resumo do conteúdo da pasta, que vai junto com a aprovação.
+  expect(view.getByText("Conteúdo (SHA-256)")).toBeTruthy();
+  expect(view.getByText(digest)).toBeTruthy();
 
   {
     const result = await agent.act({ steps: [{ ref: "Aprovar e ligar", action: "press" }] });
@@ -165,6 +169,16 @@ test("reiniciar um plugin ligado, e o erro do daemon aparece no cartão", async 
   );
   fireEvent.click(within(card).getByRole("button", { name: /Reiniciar/ }));
   expect((await within(card).findByRole("alert")).textContent).toContain("ligue para reiniciar");
+});
+
+test("conteúdo que mudou com o mesmo manifesto só avisa no cartão", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, content_changed: true, runtime: "running" }]);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  expect(within(card).getByText("Ligado")).toBeTruthy();
+  expect(within(card).getByText(/Os arquivos mudaram desde a aprovação/)).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: /Revisar e ligar/ })).toBeNull();
 });
 
 test("manifesto que mudou pede aprovação e mostra o que mudou", async () => {
