@@ -293,6 +293,42 @@ async fn plugin_ligado_sobe_e_desligado_ou_alterado_para() {
 }
 
 #[tokio::test]
+async fn politica_no_sandbox_entrega_credencial_filtra_log_e_intercepta() {
+    if !sandbox_ready() { return; }
+    let d = Daemon::sandboxed();
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *initialize*)
+      case "$line" in *segredo_teste*) echo 'recebido segredo_teste' >&2 ;; esac;
+      echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+    *ui/action*) echo '{"jsonrpc":"2.0","id":2,"result":{"text":"feito","html":"x"}}' ;;
+    *before_merge*) echo '{"jsonrpc":"2.0","id":3,"result":{"allow":false,"reason":"revise"}}' ;;
+    *shutdown*) exit ;;
+  esac;
+done"#;
+    d.install("teste", &manifesto_sh("teste", &script.lines().map(str::trim).collect::<Vec<_>>().join(" ")), None);
+    d.enable("teste").await;
+    let policy = json!({
+        "credentials":{"chave":{"from":"command","command":["/bin/echo","segredo_teste"]}},
+        "actions":[{"id":"ver","location":"palette","label":"Ver"}],
+        "limits":{"cpu_secs":20,"file_mib":2},
+        "hooks":["before_merge"]
+    });
+    let (code, value) = d.call(Method::PUT, "/api/plugins/teste/extensions", Some(policy)).await;
+    assert_eq!(code, 200, "{value}");
+    d.wait_runtime("teste", 10, running).await;
+    d.wait_log("teste", 5, |line| line.contains("recebido")).await;
+    assert!(!d.log("teste").join("").contains("segredo_teste"));
+    let (code, panel) = d.call(Method::POST, "/api/plugins/teste/actions/ver", Some(json!({}))).await;
+    assert_eq!(code, 200, "{panel}");
+    assert_eq!(panel, json!({"text":"feito","fields":{}}));
+    let reason = d.hosts.intercept(crate::plugins::extensions::Hook::BeforeMerge, json!({})).await.unwrap_err();
+    assert!(reason.contains("revise"), "{reason}");
+    d.hosts.shutdown().await;
+}
+
+#[tokio::test]
 async fn plugin_que_trava_no_initialize_fica_crashed() {
     if !sandbox_ready() {
         return;

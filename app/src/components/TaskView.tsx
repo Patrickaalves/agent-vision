@@ -1,3 +1,4 @@
+import { usePluginActions } from "./PluginActions";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -504,6 +505,7 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const plugins = usePluginActions("task", true, task.id);
   const continueTask = useFollowUp(task);
   const exportTask = useTaskExport(task);
   const openInEditor = useOpenInEditor({ task: task.id });
@@ -511,11 +513,13 @@ function MoreActions({ task, compareWith, subtasks, onRetry, followUp }: {
   const [remove] = useState(newDeleteController);
   return (
     <>
+      {plugins.dialog}
       <Menu>
         <MenuTrigger>
           <EllipsisIcon aria-hidden /> {t("task.more")}
         </MenuTrigger>
         <MenuContent className="min-w-60">
+          {plugins.items.map((a) => <MenuItem key={a.key} onSelect={() => plugins.run(a)}>{a.title}</MenuItem>)}
           {onRetry && (
             <MenuItem onSelect={onRetry}>
               <RotateCcwIcon aria-hidden className="size-3.5" /> {t("task.retry")}

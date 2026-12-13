@@ -19,12 +19,68 @@ use crate::plugins::{PluginError, PluginInfo};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/plugins/{id}/projects/{project}/items", post(write_item))
+        .route("/api/plugins/{id}/actions/{action}", post(action))
+        .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
         .route("/api/plugins/{id}/restart", post(restart))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
+}
+
+use crate::plugins::extensions::Extensions;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WriteItem {
+    id: Option<String>,
+    title: String,
+    body: Option<String>,
+}
+
+async fn write_item(State(s): State<AppState>, Path((id, project)): Path<(String, uuid::Uuid)>, Json(input): Json<WriteItem>) -> ApiResult<Json<av_core::integrations::WorkItem>> {
+    use av_core::integrations::{ProviderId, untrusted};
+    if input.title.trim().is_empty() || input.title.len() > 512 || input.body.as_ref().is_some_and(|s| s.len() > 65536)
+        || input.id.as_ref().is_some_and(|v| v.trim().is_empty() || v.len()>256 || v.chars().any(char::is_control)) {
+        return Err(super::error(StatusCode::BAD_REQUEST, "campos do item inválidos").into());
+    }
+    let provider = ProviderId::new(id.clone()).map_err(PluginError::Invalid)?;
+    let project = blocking(&s, move |_, m| Ok(m.project(project)?)).await?;
+    let method = if input.id.is_some() { "work_items/update" } else { "work_items/create" };
+    let params = json!({"project":{"id":project.id,"path":project.path,"name":project.name},
+        "id":input.id,"title":input.title,"body":input.body});
+    let value = s.plugin_hosts.work_items_request(&id, method, params, crate::plugins::work_items::TIMEOUT)
+        .await.map_err(|_|super::error(StatusCode::BAD_GATEWAY, "falha na gravação do item"))?;
+    let item = untrusted::item(&provider, &value["item"]).map_err(|why|super::error(StatusCode::BAD_GATEWAY,&why))?;
+    if input.id.is_some_and(|id| id != item.id) {
+        return Err(super::error(StatusCode::BAD_GATEWAY, "item devolvido com outro identificador").into());
+    }
+    Ok(Json(item))
+}
+
+#[derive(serde::Deserialize)]
+struct ActionInput {
+    task_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    screen: bool,
+}
+
+async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
+    let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen).await
+        .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
+    Ok(Json(crate::plugins::extensions::panel(&value)))
+}
+
+async fn extensions(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Extensions>> {
+    Ok(Json(blocking(&s, move |r, m| r.extensions(m, &id, None)).await?))
+}
+
+async fn set_extensions(State(s): State<AppState>, Path(id): Path<String>, Json(policy): Json<Extensions>) -> ApiResult<Json<Extensions>> {
+    let saved = blocking(&s, move |r, m| r.extensions(m, &id, Some(policy))).await?;
+    s.plugin_hosts.sync().await;
+    Ok(Json(saved))
 }
 
 /// Roda no pool de bloqueio: a varredura lê o disco e o estado vem do SQLite.
@@ -185,6 +241,10 @@ scopes = ["tasks:read"]
         let aprovado = json!({ "network": true, "scopes": ["tasks:read"], "command": ["bin/plugin"] });
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
+            (Method::GET, "/api/plugins/fluxo/extensions", None),
+            (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),
+            (Method::POST, "/api/plugins/fluxo/actions/revisar", Some(json!({}))),
+            (Method::POST, "/api/plugins/fluxo/projects/p/items", Some(json!({}))),
             (Method::POST, "/api/plugins/fluxo/enable", Some(aprovado.clone())),
             (Method::POST, "/api/plugins/fluxo/disable", None),
             (Method::POST, "/api/plugins/fluxo/restart", None),
@@ -200,6 +260,37 @@ scopes = ["tasks:read"]
         // Nada mudou sem credencial.
         let (_, list) = call(&app, Method::GET, "/api/plugins", None, Some(TEST_TOKEN)).await;
         assert_eq!(list[0]["status"], "disabled");
+    }
+
+    #[tokio::test]
+    async fn concessoes_exigem_aprovacao_e_nao_sobrevivem_ao_desligamento() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = app(tmp.path());
+        let t = Some(TEST_TOKEN);
+        let uri = "/api/plugins/fluxo/extensions";
+        let approval = json!({"network":true,"scopes":["tasks:read"],"command":["bin/plugin"]});
+        let policy = json!({"credentials":{"api":{"from":"env","var":"API_TOKEN"}},
+            "actions":[{"id":"resumo","label":"Resumo","location":"screen"}],
+            "interval_secs":90,"limits":{"cpu_secs":20},"hooks":["before_merge"]});
+        assert_eq!(call(&app, Method::PUT, uri, Some(policy.clone()), t).await.0, 409);
+        for round in 0..2 {
+            assert_eq!(call(&app, Method::POST, "/api/plugins/fluxo/enable", Some(approval.clone()), t).await.0, 200);
+            let (_, empty) = call(&app, Method::GET, uri, None, t).await;
+            assert_eq!(empty["credentials"], json!({}));
+            assert_eq!(empty["actions"], json!([]));
+            if round == 1 { break; }
+            for invalid in [json!({"interval_secs":1}),json!({"limits":{"file_mib":0}}),json!({"actions":[policy["actions"][0],policy["actions"][0]]})] {
+                assert_eq!(call(&app, Method::PUT, uri, Some(invalid), t).await.0, 400);
+            }
+            let (status, saved) = call(&app, Method::PUT, uri, Some(policy.clone()), t).await;
+            assert_eq!(status, 200, "{saved}");
+            let (_, read) = call(&app, Method::GET, uri, None, t).await;
+            assert_eq!(read,saved);
+            let (_, list) = call(&app, Method::GET, "/api/plugins", None, t).await;
+            assert_eq!(list[0]["actions"],policy["actions"]);
+            assert!(!list.to_string().contains("API_TOKEN"));
+            assert_eq!(call(&app, Method::POST, "/api/plugins/fluxo/disable", None, t).await.0,200);
+        }
     }
 
     #[tokio::test]

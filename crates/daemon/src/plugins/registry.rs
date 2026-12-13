@@ -57,6 +57,8 @@ fn setting_key(id: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Stored {
     #[serde(default)]
+    extensions: super::extensions::Extensions,
+    #[serde(default)]
     enabled: bool,
     #[serde(default)]
     approved: Option<Approval>,
@@ -171,6 +173,8 @@ impl Runtime {
 /// Um plugin na lista de `GET /api/plugins`.
 #[derive(Debug, Clone, Serialize)]
 pub struct PluginInfo {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<super::extensions::Action>,
     /// O nome da pasta (cortado, se o plugin for inválido).
     pub id: String,
     pub status: PluginStatus,
@@ -232,6 +236,7 @@ pub struct LogLine {
 /// Um plugin ligado e com a aprovação batendo com o manifesto atual: o que o hospedeiro pode subir.
 #[derive(Debug, Clone)]
 pub struct ApprovedPlugin {
+    pub extensions: super::extensions::Extensions,
     pub manifest: Manifest,
     /// Pasta do plugin (só leitura para ele).
     pub dir: PathBuf,
@@ -320,6 +325,26 @@ impl Registry {
         Ok(self.info(id.to_owned(), &folder, &load_stored(manager, id)?))
     }
 
+    pub fn extensions(&self, manager: &Manager, id: &str, update: Option<super::extensions::Extensions>) -> Result<super::extensions::Extensions, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let plugin = self.approved_plugin(manager, id)?.ok_or(PluginError::ApprovalMismatch)?;
+        let Some(mut policy) = update else { return Ok(plugin.extensions) };
+        policy.validate()?;
+        for (key, project) in &mut policy.projects {
+            let uuid = uuid::Uuid::parse_str(key).map_err(|_| PluginError::Invalid("projeto inválido".into()))?;
+            manager.project(uuid)?;
+            if uuid.to_string() != *key { return Err(PluginError::Invalid("use UUID canônico".into())); }
+            if !project.config.is_empty() {
+                let schema = plugin.manifest.settings_schema.as_ref().ok_or_else(|| PluginError::Invalid("plugin sem esquema".into()))?;
+                project.config = schema.validate_values(&project.config).map_err(PluginError::Invalid)?;
+            }
+        }
+        let mut stored = load_stored(manager, id)?;
+        stored.extensions = policy.clone();
+        manager.save_setting(&setting_key(id), &stored)?;
+        Ok(policy)
+    }
+
     /// Liga o plugin com as permissões que o usuário aprovou; elas precisam ser as do manifesto atual.
     pub fn enable(&self, manager: &Manager, id: &str, request: EnableRequest) -> Result<PluginInfo, PluginError> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
@@ -336,6 +361,7 @@ impl Registry {
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
         stored.enabled = true;
         stored.approved = Some(Approval { digest: digest_of(&folder), ..approval_of(&manifest) });
         stored.approved_at = Some(Utc::now());
@@ -348,6 +374,7 @@ impl Registry {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
         let folder = self.folder(id)?;
         let mut stored = load_stored(manager, id)?;
+        stored.extensions = Default::default();
         stored.enabled = false;
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), &folder, &stored))
@@ -422,7 +449,7 @@ impl Registry {
             .as_ref()
             .map(|schema| schema.effective(&stored.config))
             .unwrap_or_default();
-        Ok(Some(ApprovedPlugin { dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest: digest_of(folder) }))
+        Ok(Some(ApprovedPlugin { extensions: stored.extensions, dir: folder.to_owned(), data_dir: folder.join("data"), manifest, config, digest: digest_of(folder) }))
     }
 
     fn manifest(&self, folder: &Path) -> Result<Manifest, PluginError> {
@@ -448,6 +475,7 @@ impl Registry {
         let approved_digest = stored.approved.as_ref().and_then(|a| a.digest.as_ref());
         let content_changed = approved_digest.is_some_and(|a| digest.as_ref() != Some(a));
         PluginInfo {
+            actions: if status == PluginStatus::Enabled { stored.extensions.actions.clone() } else { Vec::new() },
             id,
             status,
             error,

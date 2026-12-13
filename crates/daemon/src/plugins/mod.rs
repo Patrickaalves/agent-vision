@@ -14,10 +14,12 @@
 //! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
 //!   `av_daemon::plugin_dev`.
 
+pub mod extensions;
 pub mod bridge;
 pub mod dev;
 pub mod digest;
 pub mod host;
+pub mod limits;
 pub mod logs;
 pub mod manifest;
 pub mod registry;
