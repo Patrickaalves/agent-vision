@@ -138,6 +138,7 @@ beforeEach(() => {
   usageRows = initialUsage;
   vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
+  vi.spyOn(api, "dashboardTasks").mockImplementation(() => api.tasks());
   vi.spyOn(api, "tasks").mockImplementation((_limit, _before, filter = {}) =>
     Promise.resolve(tasks.filter((task) => matches(task, filter))),
   );

@@ -992,6 +992,29 @@ impl Store {
         json_rows(&self.read(), &sql, params_from_iter(args))
     }
 
+    /// Recorte do Início independente do cursor do histórico. Uma única leitura para
+    /// que uma tarefa que acabou não suma entre a consulta de ativas e a de recentes.
+    pub fn dashboard_tasks(&self) -> anyhow::Result<Vec<Task>> {
+        let sql = format!(
+            "WITH recentes AS (
+                SELECT id FROM tasks WHERE status = 'completed'
+                  AND ifnull(json_extract(data, '$.chat'), 0) = 0
+                  AND ifnull(json_extract(data, '$.asking'), 0) = 0
+                ORDER BY coalesce(json_extract(data, '$.finished_at'), created_at) DESC, id DESC LIMIT 5
+             ), pendentes AS (
+                SELECT id FROM tasks WHERE status IN {UNSETTLED} OR status = 'review'
+                UNION ALL SELECT id FROM tasks WHERE json_extract(data, '$.asking') = 1
+                UNION ALL SELECT id FROM tasks WHERE status = 'failed'
+                  AND id NOT IN (SELECT json_extract(data, '$.retry_of') FROM tasks
+                      WHERE json_extract(data, '$.retry_of') IS NOT NULL AND ifnull(json_extract(data, '$.chat'), 0) = 0)
+             )
+             SELECT data FROM tasks WHERE id IN (SELECT id FROM pendentes UNION ALL SELECT id FROM recentes)
+               AND ifnull(json_extract(data, '$.chat'), 0) = 0
+             ORDER BY created_at DESC, id DESC"
+        );
+        json_rows(&self.read(), &sql, [])
+    }
+
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
     pub fn list_tasks(
         &self,
@@ -2598,6 +2621,36 @@ mod tests {
             "retry_of": null,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn inicio_independe_da_pagina_e_considera_reenvios_antigos() {
+        let store = Store::in_memory().unwrap();
+        let antiga = |status| task("2026-01-01T00:00:00Z", "codex", None, status, 0.);
+        let mut pergunta = antiga("completed");
+        pergunta.asking = true;
+        let falha = antiga("failed");
+        let mut reenvio = antiga("completed");
+        reenvio.retry_of = Some(falha.id);
+        let mut chat = antiga("running");
+        chat.spec.chat = true;
+        let espera = antiga("running");
+        let revisao = antiga("review");
+        let pendente = antiga("failed");
+        for t in [&pergunta, &falha, &reenvio, &chat, &espera, &revisao, &pendente] {
+            store.save_task(t).unwrap();
+        }
+        for _ in 0..60 {
+            store.save_task(&task("2026-02-01T00:00:00Z", "codex", None, "completed", 0.)).unwrap();
+        }
+        let ids: Vec<_> = store.dashboard_tasks().unwrap().into_iter().map(|t| t.id).collect();
+        assert_eq!(ids.len(), 9);
+        for t in [pergunta, espera, revisao, pendente] {
+            assert!(ids.contains(&t.id));
+        }
+        for t in [chat, falha, reenvio] {
+            assert!(!ids.contains(&t.id));
+        }
     }
 
     #[test]

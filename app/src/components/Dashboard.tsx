@@ -41,7 +41,7 @@ import { RepoStatusBlock } from "./RepoStatusBlock";
 import { BotsHomeBlock } from "./bots/BotsHome";
 import { modelBrand } from "@/lib/brands";
 import { runCommand } from "@/lib/commands";
-import { useAgents, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
+import { useAgents, useDashboardTasks, useModelName, useProjects, useSchedules, useSubmitTask, useTasks, useUsage } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { useFlip } from "@/lib/use-flip";
 import { HOME_ZONES, readHomeLayout, useHomeLayout, type HomeBlock, type HomeLayout, type HomeZone } from "@/lib/layout";
@@ -67,6 +67,7 @@ const ROWS = 5;
 export function Dashboard() {
   const { t } = useTranslation();
   const tasks = useTasks();
+  const dashboard = useDashboardTasks();
   const planned = needsAttention(useWorkIndex(true).items).sort((a, b) => Number(b.status === "in_review") - Number(a.status === "in_review"));
   const projectsQuery = useProjects();
   const projects = projectsQuery.data ?? [];
@@ -74,13 +75,13 @@ export function Dashboard() {
   const actions = useTaskActions();
   const [layout, setLayout] = useHomeLayout();
   const [editing, setEditing] = useState(false);
-  const list = tasks.data ?? [];
+  const list = dashboard.data ?? tasks.data;
 
   const costMode = useCostDisplay();
-  const { active, attention, recent } = useMemo(() => homeTasks(tasks.data ?? []), [tasks.data]);
+  const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   const [reviewingId, setReviewingId] = useState<string | null>(null);
-  const reviewing = reviewingId ? list.find((task) => task.id === reviewingId) : undefined;
+  const reviewing = reviewingId ? list?.find((task) => task.id === reviewingId) : undefined;
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
     overview: <HomeOverview attention={attention.length + planned.length} />,
@@ -89,7 +90,7 @@ export function Dashboard() {
     limits: <UsageLimitsPanel alertsOnly />,
     commsPending: <FoldedWidget title={t("home.commsPending")}><CommsPendingPanel /></FoldedWidget>,
     repoStatus: <RepoStatusBlock />,
-    bots: <HomeSchedules tasks={list} />,
+    bots: <HomeSchedules tasks={tasks.data ?? []} />,
     now: (
       <section aria-label={t("home.now")} className="flex flex-col gap-6">
         <Panel title={t("home.attention")}>
@@ -148,7 +149,8 @@ export function Dashboard() {
             />
           ))}
         </Panel>
-        {!active.length && !attention.length && !planned.length && tasks.isSuccess && (
+        {dashboard.isError && <p role="alert" className="text-failed text-sm">{t("home.partial")}</p>}
+        {!active.length && !attention.length && !planned.length && dashboard.isSuccess && (
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>
@@ -247,7 +249,7 @@ export function Dashboard() {
             )}
           </div>
         </header>
-        {projectsQuery.isSuccess && tasks.isSuccess && <Onboarding agents={agents} projects={projects} tasks={list} />}
+        {projectsQuery.isSuccess && tasks.isSuccess && <Onboarding agents={agents} projects={projects} tasks={tasks.data ?? []} />}
 
         {editing ? (
           <LayoutEditor layout={layout} titles={titles} onChange={setLayout} />
