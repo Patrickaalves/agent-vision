@@ -226,7 +226,17 @@ const TASK_TEXT: &str = "json_extract(NEW.data, '$.prompt') || ' ' || ifnull(jso
 /// Num banco antigo, a tabela nasce e é preenchida com o que já existe.
 fn init_search(conn: &Connection) -> anyhow::Result<()> {
     let exists = has_table(conn, "search")?;
-    conn.execute_batch(&format!(
+    // O gatilho antigo varria o FTS a cada evento novo. Substitua uma vez,
+    // na mesma transação que instala a conferência pela chave de events.
+    let tx = conn.unchecked_transaction()?;
+    let migrated: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'search_event_replace')",
+        [], |row| row.get(0),
+    )?;
+    if !migrated {
+        tx.execute_batch("DROP TRIGGER IF EXISTS search_event_insert")?;
+    }
+    tx.execute_batch(&format!(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
              task_id UNINDEXED, seq UNINDEXED, kind UNINDEXED, text,
              tokenize = 'unicode61 remove_diacritics 2'
@@ -241,16 +251,19 @@ fn init_search(conn: &Connection) -> anyhow::Result<()> {
          CREATE TRIGGER IF NOT EXISTS search_task_delete AFTER DELETE ON tasks BEGIN
              DELETE FROM search WHERE task_id = OLD.id;
          END;
+         CREATE TRIGGER IF NOT EXISTS search_event_replace BEFORE INSERT ON events
+         WHEN EXISTS (SELECT 1 FROM events WHERE task_id = NEW.task_id AND seq = NEW.seq) BEGIN
+             DELETE FROM search WHERE task_id = NEW.task_id AND seq = NEW.seq;
+         END;
          CREATE TRIGGER IF NOT EXISTS search_event_insert AFTER INSERT ON events
          WHEN ({EVENT_TEXT}) IS NOT NULL BEGIN
-             DELETE FROM search WHERE task_id = NEW.task_id AND seq = NEW.seq;
              INSERT INTO search (task_id, seq, kind, text)
              VALUES (NEW.task_id, NEW.seq, json_extract(NEW.data, '$.type'), {EVENT_TEXT});
          END;"
     ))?;
     if !exists {
         let old = |sql: &str| sql.replace("NEW.", "");
-        conn.execute_batch(&format!(
+        tx.execute_batch(&format!(
             "INSERT INTO search (task_id, seq, kind, text) SELECT id, 0, 'task', {} FROM tasks;
              INSERT INTO search (task_id, seq, kind, text)
              SELECT task_id, seq, json_extract(data, '$.type'), {} FROM events WHERE ({}) IS NOT NULL;",
@@ -259,6 +272,7 @@ fn init_search(conn: &Connection) -> anyhow::Result<()> {
             old(EVENT_TEXT),
         ))?;
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -613,6 +627,9 @@ impl Store {
             "PRAGMA auto_vacuum = INCREMENTAL;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
+             -- Só a conexão de escrita. Evita reler as páginas do FTS a cada
+             -- inserção em lote. O cache cresce sob demanda, em KiB.
+             PRAGMA cache_size = -16384;
              CREATE TABLE IF NOT EXISTS tasks (
                  id         TEXT PRIMARY KEY,
                  status     TEXT NOT NULL,
@@ -622,6 +639,16 @@ impl Store {
              CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);
              CREATE INDEX IF NOT EXISTS tasks_root ON tasks(json_extract(data, '$.root_id'));
              CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status);
+             CREATE INDEX IF NOT EXISTS tasks_status_created ON tasks(
+                 status, created_at DESC, id DESC, ifnull(json_extract(data, '$.chat'), 0)
+             );
+             CREATE INDEX IF NOT EXISTS tasks_retry ON tasks(json_extract(data, '$.retry_of'))
+                 WHERE json_extract(data, '$.retry_of') IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS tasks_asking ON tasks(id) WHERE json_extract(data, '$.asking') = 1;
+             CREATE INDEX IF NOT EXISTS tasks_recent ON tasks(
+                 status, coalesce(json_extract(data, '$.finished_at'), created_at) DESC, id DESC
+             ) WHERE status = 'completed' AND ifnull(json_extract(data, '$.chat'), 0) = 0
+                 AND ifnull(json_extract(data, '$.asking'), 0) = 0;
              CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
@@ -995,7 +1022,19 @@ impl Store {
     /// Recorte do Início independente do cursor do histórico. Uma única leitura para
     /// que uma tarefa que acabou não suma entre a consulta de ativas e a de recentes.
     pub fn dashboard_tasks(&self) -> anyhow::Result<Vec<crate::TaskSummary>> {
-        let sql = format!(
+        let sql = Self::dashboard_sql();
+        let mut rows: Vec<crate::TaskSummary> = json_rows(&self.read(), &sql, [])?;
+        for row in &mut rows {
+            row.meta.retain(|key, _| key == "bot.id");
+            if !row.asking && row.status != TaskStatus::Failed {
+                row.summary = None;
+            }
+        }
+        Ok(rows)
+    }
+
+    fn dashboard_sql() -> String {
+        format!(
             "WITH recentes AS (
                 SELECT id FROM tasks WHERE status = 'completed'
                   AND ifnull(json_extract(data, '$.chat'), 0) = 0
@@ -1011,15 +1050,7 @@ impl Store {
              SELECT data FROM tasks WHERE id IN (SELECT id FROM pendentes UNION ALL SELECT id FROM recentes)
                AND ifnull(json_extract(data, '$.chat'), 0) = 0
              ORDER BY created_at DESC, id DESC"
-        );
-        let mut rows: Vec<crate::TaskSummary> = json_rows(&self.read(), &sql, [])?;
-        for row in &mut rows {
-            row.meta.retain(|key, _| key == "bot.id");
-            if !row.asking && row.status != TaskStatus::Failed {
-                row.summary = None;
-            }
-        }
-        Ok(rows)
+        )
     }
 
     /// Mais recentes primeiro. Com `before`, só as criadas antes dessa tarefa.
@@ -2962,6 +2993,48 @@ mod tests {
             .query_row("EXPLAIN QUERY PLAN SELECT data FROM tasks WHERE created_at >= ?1", ["x"], |r| r.get(3))
             .unwrap();
         assert!(plan.contains("tasks_created"), "{plan}");
+    }
+
+    #[test]
+    fn inicio_usa_indices_sem_varrer_o_historico() {
+        let store = Store::in_memory().unwrap();
+        let conn = store.read();
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {}", Store::dashboard_sql())).unwrap();
+        let plan = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        for name in ["tasks_asking", "tasks_retry", "tasks_recent"] {
+            assert!(plan.iter().any(|step| step.contains(name)), "{name}: {plan:?}");
+        }
+        assert!(!plan.iter().any(|step| step == "SCAN tasks"), "{plan:?}");
+    }
+
+    #[test]
+    fn busca_atualiza_evento_substituido_ao_reabrir_banco_antigo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("antigo.db");
+        let t = task("2026-01-01T00:00:00Z", "codex", None, "running", 0.);
+        let msg = |text| event(&t, 1, serde_json::json!({"type":"message", "text":text}));
+        {
+            let store = Store::open(&path).unwrap();
+            store.save_task(&t).unwrap();
+            store.append_event(&msg("antigo")).unwrap();
+            store.conn().execute_batch(
+                "DROP TRIGGER search_event_replace;
+                 DROP TRIGGER search_event_insert;
+                 CREATE TRIGGER search_event_insert AFTER INSERT ON events BEGIN
+                    SELECT RAISE(ABORT, 'gatilho antigo');
+                 END;"
+            ).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.search("antigo", 5).unwrap().len(), 1);
+        store.append_event(&msg("novo")).unwrap();
+        assert!(store.search("antigo", 5).unwrap().is_empty());
+        assert_eq!(store.search("novo", 5).unwrap()[0].hits.len(), 1);
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        store.append_event(&event(&t, 1, serde_json::json!({"type":"status", "status":"running"}))).unwrap();
+        assert!(store.search("novo", 5).unwrap().is_empty());
     }
 
     #[test]

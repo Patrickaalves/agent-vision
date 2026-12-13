@@ -19,7 +19,7 @@ A CLI e o app não têm banco próprio: tudo o que eles mostram vem da API do da
 
 O banco roda em modo WAL (`journal_mode = WAL`, `synchronous = NORMAL`). O `Store` abre:
 
-- **uma conexão que grava** (`conn()`), a única;
+- **uma conexão que grava** (`conn()`), com cache de páginas de até cerca de 16 MiB sob demanda;
 - **quatro conexões só de leitura** (`read()`), que atendem as consultas em paralelo com a gravação.
   Sem elas, uma busca ou um relatório longo seguraria a gravação dos eventos das tarefas rodando.
 
@@ -80,6 +80,10 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | ------ | ----- | ------ |
 | `tasks_created` | `created_at` | ordem da lista |
 | `tasks_status` | `status` | filtro por estado |
+| `tasks_status_created` | estado, criação, id e indicador de chat | páginas por estado e contagens |
+| `tasks_retry` | `$.retry_of`, só nos reenvios | falhas sem nova tentativa |
+| `tasks_asking` | id das tarefas com pergunta | perguntas pendentes |
+| `tasks_recent` | estado, fim ou criação e id das concluídas sem pergunta e sem chat | últimas conclusões do Início |
 | `tasks_root` | `$.root_id` | a árvore de delegação |
 | `tasks_parent` | `$.parent_id` | subtarefas |
 | `tasks_cwd` | `$.cwd` | filtro por pasta ou projeto |
@@ -154,7 +158,9 @@ ignora acentos e maiúsculas) com:
 - uma linha por evento legível: mensagem do usuário e do agent, resultado, erro e chamada de ferramenta
   (nome e os primeiros 2.000 caracteres da entrada). Raciocínio, stderr e linhas cruas ficam de fora.
 
-Triggers em `tasks` e `events` mantêm o índice. Num banco antigo, a tabela nasce no `open` e é
+Triggers em `tasks` e `events` mantêm o índice. Antes de inserir um evento, o SQLite consulta a chave
+`(task_id, seq)` em `events`. Só se for uma substituição ele procura o texto antigo para removê-lo do FTS,
+inclusive quando o novo evento não é pesquisável. Num banco antigo, a tabela nasce no `open` e é
 preenchida com o que já existe. Cada palavra digitada vira um prefixo obrigatório (até 12 palavras).
 
 ### Índice das sessões locais
