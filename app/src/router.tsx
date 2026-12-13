@@ -559,6 +559,15 @@ const terminalRoute = createRoute({
   },
 });
 
+const PluginScreen = lazyScreen(() => import("@/components/PluginScreen").then((m) => m.PluginScreen));
+const pluginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/plugins/$pluginId/$screenId",
+  component: function PluginPage() {
+    return <PluginScreen {...pluginRoute.useParams()} />;
+  },
+});
+
 const botsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/bots", component: () => <BotsScreen /> });
 
 const botRoute = createRoute({
@@ -635,6 +644,7 @@ const routeTree = rootRoute.addChildren([
   sessionsRoute,
   sessionRoute,
   terminalRoute,
+  pluginRoute,
   botsRoute,
   botRoute,
   agentsRoute,

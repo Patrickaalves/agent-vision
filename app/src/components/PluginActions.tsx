@@ -11,7 +11,7 @@ export function usePluginActions(location: PluginAction["location"], enabled: bo
   const [panel, setPanel] = useState<{ title: string; data: PluginPanelData }>();
   const { data } = usePlugins(enabled);
   const items = (data ?? []).flatMap((p) => p.status === "enabled" ? (p.actions ?? [])
-    .filter((a) => a.location === location)
+    .filter((a) => a.location === location || (location === "palette" && a.location === "screen"))
     .map((a) => ({ ...a, plugin: p.id, key: p.id + "/" + a.id, title: p.id + " · " + a.label })) : []);
   const run = (item: (typeof items)[number]) => {
     void api.pluginAction(item.plugin, item.id, task)

@@ -297,3 +297,15 @@ test("o aviso plugins_changed do WebSocket relê a lista", async () => {
   act(() => sockets.at(-1)?.onmessage?.({ data: JSON.stringify({ kind: "plugins_changed" }) }));
   expect(await within(card).findByText("Rodando")).toBeTruthy();
 });
+
+test("a tela do plugin renderiza texto e campos sem interpretar HTML", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "resumo", label: "Resumo do fluxo", location: "screen" }] }]);
+  const action = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "<b>Teste</b>", fields: { Estado: "Revisado" } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/resumo"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  expect(await screen.findByText("<b>Teste</b>", {}, { timeout: 5000 })).toBeTruthy();
+  expect(screen.getByText("Revisado")).toBeTruthy();
+  expect(action).toHaveBeenCalledWith("workflow", "resumo", undefined, true);
+});

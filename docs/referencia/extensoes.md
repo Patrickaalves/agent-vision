@@ -29,3 +29,7 @@ Com `live_events: true` e contribuição `events`, a notificação `event` traz 
 Registre até 24 entradas em `actions`, por exemplo `[{"id":"revisar","label":"Revisar","location":"task"}]`. Use `palette` para a paleta e `task` para o menu Mais de tarefas encerradas. O plugin recebe `ui/action` com `id` e `task_id` opcional e responde com `{"text":"Concluído"}`.
 
 O resultado da ação abre um painel de texto simples. O objeto opcional `fields` aceita até 32 pares de rótulo e texto. HTML e scripts nunca são interpretados.
+
+## Telas
+
+A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.

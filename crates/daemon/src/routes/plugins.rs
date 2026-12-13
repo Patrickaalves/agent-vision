@@ -33,10 +33,12 @@ use crate::plugins::extensions::Extensions;
 #[derive(serde::Deserialize)]
 struct ActionInput {
     task_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    screen: bool,
 }
 
 async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, String)>, Json(input): Json<ActionInput>) -> ApiResult<Json<Value>> {
-    let value = s.plugin_hosts.action(&id, &action, input.task_id).await
+    let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen).await
         .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(crate::plugins::extensions::panel(&value)))
 }

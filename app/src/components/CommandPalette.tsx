@@ -114,7 +114,9 @@ export function CommandPalette() {
     const [kind, id] = [value.slice(0, value.indexOf(":")), value.slice(value.indexOf(":") + 1)];
     if (kind === "plugin") {
       const action = plugins.items.find((a) => a.key === id);
-      if (action) setTimeout(() => plugins.run(action), 0);
+      if (action?.location === "screen") {
+        void navigate({ to: "/plugins/$pluginId/$screenId", params: { pluginId: action.plugin, screenId: action.id } });
+      } else if (action) setTimeout(() => plugins.run(action), 0);
     } else if (kind === "action") {
       // O diálogo da paleta precisa fechar antes que outro diálogo modal abra.
       setTimeout(() => runAction(id), 0);

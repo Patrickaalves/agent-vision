@@ -736,7 +736,7 @@ export interface PluginPanelData { text: string; fields: Record<string, string> 
 export interface PluginAction {
   id: string;
   label: string;
-  location: "palette" | "task";
+  location: "palette" | "task" | "screen";
 }
 
 export interface PluginInfo {
@@ -1541,9 +1541,9 @@ export const api = {
     request<CliLinks>(`/hub/clis/${agent}/skill${accountQuery(account)}`, { method: on ? "POST" : "DELETE" }),
   /** As ferramentas que a tarefa recebe agora e o que ficou de fora, com o motivo. */
   taskTools: (id: string) => request<ToolsReport>(`/tasks/${id}/tools`),
-  pluginAction: (plugin: string, action: string, task_id?: string) =>
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
-      method: "POST", body: JSON.stringify({ task_id }),
+      method: "POST", body: JSON.stringify({ task_id, screen }),
     }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
