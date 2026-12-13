@@ -5,7 +5,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { api } from "@/api";
+import { api, type PluginAction } from "@/api";
 import { PluginDiagnostics } from "./PluginDiagnostics";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useProjects } from "@/lib/daemon";
@@ -17,12 +17,12 @@ const flags = ["live_events", "only_listed_projects", "tools_without_preset", "b
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const key = (id: string) => [...PLUGINS_KEY, id, "extensions"];
 
-export function PluginExtensions({ id }: { id: string }) {
+export function PluginExtensions({ id, suggestions = [] }: { id: string; suggestions?: PluginAction[] }) {
   const { t } = useTranslation();
   const query = useQuery({ queryKey: key(id), queryFn: () => api.pluginExtensions(id), retry: false, gcTime: 0 });
   if (query.isError) return <p role="alert">{query.error.message}</p>;
   if (!query.data) return <p role="status">{t("plugins.loading")}</p>;
-  return <Editor key={id} id={id} initial={query.data} />;
+  return <Editor key={id} id={id} suggestions={suggestions} initial={query.data} />;
 }
 
 function draft(policy: Policy): Record<string, string | boolean> {
@@ -37,7 +37,7 @@ function draft(policy: Policy): Record<string, string | boolean> {
   };
 }
 
-function Editor({ id, initial }: { id: string; initial: Policy }) {
+function Editor({ id, initial, suggestions }: { id: string; initial: Policy; suggestions: PluginAction[] }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const client = useQueryClient();
@@ -116,6 +116,9 @@ function Editor({ id, initial }: { id: string; initial: Policy }) {
               <label className="grid gap-1">{t(`plugins.${name}`)}
                 <Textarea rows={3} className="font-mono text-xs" value={String(values[name])} onChange={(e) => change(name, e.currentTarget.value)} />
               </label>
+              {name === "actions" && !!suggestions.length && <Button onClick={() => change("actions", pretty(suggestions))}>
+                {t("plugins.useSuggestions")}
+              </Button>}
               {name === "projects" && <div className="text-muted-fg mt-1 text-xs">
                 {t("plugins.projectHelp")}
                 {projects.data?.map((p) => <p key={p.id}>{p.name} · <code>{p.id}</code></p>)}

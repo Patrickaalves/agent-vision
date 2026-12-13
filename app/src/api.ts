@@ -719,7 +719,7 @@ export interface PluginManifest {
   api: number;
   description?: string;
   command: string[];
-  contributes: { events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
+  contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string } };
   permissions: PluginPermissions;
 }
 
@@ -733,13 +733,18 @@ export interface PluginApproval extends PluginPermissions {
 /** Campo que muda e pede nova aprovação. */
 export type PluginChange = "digest" | "command" | "network" | "scopes" | "max_autonomy";
 
+export interface PluginChoice { id: string; label: string }
+export interface PluginInput extends PluginChoice {
+  required: boolean; kind?: "text" | "select" | "date"; options?: PluginChoice[]; value?: string;
+}
 export type PluginBlock =
+  | { type: "list"; id: string; items: (PluginChoice & { detail?: string; checked?: boolean | null })[]; menu: PluginChoice[] }
   | { type: "markdown"; text: string }
   | { type: "chart"; label: string; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] }
-  | { type: "form"; id: string; label: string; inputs: { id: string; label: string; required: boolean }[] }
+  | { type: "form"; id: string; label: string; inputs: PluginInput[] }
   | { type: "button"; id: string; label: string };
-export interface PluginPanelData { text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
+export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
 export interface PluginDiagnostics {
   methods: Record<string, { count: number; errors: number; total_us: number; max_us: number }>;
@@ -752,6 +757,9 @@ export interface PluginDiagnostics {
 }
 
 export interface PluginAction {
+  sidebar?: boolean;
+  badge?: boolean;
+  window?: boolean;
   id: string;
   label: string;
   location: "palette" | "task" | "screen";
@@ -1572,6 +1580,8 @@ export const api = {
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id, screen, interaction }),
     }),
+  pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
+  installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
   enablePlugin: (id: string, approval: PluginPermissions & { command: string[]; digest?: string }) =>

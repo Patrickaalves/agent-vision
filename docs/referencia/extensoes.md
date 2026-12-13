@@ -61,6 +61,20 @@ O resultado da ação abre um painel com texto simples e blocos opcionais. O obj
 
 A localização `screen` registra uma tela na paleta e na rota `/plugins/$pluginId/$screenId`. O app pede `screen:true` e o daemon chama `ui/render`, que devolve o mesmo formato do painel. A leitura pode se repetir, portanto o plugin deve renderizar sem efeitos colaterais.
 
+O autor pode sugerir ações no manifesto. O usuário pode copiá-las para o rascunho e revisar antes de conceder. Só as ações da política aprovada aparecem no app. Um exemplo de declaração é
+
+```toml
+[[contributes.actions]]
+id = "resumo"
+label = "Resumo"
+location = "screen"
+sidebar = true
+window = true
+badge = true
+```
+
+Em telas, `sidebar` cria um link e `window` disponibiliza uma janela de ferramentas compartilhada. `badge` exige `sidebar`. Todos vêm desligados. Com contador ativo e barra montada, o app consulta `ui/render` a cada 30 segundos em primeiro plano e após interações. Para exibir a contagem, inclua `badge` inteiro de 0 a 999999 na resposta. Omita para esconder. Renderizar sem interação deve ser uma leitura sem efeitos colaterais. As contribuições `palette` e `screen` registram ações configuráveis com id `plugin.<id>/<ação>`, sem teclas padrão.
+
 ### Blocos interativos
 
 Com a capacidade `ui_blocks`, uma resposta de `ui/action` ou `ui/render` pode incluir até 24 blocos, totalizando 64 KiB. Blocos desconhecidos ou inválidos são descartados.
@@ -85,6 +99,23 @@ O app envia a interação explicitamente para a mesma ação, preservando a tare
 ```json
 {"interaction":{"id":"filtrar","values":{"autor":"Maria"}}}
 ```
+
+O formulário também aceita data e seleção de opções. Use `kind: "date"` com valor inicial no formato `AAAA-MM-DD` ou `kind: "select"` com até 32 opções `{id,label}`. A seleção envia o id, permitindo modelar prioridades e categorias sem regras específicas no app. Sem `kind`, o campo é de texto.
+
+```json
+{"type":"form","id":"filtro","label":"Aplicar","inputs":[
+  {"id":"dia","label":"Data","kind":"date"},
+  {"id":"nivel","label":"Prioridade","kind":"select","value":"normal","options":[{"id":"normal","label":"Normal"},{"id":"alta","label":"Alta"}]}
+]}
+```
+
+Uma lista aceita até 100 linhas com ids distintos e até 12 itens de menu comuns. Para cada linha, informe `checked` para habilitar um checkbox e `detail` para o texto secundário. O menu abre pelo botão ou pelo clique direito.
+
+```json
+{"type":"list","id":"registros","items":[{"id":"ab","label":"Relatório","detail":"Equipe","checked":false}],"menu":[{"id":"abrir","label":"Abrir"}]}
+```
+
+A interação tem o id do bloco e envia `values` como `{"item":"ab","checked":"true"}` ou `{"item":"ab","action":"abrir"}`. A resposta do plugin determina o novo estado. Valide o id do item, a operação e as permissões antes de alterar dados.
 
 Um botão envia `values` vazio. Valide os dados no plugin e devolva o painel atualizado. O daemon confere novamente a autorização da ação. A interação não escolhe método RPC, URL nem outro plugin.
 

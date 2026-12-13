@@ -311,6 +311,27 @@ impl Registry {
         self.dir.as_deref()
     }
 
+    /// Instalação oficial é sempre nova e desligada, mesmo se sobrou aprovação
+    /// no banco depois de uma remoção manual. A troca de pasta só ocorre após validar.
+    pub fn install_official(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?;
+        let staging = super::catalog::stage(dir, id)?;
+        self.finish_official(manager, id, &staging)
+    }
+
+    fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
+        let source = staging.root.join(id);
+        let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
+        if self.manifest(&source)?.id != id || std::fs::symlink_metadata(&target).is_ok() {
+            return Err(PluginError::Invalid("id inválido ou já instalado".into()));
+        }
+        let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
+        manager.save_setting(&setting_key(id), &stored)?;
+        std::fs::rename(source, &target).map_err(|e| PluginError::Io(e.to_string()))?;
+        Ok(self.info(id.to_owned(), &target, &stored))
+    }
+
     /// Todos os plugins da pasta, em ordem de `id`. Pasta ausente: lista vazia.
     pub fn list(&self, manager: &Manager) -> Result<Vec<PluginInfo>, PluginError> {
         let mut out = Vec::new();
@@ -675,6 +696,26 @@ max_autonomy = "edit"
 
     fn manager() -> Manager {
         Manager::new(av_core::Store::in_memory().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn oficial_instala_desligado_e_nao_substitui_existente() {
+        let tmp = tempfile::tempdir().unwrap();
+        let registry = Registry::new(Some(tmp.path().to_owned()));
+        let manager = manager();
+        let old = escrever(tmp.path(), "teste", MANIFESTO);
+        let approval = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        registry.enable(&manager, "teste", approval.clone()).unwrap();
+        std::fs::remove_dir_all(old).unwrap();
+        let stage = super::super::dev::Staging::new(tmp.path(), "teste").unwrap();
+        escrever(&stage.root, "teste", MANIFESTO);
+        let info = registry.finish_official(&manager, "teste", &stage).unwrap();
+        assert_eq!(info.status, PluginStatus::Disabled);
+        assert!(info.approved.is_none());
+        registry.enable(&manager, "teste", approval).unwrap();
+        escrever(&stage.root, "teste", MANIFESTO);
+        assert!(registry.finish_official(&manager, "teste", &stage).is_err());
+        assert_eq!(registry.get(&manager, "teste").unwrap().status, PluginStatus::Enabled);
     }
 
     fn pedido(scopes: &[&str], autonomy: Option<Autonomy>) -> EnableRequest {

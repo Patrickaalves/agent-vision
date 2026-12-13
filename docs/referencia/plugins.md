@@ -66,6 +66,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `api` | sim | Versão do protocolo entre daemon e plugin. Hoje só `1`. |
 | `description` | não | Até 300 caracteres. |
 | `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. No sandbox, ele precisa ser da pasta do plugin ou do sistema (`/usr`...): um `node` em `~/.nvm` deixa o plugin bloqueado. |
+| `contributes.actions` | não | [Ações sugeridas](extensoes.md#ações) para revisão pelo usuário. Não concede acesso automaticamente. |
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |

@@ -24,6 +24,12 @@ enum Block {
         label: String,
         inputs: Vec<Input>,
     },
+    List {
+        id: String,
+        items: Vec<Row>,
+        #[serde(default)]
+        menu: Vec<Choice>,
+    },
     Button {
         id: String,
         label: String,
@@ -37,7 +43,39 @@ struct Point {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct Choice {
+    id: String,
+    label: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    id: String,
+    label: String,
+    #[serde(default)]
+    detail: String,
+    #[serde(default)]
+    checked: Option<bool>,
+}
+
+#[derive(Deserialize, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    #[default]
+    Text,
+    Date,
+    Select,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    kind: Kind,
+    #[serde(default)]
+    value: String,
+    #[serde(default)]
+    options: Vec<Choice>,
     id: String,
     label: String,
     #[serde(default)]
@@ -47,6 +85,33 @@ struct Input {
 fn label(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)
 }
+fn choices(items: &[Choice], max: usize) -> bool {
+    let mut ids = HashSet::new();
+    items.len() <= max
+        && items
+            .iter()
+            .all(|i| valid_id(&i.id) && ids.insert(&i.id) && label(&i.label))
+}
+
+impl Input {
+    fn valid(&self) -> bool {
+        match self.kind {
+            Kind::Text => self.options.is_empty() && self.value.chars().count() <= 1024,
+            Kind::Date => {
+                self.options.is_empty()
+                    && (self.value.is_empty()
+                        || (self.value.len() == 10
+                            && chrono::NaiveDate::parse_from_str(&self.value, "%Y-%m-%d").is_ok()))
+            }
+            Kind::Select => {
+                !self.options.is_empty()
+                    && choices(&self.options, 32)
+                    && (self.value.is_empty() || self.options.iter().any(|o| o.id == self.value))
+            }
+        }
+    }
+}
+
 fn valid(b: &Block) -> bool {
     match b {
         Block::Markdown { text } => text.len() <= 16384,
@@ -76,7 +141,19 @@ fn valid(b: &Block) -> bool {
                 && (1..=16).contains(&inputs.len())
                 && inputs
                     .iter()
-                    .all(|i| valid_id(&i.id) && ids.insert(&i.id) && label(&i.label))
+                    .all(|i| valid_id(&i.id) && ids.insert(&i.id) && label(&i.label) && i.valid())
+        }
+        Block::List { id, items, menu } => {
+            let mut ids = HashSet::new();
+            valid_id(id)
+                && items.len() <= 100
+                && choices(menu, 12)
+                && items.iter().all(|row| {
+                    valid_id(&row.id)
+                        && ids.insert(&row.id)
+                        && label(&row.label)
+                        && row.detail.len() <= 512
+                })
         }
         Block::Button { id, label: l } => valid_id(id) && label(l),
     }
@@ -133,4 +210,20 @@ fn filtra_blocos_externos_e_recusa_acoes_arbitrarias() {
             .unwrap()
             .valid()
     );
+}
+
+#[test]
+fn valida_listas_datas_e_seletores() {
+    use serde_json::json;
+    let values = json!([
+        {"type":"list","id":"l","items":[{"id":"a","label":"A","checked":false}],"menu":[{"id":"open","label":"Abrir"}]},
+        {"type":"form","id":"f","label":"Enviar","inputs":[{"id":"day","kind":"date","value":"2026-02-28","label":"Dia"},
+          {"id":"level","kind":"select","label":"Nível","options":[{"id":"a","label":"A"}],"value":"a"}]},
+        {"type":"form","id":"f","label":"Enviar","inputs":[{"id":"day","kind":"date","value":"2026-02-30","label":"Dia"}]},
+        {"type":"list","id":"l","items":[{"id":"a","label":"A"},{"id":"a","label":"B"}]}
+    ]);
+    let filtered = blocks(&values).unwrap();
+    assert_eq!(filtered.as_array().unwrap().len(), 2);
+    assert_eq!(filtered[0]["items"][0]["checked"], false);
+    assert_eq!(filtered[1]["inputs"][1]["value"], "a");
 }

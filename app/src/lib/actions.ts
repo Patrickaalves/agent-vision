@@ -40,6 +40,8 @@ export interface ActionDef {
   id: string;
   /** Chave i18n do nome (paleta e tela de atalhos). */
   title: string;
+  /** Rótulo externo em texto puro, sem interpretação como chave do i18n. */
+  label?: string;
   /** Chave i18n da descrição na ajuda do `?`; padrão: o nome. */
   description?: string;
   icon?: LucideIcon;
@@ -79,6 +81,18 @@ const subscribe = (listener: () => void) => {
 export function defineActions(defs: readonly ActionDef[]) {
   for (const def of defs) catalog.set(def.id, def);
   changed();
+}
+
+/** Registra uma contribuição só enquanto a autorização do plugin estiver ativa. */
+export function registerPluginAction(id: string, label: string) {
+  const def: ActionDef = { id, label, title: "plugins.title", palette: false, category: "view" };
+  defineActions([def]);
+  return () => {
+    if (catalog.get(id) === def) {
+      catalog.delete(id);
+      changed();
+    }
+  };
 }
 
 export function actionCatalog(): ActionDef[] {

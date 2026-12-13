@@ -951,7 +951,27 @@ Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuraçã
 av plugin <subcomando>
 ```
 
-Subcomandos: `av plugin extensions`, `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin new`, `av plugin install`, `av plugin rm`, `av plugin dev`.
+Subcomandos: `av plugin catalog`, `av plugin install-official`, `av plugin extensions`, `av plugin ls`, `av plugin enable`, `av plugin restart`, `av plugin disable`, `av plugin logs`, `av plugin config`, `av plugin validate`, `av plugin check`, `av plugin new`, `av plugin install`, `av plugin rm`, `av plugin dev`.
+
+### `av plugin catalog`
+
+Lista os plugins oficiais incluídos nesta versão do daemon.
+
+```sh
+av plugin catalog
+```
+
+### `av plugin install-official`
+
+Instala um plugin do catálogo oficial, sem substituir nem ligar.
+
+```sh
+av plugin install-official <ID>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<ID>` | sim | - |
 
 ### `av plugin extensions`
 

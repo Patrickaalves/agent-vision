@@ -23,6 +23,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/actions/{action}", post(action))
         .route("/api/plugins/{id}/diagnostics", get(diagnostics))
         .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
+        .route("/api/plugins/catalog", get(|| async { Json(crate::plugins::catalog::list()) }))
+        .route("/api/plugins/catalog/{id}/install", post(install_official))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
@@ -76,6 +78,12 @@ async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, Str
     let value = s.plugin_hosts.action(&id, &action, input.task_id, input.screen, input.interaction).await
         .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
     Ok(Json(crate::plugins::extensions::panel(&value)))
+}
+
+async fn install_official(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<PluginInfo>> {
+    let installed = change(&s, move |registry, manager| registry.install_official(manager, &id)).await?;
+    s.manager.notify_plugins_changed();
+    Ok(installed)
 }
 
 async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -250,6 +258,8 @@ scopes = ["tasks:read"]
         let aprovado = json!({ "network": true, "scopes": ["tasks:read"], "command": ["bin/plugin"] });
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
+            (Method::GET, "/api/plugins/catalog", None),
+            (Method::POST, "/api/plugins/catalog/fluxo/install", None),
             (Method::GET, "/api/plugins/fluxo/extensions", None),
             (Method::GET, "/api/plugins/fluxo/diagnostics", None),
             (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),

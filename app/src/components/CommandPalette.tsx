@@ -1,4 +1,4 @@
-import { usePluginActions } from "./PluginActions";
+import { PluginShortcut, usePluginActions } from "./PluginActions";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -86,7 +86,7 @@ export function CommandPalette() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const plugins = usePluginActions("palette", open);
+  const plugins = usePluginActions("palette", true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
@@ -153,6 +153,8 @@ export function CommandPalette() {
 
   return (
     <>
+      {plugins.items.map((item) => <PluginShortcut key={item.key} id={"plugin." + item.key}
+        label={item.title} run={() => run("plugin:" + item.key)} />)}
       {plugins.dialog}
       <Dialog open={open} onOpenChange={(next) => {
         if (next) setQuery("");
@@ -200,7 +202,7 @@ export function CommandPalette() {
                 <CommandGroupLabel>{t("palette.group.actions")}</CommandGroupLabel>
                 {actions.map(item)}
                 {plugins.items.map((a) => (
-                  <CommandItem key={a.key} value={`plugin:${a.key}`} label={a.title}>{a.title}</CommandItem>
+                  <CommandItem key={a.key} value={`plugin:${a.key}`} label={a.title}>{a.title}<ActionKeys id={"plugin." + a.key} /></CommandItem>
                 ))}
               </CommandGroup>
               {templates.length > 0 && <CommandSeparator />}
@@ -304,7 +306,7 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
       {defs.map((def) => (
         <div key={def.id} className="contents">
-          <dt className={enabled || def.always ? undefined : "text-muted-fg line-through"}>{t(def.description ?? def.title)}</dt>
+          <dt className={enabled || def.always ? undefined : "text-muted-fg line-through"}>{def.label ?? t(def.description ?? def.title)}</dt>
           <dd><BindingList bindings={keysOf(def, keymap)} className="justify-end" /></dd>
         </div>
       ))}

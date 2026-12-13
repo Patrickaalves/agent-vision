@@ -2,6 +2,16 @@
 
 use std::collections::HashSet;
 
+pub fn plugin_catalog(catalog: &serde_json::Value) -> String {
+    let mut out = String::new();
+    for item in catalog["plugins"].as_array().into_iter().flatten() {
+        let text = |key: &str| item[key].as_str().unwrap_or_default();
+        out.push_str(&format!("{}  {}  {}  {}\n", text("id"), text("version"), text("name"), text("description")));
+    }
+    if out.is_empty() { out.push_str("nenhum plugin oficial nesta versão\n"); }
+    out
+}
+
 use av_core::{AgentInfo, EventKind, FileChange, FileDiff, Task, TaskEvent, TaskReview, TaskStatus};
 use chrono::{DateTime, Local, Utc};
 use owo_colors::OwoColorize;

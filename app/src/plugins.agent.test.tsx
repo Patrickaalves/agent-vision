@@ -423,3 +423,68 @@ test("consulta o histórico e configura cron e acesso sem preset", async () => {
   await waitFor(() => expect(save).toHaveBeenCalledWith("workflow",
     expect.objectContaining({ cron: "0 10 * * *", tools_without_preset: true, hooks: [] })));
 });
+
+test("catálogo instala sem ligar e não oferece substituir um id existente", async () => {
+  setupDaemon();
+  let list: PluginInfo[] = [];
+  vi.spyOn(api, "plugins").mockImplementation(async () => list);
+  vi.spyOn(api, "pluginCatalog").mockResolvedValue({ version: 1, plugins: [
+    { id: workflow.id, name: workflow.name, version: workflow.version, runtime: "rust", description: "Teste" },
+  ] });
+  const enable = vi.spyOn(api, "enablePlugin");
+  const install = vi.spyOn(api, "installOfficialPlugin").mockImplementation(async () => { list = [disabled]; return disabled; });
+  const view = within(await openPlugins());
+  fireEvent.click(await view.findByText("Plugins oficiais"));
+  fireEvent.click(await view.findByRole("button", { name: "Instalar" }));
+  expect(await view.findByText("Instalado")).toBeTruthy();
+  expect(install).toHaveBeenCalledWith("workflow", expect.anything());
+  expect(enable).not.toHaveBeenCalled();
+  expect(view.queryByRole("button", { name: "Instalar" })).toBeNull();
+});
+
+test("atalho configurado abre a tela e a lista envia mudanças e ações de contexto", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", keymap: { "plugin.workflow/painel": ["ctrl+shift+u"] } }));
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [
+    { id: "painel", label: "Minha visão", location: "screen", sidebar: true, window: true, badge: true },
+  ] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockImplementation(async (_, __, ___, ____, interaction) => ({
+    text: "Situação da equipe", fields: {}, badge: 19,
+    blocks: [{ type: "list", id: "linhas", items: [{ id: "a", label: "Revisão", checked: interaction?.values.checked === "true" }],
+      menu: [{ id: "archive", label: "Guardar item" }] }],
+  }));
+  renderApp();
+  const nav = await screen.findByRole("navigation", { name: "Janelas de plugins" });
+  expect(await within(nav).findByText("19")).toBeTruthy();
+  fireEvent.keyDown(document.body, { key: "u", ctrlKey: true, shiftKey: true });
+  const checkbox = await screen.findByRole("checkbox", { name: "Revisão" });
+  fireEvent.click(checkbox);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "painel", undefined, true,
+    { id: "linhas", values: { item: "a", checked: "true" } }));
+  await waitFor(() => expect(checkbox.getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(screen.getByRole("button", { name: "Ações de Revisão" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Guardar item" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "painel", undefined, true,
+    { id: "linhas", values: { item: "a", action: "archive" } }));
+  fireEvent.click(within(nav).getByRole("button", { name: "Encaixar Minha visão" }));
+  await waitFor(() => expect(screen.getAllByText("Situação da equipe")).toHaveLength(2));
+});
+
+test("os campos de data e seleção devolvem valores estáveis", async () => {
+  setupDaemon();
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...enabled, actions: [{ id: "f", label: "Filtro do projeto", location: "screen" }] }]);
+  const invoke = vi.spyOn(api, "pluginAction").mockResolvedValue({
+    text: "", fields: {}, blocks: [{ type: "form", id: "f", label: "Aplicar filtro", inputs: [
+      { id: "date", label: "Prazo", kind: "date", value: "2026-12-13", required: true },
+      { id: "level", label: "Nível", kind: "select", required: true, value: "high",
+        options: [{ id: "high", label: "Alto" }, { id: "low", label: "Baixo" }] },
+    ] }],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory({ initialEntries: ["/plugins/workflow/f"] }));
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  fireEvent.change(await screen.findByLabelText("Prazo"), { target: { value: "2026-12-15" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar filtro" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("workflow", "f", undefined, true,
+    { id: "f", values: { date: "2026-12-15", level: "high" } }));
+});

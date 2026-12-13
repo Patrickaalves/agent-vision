@@ -28,7 +28,7 @@ export function KeymapSettings({ value, onChange }: { value: Keymap; onChange: (
   }, [catalog, value]);
   const title = (id: string) => {
     const def = catalog.find((d) => d.id === id);
-    return def ? t(def.description ?? def.title) : id;
+    return def ? def.label ?? t(def.description ?? def.title) : id;
   };
   const query = filter.trim().toLocaleLowerCase();
   const visible = catalog.filter((def) => !query || title(def.id).toLocaleLowerCase().includes(query) ||

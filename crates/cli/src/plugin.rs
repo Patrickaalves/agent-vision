@@ -27,6 +27,10 @@ use crate::render;
 
 #[derive(Subcommand)]
 pub enum PluginAction {
+    /// Lista os plugins oficiais incluídos nesta versão do daemon.
+    Catalog,
+    /// Instala um plugin do catálogo oficial, sem substituir nem ligar.
+    InstallOfficial { id: String },
     /// Mostra a política JSON de um plugin ligado ou substitui as concessões após confirmação.
     Extensions {
         id: String,
@@ -299,6 +303,17 @@ pub struct PluginLogLine {
 /// Roda um `av plugin ...`.
 pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyhow::Result<ExitCode> {
     match action {
+        PluginAction::Catalog => {
+            client.ensure_daemon().await?;
+            let catalog = client.plugin_catalog().await?;
+            if json_out { print_json(&catalog)?; } else { print!("{}", render::plugin_catalog(&catalog)); }
+        }
+        PluginAction::InstallOfficial { id } => {
+            if !av_daemon::plugin_dev::valid_id(&id) { bail!("id de plugin inválido"); }
+            client.ensure_daemon().await?;
+            let item = client.install_official(&id).await?;
+            if json_out { print_json(&item)?; } else { println!("{}",render::plugin_line(&item,color())); }
+        }
         PluginAction::Extensions { id, apply, revoke, yes } => {
             client.ensure_daemon().await?;
             let update = if let Some(path) = apply {

@@ -20,6 +20,23 @@ pub struct Extensions {
     pub credentials: BTreeMap<String, CredentialSource>,
 }
 
+pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
+    let mut ids = std::collections::HashSet::new();
+    if actions.len() > 24
+        || actions.iter().any(|a| {
+            ((a.sidebar || a.window || a.badge) && a.location != Location::Screen)
+                || (a.badge && !a.sidebar)
+                || !valid_id(&a.id)
+                || !ids.insert(&a.id)
+                || a.label.trim().is_empty()
+                || a.label.len() > 100
+                || a.label.chars().any(char::is_control)
+        })
+    {
+        return Err(PluginError::Invalid("ação inválida ou repetida".into()));
+    }
+    Ok(())
+}
 impl Extensions {
     pub fn validate(&mut self) -> Result<(), PluginError> {
         if self
@@ -38,22 +55,14 @@ impl Extensions {
             ));
         }
         if let Some(expr) = &self.cron
-            && (self.interval_secs.is_some() || super::host::delivery::cron(expr).is_none()) {
-            return Err(PluginError::Invalid("use intervalo ou cron UTC de cinco campos com próxima ocorrência".into()));
+            && (self.interval_secs.is_some() || super::host::delivery::cron(expr).is_none())
+        {
+            return Err(PluginError::Invalid(
+                "use intervalo ou cron UTC de cinco campos com próxima ocorrência".into(),
+            ));
         }
         self.limits.validate()?;
-        let mut ids = std::collections::HashSet::new();
-        if self.actions.len() > 24
-            || self.actions.iter().any(|a| {
-                !valid_id(&a.id)
-                    || !ids.insert(&a.id)
-                    || a.label.trim().is_empty()
-                    || a.label.len() > 100
-                    || a.label.chars().any(char::is_control)
-            })
-        {
-            return Err(PluginError::Invalid("ação inválida ou repetida".into()));
-        }
+        validate_actions(&self.actions)?;
         if self.restricted() && !self.credentials.is_empty() {
             return Err(PluginError::Invalid(
                 "use credenciais no projeto, não globais".into(),
@@ -189,14 +198,20 @@ fn lista_fechada_recusa_tarefa_sem_projeto() {
     assert!(Extensions::default().project(None).is_ok());
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub id: String,
     pub label: String,
     pub location: Location,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub badge: bool,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Location {
     Palette,
@@ -228,8 +243,13 @@ pub fn panel(value: &serde_json::Value) -> serde_json::Value {
             }
         }
     }
-    let mut panel=json!({"text":text(&value["text"],8000),"fields":rows});
-    if let Some(blocks)=super::panels::blocks(&value["blocks"]){panel["blocks"]=blocks;}
+    let mut panel = json!({"text":text(&value["text"],8000),"fields":rows});
+    if let Some(blocks) = super::panels::blocks(&value["blocks"]) {
+        panel["blocks"] = blocks;
+    }
+    if let Some(badge) = value["badge"].as_u64().filter(|n| *n <= 999999) {
+        panel["badge"] = json!(badge);
+    }
     panel
 }
 
@@ -306,12 +326,15 @@ fn credencial_exige_um_unico_projeto_sem_acesso_global() {
     let mut policy: Extensions = serde_json::from_value(serde_json::json!({
         "only_listed_projects": true,
         "projects": {"a": {"enabled": true,"credentials":{"demo":{"from":"env","var":"DEMO"}}}}
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(policy.validate().is_ok());
     policy.only_listed_projects = false;
     assert!(policy.validate().is_err());
     policy.only_listed_projects = true;
-    policy.projects.insert("b".into(), policy.projects["a"].clone());
+    policy
+        .projects
+        .insert("b".into(), policy.projects["a"].clone());
     assert!(policy.validate().is_err());
     policy.projects.remove("b");
     policy.credentials = std::mem::take(&mut policy.projects.get_mut("a").unwrap().credentials);

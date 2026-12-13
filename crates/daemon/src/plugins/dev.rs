@@ -15,6 +15,7 @@
 mod archive;
 mod check;
 mod install;
+pub(super) use install::Staging;
 
 use std::path::{Path, PathBuf};
 

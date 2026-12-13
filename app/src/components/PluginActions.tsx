@@ -1,11 +1,18 @@
-import { lazy, Suspense, useState } from "react";
+import { registerPluginAction, useActionHandler } from "@/lib/actions";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PluginPanelData, PluginInteraction } from "@/api";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type PluginAction } from "@/api";
 import { usePlugins } from "@/lib/plugins";
+
+export function PluginShortcut({ id, label, run }: { id: string; label: string; run: () => void }) {
+  useEffect(() => registerPluginAction(id, label), [id, label]);
+  useActionHandler(id, run);
+  return null;
+}
 
 export function usePluginActions(location: PluginAction["location"], enabled: boolean, task?: string) {
   const { t } = useTranslation();
@@ -37,11 +44,17 @@ const PluginBlocks = lazy(() => import("./PluginBlocks"));
 export function PluginPanel({ data: original, plugin, action, task, screen = false }: {
   data: PluginPanelData; plugin: string; action: string; task?: string; screen?: boolean;
 }) {
+  const client = useQueryClient();
   const update = useMutation({
+    onSuccess: (value) => {
+      if (screen) client.setQueryData(["plugin-screen", plugin, action], value);
+      else void client.invalidateQueries({ queryKey: ["plugin-screen", plugin] });
+      void client.invalidateQueries({ queryKey: ["plugin-badge", plugin] });
+    },
     mutationFn: (input: PluginInteraction) => api.pluginAction(plugin, action, task, screen, input),
   });
   const [result, setResult] = useState<PluginPanelData>();
-  const data = result ?? original;
+  const data = screen ? original : result ?? original;
   return (
     <div className="space-y-3 text-sm wrap-anywhere">
       <p className="whitespace-pre-wrap">{data.text}</p>

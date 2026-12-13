@@ -670,6 +670,14 @@ impl Client {
         self.get("/system").await
     }
 
+    pub async fn plugin_catalog(&self) -> anyhow::Result<serde_json::Value> {
+        self.get("/plugins/catalog").await
+    }
+
+    pub async fn install_official(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
+        self.post(&format!("/plugins/catalog/{}/install", encode(id)), None::<&()>).await
+    }
+
     pub async fn plugins(&self) -> anyhow::Result<Vec<crate::plugin::PluginEntry>> {
         self.get("/plugins").await
     }

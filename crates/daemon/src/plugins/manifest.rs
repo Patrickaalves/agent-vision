@@ -73,6 +73,8 @@ struct RawManifest {
 #[serde(deny_unknown_fields)]
 struct RawContributes {
     #[serde(default)]
+    actions: Vec<super::extensions::Action>,
+    #[serde(default)]
     events: bool,
     #[serde(default)]
     tools: bool,
@@ -124,6 +126,9 @@ pub struct Manifest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Contributes {
+    /// Propostas do autor. O usuário precisa aplicá-las na política do plugin.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<super::extensions::Action>,
     /// Recebe as mudanças das tarefas.
     pub events: bool,
     /// Oferece ferramentas MCP aos agents.
@@ -207,6 +212,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         Some(d) if !d.trim().is_empty() => Some(clean_text("description", d.trim(), MAX_DESCRIPTION)?),
         _ => None,
     };
+    super::extensions::validate_actions(&raw.contributes.actions).map_err(|e|e.to_string())?;
     let program = check_command(&root, &raw.command)?;
 
     let permissions = check_permissions(raw.permissions, is_known_scope)?;
@@ -239,6 +245,7 @@ pub fn load_as(dir: &Path, folder: Option<&str>, is_known_scope: &dyn Fn(&str) -
         description,
         command: raw.command,
         contributes: Contributes {
+            actions: raw.contributes.actions,
             events: raw.contributes.events,
             tools: raw.contributes.tools,
             settings: raw.contributes.settings,
@@ -620,6 +627,18 @@ max_autonomy = "edit"
         assert_eq!(m.program, dir.canonicalize().unwrap().join("bin/plugin"));
         assert!(m.contributes.events && m.contributes.tools);
         assert_eq!(m.settings_schema.unwrap().fields.len(), 4);
+    }
+
+    #[test]
+    fn sugere_telas_e_recusa_contador_sem_barra_lateral() {
+        let com = VALIDO.replace("tools = true", r#"tools = true
+actions = [{id="painel",label="Painel",location="screen",sidebar=true,badge=true,window=true}]"#);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = plugin_dir(tmp.path(), "workflow", &com);
+        let m = load(&dir, &known).unwrap();
+        assert!(m.contributes.actions[0].window);
+        assert!(erro(&com.replace("sidebar=true", "sidebar=false")).contains("ação inválida"));
+        assert!(erro(&com.replace("screen", "palette")).contains("ação inválida"));
     }
 
     #[test]

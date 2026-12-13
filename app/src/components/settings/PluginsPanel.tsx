@@ -14,6 +14,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { PluginInfo, PluginManifest, PluginRuntime, PluginSettingField, PluginStatus } from "@/api";
+import { PluginCatalog } from "./PluginCatalog";
 import { PluginExtensions } from "./PluginExtensions";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
@@ -61,6 +62,7 @@ export function PluginsPanel() {
       </div>
 
       <SandboxStatus />
+      <PluginCatalog installed={list} />
 
       {plugins.isError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>
@@ -205,7 +207,7 @@ function PluginCard({ plugin, onApprove }: { plugin: PluginInfo; onApprove: () =
       )}
       {disable.isError && <p role="alert" className="text-failed text-sm">{disable.error.message}</p>}
       {restart.isError && <p role="alert" className="text-failed text-sm">{restart.error.message}</p>}
-      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} />}
+      {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li>
