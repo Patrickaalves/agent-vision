@@ -49,12 +49,12 @@ renova (`GET /api/limits`). A mesma informação aparece na tela [Uso](uso.md).
   do plano só ao statusline. Para trazer essa porcentagem ao app, veja [Statusline](../statusline.md).
 
 O [Delegar](delegar.md#avisos-antes-de-enviar) avisa quando o agent escolhido passou da porcentagem
-de **Avisar dos limites do plano** (Configurações → Tarefas) ou já está bloqueado.
+de **Avisar dos limites do plano** (Configurações → Monitoramento) ou já está bloqueado.
 
 ## Mensagens pendentes entre agents
 
 Lista as mensagens entre sessões que falharam, não chegaram ou chegaram sem ser lidas
-(`GET /api/comms/pending`), dos últimos dias escolhidos em **Configurações → Tarefas → Mensagens
+(`GET /api/comms/pending`), dos últimos dias escolhidos em **Configurações → Comunicação → Mensagens
 pendentes entre agents** (1, 3, 7 ou 30; padrão 7). Cada linha abre a sessão de quem enviou. Ver
 [Comunicação entre agents](comunicacao.md).
 
@@ -68,7 +68,7 @@ cadastrados com remote GitHub. Cada um desses projetos também tem um resumo na 
   visíveis. Embaixo, uma linha diz quantos repositórios sem pendências ficaram ocultos, com
   **Mostrar todos**; com todos à mostra, **Só o que pede atenção** volta ao filtro.
 - O app verifica atualizações a cada 5 minutos.
-- Em **Configurações → Integrações**, dá para desligar o filtro do bloco (**Mostrar só repositórios
+- Em **Configurações → GitHub e Azure DevOps**, dá para desligar o filtro do bloco (**Mostrar só repositórios
   que precisam de atenção**) e escolher um intervalo de 1, 5, 10, 15 ou 30 minutos para a visão geral e
   a tela do projeto (**Intervalo de atualização do GitHub**).
 

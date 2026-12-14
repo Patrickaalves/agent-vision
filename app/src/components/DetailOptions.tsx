@@ -1,3 +1,4 @@
+import { NumericPreference } from "./settings/PreferenceControls";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, GripVerticalIcon, Settings2Icon } from "lucide-react";
@@ -80,16 +81,11 @@ export function DetailOptions({ settings, update, label }: Pick<CustomProps, "se
           );
         })}
       </ul>
-      <label className="flex items-center justify-between gap-2">{t("details.width")}
-        <input className="border-line bg-bg w-20 rounded-md border p-1 tabular-nums" type="number" min={280} max={640}
-          key={settings.detailWidth} defaultValue={settings.detailWidth}
-          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          onBlur={e => {
-            const width = detailWidth(e.target.valueAsNumber || settings.detailWidth);
-            e.target.value = String(width);
-            update({ detailWidth: width });
-          }} />
-      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {t("details.width")}
+        <NumericPreference label={t("details.width")} min={280} max={640} value={settings.detailWidth}
+          onChange={(value) => update({ detailWidth: detailWidth(value) })} />
+      </div>
     </div>
   );
 }

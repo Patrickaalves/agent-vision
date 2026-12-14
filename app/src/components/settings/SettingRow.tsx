@@ -1,3 +1,5 @@
+import { NumericPreference, PreferenceHelp } from "./PreferenceControls";
+import { FavoriteButton } from "./SettingTools";
 import { useTranslation } from "react-i18next";
 import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -29,14 +31,17 @@ export function SettingRow({ def, settings, update }: { def: SettingDef; setting
     <div
       data-setting={def.id}
       className={cx(
-        "flex gap-2 px-4 py-3 transition-colors duration-500 data-highlight:bg-primary/10",
+        isModified(def, settings) ? "border-s-primary" : "border-s-transparent",
+        "flex gap-2 border-s-2 px-3 py-3 transition-colors duration-500 data-highlight:bg-primary/10",
         stacked ? "items-start" : "items-center",
       )}
     >
+      <FavoriteButton def={def} />
       <div className="min-w-0 flex-1">
         <SettingControl def={def} settings={settings} update={update} label={label} description={description} disabled={disabled} />
       </div>
-      <div className="flex w-7 shrink-0 justify-center">
+      <div className="flex w-7 shrink-0 flex-col items-center justify-center">
+        {def.id === "autonomy" && settings.autonomy !== "full" && <PreferenceHelp label={label} description={t(`delegate.autonomyHint.${settings.autonomy}`)} />}
         {isModified(def, settings) && (
           <Button
             aria-label={t("settings.reset", { label })}
@@ -80,7 +85,10 @@ function SettingControl({ def, settings, update, label, description, disabled }:
     return (
       <>
       <InlineField label={label} description={description} disabled={disabled}>
-        {choiceControl(def, options.length) === "segmented" ? (
+        {def.control === "slider" ? (
+          <NumericPreference label={label} min={Number(options[0]![0])} max={Number(options.at(-1)![0])}
+            value={Number(def.get(settings))} onChange={(value) => apply(String(value))} />
+        ) : choiceControl(def, options.length) === "segmented" ? (
           <SegmentedControl value={def.get(settings)} onValueChange={apply}>
             <SegmentedControlIndicator />
             {options.map(([value, text]) => (

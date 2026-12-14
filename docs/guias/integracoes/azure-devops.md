@@ -17,7 +17,7 @@ az login
 
 ## Configuração
 
-Em **Configurações → Integrações → Azure DevOps**:
+Em **Configurações → GitHub e Azure DevOps → Azure DevOps**:
 
 - Cole a URL do board, por exemplo `https://dev.azure.com/org/Projeto/_boards/board/t/Time/Stories`:
   organização, projeto, time e nível do backlog são preenchidos.

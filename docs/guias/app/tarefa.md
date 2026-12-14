@@ -18,7 +18,7 @@ refeita e para quem delegou ficam no topo de **Detalhes**. O **Resumo** só roda
 estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
 
 **Detalhe da conversa** escolhe quanto a conversa mostra, e a escolha vale para todas as conversas (também em
-Configurações → Tarefas):
+Configurações → Conversa):
 
 - **Normal**: as respostas e as ferramentas, sem o raciocínio do modelo.
 - **Pensamento** (padrão): também o raciocínio.
@@ -36,14 +36,14 @@ O que cada parte mostra:
   desligam, e **Reduzir animações** desliga os dois. O mesmo vale para a conversa das sessões locais.
   Chamadas de ferramenta seguidas (e o raciocínio entre elas) viram um bloco só, com o que fizeram, quais foram
   e quantas falharam ("Rodou 18 comandos, editou 3 arquivos · shell ×18 · file_change ×3 · 8 com erro"), para
-  o texto do agent se destacar. Edições e leituras contam arquivos diferentes. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Tarefas, abre todos),
+  o texto do agent se destacar. Edições e leituras contam arquivos diferentes. O bloco começa fechado (**Ferramentas na conversa**, em Configurações → Conversa, abre todos),
   e o do trabalho atual abre sozinho enquanto a tarefa roda. Dentro dele, cada chamada é uma linha
   baixa com o comando sem o embrulho do shell (`zsh -lc "..."`) ou os arquivos mudados, e abre a entrada
   e a saída; uma chamada que falhou leva só uma marca de erro.
   Imagens que uma ferramenta devolve (um print de MCP, um PNG que o agent leu) aparecem em miniatura abaixo dela,
   mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
-  outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Tarefas) as põe só dentro da
+  outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
   nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
@@ -51,7 +51,7 @@ O que cada parte mostra:
   resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
   conversa aberta no terminal, a imagem fica só como `[imagem]` na saída.
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
-  [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Tarefas o põe só dentro dela).
+  [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
   O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, um único **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista com os caminhos relativos à worktree ou à pasta da tarefa (ver
@@ -211,7 +211,7 @@ selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais*
 reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
 vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o
 comentário do resultado para você revisar; nada é publicado sem confirmar. A pergunta não volta depois que você
-comenta, e **Configurações → Tarefas → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
+comenta, e **Configurações → Planejamento → Comentar no item ao encerrar** a desliga. **Prévia**, no comentário, mostra
 como ele vai sair: Markdown no GitHub, texto puro no Azure DevOps e nas fontes de plugins.
 
 A tarefa principal vinculada a um item aparece como **#número · título** (um nome dado por você vale mais;

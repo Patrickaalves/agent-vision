@@ -1,4 +1,6 @@
 import { GlassBackdrop } from "./GlassBackdrop";
+import { SurfaceColor } from "./SurfaceColor";
+import { Match } from "./SettingTools";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +10,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { ModelPreference, SearchSelect } from "./PreferenceControls";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
@@ -41,8 +43,8 @@ export function InlineField({ label, description, disabled, children }: {
   return (
     <Field disabled={disabled} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <FieldLabel>{label}</FieldLabel>
-        {description && <FieldDescription>{description}</FieldDescription>}
+        <FieldLabel><Match text={label} /></FieldLabel>
+        {description && <FieldDescription><Match text={description} /></FieldDescription>}
       </div>
       <div className="flex shrink-0 sm:justify-end">{children}</div>
     </Field>
@@ -100,7 +102,7 @@ function Preset({ settings, update, label }: CustomProps) {
   const { t } = useTranslation();
   return (
     <Field>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel><Match text={label} /></FieldLabel>
       <RadioGroup
         value={settings.preset}
         onValueChange={(v) => isOneOf(PRESETS, v) && update({ preset: v })}
@@ -129,7 +131,7 @@ function Accent({ settings, update, label }: CustomProps) {
   const { t } = useTranslation();
   return (
     <Field>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel><Match text={label} /></FieldLabel>
       <RadioGroup
         value={settings.accent}
         onValueChange={(v) => isOneOf(ACCENTS, v) && update({ accent: v })}
@@ -160,8 +162,8 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
   };
   return (
     <FieldSet>
-      <FieldLegend>{label}</FieldLegend>
-      {description && <FieldDescription>{description}</FieldDescription>}
+      <FieldLegend><Match text={label} /></FieldLegend>
+      {description && <FieldDescription><Match text={description} /></FieldDescription>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {ACCENT_PLACES.map((place) => (
           <label key={place} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
@@ -206,23 +208,12 @@ function MainSurfacePreview({ surface, customColor }: { surface: MainSurfaceOpti
 /** Cor da área central (`[data-workbench-main]`): opções prontas ou seletor livre em hex. */
 function MainSurface({ settings, update, label, description }: CustomProps) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState(settings.mainSurfaceColor);
-  useEffect(() => {
-    setDraft(settings.mainSurfaceColor);
-  }, [settings.mainSurfaceColor]);
-  const validDraft = hexColor(draft);
-  const invalid = draft.trim() !== "" && !validDraft;
   const pickerColor = hexColor(settings.mainSurfaceColor) || DEFAULT_MAIN_SURFACE_COLOR;
-
-  const commitHex = () => {
-    if (validDraft) update({ mainSurface: "custom", mainSurfaceColor: validDraft });
-  };
-
   return (
     <div className="flex flex-col">
       <Field>
-        <FieldLabel>{label}</FieldLabel>
-        {description && <FieldDescription>{description}</FieldDescription>}
+        <FieldLabel><Match text={label} /></FieldLabel>
+        {description && <FieldDescription><Match text={description} /></FieldDescription>}
         <RadioGroup
           value={settings.mainSurface}
           onValueChange={(v) => isOneOf(MAIN_SURFACES, v) && update({ mainSurface: v })}
@@ -245,44 +236,7 @@ function MainSurface({ settings, update, label, description }: CustomProps) {
         </RadioGroup>
       </Field>
       {settings.mainSurface === "custom" && (
-        <div className="mt-2 flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <input
-              type="color"
-              aria-label={t("settings.mainSurface.picker")}
-              value={pickerColor}
-              onChange={(event) => {
-                const next = hexColor(event.target.value);
-                if (next) {
-                  setDraft(next);
-                  update({ mainSurface: "custom", mainSurfaceColor: next });
-                }
-              }}
-              className="border-line h-9 w-11 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5"
-            />
-            <Input
-              aria-label={t("settings.mainSurface.hex")}
-              placeholder={DEFAULT_MAIN_SURFACE_COLOR}
-              value={draft}
-              maxLength={7}
-              aria-invalid={invalid || undefined}
-              className="max-w-36 font-mono"
-              onChange={(event) => {
-                const next = event.target.value;
-                setDraft(next);
-                const normalized = hexColor(next);
-                if (normalized && next.trim().replace(/^#/, "").length === 6) {
-                  update({ mainSurface: "custom", mainSurfaceColor: normalized });
-                }
-              }}
-              onBlur={commitHex}
-              onKeyDown={(event) => event.key === "Enter" && commitHex()}
-            />
-          </div>
-          <p className={cx("text-xs", invalid ? "text-failed" : "text-muted-fg")}>
-            {t(invalid ? "settings.mainSurface.invalid" : "settings.mainSurface.hint")}
-          </p>
-        </div>
+        <SurfaceColor value={pickerColor} onChange={(mainSurfaceColor) => update({ mainSurface: "custom", mainSurfaceColor })} />
       )}
     </div>
   );
@@ -314,62 +268,48 @@ const FONT_LABEL: Record<AnyFont, string | null> = {
 };
 
 const FONT_SETTINGS = {
-  titleFont: { role: "title", fonts: TITLE_FONTS, sample: "Aa Visão", name: null },
-  figureFont: { role: "figure", fonts: FIGURE_FONTS, sample: "US$ 70,10", name: null },
-  uiFont: { role: "ui", fonts: UI_FONTS, sample: "Aa Visão", name: "uiFontName" },
-  textFont: { role: "text", fonts: TEXT_FONTS, sample: "Aa Ação", name: "textFontName" },
-  codeFont: { role: "code", fonts: CODE_FONTS, sample: "fn() => {}", name: "codeFontName" },
+  titleFont: { role: "title", fonts: TITLE_FONTS },
+  figureFont: { role: "figure", fonts: FIGURE_FONTS },
+  uiFont: { role: "ui", fonts: UI_FONTS },
+  textFont: { role: "text", fonts: TEXT_FONTS },
+  codeFont: { role: "code", fonts: CODE_FONTS },
 } as const;
 
 type FontSetting = keyof typeof FONT_SETTINGS;
 
-/**
- * Escolha de fonte com uma amostra de cada uma, escrita nela (`data-av-font-sample`, em `styles/fonts.css`). A
- * amostra é decorativa: o nome da fonte é o que nomeia a opção. Com "Instalada no sistema", um campo pede o nome.
- */
 function FontChoice({ settings, update, label, description, setting }: CustomProps & { setting: FontSetting }) {
-  const { role, fonts, sample, name } = FONT_SETTINGS[setting];
+  const { role, fonts } = FONT_SETTINGS[setting];
   const { t } = useTranslation();
   const chosen = settings[setting];
-  const optionLabel = (font: AnyFont) =>
-    FONT_LABEL[font] ?? t(font === "dseg" ? "settings.font.dseg" : font === "ui" ? "settings.font.ui"
-      : font === "system" ? "settings.font.system" : font === "custom" ? "settings.font.custom" : "settings.font.theme");
+  const name = `${setting}Name` as const;
+  const items = fonts.map((font) => ({
+    value: font,
+    label: FONT_LABEL[font] ?? t(`settings.font.${font}`),
+  }));
+
+  function sample(font: AnyFont) {
+    let fontFamily = `var(--av-family-${font})`;
+    if (font === "theme") fontFamily = `var(--av-theme-${role === "title" ? "display" : "figure"}, var(--ui-font-sans))`;
+    if (font === "ui") fontFamily = "var(--ui-font-sans)";
+    if (font === "system" && role === "code") fontFamily = "ui-monospace, monospace";
+    if (font === "custom") fontFamily = `var(--av-installed-${role}, var(--av-family-geist))`;
+    return <span aria-hidden className="text-muted-fg text-base" style={{ fontFamily }}>Aa 123</span>;
+  }
+
   return (
-    <div className="flex flex-col">
-      <Field>
-        <FieldLabel>{label}</FieldLabel>
-        {description && <FieldDescription>{description}</FieldDescription>}
-        <RadioGroup
-          value={chosen}
-          onValueChange={(v) => isOneOf(fonts as readonly string[], v) && update({ [setting]: v } as Partial<UserSettings>)}
-          className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-        >
-          {fonts.map((font: AnyFont) => (
-            <label
-              key={font}
-              className="border-line flex flex-col gap-1 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
-            >
-              <span aria-hidden="true" data-av-font-sample={font} data-av-font-role={role} className="text-muted-fg truncate text-lg leading-7">
-                {sample}
-              </span>
-              <span className="flex min-w-0 items-center gap-2">
-                <Radio value={font}>
-                  <RadioIndicator />
-                </Radio>
-                <span className="truncate">{optionLabel(font)}</span>
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
-      </Field>
-      {name && chosen === "custom" && <InstalledFont settings={settings} update={update} field={name} label={label} />}
+    <div>
+      <InlineField label={label} description={description}>
+        <SearchSelect value={chosen} items={items} sample={sample}
+          onChange={(next) => isOneOf(fonts, next) && update({ [setting]: next })} />
+      </InlineField>
+      {chosen === "custom" && <InstalledFont key={settings[name]} settings={settings} update={update} field={name} label={label} />}
     </div>
   );
 }
 
 /** O nome da fonte instalada no sistema; vale ao sair do campo, e o que a regra de `fontName` recusa fica de fora. */
 function InstalledFont({ settings, update, field, label }: Pick<CustomProps, "settings" | "update" | "label"> & {
-  field: "uiFontName" | "textFontName" | "codeFontName";
+  field: `${FontSetting}Name`;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(settings[field]);
@@ -425,29 +365,21 @@ function TerminalEffects({ settings, update }: CustomProps) {
 }
 
 function DefaultModels({ settings, update, label, description }: CustomProps) {
-  const { t } = useTranslation();
   return (
     <FieldSet className="flex flex-col gap-2">
-      <FieldLegend>{label}</FieldLegend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <FieldLegend><Match text={label} /></FieldLegend>
+      <div className="grid gap-3 sm:grid-cols-2">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
-          <Field key={agent}>
-            <FieldLabel>{t("settings.defaultModelFor", { agent: AGENT_LABEL[agent] })}</FieldLabel>
-            <Input
-              value={settings.defaultModels[agent] ?? ""}
-              placeholder={t("settings.defaultModelCli")}
-              onChange={(e) => {
-                const value = e.currentTarget.value.trim();
-                const models = { ...settings.defaultModels };
-                if (value) models[agent] = value;
-                else delete models[agent];
-                update({ defaultModels: models });
-              }}
-            />
-          </Field>
+          <ModelPreference key={agent} agent={agent} value={settings.defaultModels[agent] ?? ""}
+            onChange={(input) => {
+              const models = { ...settings.defaultModels };
+              if (input.trim()) models[agent] = input.trim();
+              else delete models[agent];
+              update({ defaultModels: models });
+            }} />
         ))}
       </div>
-      {description && <FieldDescription>{description}</FieldDescription>}
+      {description && <FieldDescription><Match text={description} /></FieldDescription>}
     </FieldSet>
   );
 }
@@ -466,13 +398,9 @@ function CoordinatorPreset({ settings, update, disabled, label, description }: C
   if (!options.some(([value]) => value === choice)) options.push([choice, t("settings.coordinatorPresetMissing")]);
   return (
     <InlineField label={label} description={description} disabled={disabled}>
-      <Select value={settings.coordinatorPreset} onValueChange={(value) => typeof value === "string" && update({ coordinatorPreset: value })}
-        items={options.map(([value, text]) => ({ value, label: text }))}>
-        <SelectTrigger className="min-w-48 justify-between"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {options.map(([value, text]) => <SelectItem key={value || "none"} value={value}>{text}</SelectItem>)}
-        </SelectContent>
-      </Select>
+      <SearchSelect value={settings.coordinatorPreset} disabled={disabled}
+        items={options.map(([value, text]) => ({ value: value!, label: text! }))}
+        onChange={(value) => update({ coordinatorPreset: value })} />
     </InlineField>
   );
 }
@@ -483,7 +411,7 @@ function NotifyEvents({ settings, update, disabled, label }: CustomProps) {
   const { t } = useTranslation();
   return (
     <FieldSet disabled={disabled} className="flex flex-col gap-2">
-      <FieldLegend>{label}</FieldLegend>
+      <FieldLegend><Match text={label} /></FieldLegend>
       <div className="grid gap-2 sm:grid-cols-2">
         {NOTIFY_EVENTS.map((key) => (
           <label key={key} data-slot="label" className="flex items-center gap-2 text-sm">
@@ -616,14 +544,9 @@ function ClaudeAccount({ settings, update, disabled, label, description }: Custo
   }
   return (
     <InlineField label={label} description={description} disabled={disabled || options.length < 2}>
-      <Select value={settings.claudeAccount} disabled={disabled || options.length < 2}
-        onValueChange={(value) => typeof value === "string" && update({ claudeAccount: value })}
-        items={options.map(([value, text]) => ({ value, label: text }))}>
-        <SelectTrigger className="min-w-48 justify-between"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {options.map(([value, text]) => <SelectItem key={value || "daemon"} value={value}>{text}</SelectItem>)}
-        </SelectContent>
-      </Select>
+      <SearchSelect value={settings.claudeAccount} disabled={disabled || options.length < 2}
+        items={options.map(([value, text]) => ({ value: value!, label: text! }))}
+        onChange={(value) => update({ claudeAccount: value })} />
     </InlineField>
   );
 }
@@ -638,8 +561,8 @@ function CliFaces({ settings, update, label, description }: CustomProps) {
   };
   return (
     <FieldSet disabled={!settings.agentFaces}>
-      <FieldLegend>{label}</FieldLegend>
-      {description && <FieldDescription>{description}</FieldDescription>}
+      <FieldLegend><Match text={label} /></FieldLegend>
+      {description && <FieldDescription><Match text={description} /></FieldDescription>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {(Object.keys(AGENT_LABEL) as AgentKind[]).map((agent) => (
           <div key={agent} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">

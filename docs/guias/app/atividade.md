@@ -13,7 +13,7 @@ conforme **Contar subtarefas**) e serviços com processo. O ícone pulsa enquant
 | Opção | Onde fica | Padrão |
 | --- | --- | --- |
 | **Botão de atividade no cabeçalho** | Configurações → Geral | ligado |
-| **Jobs em segundo plano no mural Ao vivo**: uma faixa acima dos cartões, que dá para recolher | Configurações → Tarefas | ligado |
+| **Jobs em segundo plano no mural Ao vivo**: uma faixa acima dos cartões, que dá para recolher | Configurações → Monitoramento | ligado |
 | **Jobs em segundo plano na barra lateral**: acima dos projetos, só enquanto rodam | Configurações → Barra lateral | desligado |
 | **Avisar quando um job em segundo plano terminar** | Configurações → Notificações ([Notificações](notificacoes.md#fim-de-tarefa)) | ligado |
 

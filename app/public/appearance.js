@@ -36,8 +36,16 @@
       if (Array.isArray(value)) value = value.join(" ");
       if (typeof value === "string") document.documentElement.setAttribute(name, value);
     }
+    ["title", "figure", "ui", "text", "code"].forEach(function (role) {
+      var family = saved[role + "Font"];
+      if (typeof family === "string" && /^[a-z-]+$/.test(family)) {
+        document.documentElement.style.setProperty("--av-choice-" + role, "var(--av-family-" + family + ")");
+      }
+    });
     // As fontes instaladas, pela mesma regra de `fontName` (`INSTALLED_FONTS`): só o nome, entre aspas.
     var fonts = {
+      "--av-installed-title": "titleFontName",
+      "--av-installed-figure": "figureFontName",
       "--av-installed-ui": "uiFontName",
       "--av-installed-text": "textFontName",
       "--av-installed-code": "codeFontName",

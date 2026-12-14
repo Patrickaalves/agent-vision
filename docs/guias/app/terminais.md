@@ -51,13 +51,13 @@ O terminal é renderizado com [xterm.js](https://xtermjs.org) e o addon WebGL.
 
 ## Aparência
 
-O terminal fica numa caixa com os cantos do tema. **Configurações → Aparência → Terminal ocupa a área
-inteira** tira a margem e os cantos. O tamanho da fonte é **Fonte do código e do terminal** (11 a 16 px;
+O terminal fica numa caixa com os cantos do tema. **Configurações → Terminal → Terminal ocupa a área
+inteira** tira a margem e os cantos. O tamanho da fonte é **Tamanho da letra no código e no terminal** (11 a 16 px;
 padrão 13).
 
 ### Efeitos do terminal
 
-Em **Configurações → Aparência → Efeitos do terminal** dá para pôr shaders por cima do terminal:
+Em **Configurações → Terminal → Efeitos do terminal** dá para pôr shaders por cima do terminal:
 **CRT**, **Brilho**, **Fósforo**, **Chuva**, **Estado** e um shader seu (**Personalizado**).
 
 - O shader próprio usa o formato do Shadertoy, o mesmo dos shaders do Ghostty:

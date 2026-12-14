@@ -58,7 +58,7 @@ test("a configuração do narrador permite testar um rascunho, salvar e carregar
   renderApp();
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
   const prompt = await screen.findByRole("textbox", { name: "Prompt da narração" }) as HTMLTextAreaElement;
   const temperature = screen.getByRole("spinbutton", { name: "Temperatura" });
   expect(prompt.value).toBe(narrationDefaults.prompt);
@@ -94,7 +94,7 @@ test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos 
   renderApp();
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
   const address = await screen.findByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
   const model = screen.getByRole("textbox", { name: "ID do modelo" }) as HTMLInputElement;
   const provider = () => screen.getByRole("combobox", { name: "Provedor" });
@@ -129,11 +129,12 @@ test("o narrador usa o OpenCode Go com a chave colada na tela, lista os modelos 
   });
   expect(JSON.stringify(save.mock.calls)).not.toContain("sk-segredo");
 
-  // Ao reabrir as configurações, o campo mostra o provedor salvo.
+  // A nova consulta ao reabrir deve devolver o valor que o daemon acabou de salvar.
+  vi.mocked(api.liveNarrationSettings).mockResolvedValue(await save.mock.results.at(-1)!.value);
   fireEvent.keyDown(screen.getByRole("dialog", { name: "Configurações" }), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Monitoramento" }));
   await waitFor(() => expect(provider().textContent).toContain("OpenCode Go (Beam Free)"));
   const reopened = screen.getByRole("textbox", { name: "Endereço da API" }) as HTMLInputElement;
   fireEvent.change(reopened, { target: { value: "https://openrouter.ai/api/v1" } });
@@ -199,14 +200,16 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
 
 test("preferências das tarefas são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
-  openTab("Tarefas");
+  openTab("Planejamento");
   await run(option("Item planejado na tela da tarefa", "Feature › tarefa"));
   await run(option("Comentar no item ao encerrar", "Nunca"));
   await check("Nome da tarefa pelo item vinculado", false);
   await check("Feature nos cartões", false);
   await check("Itens planejados na paleta", false);
   await check("Gasto por item planejado", false);
+  openTab("Autonomia e permissões");
   await run(option("Tempo máximo padrão", "2 h"));
+  openTab("Monitoramento");
   await run(option("Avisar de tarefa parada", "30 min"));
   await run(option("Janela de sessão ativa no Ao vivo", "15 min"));
   await run(option("Narrador Spark", "Texto e voz"));
@@ -222,15 +225,18 @@ test("preferências das tarefas são editáveis pelo agent e gravadas na hora", 
 
 test("preferências da tela da tarefa, de integrações e de atalhos são editáveis pelo agent e gravadas na hora", async () => {
   await openSettings();
-  openTab("Tarefas");
+  openTab("Editor");
   await run(option("Painel de arquivos ao abrir uma tarefa", "Fechado"));
   await run(option("Editor e conversa", "Empilhados"));
+  openTab("Delegação");
   await check("Avisar de pedido repetido no Delegar", false);
   await check("Avisar no Delegar quando as tarefas param com o app", false);
+  openTab("Comunicação");
   await run(option("Mensagens pendentes entre agents", "30 dias"));
   await check("Mostrar mensagens inferidas", false);
-  openTab("Integrações");
+  openTab("Benchmarks");
   await check("Mostrar benchmarks de modelos nos seletores e em Uso", false);
+  openTab("GitHub e Azure DevOps");
   await check("Encurtar os títulos dos work items", false);
   await run({ ref: "Tags que indicam bloqueio", action: "setValue", args: ["parado"] });
   openTab("Atalhos");
@@ -252,11 +258,15 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Tamanho da fonte", "Grande"],
     ["Densidade", "Compacta"],
     ["Arredondamento", "Médio"],
-    ["Fonte do código e do terminal", "15"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
-  openTab("Tarefas");
+  openTab("Tipografia");
+  const size = screen.getByRole("spinbutton", { name: "Tamanho da letra no código e no terminal" });
+  fireEvent.change(size, { target: { value: "15" } });
+  fireEvent.blur(size);
+  openTab("Agents e modelos");
   await run(option("Agent padrão", "Oh My Pi"));
+  openTab("Autonomia e permissões");
   await run(option("Autonomia padrão", "Somente leitura"));
   const appearance = {
     "data-av-theme": "dark",
@@ -305,7 +315,7 @@ test("a aba Integrações grava na hora o intervalo de repositórios", async () 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "GitHub e Azure DevOps" }));
   for (const step of [
     { ref: "Intervalo de atualização do GitHub", action: "setValue", args: ["15 min"] },
   ] satisfies Parameters<typeof agent.act>[0]["steps"]) {
@@ -327,8 +337,9 @@ test("autonomia total como padrão mostra o aviso e restaurar volta só a linha 
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("tab", { name: "General" }).getAttribute("aria-selected")).toBe("true");
-  fireEvent.click(dialog.getByRole("tab", { name: "Tasks" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Agents and models" }));
   expect(dialog.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
+  openTab("Autonomy and permissions");
   // A chave antiga (`av.autonomy`) não vale com as preferências salvas; Total é escolha com aviso.
   expect(dialog.getByRole("radio", { name: "Read only" }).getAttribute("aria-checked")).toBe("true");
   expect(dialog.queryByText("No sandbox or approvals. Use with caution.")).toBeNull();
@@ -336,11 +347,13 @@ test("autonomia total como padrão mostra o aviso e restaurar volta só a linha 
   expect(await dialog.findByText("No sandbox or approvals. Use with caution.")).toBeTruthy();
   expect(loadUserSettings().autonomy).toBe("full");
   expect(dialog.queryByRole("textbox", { name: "Default directory" })).toBeNull();
+  openTab("Agents and models");
   // Só a linha alterada mostra o restaurar.
   expect(dialog.queryByRole("button", { name: "Restore default: Warn about repeated requests in Delegate" })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Restore default: Default agent" }));
   expect(dialog.getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked")).toBe("true");
   expect(loadUserSettings()).toMatchObject({ agent: "claude_code", autonomy: "full", taskTimeout: "60" });
+  openTab("Autonomy and permissions");
   // A seção volta inteira, e as outras seções ficam como estavam.
   fireEvent.click(dialog.getByRole("button", { name: "Restore section defaults" }));
   expect(dialog.getByRole("radio", { name: "Can edit" }).getAttribute("aria-checked")).toBe("true");
@@ -454,19 +467,20 @@ test("interface, texto e código têm fontes próprias, também uma instalada no
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  openTab("Tipografia");
   const root = document.documentElement;
-  const option = (group: string, name: string) => within(dialog.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+
 
   expect([root.getAttribute("data-av-ui-font"), root.getAttribute("data-av-text-font"), root.getAttribute("data-av-code-font")])
     .toEqual(["geist", "ui", "geist-mono"]);
-  fireEvent.click(option("Fonte do texto", "Source Serif 4"));
+  await run({ ref: "Fonte do texto", action: "setValue", args: ["Source Serif 4"] });
   await waitFor(() => expect(root.getAttribute("data-av-text-font")).toBe("source-serif"));
-  fireEvent.click(option("Fonte do código", "JetBrains Mono"));
+  await run({ ref: "Fonte do código", action: "setValue", args: ["JetBrains Mono"] });
   await waitFor(() => expect(root.getAttribute("data-av-code-font")).toBe("jetbrains-mono"));
 
   // Instalada: o campo do nome aparece; nome inválido avisa e não vale, o válido entra ao sair do campo.
   expect(dialog.queryByRole("textbox", { name: "Fonte instalada para Fonte da interface" })).toBeNull();
-  fireEvent.click(option("Fonte da interface", "Instalada"));
+  await run({ ref: "Fonte da interface", action: "setValue", args: ["Instalada"] });
   await waitFor(() => expect(root.getAttribute("data-av-ui-font")).toBe("custom"));
   const name = dialog.getByRole("textbox", { name: "Fonte instalada para Fonte da interface" });
   fireEvent.change(name, { target: { value: 'Roboto"; color: red' } });
@@ -490,32 +504,36 @@ test("as fontes que o app traz podem ser escolhidas para títulos e números, em
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  openTab("Tipografia");
   const root = document.documentElement;
-  const option = (group: string, name: string) => within(dialog.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+
 
   // Começa na fonte do tema, e a escolha vale no Grafite, que não tem fonte própria.
   expect(root.getAttribute("data-av-title-font")).toBe("theme");
   expect(root.getAttribute("data-av-figure-font")).toBe("theme");
-  fireEvent.click(option("Fonte dos títulos", "Overpass"));
+  await run({ ref: "Fonte dos títulos", action: "setValue", args: ["Overpass"] });
   await waitFor(() => expect(root.getAttribute("data-av-title-font")).toBe("overpass"));
-  // O mostrador de 7 segmentos só aparece para os números.
-  expect(within(dialog.getByRole("radiogroup", { name: "Fonte dos títulos" })).queryByRole("radio", { name: "7 segmentos" })).toBeNull();
-  fireEvent.click(option("Fonte dos números", "7 segmentos"));
+  await run({ ref: "Fonte dos títulos", action: "setValue", args: ["Inter"] });
+  expect(loadUserSettings().titleFont).toBe("inter");
+  await run({ ref: "Fonte dos títulos", action: "setValue", args: ["Overpass"] });
+  await run({ ref: "Fonte dos números", action: "setValue", args: ["7 segmentos"] });
   await waitFor(() => expect(root.getAttribute("data-av-figure-font")).toBe("dseg"));
   expect(loadUserSettings()).toMatchObject({ preset: "graphite", titleFont: "overpass", figureFont: "dseg" });
 
   // Trocar de tema não desfaz a escolha; "Do tema" volta à fonte que o tema traz.
-  fireEvent.click(option("Tema", "Pixel"));
+  openTab("Aparência");
+  await run({ ref: "Tema", action: "setValue", args: ["Pixel"] });
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("pixel"));
   expect(root.getAttribute("data-av-title-font")).toBe("overpass");
-  fireEvent.click(option("Fonte dos títulos", "Do tema"));
+  openTab("Tipografia");
+  await run({ ref: "Fonte dos títulos", action: "setValue", args: ["Do tema"] });
   await waitFor(() => expect(root.getAttribute("data-av-title-font")).toBe("theme"));
 
   app.unmount();
   localStorage.setItem("av.settings", JSON.stringify({ titleFont: "gótica", figureFont: "dseg" }));
   expect(loadUserSettings()).toMatchObject({ titleFont: "theme", figureFont: "dseg" });
   localStorage.setItem("av.settings", JSON.stringify({ titleFont: "dseg" }));
-  expect(loadUserSettings()).toMatchObject({ titleFont: "theme" });
+  expect(loadUserSettings()).toMatchObject({ titleFont: "dseg" });
 });
 
 test("a aba Sistema mostra como o daemon está rodando e as CLIs encontradas", async () => {
@@ -668,7 +686,6 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
 
-  // O webhook, mais abaixo, tem caixas com os mesmos nomes.
   const box = (name: string) => within(dialog.getByRole("group", { name: "Avisar quando uma tarefa" })).getByRole("checkbox", { name });
   const toggle = (name: string) => dialog.getByRole("switch", { name });
   const subtasks = "Avisar também de subtarefas delegadas por outros agents";
@@ -713,12 +730,12 @@ test("a aba Notificações grava quais eventos avisam, onde, o som e testa o avi
     summaryTime: "18:00",
   });
 
-  // Sem notificações, o que depende delas fica desligado.
+  // A seção esconde os campos dependentes sem perder as escolhas.
   fireEvent.click(toggle("Avisar quando uma tarefa termina"));
-  expect(box("Termina").hasAttribute("data-disabled")).toBe(true);
-  expect(toggle(subtasks).hasAttribute("data-disabled")).toBe(true);
-  expect(toggle(jobs).hasAttribute("data-disabled")).toBe(true);
-  expect(toggle(workItems).hasAttribute("data-disabled")).toBe(true);
+  expect(dialog.queryByRole("checkbox", { name: "Termina" })).toBeNull();
+  for (const name of [subtasks, jobs, workItems]) expect(dialog.queryByRole("switch", { name })).toBeNull();
+  fireEvent.click(toggle("Avisar quando uma tarefa termina"));
+  expect(toggle(subtasks).getAttribute("aria-checked")).toBe("true");
 });
 
 test("contagem no título da janela segue a preferência", async () => {
@@ -755,7 +772,7 @@ test("efeitos do terminal: liga vários, muda a ordem e o personalizado mostra o
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Terminal" }));
   const effects = within(dialog.getByRole("group", { name: "Efeitos do terminal" }));
   expect(dialog.queryByRole("textbox", { name: "Código do shader (GLSL)" })).toBeNull();
   fireEvent.click(effects.getByRole("checkbox", { name: "CRT" }));
@@ -783,34 +800,34 @@ test("efeitos do terminal: o formato antigo vira lista e código grande demais v
   expect(loadUserSettings().terminalFullBleed).toBe(false);
 });
 
-test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na aba Aparência", async () => {
+test("logs dos serviços: colorir (ligado por padrão) e compacto (desligado) na aba Serviços", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings()).toMatchObject({ serviceLogColors: true, serviceLogCompact: false });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Colorir os logs dos serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Logs dos serviços compactos" }));
   await waitFor(() => expect(loadUserSettings()).toMatchObject({ serviceLogColors: false, serviceLogCompact: true }));
 });
 
-test("consumo dos serviços: ligado por padrão, desligado na aba Aparência e validado na leitura", async () => {
+test("consumo dos serviços: ligado por padrão, desligado na aba Serviços e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().serviceUsage).toBe(true);
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Serviços" }));
   fireEvent.click(dialog.getByRole("switch", { name: "Mostrar o consumo dos serviços" }));
   await waitFor(() => expect(loadUserSettings().serviceUsage).toBe(false));
   localStorage.setItem("av.settings", JSON.stringify({ serviceUsage: "não" }));
   expect(loadUserSettings().serviceUsage).toBe(true);
 });
 
-test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e validado na leitura", async () => {
+test("custo mostrado: equivalente em API por padrão, só gasto pela aba Uso e custos e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().costDisplay).toBe("equivalent");
@@ -821,6 +838,7 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Uso e custos");
   {
     const result = await agent.act({ steps: [{ ref: "Custo mostrado", action: "setValue", args: ["Só o gasto real"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -830,13 +848,14 @@ test("custo mostrado: equivalente em API por padrão, só gasto pela aba Geral e
   expect(loadUserSettings().costDisplay).toBe("equivalent");
 });
 
-test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na aba Geral e são validados na leitura", async () => {
+test("projeção do uso: mês corrente e sem orçamento por padrão, mudam na aba Uso e custos e são validados na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings()).toMatchObject({ forecastPeriod: "month", forecastBudgetUsd: null });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  openTab("Uso e custos");
   {
     const result = await agent.act({ steps: [{ ref: "Projeção do uso", action: "setValue", args: ["Próximos 30 dias"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -878,7 +897,7 @@ test("entrada do texto: suave e com cursor por padrão, muda na aba Aparência, 
   expect(loadUserSettings()).toMatchObject({ textAnimation: "fade", textCaret: true });
 });
 
-test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tarefas e validados na leitura", async () => {
+test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Conversa e validados na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().toolGroups).toBe("collapsed");
@@ -889,6 +908,7 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Conversa");
   {
     const result = await agent.act({ steps: [{ ref: "Ferramentas na conversa", action: "setValue", args: ["Abertas"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -898,7 +918,7 @@ test("ferramentas na conversa: blocos fechados por padrão, abertos pela aba Tar
   expect(loadUserSettings().toolGroups).toBe("collapsed");
 });
 
-test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pela aba Conversa e validadas na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().toolImages).toBe("inline");
@@ -909,6 +929,7 @@ test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pel
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Conversa");
   {
     const result = await agent.act({ steps: [{ ref: "Imagens das ferramentas", action: "setValue", args: ["Dentro da ferramenta"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -918,7 +939,7 @@ test("imagens das ferramentas: na conversa por padrão, dentro da ferramenta pel
   expect(loadUserSettings().toolImages).toBe("inline");
 });
 
-test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba Tarefas e validadas na leitura", async () => {
+test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba Conversa e validadas na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().toolDiffs).toBe("inline");
@@ -929,6 +950,7 @@ test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Conversa");
   {
     const result = await agent.act({ steps: [{ ref: "Edições do agent", action: "setValue", args: ["Dentro da ferramenta"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -938,7 +960,7 @@ test("edições do agent: na conversa por padrão, dentro da ferramenta pela aba
   expect(loadUserSettings().toolDiffs).toBe("inline");
 });
 
-test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e validado na leitura", async () => {
+test("detalhe da conversa: Pensamento por padrão, trocado na aba Conversa e validado na leitura", async () => {
   setupDaemon();
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   expect(loadUserSettings().transcriptLevel).toBe("thinking");
@@ -949,6 +971,7 @@ test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e vali
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Conversa");
   {
     const result = await agent.act({ steps: [{ ref: "Detalhe da conversa", action: "setValue", args: ["Detalhado"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -958,7 +981,7 @@ test("detalhe da conversa: Pensamento por padrão, trocado na aba Tarefas e vali
   expect(loadUserSettings().transcriptLevel).toBe("thinking");
 });
 
-test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Tarefas e validado na leitura", async () => {
+test("preset que executa features: Tech lead por padrão, escolhido entre os presets na aba Planejamento e validado na leitura", async () => {
   setupDaemon();
   const preset = (id: string, name: string) => ({
     id, name, description: "", agent: "claude_code" as const, model: null, effort: null, autonomy: "edit" as const,
@@ -975,6 +998,7 @@ test("preset que executa features: Tech lead por padrão, escolhido entre os pre
     expect(result.ok, result.error?.message).toBe(true);
   }
   await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Planejamento");
   {
     const result = await agent.act({ steps: [{ ref: "Preset que executa features", action: "setValue", args: ["0b7e2a4c-5d1f-4c8e-9a30-6f2d8e1b7c55"] }] });
     expect(result.ok, result.error?.message).toBe(true);
@@ -1005,8 +1029,9 @@ test("a busca acha configurações de qualquer seção, sem acento, e edita ali 
 
   // Um painel do daemon aparece como atalho para a seção.
   fireEvent.change(search, { target: { value: "webhook" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Abrir Notificações" }));
-  expect(dialog.getByRole("tab", { name: "Notificações" }).getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(dialog.getByRole("button", { name: "Abrir Webhooks" }));
+  await waitFor(() => expect(document.querySelector('[data-setting="webhook"][data-highlight]')).toBeTruthy());
+  expect(dialog.getByRole("tab", { name: "Webhooks" }).getAttribute("aria-selected")).toBe("true");
   expect((search as HTMLInputElement).value).toBe("");
 
   fireEvent.change(search, { target: { value: "nada disso existe" } });
@@ -1027,7 +1052,7 @@ test("o modelo de resumo do diário troca da CLI para o OpenCode Go com a chave 
   renderApp();
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Diário e resumos" }));
   const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
   expect(panel.getByText(/Roda a CLI com o login que você já tem/)).toBeTruthy();
   fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
@@ -1071,7 +1096,7 @@ test("o modelo de resumo usa a chave do OpenCode Go já salva no narrador", asyn
   renderApp();
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Diário e resumos" }));
   const panel = within((await screen.findByRole("heading", { name: "Modelo de resumo" })).closest("section")!);
   fireEvent.click(panel.getByRole("radio", { name: "API compatível com OpenAI" }));
   fireEvent.click(panel.getByRole("button", { name: "OpenCode Go" }));
@@ -1093,7 +1118,7 @@ test("isolar em worktree é preferência do Delegar, e valor inválido volta ao 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Autonomia e permissões" }));
   const result = await agent.act({ steps: [{ ref: "Isolar as tarefas numa worktree", action: "setChecked", args: [true] }] });
   expect(result.ok, result.error?.message).toBe(true);
   expect(loadUserSettings().delegateIsolated).toBe(true);
@@ -1108,7 +1133,7 @@ test("modo e Opções do Delegar são preferências, e valor inválido volta ao 
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Delegação" }));
   const result = await agent.act({ steps: [
     { ref: "Modo padrão do Delegar", action: "setValue", args: ["Com revisão"] },
     { ref: "Abrir o Delegar com as Opções expandidas", action: "setChecked", args: [true] },
@@ -1169,7 +1194,7 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Aparência" }));
 
-  expect(await dialog.findByText("Rostos dos agents")).toBeTruthy();
+  expect(await dialog.findByRole("heading", { name: "Rostos dos agents" })).toBeTruthy();
   expect(loadUserSettings().cliIdentity).toBe("beside");
   await run(option("Identificação da CLI", "Sobreposto ao avatar"));
   expect(loadUserSettings().cliIdentity).toBe("overlay");
@@ -1195,8 +1220,8 @@ test("rostos dos agents: ligados por padrão, o anel depende deles, o rosto de c
 
   fireEvent.click(dialog.getByRole("switch", { name: "Mostrar os rostos dos agents" }));
   await waitFor(() => expect(loadUserSettings().agentFaces).toBe(false));
-  expect((dialog.getByRole("switch", { name: "Estado no rosto" }) as HTMLButtonElement).disabled
-    || dialog.getByRole("switch", { name: "Estado no rosto" }).getAttribute("aria-disabled") === "true").toBe(true);
+  expect(dialog.queryByRole("switch", { name: "Estado no rosto" })).toBeNull();
+  expect(dialog.queryByText("Rostos das CLIs")).toBeNull();
 
   localStorage.setItem("av.settings", JSON.stringify({
     agentFaces: "sim",
@@ -1215,19 +1240,22 @@ test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
-  fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Agents e modelos" }));
   const panel = await screen.findByRole("region", { name: "Modelos bloqueados" });
   fireEvent.click(within(panel).getByRole("button", { name: /Claude Code/ }));
   fireEvent.click(await within(panel).findByRole("checkbox", { name: "Haiku 5.5" }));
   await waitFor(() => expect(save).toHaveBeenCalledWith({ models: { claude_code: ["claude-haiku-5-5"] } }));
   expect(await within(panel).findByText("1 bloqueado")).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear todos" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear claude-haiku-5-5" }));
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Opus 5.5" }));
+  fireEvent.click(await within(panel).findByRole("button", { name: "Desbloquear todos" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
 });
 
 test("o painel de detalhes guarda o layout, a ordem, a largura e as preferências de aparência", async () => {
   await openSettings();
-  openTab("Aparência");
+  openTab("Painel de detalhes");
   await run({ ref: "Desenvolvimento", action: "press" });
   expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools"]);
   await run({ ref: "Mover Ambiente para baixo", action: "press" });
@@ -1314,4 +1342,85 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
   expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
   expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
   expect(stored).toBeUndefined();
+});
+
+test("favoritos persistem e o histórico desfaz mudanças feitas na lista de modificadas", async () => {
+  await openSettings();
+  const label = "Contagem no título da janela";
+  await run({ ref: `Favoritar ${label}`, action: "press" });
+  openTab("Favoritos");
+  await check(label, false);
+  expect(JSON.parse(localStorage.getItem("av.settings.favorites")!)).toEqual(["titleCounts"]);
+  openTab("Modificadas");
+  expect(screen.getByRole("switch", { name: label }).getAttribute("aria-checked")).toBe("false");
+  await check(label, true);
+  expect(screen.queryByRole("switch", { name: label })).toBeNull();
+  openTab("Histórico de alterações");
+  await run({ ref: "Desfazer última alteração", action: "press" });
+  expect(saved().titleCounts).toBe(false);
+  await run({ ref: "Desfazer última alteração", action: "press" });
+  expect(saved().titleCounts).toBe(true);
+});
+
+test("um perfil local permite revisar, aplicar e desfazer preferências em conjunto", async () => {
+  await openSettings();
+  openTab("Perfis e transferência");
+  fireEvent.change(screen.getByRole("textbox", { name: "Nome do perfil" }), { target: { value: "Trabalho" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar perfil atual" }));
+  openTab("Geral");
+  await check("Contagem no título da janela", false);
+  await check("Gasto de hoje no cabeçalho", false);
+  openTab("Perfis e transferência");
+  fireEvent.click(screen.getByRole("button", { name: "Revisar alterações" }));
+  expect(saved()).toMatchObject({ titleCounts: false, showCostToday: false });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar alterações" }));
+  expect(saved()).toMatchObject({ titleCounts: true, showCostToday: true });
+  await run({ ref: "Desfazer última alteração", action: "press" });
+  expect(saved()).toMatchObject({ titleCounts: false, showCostToday: false });
+});
+
+test("a busca de fontes filtra a lista e a barra de tamanho grava com o teclado", async () => {
+  await openSettings();
+  openTab("Aparência");
+  openTab("Tipografia");
+  fireEvent.click(screen.getByRole("combobox", { name: "Fonte do texto" }));
+  fireEvent.change(await screen.findByLabelText("Buscar opção"), { target: { value: "litera" } });
+  await waitFor(() => expect(screen.queryByRole("option", { name: "Inter" })).toBeNull());
+  fireEvent.click(await screen.findByRole("option", { name: "Literata" }));
+  expect(loadUserSettings().textFont).toBe("literata");
+  const slider = screen.getByRole("slider", { name: /Tamanho da letra/ });
+  fireEvent.keyDown(slider, { key: "ArrowRight" });
+  fireEvent.keyUp(slider, { key: "ArrowRight" });
+  await waitFor(() => expect(loadUserSettings().codeFontSize).toBe("14"));
+});
+
+test("a cor personalizada sincroniza HEX, canais RGB e cores recentes", async () => {
+  await openSettings();
+  openTab("Aparência");
+  fireEvent.click(screen.getByRole("radio", { name: "Personalizada" }));
+  const hex = screen.getByLabelText("Cor hex da área central");
+  fireEvent.change(hex, { target: { value: "#37f10b" } });
+  fireEvent.keyDown(hex, { key: "Enter" });
+  await waitFor(() => expect(loadUserSettings().mainSurfaceColor).toBe("#37f10b"));
+  expect(screen.getByLabelText("Vermelho")).toHaveProperty("value", "55");
+  expect(within(screen.getByRole("group", { name: "Cor da área central" })).getByLabelText("Verde")).toHaveProperty("value", "241");
+  expect(within(screen.getByRole("group", { name: "Cor da área central" })).getByLabelText("Azul")).toHaveProperty("value", "11");
+  expect(screen.getByRole("button", { name: "#37f10b" })).toBeTruthy();
+});
+
+test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", async () => {
+  const models = vi.spyOn(api, "models").mockResolvedValue([
+    { id: "alpha", name: "Modelo Alfa", description: null, provider: null, default: true, efforts: [], default_effort: null },
+    { id: "beta", name: "Modelo Beta", description: null, provider: null, default: false, efforts: [], default_effort: null, blocked: true },
+  ]);
+  await openSettings();
+  openTab("Agents e modelos");
+  const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
+  const trigger = await dialog.findByRole("button", { name: "Buscar modelos de Codex" });
+  expect(models).not.toHaveBeenCalledWith("codex");
+  fireEvent.click(trigger);
+  const item = await screen.findByRole("option", { name: /Modelo Alfa/ });
+  expect(screen.queryByRole("option", { name: /Modelo Beta/ })).toBeNull();
+  fireEvent.click(item);
+  await waitFor(() => expect(loadUserSettings().defaultModels.codex).toBe("alpha"));
 });

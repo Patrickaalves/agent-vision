@@ -40,7 +40,7 @@ test("webhook é testado com o rascunho e salvo no daemon", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Notificações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Webhooks" }));
   const webhook = within((await dialog.findByRole("heading", { name: "Webhook" })).closest("section")!);
   expect(webhook.getByRole("button", { name: "Salvar webhook" })).toHaveProperty("disabled", true);
   fireEvent.click(webhook.getByRole("checkbox", { name: "Enviar o webhook" }));

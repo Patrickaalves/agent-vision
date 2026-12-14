@@ -7,7 +7,7 @@ item, a janela **Work items**, o comentário do resultado e a mudança de estado
 
 ## Configuração
 
-Em **Configurações → Integrações → GitHub**:
+Em **Configurações → GitHub e Azure DevOps → GitHub**:
 
 - liga/desliga;
 - **só atribuídas a mim**;
@@ -75,7 +75,7 @@ board, ou pelo estado nas issues.
   atual (ou, sem esse dado, há quanto tempo mudou), as tags e, sem **Atribuídos a mim**, o responsável. Os
   `[colchetes]` e códigos do começo do título vão para a linha de baixo, e o prefixo que a maioria repete
   some; o título inteiro fica no tooltip e no detalhe. Isso e as tags que indicam bloqueio se ajustam em
-  **Configurações → Integrações**.
+  **Configurações → GitHub e Azure DevOps**.
 - `↑` e `↓` andam pelos itens, e `Enter` abre. Com a janela larga, o item abre ao lado da lista, que
   encolhe com a busca e os filtros; ali as ações de cada item aparecem no mouse ou no foco.
 - Cada item diz quantas tarefas saíram dele e o estado (rodando, se alguma está ativa; senão o da mais recente),

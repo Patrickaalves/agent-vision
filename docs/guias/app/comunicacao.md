@@ -23,7 +23,7 @@ A aba **Comunicação** fica na [sessão local](sessoes.md), ao lado de **Conver
 - Cada mensagem diz de quem para quem, com link quando o outro lado é uma sessão ou tarefa conhecida.
 - Ícones de enviada, entregue e lida, com o horário de cada etapa ao passar o mouse.
 - **Inferida** marca uma ligação feita por texto e horário parecidos, sem a chave da CLI. **Configurações
-  → Tarefas → Mostrar mensagens inferidas** esconde essas mensagens.
+  → Comunicação → Mostrar mensagens inferidas** esconde essas mensagens.
 - **Relatório final** é a resposta de um subagente a quem o criou.
 - **Conteúdo cifrado pelo Codex** não é erro: o Codex grava cifrado o que o pai manda ao filho, então o
   texto não pode ser lido.

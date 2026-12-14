@@ -40,37 +40,22 @@ import {
   type UserSettings,
 } from "@/lib/user-settings";
 
-export const SETTINGS_SECTIONS = [
-  "general",
-  "appearance",
-  "sidebar",
-  "shortcuts",
-  "notifications",
-  "tasks",
-  "accounts",
-  "bots",
-  "connections",
-  "skills",
-  "integrations",
-  "tokens",
-  "plugins",
-  "maintenance",
-  "system",
+export const SECTION_GROUPS = [
+  { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
+  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections"] },
+  { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "journal", "comms"] },
+  { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
+  { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
-
-export const SECTION_GROUPS: readonly { id: string; sections: readonly SettingsSection[] }[] = [
-  { id: "app", sections: ["general", "appearance", "sidebar", "shortcuts", "notifications"] },
-  { id: "work", sections: ["tasks", "accounts", "bots"] },
-  { id: "daemon", sections: ["connections", "skills", "integrations", "tokens", "plugins", "maintenance", "system"] },
-];
+export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
+export const SETTINGS_SECTIONS: SettingsSection[] = SECTION_GROUPS.flatMap((group) => [...group.sections]);
 
 type Options = (t: TFunction) => readonly (readonly [string, string])[];
 
 type Base = {
   id: string;
   section: SettingsSection;
-  /** Bloco com título dentro da seção; entradas seguidas do mesmo bloco ficam no mesmo cartão. */
+  /** Entradas do mesmo bloco compartilham o cartão e o atalho na lateral. */
   block?: string;
   /** Chaves do i18n. */
   label: string;
@@ -93,12 +78,12 @@ export type ChoiceSetting = Base & {
   get: (s: UserSettings) => string;
   set: (value: string) => Partial<UserSettings> | null;
   /** Até 4 opções viram botões lado a lado; mais que isso, uma lista. */
-  control?: "segmented" | "select";
+  control?: "segmented" | "select" | "slider";
 };
 /** Controle próprio (`components/settings/custom.tsx`), achado pelo `id`. */
 export type CustomSetting = Base & { kind: "custom"; keys: readonly (keyof UserSettings)[]; layout: "inline" | "stacked" };
 /** Bloco inteiro com estado próprio, em geral guardado no daemon: não tem padrão para restaurar. */
-export type PanelSetting = Base & { kind: "panel" };
+export type PanelSetting = Base & { kind: "panel"; manualSave?: boolean };
 
 export type SettingDef = SwitchSetting | ChoiceSetting | CustomSetting | PanelSetting;
 
@@ -139,14 +124,14 @@ export const SETTINGS: readonly SettingDef[] = [
   }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
-    section: "general", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
+    section: "cost", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
   choice("forecastPeriod", FORECAST_PERIODS, (v, t) => t(`settings.forecastPeriod.${v}`), {
-    section: "general", block: "cost", label: "settings.forecastPeriod", description: "settings.forecastPeriodDescription",
+    section: "cost", block: "cost", label: "settings.forecastPeriod", description: "settings.forecastPeriodDescription",
   }),
   {
     id: "forecastBudget", kind: "custom", keys: ["forecastBudgetUsd"], layout: "inline",
-    section: "general", block: "cost", label: "settings.forecastBudget", description: "settings.forecastBudgetDescription",
+    section: "cost", block: "cost", label: "settings.forecastBudget", description: "settings.forecastBudgetDescription",
   },
   onOff("boardTreeCost", { section: "general", block: "board", label: "settings.boardTreeCost", description: "settings.boardTreeCostDescription" }),
   onOff("boardSubtasks", { section: "general", block: "board", label: "settings.boardSubtasks", description: "settings.boardSubtasksDescription" }),
@@ -170,12 +155,16 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "theme", label: "settings.shape", description: "settings.shapeDescription",
   }),
   {
-    id: "titleFont", kind: "custom", keys: ["titleFont"], layout: "stacked",
-    section: "appearance", block: "theme", label: "settings.titleFont", description: "settings.titleFontDescription",
+    id: "titleFont", kind: "custom", keys: ["titleFont", "titleFontName"], layout: "inline",
+    section: "appearance", block: "fonts", label: "settings.titleFont", description: "settings.titleFontDescription",
   },
   {
-    id: "figureFont", kind: "custom", keys: ["figureFont"], layout: "stacked",
-    section: "appearance", block: "theme", label: "settings.figureFont", description: "settings.figureFontDescription",
+    id: "figureFont", kind: "custom", keys: ["figureFont", "figureFontName"], layout: "inline",
+    section: "appearance", block: "fonts", label: "settings.figureFont", description: "settings.figureFontDescription",
+  },
+  {
+    id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "inline",
+    section: "appearance", block: "fonts", label: "settings.uiFont", description: "settings.uiFontDescription",
   },
   { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
     section: "appearance", block: "glass", label: "glass.backdrop", description: "glass.hint" },
@@ -184,16 +173,19 @@ export const SETTINGS: readonly SettingDef[] = [
       section: "appearance", block: "glass", label: "glass." + key,
     }, "select")),
   {
-    id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "stacked",
-    section: "appearance", block: "text", label: "settings.uiFont", description: "settings.uiFontDescription",
+    id: "textFont", kind: "custom", keys: ["textFont", "textFontName"], layout: "inline",
+    section: "appearance", block: "fonts", label: "settings.textFont", description: "settings.textFontDescription",
   },
   {
-    id: "textFont", kind: "custom", keys: ["textFont", "textFontName"], layout: "stacked",
-    section: "appearance", block: "text", label: "settings.textFont", description: "settings.textFontDescription",
+    id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "inline",
+    section: "appearance", block: "fonts", label: "settings.codeFont", description: "settings.codeFontDescription",
   },
   choice("fontSize", FONT_SIZES, (v, t) => t(v === "sm" ? "settings.small" : v === "md" ? "settings.medium" : "settings.large"), {
-    section: "appearance", block: "text", label: "settings.fontSize",
+    section: "appearance", block: "fonts", label: "settings.fontSize",
   }),
+  choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
+    section: "appearance", block: "fonts", label: "settings.codeFontSize", description: "settings.pixels",
+  }, "slider"),
   choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
     section: "appearance", block: "text", label: "settings.density",
   }),
@@ -201,13 +193,13 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "text", label: "settings.radius",
   }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
-    section: "appearance", block: "text", label: "settings.reduceMotion",
+    section: "appearance", block: "motion", label: "settings.reduceMotion",
   }),
   choice("textAnimation", TEXT_ANIMATIONS, (v, t) => t(`settings.textAnimation.${v}`), {
-    section: "appearance", block: "text", label: "settings.textAnimation", description: "settings.textAnimationDescription",
+    section: "appearance", block: "motion", label: "settings.textAnimation", description: "settings.textAnimationDescription",
   }),
   onOff("textCaret", {
-    section: "appearance", block: "text", label: "settings.textCaret", description: "settings.textCaretDescription",
+    section: "appearance", block: "motion", label: "settings.textCaret", description: "settings.textCaretDescription",
     disabledWhen: (s) => s.reduceMotion === "always",
   }),
   onOff("agentFaces", { section: "appearance", block: "faces", label: "settings.agentFaces", description: "settings.agentFacesDescription" }),
@@ -219,39 +211,32 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", block: "faces", label: "settings.faceStatusRing", description: "settings.faceStatusRingDescription",
     disabledWhen: (s) => !s.agentFaces,
   }),
-  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", description: "settings.cliFacesDescription" },
+  { id: "cliFaces", kind: "custom", keys: ["cliFaces"], layout: "stacked", section: "appearance", block: "faces", label: "settings.cliFaces", disabledWhen: (s) => !s.agentFaces, description: "settings.cliFacesDescription" },
   { id: "detailLayout", kind: "custom", keys: ["detailLayout", "detailWidth"], layout: "stacked",
-    section: "appearance", block: "details", label: "details.customize" },
+    section: "details", block: "details", label: "details.customize" },
   choice("detailDensity", ["inherit", ...DENSITIES], (v, t) => t(v === "inherit" ? "details.inherit" : "settings." + v), {
-    section: "appearance", block: "details", label: "details.density",
+    section: "details", block: "details", label: "details.density",
   }, "select"),
-  onOff("detailsOpen", { section: "appearance", block: "details", label: "details.detailsOpen" }),
-  onOff("detailIdentity", { section: "appearance", block: "details", label: "details.detailIdentity" }),
-  onOff("detailModelId", { section: "appearance", block: "details", label: "details.detailModelId" }),
-  onOff("detailFullPath", { section: "appearance", block: "details", label: "details.detailFullPath" }),
-  onOff("detailMeter", { section: "appearance", block: "details", label: "details.detailMeter" }),
-  onOff("detailTokens", { section: "appearance", block: "details", label: "details.detailTokens" }),
-  onOff("detailStopped", { section: "appearance", block: "details", label: "details.detailStopped" }),
-  onOff("detailActiveFirst", { section: "appearance", block: "details", label: "details.detailActiveFirst" }),
-  onOff("detailExpand", { section: "appearance", block: "details", label: "details.detailExpand" }),
-  onOff("detailRemember", { section: "appearance", block: "details", label: "details.detailRemember" }),
-  onOff("detailMotion", { section: "appearance", block: "details", label: "details.detailMotion" }),
+  onOff("detailsOpen", { section: "details", block: "details", label: "details.detailsOpen" }),
+  onOff("detailIdentity", { section: "details", block: "details", label: "details.detailIdentity" }),
+  onOff("detailModelId", { section: "details", block: "details", label: "details.detailModelId" }),
+  onOff("detailFullPath", { section: "details", block: "details", label: "details.detailFullPath" }),
+  onOff("detailMeter", { section: "details", block: "details", label: "details.detailMeter" }),
+  onOff("detailTokens", { section: "details", block: "details", label: "details.detailTokens" }),
+  onOff("detailStopped", { section: "details", block: "details", label: "details.detailStopped" }),
+  onOff("detailActiveFirst", { section: "details", block: "details", label: "details.detailActiveFirst" }),
+  onOff("detailExpand", { section: "details", block: "details", label: "details.detailExpand" }),
+  onOff("detailRemember", { section: "details", block: "details", label: "details.detailRemember" }),
+  onOff("detailMotion", { section: "details", block: "details", label: "details.detailMotion" }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
-  {
-    id: "codeFont", kind: "custom", keys: ["codeFont", "codeFontName"], layout: "stacked",
-    section: "appearance", block: "terminal", label: "settings.codeFont", description: "settings.codeFontDescription",
-  },
-  choice("codeFontSize", CODE_FONT_SIZES, (v) => v, {
-    section: "appearance", block: "terminal", label: "settings.codeFontSize", description: "settings.pixels",
-  }, "select"),
-  onOff("terminalFullBleed", { section: "appearance", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
+  onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   {
     id: "terminalEffects", kind: "custom", keys: ["terminalEffects", "terminalShaderCode"], layout: "stacked",
-    section: "appearance", block: "terminal", label: "settings.terminalEffects",
+    section: "terminal", block: "terminal", label: "settings.terminalEffects",
   },
-  onOff("serviceLogColors", { section: "appearance", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
-  onOff("serviceLogCompact", { section: "appearance", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
-  onOff("serviceUsage", { section: "appearance", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
+  onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
+  onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
+  onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
 
   choice("activityIndicator", ACTIVITY_INDICATORS, (v, t) => t(v === "count" ? "settings.activityCount" : "settings.activityDot"), {
     section: "sidebar", block: "sidebar", label: "settings.activityIndicator", description: "settings.activityIndicatorDescription",
@@ -308,95 +293,95 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("summaryTime", SUMMARY_TIMES, (v, t) => (v === "off" ? t("settings.notificationsOff") : v), {
     section: "notifications", block: "summary", label: "settings.summaryTime", description: "settings.summaryTimeDescription",
   }, "select"),
-  { id: "webhook", kind: "panel", section: "notifications", label: "webhook.title", description: "webhook.description" },
+  { id: "webhook", kind: "panel", manualSave: true, section: "webhook", label: "webhook.title", description: "webhook.description" },
 
   {
-    id: "agent", kind: "choice", keys: ["agent"], section: "tasks", block: "delegate", label: "settings.defaultAgent",
+    id: "agent", kind: "choice", keys: ["agent"], section: "models", label: "settings.defaultAgent",
     options: () => Object.entries(AGENT_LABEL),
     get: (s) => s.agent,
     set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
   },
   choice("autonomy", ["read_only", "edit", "full"], (v, t) => t(v === "read_only" ? "settings.readOnly" : v === "edit" ? "settings.edit" : "settings.fullAutonomy"), {
-    section: "tasks", block: "delegate", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
+    section: "autonomy", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
     warning: (s) => (s.autonomy === "full" ? "delegate.autonomyHint.full" : undefined),
   }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
-    section: "tasks", block: "delegate", label: "settings.defaultModels", description: "settings.defaultModelsHint",
+    section: "models", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
-  { id: "blockedModels", kind: "panel", section: "tasks", block: "delegate", label: "blockedModels.title", description: "blockedModels.description" },
+  { id: "blockedModels", kind: "panel", section: "models", label: "blockedModels.title", description: "blockedModels.description" },
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
-    section: "tasks", block: "delegate", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
+    section: "planning", block: "planning", label: "settings.coordinatorPreset", description: "settings.coordinatorPresetDescription",
   },
   choice("delegateMode", DELEGATE_MODE_DEFAULTS, (v, t) => t(v === "none" ? "settings.delegateModeNone" : `delegate.mode.${v}`), {
     section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
-  onOff("delegateIsolated", { section: "tasks", block: "delegate", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  onOff("delegateIsolated", { section: "autonomy", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
   onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
-    section: "tasks", block: "delegate", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
+    section: "autonomy", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
   }, "select"),
   onOff("warnDuplicatePrompt", { section: "tasks", block: "delegate", label: "settings.warnDuplicatePrompt", description: "settings.warnDuplicatePromptDescription" }),
   onOff("embeddedDaemonHint", { section: "tasks", block: "delegate", label: "settings.embeddedDaemonHint", description: "settings.embeddedDaemonHintDescription" }),
   choice("stallMinutes", STALL_MINUTES, (v, t) => (v === "0" ? t("settings.stallOff") : minutes(v, t)), {
-    section: "tasks", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
+    section: "monitoring", block: "monitoring", label: "settings.stallMinutes", description: "settings.stallMinutesDescription",
   }, "select"),
   choice("liveCardLines", LIVE_CARD_LINES, (v, t) => t("settings.liveCardLinesValue", { count: Number(v) }), {
-    section: "tasks", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
+    section: "monitoring", block: "monitoring", label: "settings.liveCardLines", description: "settings.liveCardLinesDescription",
   }),
-  onOff("liveJobs", { section: "tasks", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
+  onOff("liveJobs", { section: "monitoring", block: "monitoring", label: "settings.liveJobs", description: "settings.liveJobsDescription" }),
   choice("liveSessionMinutes", LIVE_SESSION_MINUTES, minutes, {
-    section: "tasks", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
+    section: "monitoring", block: "monitoring", label: "settings.liveSessionMinutes", description: "settings.liveSessionMinutesDescription",
   }, "select"),
   choice("liveNarrationMode", NARRATION_MODES, (v, t) => t(`live.narrator.${v}`), {
-    section: "tasks", block: "monitoring", label: "live.narrator.title", description: "live.narrator.description",
+    section: "monitoring", block: "monitoring", label: "live.narrator.title", description: "live.narrator.description",
   }),
   choice("liveNarrationInterval", NARRATION_INTERVALS, (v, t) => t("live.narrator.seconds", { count: Number(v) }), {
-    section: "tasks", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
+    section: "monitoring", block: "monitoring", label: "live.narrator.interval", disabledWhen: (s) => s.liveNarrationMode === "off",
   }),
-  { id: "liveNarration", kind: "panel", section: "tasks", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
+  { id: "liveNarration", kind: "panel", manualSave: true, section: "monitoring", block: "monitoring", label: "live.narrator.config.title", description: "live.narrator.config.description" },
   choice("workTrail", WORK_TRAILS, (v, t) => t(`settings.workTrail.${v}`), {
-    section: "tasks", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
+    section: "planning", block: "planning", label: "settings.workTrail", description: "settings.workTrailDescription",
   }),
   choice("commentOnClose", COMMENT_ON_CLOSE, (v, t) => t(`settings.commentOnClose.${v}`), {
-    section: "tasks", block: "planning", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
+    section: "planning", block: "planning", label: "settings.commentOnClose", description: "settings.commentOnCloseDescription",
   }),
-  onOff("taskItemTitle", { section: "tasks", block: "planning", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
-  onOff("workOnCards", { section: "tasks", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
-  onOff("workInPalette", { section: "tasks", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
-  onOff("workInUsage", { section: "tasks", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
-  { id: "journalSummary", kind: "panel", section: "tasks", block: "journal", label: "journal.config.title", description: "journal.config.description" },
+  onOff("taskItemTitle", { section: "planning", block: "planning", label: "settings.taskItemTitle", description: "settings.taskItemTitleDescription" }),
+  onOff("workOnCards", { section: "planning", block: "planning", label: "settings.workOnCards", description: "settings.workOnCardsDescription" }),
+  onOff("workInPalette", { section: "planning", block: "planning", label: "settings.workInPalette", description: "settings.workInPaletteDescription" }),
+  onOff("workInUsage", { section: "planning", block: "planning", label: "settings.workInUsage", description: "settings.workInUsageDescription" }),
+  { id: "journalSummary", kind: "panel", manualSave: true, section: "journal", block: "journal", label: "journal.config.title", description: "journal.config.description" },
   choice("limitWarnPercent", LIMIT_WARN_PERCENTS, (v, t) => (v === "0" ? t("settings.limitWarnOff") : t("settings.limitWarnPercent", { percent: v })), {
-    section: "tasks", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
+    section: "monitoring", block: "monitoring", label: "settings.limitWarn", description: "settings.limitWarnDescription",
   }, "select"),
   choice("toolGroups", TOOL_GROUPS, (v, t) => t(`settings.toolGroups.${v}`), {
-    section: "tasks", block: "editor", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
+    section: "conversation", block: "conversation", label: "settings.toolGroups", description: "settings.toolGroupsDescription",
   }),
   choice("toolImages", TOOL_IMAGES, (v, t) => t(`settings.toolImages.${v}`), {
-    section: "tasks", block: "editor", label: "settings.toolImages", description: "settings.toolImagesDescription",
+    section: "conversation", block: "conversation", label: "settings.toolImages", description: "settings.toolImagesDescription",
   }),
   choice("toolDiffs", TOOL_DIFFS, (v, t) => t(`settings.toolDiffs.${v}`), {
-    section: "tasks", block: "editor", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
+    section: "conversation", block: "conversation", label: "settings.toolDiffs", description: "settings.toolDiffsDescription",
   }),
   choice("transcriptLevel", TRANSCRIPT_LEVELS, (v, t) => t(`transcript.level.${v}`), {
-    section: "tasks", block: "editor", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
+    section: "conversation", block: "conversation", label: "settings.transcriptLevel", description: "settings.transcriptLevelDescription",
   }),
   {
-    id: "openFiles", kind: "choice", keys: ["openFiles"], section: "tasks", block: "editor",
+    id: "openFiles", kind: "choice", keys: ["openFiles"], section: "editor", block: "editor",
     label: "settings.openFiles", description: "settings.openFilesDescription",
     options: (t) => [["open", t("settings.openFilesOpen")], ["closed", t("settings.openFilesClosed")]],
     get: (s) => (s.openFiles ? "open" : "closed"),
     set: (v) => (v === "open" || v === "closed" ? { openFiles: v === "open" } : null),
   },
   choice("editorSplit", EDITOR_SPLITS, (v, t) => t(v === "vertical" ? "settings.editorSplitVertical" : "settings.editorSplitHorizontal"), {
-    section: "tasks", block: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
+    section: "editor", block: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
   }),
   choice("commsPendingDays", COMMS_PENDING_DAYS, (v, t) => t("settings.commsPendingDaysValue", { count: Number(v) }), {
-    section: "tasks", block: "comms", label: "settings.commsPendingDays", description: "settings.commsPendingDaysDescription",
+    section: "comms", block: "comms", label: "settings.commsPendingDays", description: "settings.commsPendingDaysDescription",
   }),
-  onOff("commsShowInferred", { section: "tasks", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
-  { id: "labelRules", kind: "panel", section: "tasks", label: "labelRules.title", description: "labelRules.description" },
+  onOff("commsShowInferred", { section: "comms", block: "comms", label: "settings.commsShowInferred", description: "settings.commsShowInferredDescription" }),
+  { id: "labelRules", kind: "panel", manualSave: true, section: "planning", label: "labelRules.title", description: "labelRules.description" },
 
   { id: "claudeAccounts", kind: "panel", section: "accounts", label: "claudeAccounts.title", description: "claudeAccounts.description" },
   {
@@ -417,8 +402,8 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "bots", kind: "panel", section: "bots", label: "docbot.settings.title", description: "docbot.settings.description" },
   { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
-  { id: "integrations", kind: "panel", section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
-  { id: "codeIndex", kind: "panel", section: "integrations", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
+  { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
   onOff("workItemShortTitles", {
     section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
   }),
@@ -427,9 +412,9 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "integrations", block: "workItems", label: "settings.workItemBlockedTags", description: "settings.workItemBlockedTagsDescription",
   },
   onOff("showModelBenchmarks", {
-    section: "integrations", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
+    section: "benchmarks", block: "benchmarks", label: "settings.showModelBenchmarks", description: "settings.showModelBenchmarksDescription",
   }),
-  { id: "benchmarks", kind: "panel", section: "integrations", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
+  { id: "benchmarks", kind: "panel", section: "benchmarks", block: "benchmarks", label: "benchmarks.title", description: "benchmarks.description" },
 
   { id: "apiTokens", kind: "panel", section: "tokens", label: "apiTokens.title", description: "apiTokens.description" },
 
@@ -454,7 +439,7 @@ export function resetPatch(defs: readonly SettingDef[]): Partial<UserSettings> {
   return Object.fromEntries(defs.flatMap(settingKeys).map((key) => [key, DEFAULT_SETTINGS[key]]));
 }
 
-export function choiceControl(def: ChoiceSetting, optionCount: number): "segmented" | "select" {
+export function choiceControl(def: ChoiceSetting, optionCount: number): "segmented" | "select" | "slider" {
   return def.control ?? (optionCount <= 4 ? "segmented" : "select");
 }
 
@@ -465,6 +450,23 @@ export function findSetting(id: string): SettingDef | undefined {
 export function normalizeSearch(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
+
+const aliases: Record<string, string> = {
+  fonts: "letras tipografia fontes typography typeface fonts",
+  motion: "animações animação transitions animations",
+  faces: "avatar avatares avatars rostos",
+  theme: "cores colors colour claro escuro dark light",
+  conversation: "chat conversa mensagens messages transcript",
+  tasks: "delegação delegar tarefas tasks delegation",
+  models: "cli agentes modelos models",
+  autonomy: "permissões segurança sandbox isolation limits",
+  taskTimeout: "timeout prazo limite",
+  connections: "mcp servidores servers",
+  shortcuts: "hotkeys keybindings teclado",
+  webhook: "webhooks",
+  monitoring: "monitoramento monitoring",
+  notifications: "alertas avisos alerts",
+};
 
 /**
  * Cada palavra buscada precisa começar alguma palavra do rótulo, da descrição, das opções ou do nome da
@@ -478,6 +480,10 @@ export function searchSettings(query: string, t: TFunction): SettingDef[] {
       t(def.label),
       def.description ? t(def.description) : "",
       t(`settings.tab.${def.section}`),
+      def.block ? t(`settings.block.${def.block}`) : "",
+      def.block ? aliases[def.block] ?? "" : "",
+      aliases[def.id] ?? "",
+      aliases[def.section] ?? "",
       def.kind === "choice" ? def.options(t).map(([, label]) => label).join(" ") : "",
     ].join(" "));
     const vocabulary = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);

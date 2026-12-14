@@ -369,7 +369,7 @@ O botão **Log compacto** acima do log (ou a ação de mesmo nome, sem tecla pad
 contexto vazio e encurta os UUIDs do contexto para 8 caracteres, sem cortar mensagem nem stack trace.
 Ligar ou desligar refaz o log a partir do que o daemon guarda.
 
-As cores e o log compacto ficam em **Configurações → Aparência** (cores ligadas e compacto desligado por
+As cores e o log compacto ficam em **Configurações → Serviços** (cores ligadas e compacto desligado por
 padrão). Ver [Configurações do app](../referencia/configuracoes-do-app.md).
 
 ### Atalhos

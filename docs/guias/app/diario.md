@@ -73,7 +73,7 @@ narrador: com ele numa API externa, os eventos do lote já saem da máquina (ver
 
 ## Modelo de resumo
 
-Em **Configurações → Tarefas → Diário → Modelo de resumo**, separado do narrador:
+Em **Configurações → Diário e resumos → Modelo de resumo**, separado do narrador:
 
 | Provedor | O que precisa | Observação |
 | --- | --- | --- |

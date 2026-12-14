@@ -37,8 +37,6 @@
 }
 
 :root {
-  --ui-font-sans: "Geist Variable", system-ui, sans-serif;
-  --ui-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --ui-primary: var(--av-preset-primary);
   --ui-primary-foreground: var(--av-preset-primary-foreground);
   --ui-ring: var(--av-preset-ring);

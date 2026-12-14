@@ -5,7 +5,7 @@ Esta página cobre a configuração, os filtros e o formato do aviso.
 
 ## Configuração
 
-Em **Configurações → Notificações → Webhook**:
+Em **Configurações → Webhooks**:
 
 | Opção                          | Padrão     |
 | ------------------------------ | ---------- |

@@ -49,7 +49,7 @@ plano. Mostram o consumo:
 - o mural ao vivo com serviços rodando;
 - a aba **Sistema** das **Configurações** (memória e CPU do daemon).
 
-**Configurações → Aparência → Mostrar o consumo dos serviços** (ligado por padrão) desliga a memória e
+**Configurações → Serviços → Mostrar o consumo dos serviços** (ligado por padrão) desliga a memória e
 a CPU na janela Serviços e no mural, e o app deixa de pedir por elas; a aba Sistema continua mostrando
 a do daemon.
 

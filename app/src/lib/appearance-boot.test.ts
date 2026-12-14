@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test } from "vitest";
-import { ACCENTS, APPEARANCE, applyAppearance, DEFAULT_SETTINGS, fontName, INSTALLED_FONTS, PRESETS, saveUserSettings } from "./user-settings";
+import { ACCENTS, APPEARANCE, applyAppearance, DEFAULT_SETTINGS, fontName, FONT_FAMILIES, FONT_ROLES, parseUserSettings, INSTALLED_FONTS, PRESETS, saveUserSettings } from "./user-settings";
 
 // O vitest roda com a raiz em `app/`.
 const script = readFileSync("public/appearance.js", "utf8");
@@ -12,6 +12,7 @@ const attributes = () =>
 afterEach(() => {
   localStorage.clear();
   for (const name of Object.keys(APPEARANCE)) root.removeAttribute(name);
+  for (const role of FONT_ROLES) root.style.removeProperty(`--av-choice-${role}`);
   for (const name of Object.keys(INSTALLED_FONTS)) root.style.removeProperty(name);
   root.removeAttribute("data-av-main-tone");
   root.style.removeProperty("--av-main-bg");
@@ -21,8 +22,8 @@ const installed = () => Object.fromEntries(Object.keys(INSTALLED_FONTS).map((nam
 test("o script de abertura põe os mesmos atributos que o app", () => {
   const settings = {
     ...DEFAULT_SETTINGS,
-    theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"],
     glassBackdrop: "solid", glassBlur: "low", glassDepth: "high", glassShine: "off", glassTransparency: "high",
+    theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", titleFontName: "Arial", figureFontName: "Verdana", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"],
     mainSurface: "custom", mainSurfaceColor: "#1b263b",
     shape: "relief", fontSize: "lg", density: "compact",
     radius: "md", reduceMotion: "always", codeFontSize: "15", textAnimation: "blur",
@@ -30,8 +31,10 @@ test("o script de abertura põe os mesmos atributos que o app", () => {
   } as const;
   const undo = applyAppearance(root, settings);
   const applied = attributes();
+  const choices = () => FONT_ROLES.map((role) => root.style.getPropertyValue(`--av-choice-${role}`));
+  const appliedChoices = choices();
   const fonts = installed();
-  expect(fonts).toEqual({ "--av-installed-ui": '"Anthropic Sans"', "--av-installed-text": "", "--av-installed-code": '"JetBrainsMono Nerd Font"' });
+  expect(fonts).toEqual({ "--av-installed-title": '"Arial"', "--av-installed-figure": '"Verdana"', "--av-installed-ui": '"Anthropic Sans"', "--av-installed-text": "", "--av-installed-code": '"JetBrainsMono Nerd Font"' });
   // Lista vira palavras separadas por espaço, para o CSS achar cada uma com `~=`.
   expect(applied["data-av-accent-places"]).toBe("chrome blocks");
   expect(applied["data-av-main-surface"]).toBe("custom");
@@ -46,6 +49,7 @@ test("o script de abertura põe os mesmos atributos que o app", () => {
   boot();
   expect(attributes()).toEqual(applied);
   expect(installed()).toEqual(fonts);
+  expect(choices()).toEqual(appliedChoices);
   expect(root.style.getPropertyValue("--av-main-bg")).toBe("#1b263b");
 });
 
@@ -71,4 +75,15 @@ test("a página carrega o script antes do app e fora de módulo", () => {
   const html = readFileSync("index.html", "utf8");
   const head = html.slice(0, html.indexOf("</head>"));
   expect(head).toContain('<script src="/appearance.js"></script>');
+});
+
+test("todas as famílias são aceitas nos cinco usos e têm uma definição visual", () => {
+  const css = readFileSync("src/styles/fonts.css", "utf8");
+  for (const family of FONT_FAMILIES) {
+    const settings = parseUserSettings(Object.fromEntries(FONT_ROLES.map((role) => [`${role}Font`, family])));
+    for (const role of FONT_ROLES) {
+      expect(settings[`${role}Font`]).toBe(family);
+      expect(css).toContain(family === "custom" ? `--av-installed-${role}` : `--av-family-${family}:`);
+    }
+  }
 });

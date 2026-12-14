@@ -9,19 +9,17 @@ export const GLASS_LEVELS = ["off", "low", "theme", "high"] as const;
 export const GLASS_BACKDROPS = ["gradient", "solid", "image"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
 export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
-/**
- * Fontes que o app traz (`styles/fonts.css`), para títulos e botões e para os números grandes. "theme" é a do
- * tema: a Geist, menos no Pixel, no Estúdio e no Metrô. O mostrador de 7 segmentos só serve aos números.
- */
-export const TITLE_FONTS = ["theme", "geist", "geist-mono", "jersey", "barlow", "overpass"] as const;
-export const FIGURE_FONTS = [...TITLE_FONTS, "dseg"] as const;
-/**
- * Fontes da interface, do texto de leitura (o Markdown) e do código (`styles/fonts.css`). "custom" é uma fonte
- * instalada no sistema, pelo nome (`uiFontName`...); "ui", no texto, é a mesma da interface.
- */
-export const UI_FONTS = ["geist", "inter", "roboto", "plex-sans", "atkinson", "system", "custom"] as const;
-export const TEXT_FONTS = ["ui", "source-serif", "newsreader", "literata", "roboto", "atkinson", "custom"] as const;
-export const CODE_FONTS = ["geist-mono", "jetbrains-mono", "plex-mono", "system", "custom"] as const;
+// As famílias são comuns aos cinco usos. Só a herança do tema ou da interface depende do uso.
+export const FONT_FAMILIES = [
+  "geist", "inter", "roboto", "plex-sans", "atkinson", "barlow", "overpass", "jersey",
+  "source-serif", "newsreader", "literata", "geist-mono", "jetbrains-mono", "plex-mono", "dseg",
+  "system", "custom",
+] as const;
+export const TITLE_FONTS = ["theme", ...FONT_FAMILIES] as const;
+export const FIGURE_FONTS = TITLE_FONTS;
+export const UI_FONTS = FONT_FAMILIES;
+export const TEXT_FONTS = ["ui", ...FONT_FAMILIES] as const;
+export const CODE_FONTS = FONT_FAMILIES;
 /** Caracteres do nome de uma fonte instalada. */
 export const MAX_FONT_NAME = 60;
 export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", "amber", "pink", "violet"] as const;
@@ -171,7 +169,9 @@ export type UserSettings = {
   theme: Theme;
   preset: Preset;
   titleFont: TitleFont;
+  titleFontName: string;
   figureFont: FigureFont;
+  figureFontName: string;
   uiFont: UiFont;
   /** O nome da fonte instalada, com `uiFont` em "custom"; o mesmo para o texto e o código. */
   uiFontName: string;
@@ -352,7 +352,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: "system",
   preset: "graphite",
   titleFont: "theme",
+  titleFontName: "",
   figureFont: "theme",
+  figureFontName: "",
   uiFont: "geist",
   uiFontName: "",
   textFont: "ui",
@@ -507,6 +509,10 @@ export function loadUserSettings(): UserSettings {
   const values = saved && typeof saved === "object" && !Array.isArray(saved)
     ? (saved as Partial<Record<keyof UserSettings, unknown>>)
     : { agent: readValue("av.agent"), autonomy: readValue("av.autonomy") };
+  return parseUserSettings(values);
+}
+
+export function parseUserSettings(values: Partial<Record<keyof UserSettings, unknown>>): UserSettings {
   const d = DEFAULT_SETTINGS;
 
   return {
@@ -518,7 +524,9 @@ export function loadUserSettings(): UserSettings {
     glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
+    titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
+    figureFontName: fontName(values.figureFontName),
     figureFont: oneOf(FIGURE_FONTS, values.figureFont, d.figureFont),
     uiFont: oneOf(UI_FONTS, values.uiFont, d.uiFont),
     uiFontName: fontName(values.uiFontName),
@@ -706,16 +714,23 @@ export const APPEARANCE = {
 
 /** Variável do `<html>` com o nome de cada fonte instalada, entre aspas; `public/appearance.js` repete a lista. */
 export const INSTALLED_FONTS = {
+  "--av-installed-title": "titleFontName",
+  "--av-installed-figure": "figureFontName",
   "--av-installed-ui": "uiFontName",
   "--av-installed-text": "textFontName",
   "--av-installed-code": "codeFontName",
 } as const satisfies Record<`--av-installed-${string}`, keyof UserSettings>;
+
+export const FONT_ROLES = ["title", "figure", "ui", "text", "code"] as const;
 
 export function applyAppearance(root: HTMLElement, settings: UserSettings) {
   for (const [name, key] of Object.entries(APPEARANCE)) {
     // Lista vira palavras separadas por espaço, para o CSS achar cada uma com `~=`.
     const value: string | readonly string[] = settings[key];
     root.setAttribute(name, typeof value === "string" ? value : value.join(" "));
+  }
+  for (const role of FONT_ROLES) {
+    root.style.setProperty(`--av-choice-${role}`, `var(--av-family-${settings[`${role}Font`]})`);
   }
   for (const [name, key] of Object.entries(INSTALLED_FONTS)) {
     const font = fontName(settings[key]);
@@ -732,6 +747,7 @@ export function applyAppearance(root: HTMLElement, settings: UserSettings) {
   }
   return () => {
     Object.keys(APPEARANCE).forEach((name) => root.removeAttribute(name));
+    FONT_ROLES.forEach((role) => root.style.removeProperty(`--av-choice-${role}`));
     Object.keys(INSTALLED_FONTS).forEach((name) => root.style.removeProperty(name));
     root.removeAttribute("data-av-main-tone");
     root.style.removeProperty("--av-main-bg");
