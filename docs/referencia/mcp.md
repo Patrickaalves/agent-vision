@@ -115,7 +115,7 @@ Pede uma decisão à pessoa sem parar o seu trabalho: a pergunta fica guardada n
 | `title` | string | sim | O que a pessoa decide, em uma linha (até 120 caracteres). |
 | `context` | string | sim | O que muda e por que a pessoa decide, em texto simples (até 4.000 caracteres). |
 | `kind` | string | não | question (padrão) ou design (um desenho para aprovar ou pedir ajuste). |
-| `options` | array de string | não | As opções, de 2 a 8, cada uma como `rótulo` ou `rótulo \| efeito da opção`. A letra (A–H) é a posição. No desenho, vazio dá Aprovar e Pedir ajuste. |
+| `options` | array de string | não | As opções, de 2 a 8, cada uma como `rótulo` ou `rótulo \| efeito da opção`. A letra (A–H) é a posição. No desenho, vazio dá só Aprovar (pedir ajuste é sempre possível). |
 | `recommended` | string | não | A letra da opção que você recomenda (A–H). |
 | `reason` | string | não | Por que você recomenda, em uma frase (até 200 caracteres). |
 | `allow_other` | boolean | não | A pessoa pode responder «Outra» em texto livre. Padrão: sim na pergunta. |

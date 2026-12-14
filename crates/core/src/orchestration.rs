@@ -197,7 +197,7 @@ pub const TOOLS: &[Tool] = &[
                 ParamKind::TextList,
                 false,
                 "As opções, de 2 a 8, cada uma como `rótulo` ou `rótulo | efeito da opção`. A letra (A–H) é a posição. \
-                 No desenho, vazio dá Aprovar e Pedir ajuste.",
+                 No desenho, vazio dá só Aprovar (pedir ajuste é sempre possível).",
             ),
             param("recommended", ParamKind::Text, false, "A letra da opção que você recomenda (A–H)."),
             param("reason", ParamKind::Text, false, "Por que você recomenda, em uma frase (até 200 caracteres)."),
