@@ -160,7 +160,18 @@ pub(crate) fn regular_file_inside(root: &Path, path: &str) -> bool {
 
 /// Mesmas restrições de leitura do editor, inclusive tamanho, links e arquivos binários.
 pub(crate) fn context_text(root: &Path, path: &str) -> Option<String> {
-    read_path(root, path).ok().map(|doc| doc.text)
+    let (dir, name) = parent(root, path).ok()?;
+    // Com as pastas presas por Dir, recuse aliases curtos que mudariam o projeto verificado.
+    #[cfg(windows)]
+    {
+        let full = root.join(path);
+        let folder = full.parent()?;
+        let canonical = av_core::paths::canonicalize(folder).ok()?;
+        if !av_core::paths::same(folder.to_str()?, canonical.to_str()?) {
+            return None;
+        }
+    }
+    read_text(&dir, name).ok().map(|doc| doc.text)
 }
 
 fn read_path(root: &Path, path: &str) -> Result<Document, FileError> {

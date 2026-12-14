@@ -56,6 +56,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON). Lista paginada por cursor (`before` = id da última tarefa da página). |
 | `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. |
 | `workspaces` | `id`, `data` | Configurações compartilhadas e revisão do espaço. |
+| `workspace_spend_carry` | `at`, `task_id`, `project`, `amount` | Saldo operacional após limpar o histórico. Só conta nas últimas 24 h. A abertura do banco e a próxima limpeza descartam saldos vencidos. |
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
 | `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |

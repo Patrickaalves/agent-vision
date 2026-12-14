@@ -145,6 +145,9 @@ test("trocar para um projeto sem padrões remove o preset herdado e preserva aju
   expect({ ...fields, ...patch }).toMatchObject({
     role: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", presetIsolate: null,
   });
+  const custom = delegateReducer(fields, { type: "role", value: "Texto livre", presets });
+  expect({ ...custom, ...switchProjectPatch(custom, from, project(), presets, DEFAULTS) })
+    .toMatchObject({ role: "Texto livre", agent: "claude_code", autonomy: "edit", model: null, effort: null });
   const edited = { ...fields, autonomy: "ask" as const, presetIsolate: false };
   expect({ ...edited, ...switchProjectPatch(edited, from, project(), presets, DEFAULTS) })
     .toMatchObject({ role: "", autonomy: "ask", presetIsolate: false });

@@ -86,7 +86,8 @@ No fim da tela, com origem Tarefas, Sessões ou Tudo, o bloco do histórico pers
 
 Para tarefas e sessões locais, **Exportar histórico de uso** baixa as observações persistentes do
 período. **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
-sem apagar as tarefas, as conversas ou o diário.
+sem apagar as tarefas, as conversas ou o diário. Limpar os relatórios não libera o teto do espaço.
+O saldo de cada lançamento continua contando até completar 24 horas.
 
 ## Como o custo é calculado
 

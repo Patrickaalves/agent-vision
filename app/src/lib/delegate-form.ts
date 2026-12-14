@@ -183,9 +183,10 @@ export function switchProjectPatch(
   const old = projectDefaultsPatch(previous, presets, defaults.defaultModels);
   const reset: Partial<DelegateFields> = {};
   const base = openFields(defaults, next?.id ?? null);
-  const sameRole = !old.role || fields.role === old.role;
-  if (sameRole) {
-    if (old.role) reset.role = base.role;
+  // Uma função livre só altera o texto. Um preset escolhido explicitamente traz seus próprios padrões.
+  const selectedPreset = fields.role !== old.role && findPreset(presets, fields.role);
+  if (!selectedPreset) {
+    if (old.role && fields.role === old.role) reset.role = base.role;
     if (old.agent === fields.agent && old.model === fields.model && (old.effort ?? null) === fields.effort) {
       reset.agent = base.agent;
       reset.model = base.model;

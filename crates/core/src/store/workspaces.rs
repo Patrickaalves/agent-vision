@@ -7,13 +7,57 @@ use uuid::Uuid;
 
 pub(super) fn init(c: &Connection) -> anyhow::Result<()> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_spend_carry(at INTEGER NOT NULL, task_id TEXT NOT NULL, project TEXT, amount REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS workspace_spend_at ON workspace_spend_carry(at);
     CREATE TABLE IF NOT EXISTS workspace_projects(workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, inherited INTEGER NOT NULL,
         PRIMARY KEY(workspace_id, project_id));
     CREATE INDEX IF NOT EXISTS workspace_members ON workspace_projects(project_id);
     CREATE UNIQUE INDEX IF NOT EXISTS workspace_source ON workspace_projects(project_id) WHERE inherited=1;
     CREATE INDEX IF NOT EXISTS tasks_worktree_root ON tasks(json_extract(data,'$.worktree.path')) WHERE json_extract(data,'$.worktree.path') IS NOT NULL;")?;
-    if !has_setting(c, "task_origins_v1")? {
+    c.execute(
+        "DELETE FROM workspace_spend_carry WHERE at < ?",
+        [(chrono::Utc::now() - chrono::Duration::hours(24)).timestamp_micros()],
+    )?;
+    if !has_setting(c, "task_origins_v2")? {
         let tx = c.unchecked_transaction()?;
+        // Versões antigas guardavam AV_WORKTREES como recebido. Normalize as árvores
+        // ativas que ainda existem sem depender da configuração atual do daemon.
+        let active: Vec<Task> = json_rows(
+            &tx,
+            "SELECT data FROM tasks WHERE json_extract(data,'$.worktree.state')='active'",
+            [],
+        )?;
+        for mut task in active {
+            let Some(wt) = task.worktree.as_mut() else {
+                continue;
+            };
+            let previous = Path::new(&wt.path);
+            // Só a pasta de configuração pode ter sido um alias. Não adote um
+            // destino colocado no lugar da própria worktree.
+            if !std::fs::symlink_metadata(previous)
+                .is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
+            {
+                continue;
+            }
+            let Ok(root) = crate::paths::canonicalize(previous) else {
+                continue;
+            };
+            if root == previous {
+                continue;
+            }
+            let Ok(suffix) = Path::new(&wt.dir).strip_prefix(previous) else {
+                continue;
+            };
+            wt.dir = if suffix.as_os_str().is_empty() {
+                root.clone()
+            } else {
+                root.join(suffix)
+            }
+            .display()
+            .to_string();
+            wt.path = root.display().to_string();
+            upsert_task(&tx, &task)?;
+        }
         let mut paths = tx.prepare("SELECT json_extract(data,'$.worktree.path') FROM tasks WHERE json_extract(data,'$.worktree.path') IS NOT NULL")?;
         let roots = paths
             .query_map([], |r| r.get::<_, String>(0).map(std::path::PathBuf::from))?
@@ -42,7 +86,7 @@ pub(super) fn init(c: &Connection) -> anyhow::Result<()> {
             }
         }
         tx.execute(
-            "INSERT INTO settings(key,data) VALUES('task_origins_v1','true')",
+            "INSERT INTO settings(key,data) VALUES('task_origins_v2','true')",
             [],
         )?;
         tx.commit()?;
@@ -267,6 +311,10 @@ impl Store {
              FROM usage_observations u LEFT JOIN tasks t ON t.id = u.subject
              WHERE u.source = 'tasks' AND u.at >= ?2 AND (t.created_at < ?1 OR t.id IS NULL)
              UNION ALL
+             SELECT COALESCE(json_extract(t.data,'$.origin_dir'),json_extract(t.data,'$.cwd'),p.path), b.amount
+             FROM workspace_spend_carry b LEFT JOIN tasks t ON t.id=b.task_id LEFT JOIN projects p ON p.id=b.project
+             WHERE b.at >= ?2 AND (t.created_at < ?1 OR t.id IS NULL)
+             UNION ALL
              SELECT project, COALESCE(json_extract(data,'$.cost_usd'),0)
              FROM journal WHERE level != 'chunk' AND created_at >= ?1 AND project IS NOT NULL",
         )?;
@@ -293,6 +341,38 @@ impl Store {
 mod tests {
     use super::*;
     use crate::{TaskWorktree, WorktreeState};
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_normaliza_raiz_ativa_antiga_com_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let alias = tmp.path().join("alias");
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(real.join("av-teste/api")).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let db = tmp.path().join("link.db");
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id":Uuid::new_v4(), "cwd":repo, "prompt":"teste", "agent":"codex",
+            "status":"completed", "created_at":chrono::Utc::now(),
+            "worktree":{"path":alias.join("av-teste"), "dir":alias.join("av-teste/api"),
+                "repo":repo, "name":"av-teste", "branch":"av/teste", "base":"abc", "state":"active"}
+        }))
+        .unwrap();
+        let store = Store::open(&db).unwrap();
+        store.save_task(&task).unwrap();
+        store
+            .conn()
+            .execute("DELETE FROM settings WHERE key='task_origins_v2'", [])
+            .unwrap();
+        drop(store);
+        let store = Store::open(&db).unwrap();
+        let cwd = crate::paths::canonicalize(real.join("av-teste/api")).unwrap();
+        assert_eq!(
+            store.task_origin(cwd.to_str().unwrap()).unwrap(),
+            Some(repo.join("api").display().to_string())
+        );
+    }
 
     #[test]
     fn workspace_recupera_subpasta_de_worktree_apagada_e_nao_duplica_gasto() {
@@ -333,7 +413,7 @@ mod tests {
             store.save_task(&child).unwrap();
             store
                 .conn()
-                .execute("DELETE FROM settings WHERE key='task_origins_v1'", [])
+                .execute("DELETE FROM settings WHERE key='task_origins_v2'", [])
                 .unwrap();
         }
         let store = Store::open(&path).unwrap();
@@ -394,5 +474,21 @@ mod tests {
         .unwrap();
         crate::store::usage::record_turn(&store.conn(), &owner, 0, &[launch(now, 1.)]).unwrap();
         assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 4.);
+        let purge = crate::store::UsagePurge {
+            source: crate::store::HistorySource::Tasks,
+            from: now - chrono::Duration::hours(1),
+            to: now + chrono::Duration::seconds(1),
+            project: None,
+            include_undated: false,
+            confirm: true,
+        };
+        assert_eq!(store.purge_usage(&purge).unwrap().observations, 2);
+        assert_eq!(store.purge_usage(&purge).unwrap().observations, 0);
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 4.);
+        store
+            .conn()
+            .execute("UPDATE workspace_spend_carry SET at=0", [])
+            .unwrap();
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 1.);
     }
 }
