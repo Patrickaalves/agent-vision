@@ -1,0 +1,15 @@
+# SPEC: ai-jail (opcional, só Linux)
+
+> Destino: master
+
+Desenho: seção 5.8 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0045 (`av-fundacao#FU-7`). Referência no agents-hub:
+`internal/trust/internal/jail/` (`probe.go`, `wrap.go`, `profile.go`, `catalog.go`, `risk.go`) e
+`web/src/features/trust/isolation/IsolationPage.tsx`. O ai-jail não roda no Windows nativo; lá o recurso só mostra que está
+indisponível. Código só de Linux leva `#[cfg(unix)]`, e o que falta no Windows fica marcado `PENDENTE` e listado em
+`docs/comecar/windows.md`.
+
+| Passo | O que | Arquivos | Critério | Depende de | Tela? | Tipo | Agente |
+|---|---|---|---|---|---|---|---|
+| **JA-1** | Sonda em `crates/daemon/src/ai_jail.rs`: estados `unsupported` (Windows, com o texto «use o WSL»), `not_installed`, `no_bwrap`, `blocked`, `ready`; acha o binário (`AV_AI_JAIL_BIN`, `PATH`, `~/.local/bin`), lê a versão (mínima 2.4.2) e a lista de flags do `--help`, confere o `bwrap`; teste real opcional `ai-jail --no-save-config -- true` com prazo de 15 s, traduzindo o bloqueio do AppArmor. Rota `GET /api/ai-jail/status` | `crates/daemon/src/ai_jail.rs`, `crates/daemon/src/lib.rs`, `crates/daemon/src/routes/ai_jail.rs`, `crates/daemon/src/routes/mod.rs`, `crates/daemon/src/scopes.rs`, `docs/referencia/api-rest.md`, `docs/referencia/ambiente.md` | testes com binário falso: cada estado; no Windows sempre `unsupported`; teste `docs` passa | — | não | codigo | opencode |
+| **JA-2** | Isolamento por preset (`isolation: ai-jail`, desligado por padrão): em `#[cfg(unix)]`, `process::spawn_agent` envolve a CLI com `ai-jail --no-save-config --private-home --agent-state` + rede só para a API + `--mask` de `.env`, `.env.*`, `*.pem`, `*.key` + `--env NOME` só para variáveis que não parecem segredo + `-- <cli> <args>`, usando só flags que o `--help` lista (faltou uma proteção: recusa). **Falha fechada:** pedido e indisponível, a tarefa não começa e diz por quê. Conferir com a sessão viva do Claude Code (ADR 0028), o PTY do terminal (`Tree::adopt`) e o MCP da tarefa em 127.0.0.1; no Windows o campo existe e recusa com «indisponível» | `crates/core/src/process.rs`, `crates/core/src/model.rs`, `crates/core/src/presets.rs`, `crates/core/src/manager/runner.rs`, `crates/daemon/src/ai_jail.rs`, `app/src/bindings/core.ts`, `docs/comecar/windows.md` | testes: argv montado com as máscaras e sem variável de segredo; proteção ausente recusa; indisponível não inicia a tarefa; Windows recusa; `cargo bindings` em dia | JA-1 | não | codigo | claude |
+| **JA-3** | Interface: cartão «Isolamento» nas Configurações com o estado e o que fazer, e o campo «Isolar com ai-jail» no formulário do preset (desabilitado com o motivo quando indisponível) | `app/src/components/settings/IsolationPanel.tsx`, `app/src/components/settings/panels.tsx`, `app/src/api.ts`, `app/src/locales/isolation.ts`, `app/src/lib/i18n.ts`, `app/src/isolation.agent.test.tsx` | testes: estado indisponível desabilita o campo com o motivo; typecheck limpo | JA-2 | não | codigo | claude |
