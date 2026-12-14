@@ -81,7 +81,7 @@ steps:
       RELATÓRIO FINAL (curto, em português do Brasil): arquivos criados e alterados; o que ficou de fora e por
       quê; decisões; testes escritos; comandos que você realmente rodou e o resultado.
     verify:
-      run: [cargo, check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
+      run: ["C:/Users/patri/.cargo/bin/cargo.exe", check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
       timeout: 30m
       max_attempts: 3
     output: { format: text, file: ".agents-hub/reports/opencode-implementar.md", on_exists: overwrite }

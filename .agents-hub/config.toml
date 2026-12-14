@@ -12,19 +12,19 @@ destinos = ["master"]
 # O gate roda na cópia da integração. O target fica fora dela para não compilar tudo do zero a cada vez.
 [[integrar.verificacoes]]
 nome = "testes do Rust"
-comando = "cargo test --target-dir C:/Users/patri/.cache/av-target/gate"
+comando = "C:/Users/patri/.cargo/bin/cargo.exe test --target-dir C:/Users/patri/.cache/av-target/gate"
 
 [[integrar.verificacoes]]
 nome = "clippy sem avisos"
-comando = "cargo clippy --all-targets --target-dir C:/Users/patri/.cache/av-target/gate -- -D warnings"
+comando = "C:/Users/patri/.cargo/bin/cargo.exe clippy --all-targets --target-dir C:/Users/patri/.cache/av-target/gate -- -D warnings"
 
 [[integrar.verificacoes]]
 nome = "tipos do app"
-comando = "pnpm --dir app typecheck"
+comando = "C:/nvm4w/nodejs/pnpm.cmd --dir app typecheck"
 
 [[integrar.verificacoes]]
 nome = "testes do app"
-comando = "pnpm --dir app test"
+comando = "C:/nvm4w/nodejs/pnpm.cmd --dir app test"
 
 # O que vai para cada CLI. A coluna «Agente» das specs vence isto.
 [roteiro.tipos.codigo]
