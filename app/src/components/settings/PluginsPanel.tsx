@@ -3,8 +3,9 @@ import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import {
   Dialog,
   DialogBackdrop,
@@ -255,9 +256,12 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const enable = useEnablePlugin();
   // Fica com o último plugin enquanto o diálogo fecha, para o conteúdo não sumir na animação.
   const [shown, setShown] = useState<PluginInfo | null>(plugin);
+  // As ações de interface do manifesto que já ficam liberadas ao ligar: todas marcadas de início.
+  const [granted, setGranted] = useState<string[]>([]);
   useEffect(() => {
     if (plugin) {
       setShown(plugin);
+      setGranted((plugin.manifest?.contributes.actions ?? []).map((a) => a.id));
       enable.reset();
     }
     // `enable.reset` muda a cada render; só a troca de plugin importa.
@@ -265,10 +269,13 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   }, [plugin]);
   const manifest: PluginManifest | undefined = shown?.manifest;
   const permissions = manifest?.permissions;
+  const offered = manifest?.contributes.actions ?? [];
+  const toggle = (id: string, on: boolean) =>
+    setGranted((current) => (on ? [...current.filter((a) => a !== id), id] : current.filter((a) => a !== id)));
   const confirm = async () => {
     if (!shown || !manifest) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest });
+      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: offered.map((a) => a.id).filter((id) => granted.includes(id)) });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
@@ -363,6 +370,30 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
                 </>
               )}
             </dl>
+
+            {offered.length > 0 && (
+              <fieldset className="border-line flex flex-col gap-2 rounded-lg border p-3 text-sm">
+                <legend className="px-1 font-medium">{t("plugins.approve.actions")}</legend>
+                <p className="text-muted-fg text-xs">{t("plugins.approve.actionsHelp")}</p>
+                {offered.map((action) => (
+                  <label key={action.id} className="flex items-start gap-2">
+                    <Checkbox
+                      checked={granted.includes(action.id)}
+                      onCheckedChange={(on) => toggle(action.id, on === true)}
+                      className="mt-0.5"
+                    >
+                      <CheckboxIndicator>
+                        <CheckIcon aria-hidden="true" />
+                      </CheckboxIndicator>
+                    </Checkbox>
+                    <span className="flex min-w-0 flex-col">
+                      <span>{action.label}</span>
+                      <span className="text-muted-fg text-xs">{t(`plugins.approve.where.${action.location}`)}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
 
             <p className="text-muted-fg flex items-start gap-1.5 text-xs">
               <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />

@@ -117,9 +117,41 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
     scopes: ["events:read", "tasks:read", "tasks:write"],
     max_autonomy: "edit",
     command: ["bin/plugin", "--stdio"],
+    actions: [],
   });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ligar Gerenciador de workflow?" })).toBeNull());
   expect(await within(card).findByText("Ligado")).toBeTruthy();
+});
+
+test("ligar já libera as ações de interface do manifesto que ficaram marcadas", async () => {
+  setupDaemon();
+  const manifest: PluginManifest = {
+    ...workflow,
+    contributes: {
+      ...workflow.contributes,
+      actions: [
+        { id: "agenda", label: "Agenda", location: "screen", sidebar: true },
+        { id: "rapido", label: "Criar rápido", location: "palette" },
+      ],
+    },
+  };
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...disabled, manifest }]);
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue({ ...enabled, manifest });
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const approval = await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" });
+  const view = within(approval);
+  const group = view.getByRole("group", { name: "Onde aparece no app" });
+  expect(within(group).getByText("Tela própria")).toBeTruthy();
+  expect(within(group).getByText("Paleta de comandos")).toBeTruthy();
+  // Todas vêm marcadas; desmarca a da paleta.
+  const boxes = within(group).getAllByRole("checkbox");
+  expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(view.getByRole("button", { name: "Aprovar e ligar" }));
+  await waitFor(() => expect(enable).toHaveBeenCalled());
+  expect(enable.mock.calls[0][1].actions).toEqual(["agenda"]);
 });
 
 test("ligar com o manifesto mudado no meio do caminho mostra o erro do daemon", async () => {

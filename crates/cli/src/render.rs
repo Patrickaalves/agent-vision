@@ -2507,6 +2507,37 @@ pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], s
     out
 }
 
+/// `av plugin enable`: as ações de interface do manifesto que ficam liberadas ao ligar (`granted`), de
+/// `declared` no total.
+pub fn plugin_granted_actions(granted: &[crate::plugin::ActionView], declared: usize) -> String {
+    if declared == 0 {
+        return String::new();
+    }
+    if granted.is_empty() {
+        return "Onde aparece no app: nada liberado agora (libere depois com `av plugin extensions`)\n".to_owned();
+    }
+    let mut out = "Onde aparece no app (liberado ao ligar; tire com --no-actions):\n".to_owned();
+    for action in granted {
+        out.push_str(&format!("  {} ({})\n", action.label, plugin_location_text(&action.location)));
+    }
+    out
+}
+
+fn plugin_location_text(location: &str) -> &str {
+    match location {
+        "screen" => "tela própria",
+        "dashboard" => "visão geral",
+        "chat" => "painel na conversa",
+        "message" => "menu da mensagem",
+        "palette" => "paleta de comandos",
+        "task" => "menu da tarefa",
+        "project" => "menu do projeto",
+        "file" => "menu do arquivo",
+        "session" => "menu da sessão",
+        other => other,
+    }
+}
+
 /// `av plugin validate`.
 pub fn plugin_validation(v: &av_daemon::plugin_dev::Validation, color: bool) -> String {
     let ok = |text: &str| if color { format!("{} {text}", "✔".green()) } else { format!("ok: {text}") };
@@ -2666,6 +2697,16 @@ mod plugin_tests {
         let text = plugin_permissions(&m, &[], &[]);
         assert!(text.contains("Escopos da API: nenhum\n") && text.contains("Oferece: nada além de rodar\n"));
         assert!(!text.contains("executar código") && !text.contains("Autonomia"));
+    }
+
+    #[test]
+    fn acoes_liberadas_ao_ligar_mostram_onde_aparecem() {
+        let acao = |id: &str, label: &str, location: &str| crate::plugin::ActionView { id: id.into(), label: label.into(), location: location.into() };
+        let todas = [acao("agenda", "Meus TODOs", "screen"), acao("capture", "Criar TODO", "palette")];
+        let text = plugin_granted_actions(&todas, 2);
+        assert!(text.contains("  Meus TODOs (tela própria)\n  Criar TODO (paleta de comandos)\n"), "{text}");
+        assert!(plugin_granted_actions(&[], 2).contains("nada liberado"));
+        assert_eq!(plugin_granted_actions(&[], 0), "");
     }
 
     #[test]
