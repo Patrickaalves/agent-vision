@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `workflows` (execução dos workflows, ADR 0042, `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -61,7 +61,7 @@
 //! - **Esperas pelo barramento:** quem espera outra tarefa ou o projeto só relê o banco quando a
 //!   mensagem é sobre o que espera (`task_changed`, `projects_changed`), não a cada evento.
 //! - **Ordem das travas** (`Inner.claims`, não reentrante): o bot (o teto de execuções por evento,
-//!   `manager/bots.rs`), depois o projeto do terminal ou `client_ref`, depois a
+//!   `manager/bots.rs`) ou a execução de workflow (`manager/workflows.rs`, chave = id da execução), depois o projeto do terminal ou `client_ref`, depois a
 //!   tarefa de cima (a raiz, o pai), depois a filha, por fim o item planejado. Quem cancela ou entrega segura
 //!   uma tarefa de cada vez. `running`, `merging` e `live` são folhas: ninguém pega `claims` com uma delas na
 //!   mão. Quem fecha um processo vivo segurando `claims` (terminal, mesclar, apagar) espera a árvore sair; o dono
@@ -85,6 +85,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod approvals;
 mod avatars;
 mod bots;
 mod browse;
@@ -118,6 +119,7 @@ mod tasks;
 mod terminal;
 mod vault;
 mod work;
+mod workflows;
 
 pub use deliveries::Reader;
 pub use pending::{PendingCreated, PendingWaitOutcome};
@@ -130,6 +132,10 @@ pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
+pub use workflows::{
+    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
+    WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowWait, step_client_ref as workflow_step_client_ref,
+};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -179,6 +185,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Aprovação por conteúdo que não existe (`crate::approvals`).
+    #[error("aprovação não encontrada: {0}")]
+    ApprovalNotFound(Uuid),
     /// Pendência que não existe (`crate::pending`); o texto é o número ou o id pedido.
     #[error("pendência não encontrada: {0}")]
     PendingNotFound(String),
@@ -224,6 +233,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::ApprovalNotFound(_) => "approval_not_found",
             ManagerError::PendingNotFound(_) => "pending_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
@@ -355,6 +365,8 @@ struct Inner {
     /// O daemon está desligando: os `Runner` param de gravar e as tarefas ficam como estavam, para a
     /// próxima subida marcá-las como interrompidas.
     stopping: std::sync::atomic::AtomicBool,
+    /// Workflows: a definição das execuções em andamento e a pasta global ([`workflows`]).
+    workflows: workflows::State,
 }
 
 /// Travas por chave: chaves diferentes nunca esperam uma pela outra, e a chave sai do conjunto quando
@@ -419,6 +431,9 @@ fn claude_labels(setting: &crate::model::ClaudeAccountsSetting) -> HashMap<Strin
 
 /// Mensagem enviada à CLI ao continuar sozinho uma tarefa interrompida (a mesma do app).
 pub const RESUME_MESSAGE: &str = "A execução anterior foi interrompida (o orquestrador reiniciou). Continue de onde parou.";
+
+/// O resumo da tarefa que o daemon caiu com ela aberta (`build`); o motor de workflows o reconhece.
+pub(crate) const INTERRUPTED_SUMMARY: &str = "interrompida: o daemon foi reiniciado";
 
 /// Retrato de [`Manager::health`].
 #[derive(Debug, Clone, serde::Serialize)]
@@ -662,7 +677,7 @@ impl Manager {
             }
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
-            task.summary = Some("interrompida: o daemon foi reiniciado".into());
+            task.summary = Some(INTERRUPTED_SUMMARY.into());
             task.interrupted = task.session_id.is_some();
             task.closed_at = None;
             store.save_task(&task)?;
@@ -737,6 +752,7 @@ impl Manager {
                 subtask_slots: Default::default(),
                 children: Mutex::new(HashMap::new()),
                 stopping: Default::default(),
+                workflows: Default::default(),
             }),
         };
         // Presets de antes das conexões citam servidores MCP; viram conexões uma vez (decisão 0013).
@@ -762,6 +778,7 @@ impl Manager {
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
         manager.set_docbot_dir(db_path.parent().unwrap_or(Path::new(".")).join("docbot"));
+        manager.set_workflows_dir(db_path.parent().unwrap_or(Path::new(".")).join("workflows"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }

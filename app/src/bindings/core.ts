@@ -192,6 +192,81 @@ rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null
 export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
 
 /**
+ * Uma aprovação (ou um pedido dela), como fica gravada e como a API devolve.
+ */
+export type Approval = { id: string, kind: ApprovalKind, 
+/**
+ * Caminho relativo (com `/`) ou id.
+ */
+subject: string, scope: ApprovalScope, 
+/**
+ * A pasta onde vale ([`repo_key`]); vazia no escopo global.
+ */
+repo_key: string, 
+/**
+ * O projeto de onde veio o pedido; `None` no escopo global.
+ */
+project?: string | null, 
+/**
+ * `sha256:<64 hex>` ([`content_hash`]).
+ */
+sha256: string, summary: ApprovalSummary, state: ApprovalState, requested_at: string, approved_at?: string | null, revoked_at?: string | null, };
+
+/**
+ * O que pede aprovação.
+ */
+export type ApprovalKind = "workflow" | "app" | "source";
+
+/**
+ * A política de aprovação de um projeto.
+ */
+export type ApprovalPolicy = "ask" | "never" | "always";
+
+/**
+ * Onde a aprovação vale ([`repo_key`]).
+ */
+export type ApprovalScope = "repo" | "folder" | "global";
+
+/**
+ * O estado de uma aprovação.
+ */
+export type ApprovalState = "pending" | "approved" | "revoked";
+
+/**
+ * Um passo como foi mostrado na aprovação.
+ */
+export type ApprovalStep = { name: string, 
+/**
+ * A CLI do passo (`claude`, `codex`...), quando ele roda em uma.
+ */
+cli?: string | null, 
+/**
+ * O teto de autonomia que o passo declara.
+ */
+autonomy?: Autonomy | null, };
+
+/**
+ * O que o usuário viu ao aprovar. `clis` e `max_autonomy` saem dos passos ([`ApprovalSummary::normalized`]).
+ */
+export type ApprovalSummary = { 
+/**
+ * Nome para mostrar (o título do workflow ou do app).
+ */
+title: string, steps: Array<ApprovalStep>, clis: Array<string>, 
+/**
+ * A maior autonomia entre os passos (`ask` conta como `full`, como no teto por projeto).
+ */
+max_autonomy?: Autonomy | null, 
+/**
+ * Escritas declaradas (pastas, arquivos, destinos).
+ */
+writes: Array<string>, 
+/**
+ * Segredos pedidos, só pelo nome.
+ */
+secrets: Array<string>, };
+
+/**
  * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
  */
 export type Attachment = { 
@@ -3600,6 +3675,100 @@ changes: Array<WorkItemChange>,
  * Menções dos últimos dias, da mais recente à mais antiga.
  */
 mentions: Array<WorkItemMention>, };
+
+/**
+ * Uma execução de workflow.
+ */
+export type WorkflowRun = { id: string, 
+/**
+ * O `name` do workflow.
+ */
+workflow: string, 
+/**
+ * SHA-256 do YAML que rodou: a retomada recusa se o arquivo mudou.
+ */
+hash: string, 
+/**
+ * O projeto em cuja pasta a execução roda.
+ */
+project: string, 
+/**
+ * As entradas, já com os padrões.
+ */
+inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: string, finished_at: string | null, 
+/**
+ * Por que falhou, foi cancelada ou parou.
+ */
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, };
+
+export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
+
+/**
+ * Um passo dentro de uma execução. A chave é (`run`, `step`): gravar de novo o mesmo passo substitui.
+ */
+export type WorkflowStepRun = { run: string, 
+/**
+ * O `id` do passo no YAML.
+ */
+step: string, status: WorkflowStepStatus, 
+/**
+ * A tarefa que executa o passo (passo `agent`).
+ */
+task: string | null, 
+/**
+ * A saída em texto, com teto.
+ */
+output: string | null, 
+/**
+ * A saída lida como JSON (`output.format: json`), se coube no teto.
+ */
+output_json: unknown, 
+/**
+ * SHA-256 da saída guardada (texto e JSON).
+ */
+output_hash: string | null, 
+/**
+ * A saída passou do teto e foi cortada.
+ */
+truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
+/**
+ * Tentativas repetidas pelo `retry` até agora (0: a primeira).
+ */
+attempt: number, 
+/**
+ * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+ */
+outputs: unknown, 
+/**
+ * Quantas vezes uma confirmação mandou refazer o passo (ou um anterior a ele); entra no `client_ref`.
+ */
+round: number, 
+/**
+ * O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
+ */
+feedback: string | null, 
+/**
+ * No passo `confirm`: a pendência aberta para a pessoa.
+ */
+pending: string | null, 
+/**
+ * A saída foi reaproveitada da execução retomada (o id dela).
+ */
+resumed_from: string | null, };
+
+export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 
 /**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
