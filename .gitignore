@@ -16,3 +16,9 @@
 # Pasta de trabalho do archify e recibos dos diagramas gerados
 /.archify/
 /docs/diagramas/*.json
+
+# agents-hub (só no fork): execuções, relatórios e worktrees dos agentes
+/.agents-hub/runs/
+/.agents-hub/reports/
+/.agents-hub/usage/
+/.claude/worktrees/

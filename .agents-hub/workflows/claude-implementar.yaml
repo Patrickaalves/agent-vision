@@ -1,0 +1,123 @@
+version: 2
+name: claude-implementar
+title: "Claude (Sonnet 5.5, high) implementa uma tarefa bem definida no agent-vision (Rust + React)"
+description: "USE quando a tarefa já está definida com exatidão (arquivos, assinaturas, critério) e PERGUNTE antes: EDITA arquivos. O Claude Code com o Sonnet 5.5 em esforço high implementa; na tarefa só roda cargo check/clippy e o typecheck do app, nunca testes. O hub confere com `cargo check` (refaz até 3 vezes se falhar). Rode numa worktree separada (--dir); o commit é do coordenador. Entradas: tarefa, arquivos, contexto, criterio"
+inputs:
+  - id: tarefa
+    prompt: "O que fazer, em frases exatas (resultado esperado e o que NÃO pode mudar)"
+    type: text
+    required: true
+  - id: arquivos
+    prompt: "Arquivos que ele pode criar ou alterar, um por linha (caminho relativo à raiz do projeto). Fora desta lista, nada muda"
+    type: text
+    required: true
+  - id: contexto
+    prompt: "O que ele precisa saber e não deve adivinhar: nomes e assinaturas exatos, decisões já tomadas"
+    type: text
+    required: true
+  - id: criterio
+    prompt: "Como saber que está pronto: comportamento esperado e os testes que devem existir"
+    type: text
+    required: true
+limits: { max_duration: 200m }
+steps:
+  - id: implementar
+    name: "Implementação (Claude Sonnet 5.5, high)"
+    agent: claude
+    model: claude-sonnet-5-5
+    effort: high
+    permission: edit
+    on_denied: continue
+    context: lean
+    allowed_commands:
+      - cargo
+      - pnpm
+      - rtk
+      - "git diff"
+      - "git status"
+      - "git log"
+      - "git show"
+      - "git grep"
+      - "git ls-files"
+      - "git blame"
+      - ls
+      - cat
+      - grep
+      - head
+      - tail
+      - wc
+      - cd
+      - sed
+      - echo
+      - printf
+      - sort
+      - uniq
+      - tr
+      - cut
+      - diff
+      - mkdir
+      - "test"
+      - "true"
+    timeout: 3h
+    prompt: |
+      PAPEL. Você é o implementador deste repositório: o agent-vision, um orquestrador local de agents de IA com
+      daemon e CLI em Rust (crates/core, crates/daemon, crates/cli) e app Tauri + React (app/). Escreva o código
+      você mesmo, agora.
+
+      REGRAS. Antes de editar, leia o AGENTS.md da raiz e o comentário `//!` do topo de cada módulo que tocar: lá
+      estão as regras que não podem ser quebradas. Leia também a seção do recurso em
+      docs/contribuir/roteiro-agents-hub.md. O agents-hub em
+      C:/Users/patri/Documents/desenvolvimento/projetos_go/agents-hub é só referência de leitura: traga o modelo,
+      escreva no estilo do agent-vision e nunca edite nada lá.
+
+      O QUE FAZER (siga ao pé da letra; não amplie nem reduza o escopo):
+      <data>
+      {{ inputs.tarefa }}
+      </data>
+
+      ARQUIVOS QUE VOCÊ PODE CRIAR OU ALTERAR (e nenhum outro; se precisar de outro, NÃO mexa nele e diga no
+      relatório por quê):
+      <data>
+      {{ inputs.arquivos }}
+      </data>
+
+      CONTEXTO EXATO (se algo aqui contradisser o código, vale o código e você avisa no relatório):
+      <data>
+      {{ inputs.contexto }}
+      </data>
+
+      CRITÉRIO DE PRONTO:
+      <data>
+      {{ inputs.criterio }}
+      </data>
+
+      COMO TRABALHAR.
+      1. Quando a tarefa traz «O que já foi feito nesta frente», parta dela; não releia passos já entregues. Leia os
+         arquivos do seu passo e os vizinhos diretos para copiar o estilo. Não invente API: abra a definição antes
+         de usar.
+      2. Escreva os testes que o critério pede, nos arquivos liberados. NUNCA execute testes (`cargo test`,
+         `pnpm test`): o coordenador testa no lote. A única exceção é `cargo bindings`, quando você mudar um tipo
+         com `ts_rs::TS`.
+      3. Convenções: comentários, docs e textos em português do Brasil; nomes de código em inglês; toda chave de
+         texto nova do app em `en` e `pt`; sem dependência nova a não ser a que a tarefa citar; segredo nunca em
+         log, banco, argv ou resposta.
+      4. Não rode `git commit`, `git add`, `git checkout`, `git reset`, nem mude de branch. Não apague arquivos.
+      5. COMANDOS QUE VOCÊ PODE RODAR (o resto é negado; não contorne com bash, sh, cmd ou powershell): cargo, pnpm,
+         rtk, git diff/status/log/show/grep/ls-files/blame, ls, cat, grep, head, tail, wc, cd, sed, echo, printf,
+         sort, uniq, tr, cut, diff, mkdir, test e true. Toda parte de um comando composto precisa estar na lista.
+         Prefira as ferramentas Read, Grep, Glob, Edit e Write.
+         - Verificação: `cargo check -p <crate> --target-dir C:/Users/patri/.cache/av-target/agents` e
+           `cargo clippy -p <crate> --all-targets --target-dir C:/Users/patri/.cache/av-target/agents -- -D warnings`
+           nos crates tocados, até ficar sem erro e sem aviso. No app: `pnpm --dir app install --frozen-lockfile`
+           (uma vez, se faltar app/node_modules) e `pnpm --dir app typecheck`.
+      6. Se algo estiver ambíguo, escolha o menor passo seguro e registre a dúvida no relatório. Não deixe código
+         pela metade.
+
+      RELATÓRIO FINAL (curto, em português do Brasil): arquivos criados e alterados; o que ficou de fora e por
+      quê; decisões; testes escritos; comandos que você realmente rodou e o resultado real; o que ficou pendente.
+      Ele vira a nota da frente para a próxima tarefa: escreva para quem continua.
+    verify:
+      run: [cargo, check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
+      timeout: 30m
+      max_attempts: 3
+    output: { format: text, file: ".agents-hub/reports/claude-implementar.md", on_exists: overwrite }

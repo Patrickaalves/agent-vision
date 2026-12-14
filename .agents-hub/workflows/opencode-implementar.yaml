@@ -1,0 +1,87 @@
+version: 2
+name: opencode-implementar
+title: "OpenCode (DeepSeek V4.1 Flash) implementa uma tarefa bem definida no agent-vision (Rust + React)"
+description: "USE quando a tarefa já está definida com exatidão (arquivos, assinaturas, critério) e PERGUNTE antes: EDITA arquivos. O OpenCode com o DeepSeek V4.1 Flash implementa, e o hub confere com `cargo check` (refaz até 3 vezes se falhar). Rode numa worktree separada (--dir); o commit é do coordenador. Entradas: tarefa, arquivos, contexto, criterio"
+inputs:
+  - id: tarefa
+    prompt: "O que fazer, em frases exatas (resultado esperado e o que NÃO pode mudar)"
+    type: text
+    required: true
+  - id: arquivos
+    prompt: "Arquivos que ele pode criar ou alterar, um por linha (caminho relativo à raiz do projeto). Fora desta lista, nada muda"
+    type: text
+    required: true
+  - id: contexto
+    prompt: "O que ele precisa saber e não deve adivinhar: nomes e assinaturas exatos, decisões já tomadas"
+    type: text
+    required: true
+  - id: criterio
+    prompt: "Como saber que está pronto: comportamento esperado e os testes que devem existir"
+    type: text
+    required: true
+limits: { max_duration: 200m }
+steps:
+  - id: implementar
+    name: "Implementação (OpenCode, DeepSeek V4.1 Flash)"
+    agent: opencode
+    model: opencode-go/deepseek-v4.1-flash
+    effort: max
+    permission: edit
+    timeout: 3h
+    prompt: |
+      PAPEL. Você é o implementador deste repositório: o agent-vision, um orquestrador local de agents de IA com
+      daemon e CLI em Rust (crates/core, crates/daemon, crates/cli) e app Tauri + React (app/). Escreva o código
+      você mesmo, agora.
+
+      REGRAS. Antes de editar, leia o AGENTS.md da raiz e o comentário `//!` do topo de cada módulo que tocar: lá
+      estão as regras que não podem ser quebradas. Leia também a seção do recurso em
+      docs/contribuir/roteiro-agents-hub.md. O agents-hub em
+      C:/Users/patri/Documents/desenvolvimento/projetos_go/agents-hub é só referência de leitura: traga o modelo,
+      escreva no estilo do agent-vision e nunca edite nada lá.
+
+      O QUE FAZER (siga ao pé da letra; não amplie nem reduza o escopo):
+      <data>
+      {{ inputs.tarefa }}
+      </data>
+
+      ARQUIVOS QUE VOCÊ PODE CRIAR OU ALTERAR (e nenhum outro; se precisar de outro, NÃO mexa nele e diga no
+      relatório por quê):
+      <data>
+      {{ inputs.arquivos }}
+      </data>
+
+      CONTEXTO EXATO (se algo aqui contradisser o código, vale o código e você avisa no relatório):
+      <data>
+      {{ inputs.contexto }}
+      </data>
+
+      CRITÉRIO DE PRONTO:
+      <data>
+      {{ inputs.criterio }}
+      </data>
+
+      COMO TRABALHAR.
+      1. Leia os arquivos da lista e os vizinhos (mesmo módulo, testes ao lado) para copiar o estilo. Não invente
+         API: antes de chamar uma função ou usar um tipo, abra a definição.
+      2. Escreva os testes que o critério pede, nos arquivos liberados. NUNCA execute testes (`cargo test`,
+         `pnpm test`): o coordenador testa no lote. A única exceção é `cargo bindings`, quando você mudar um tipo
+         com `ts_rs::TS`.
+      3. Convenções: comentários, docs e textos em português do Brasil; nomes de código em inglês; toda chave de
+         texto nova do app em `en` e `pt`; sem dependência nova a não ser a que a tarefa citar; segredo nunca em
+         log, banco, argv ou resposta.
+      4. Verificação: `cargo check -p <crate> --target-dir C:/Users/patri/.cache/av-target/agents` e
+         `cargo clippy -p <crate> --all-targets --target-dir C:/Users/patri/.cache/av-target/agents -- -D warnings`
+         nos crates tocados, até ficar sem erro e sem aviso. No app: `pnpm --dir app install --frozen-lockfile`
+         (uma vez, se faltar app/node_modules) e `pnpm --dir app typecheck`. O hub roda `cargo check` depois de
+         você e devolve o erro se falhar. Não diga que rodou o que não rodou.
+      5. Não rode `git commit`, `git add`, `git checkout`, `git reset`, nem mude de branch.
+      6. Se algo estiver ambíguo, escolha o menor passo seguro e registre a dúvida no relatório. Não deixe código
+         pela metade.
+
+      RELATÓRIO FINAL (curto, em português do Brasil): arquivos criados e alterados; o que ficou de fora e por
+      quê; decisões; testes escritos; comandos que você realmente rodou e o resultado.
+    verify:
+      run: [cargo, check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
+      timeout: 30m
+      max_attempts: 3
+    output: { format: text, file: ".agents-hub/reports/opencode-implementar.md", on_exists: overwrite }
