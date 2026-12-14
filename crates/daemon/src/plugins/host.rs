@@ -34,6 +34,7 @@
 //!   **log** por plugin em [`PluginLog`] (memória + arquivo fora da pasta do plugin).
 
 pub(super) mod delivery;
+use axum::http::StatusCode;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -198,6 +199,8 @@ enum End {
 enum LaunchError {
     Blocked(String),
     Failed(String),
+    /// Pode passar sozinho (uma credencial indisponível): segue a regra das quedas.
+    Transient(String),
     /// Pediram para parar enquanto subia.
     Stopped,
 }
@@ -551,13 +554,16 @@ impl Hosts {
                 return;
             }
             self.set(&host, Runtime::Starting, None);
-            let (child, peer) = match self.spawn_process(&host, &mut stop).await {
-                Ok(session) => session,
+            // Uma falha passageira ao subir (credencial indisponível) conta como queda: tenta de novo com
+            // espera, até o teto de quedas, em vez de travar o plugin até desligar e ligar.
+            let end = match self.spawn_process(&host, &mut stop).await {
+                Ok((child, peer)) => self.run_session(&host, child, peer, &mut stop).await,
                 Err(LaunchError::Blocked(reason)) => return self.set(&host, Runtime::Blocked(reason), None),
                 Err(LaunchError::Failed(reason)) => return self.set(&host, Runtime::Crashed(reason), None),
+                Err(LaunchError::Transient(reason)) => End::Crashed(reason),
                 Err(LaunchError::Stopped) => return self.set(&host, Runtime::Stopped, None),
             };
-            match self.run_session(&host, child, peer, &mut stop).await {
+            match end {
                 End::Stopped | End::Idle => return self.set(&host, Runtime::Stopped, None),
                 End::Crashed(reason) => {
                     host.log.host(&format!("o plugin caiu: {reason}"));
@@ -622,7 +628,7 @@ impl Hosts {
             .map_err(|e| LaunchError::Blocked(format!("{e:#}")))?;
         #[cfg(target_os = "linux")]
         plugin.extensions.limits.apply(&mut command);
-        let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Blocked)?;
+        let secrets = plugin.extensions.resolve().await.map_err(LaunchError::Transient)?;
         // Um comando de credencial pode demorar. Confira novamente antes de entregar os valores.
         let (registry, manager, id) = (self.registry.clone(), self.manager.clone(), host.id.clone());
         let current = tokio::task::spawn_blocking(move || registry.approved_plugin(&manager, &id)).await
@@ -759,6 +765,14 @@ impl Hosts {
                     _ => {}
                 }
             }
+            // O supervisor publica `Stopped` pouco antes de terminar: espera a tarefa antiga acabar para
+            // poder subir outra, senão ninguém sobe e o pedido só falha no prazo.
+            while host.active() && status.borrow().runtime == Runtime::Stopped {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("o plugin {} não ficou pronto a tempo", host.id));
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             if !host.active() {
                 self.launch(host);
             }
@@ -853,10 +867,20 @@ impl Hosts {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, RpcError> {
-        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
-        let peer = self.ensure_running(&host).await.map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        // Um prazo só para o pedido inteiro, contando a subida do plugin sob demanda.
+        let deadline = tokio::time::Instant::now() + timeout;
+        let expired = || RpcError::new(rpc::TIMEOUT, format!("o plugin {id} não respondeu a tempo"));
+        let host = self.demand_host(id, Demand::WorkItems).await.map_err(|e| RpcError::new(rpc::REFUSED, e))?;
+        let peer = tokio::time::timeout_at(deadline, self.ensure_running(&host))
+            .await
+            .map_err(|_| expired())?
+            .map_err(|e| RpcError::new(rpc::CLOSED, e))?;
+        let timeout = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if timeout.is_zero() {
+            return Err(expired());
+        }
         let mut params = params;
-        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::CLOSED, e))? {
+        if let Some(config) = host.project_config(&params["project"]["id"]).map_err(|e| RpcError::new(rpc::REFUSED, e))? {
             params["config"] = config;
         }
         let result = peer.request(method, params, timeout).await;
@@ -950,11 +974,13 @@ impl Hosts {
         Ok(())
     }
 
-    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, String> {
+    pub(crate) async fn action(self: &Arc<Self>, id: &str, action: &str, input: super::panels::ActionInput) -> Result<Value, (StatusCode, String)> {
         use super::extensions::Location;
-        let location = input.location()?;
+        // Só a falha do próprio plugin é 502; o resto é do pedido (400/404) ou do estado do plugin (409/403).
+        let bad = |e: String| (StatusCode::BAD_REQUEST, e);
+        let location = input.location().map_err(bad)?;
         let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface, resource } = input;
-        let host = self.demand_host(id, Demand::Extension).await?;
+        let host = self.demand_host(id, Demand::Extension).await.map_err(|e| (StatusCode::CONFLICT, e))?;
         let contextual = matches!(location, Location::Chat | Location::Message | Location::Project | Location::Session | Location::File);
         let project = if contextual || task.is_some() {
             let manager = self.manager.clone();
@@ -965,20 +991,22 @@ impl Hosts {
                 } else {
                     Ok(project_id.map(|id| manager.project(id).map(|p| p.id.to_string())).transpose()?)
                 }
-            }).await.map_err(|_| "falha ao consultar contexto")?.map_err(|_| "contexto inválido")?
+            }).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao consultar contexto".to_owned()))?
+              .map_err(|_| (StatusCode::NOT_FOUND, "contexto inválido".to_owned()))?
         } else { None };
         {
             let plugin = host.plugin.lock().unwrap();
             let policy = &plugin.extensions;
             if !policy.actions.iter().any(|a| a.id == action && a.location == location) {
-                return Err("ação não registrada".into());
+                return Err((StatusCode::NOT_FOUND, "ação não registrada".into()));
             }
             if (contextual || task.is_some()) && policy.restricted() {
-                let key = project.as_deref().ok_or("contexto sem projeto autorizado")?;
-                policy.project(Some(key))?;
+                let forbidden = |e: String| (StatusCode::FORBIDDEN, e);
+                let key = project.as_deref().ok_or_else(|| forbidden("contexto sem projeto autorizado".into()))?;
+                policy.project(Some(key)).map_err(forbidden)?;
             }
         }
-        let peer = self.ensure_running(&host).await?;
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
         let mut params = json!({"id":action,"task_id":task});
         if let Some(surface) = surface {
             params["surface"] = json!(surface);
@@ -988,11 +1016,11 @@ impl Hosts {
             params["resource"] = json!(resource);
         }
         if let Some(input) = interaction {
-            if !peer.supports("ui_blocks") { return Err("interação não negociada".into()); }
+            if !peer.supports("ui_blocks") { return Err((StatusCode::CONFLICT, "interação não negociada".into())); }
             params["interaction"] = json!(input);
         }
         let mut reply = peer.request(if screen { "ui/render" } else { "ui/action" }, params, crate::tool_sources::CALL_TIMEOUT)
-            .await.map_err(|_| "falha na ação do plugin".to_owned())?;
+            .await.map_err(|_| (StatusCode::BAD_GATEWAY, "falha na ação do plugin".to_owned()))?;
         if !peer.supports("ui_blocks") && let Some(obj) = reply.as_object_mut() {
             obj.remove("blocks");
         }
@@ -1022,13 +1050,17 @@ impl Hosts {
         let policy = Arc::new(host.plugin.lock().unwrap().extensions.clone());
         let key = format!("{CURSOR_KEY}{}", host.id);
         let mut bus = self.manager.subscribe();
-        let mut cursor = match self.load_cursor(&key).await {
-            Some(cursor) => cursor,
-            None => {
-                let manager = self.manager.clone();
-                let last = tokio::task::spawn_blocking(move || manager.last_change_seq()).await.ok().and_then(Result::ok).unwrap_or(0);
-                self.save_cursor(&key, last).await;
-                last
+        // Erro de leitura não é "primeira vez": gravar um cursor de reserva perderia ou repetiria o feed.
+        let mut cursor = loop {
+            match self.first_cursor(&key).await {
+                Ok(cursor) => break cursor,
+                Err(e) => {
+                    tracing::warn!(plugin = %host.id, "plugins: não deu para ler o cursor do feed: {e}");
+                    tokio::select! {
+                        _ = tokio::time::sleep(t.events_retry) => {}
+                        _ = peer.closed() => return,
+                    }
+                }
             }
         };
         loop {
@@ -1078,9 +1110,23 @@ impl Hosts {
         }
     }
 
-    async fn load_cursor(&self, key: &str) -> Option<u64> {
-        let (manager, key) = (self.manager.clone(), key.to_owned());
-        tokio::task::spawn_blocking(move || manager.load_setting::<Option<u64>>(&key)).await.ok()?.ok()?
+    /// O cursor guardado; sem nenhum, o fim do feed (gravado), para o plugin começar do agora.
+    async fn first_cursor(&self, key: &str) -> Result<u64, String> {
+        let (manager, owned) = (self.manager.clone(), key.to_owned());
+        let stored = tokio::task::spawn_blocking(move || manager.load_setting::<Option<u64>>(&owned))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        if let Some(cursor) = stored {
+            return Ok(cursor);
+        }
+        let manager = self.manager.clone();
+        let last = tokio::task::spawn_blocking(move || manager.last_change_seq())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        self.save_cursor(key, last).await;
+        Ok(last)
     }
 
     async fn save_cursor(&self, key: &str, cursor: u64) {

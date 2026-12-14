@@ -55,7 +55,11 @@ async fn write_item(State(s): State<AppState>, Path((id, project)): Path<(String
     let params = json!({"project":{"id":project.id,"path":project.path,"name":project.name},
         "id":input.id,"title":input.title,"body":input.body});
     let value = s.plugin_hosts.work_items_request(&id, method, params, crate::plugins::work_items::TIMEOUT)
-        .await.map_err(|_|super::error(StatusCode::BAD_GATEWAY, "falha na gravação do item"))?;
+        .await.map_err(|e| match e.code {
+            // Recusado antes de chegar ao plugin (desligado, sem a contribuição, projeto fora da política).
+            crate::plugins::rpc::REFUSED => super::error(StatusCode::CONFLICT, &e.message),
+            _ => super::error(StatusCode::BAD_GATEWAY, "falha na gravação do item"),
+        })?;
     let item = untrusted::item(&provider, &value["item"]).map_err(|why|super::error(StatusCode::BAD_GATEWAY,&why))?;
     if input.id.is_some_and(|id| id != item.id) {
         return Err(super::error(StatusCode::BAD_GATEWAY, "item devolvido com outro identificador").into());
@@ -70,7 +74,7 @@ async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, Str
         return Err(super::error(StatusCode::BAD_REQUEST,"interação inválida").into());
     }
     let value = s.plugin_hosts.action(&id, &action, input).await
-        .map_err(|e| super::error(StatusCode::BAD_GATEWAY, &e))?;
+        .map_err(|(status, e)| super::error(status, &e))?;
     Ok(Json(crate::plugins::extensions::panel(&value)))
 }
 
@@ -81,6 +85,8 @@ async fn install_official(State(s): State<AppState>, Path(id): Path<String>) -> 
 }
 
 async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let known = id.clone();
+    blocking(&s, move |registry, _| registry.exists(&known)).await?;
     s.plugin_hosts.diagnostics(id).await.map(Json).map_err(|e|super::error(StatusCode::BAD_REQUEST,&e).into())
 }
 
@@ -131,7 +137,10 @@ fn plugin_error(e: PluginError) -> Response {
     let status = match &e {
         PluginError::NotFound(_) => StatusCode::NOT_FOUND,
         PluginError::Invalid(_) => StatusCode::BAD_REQUEST,
-        PluginError::ManifestInvalid(_) | PluginError::ApprovalMismatch | PluginError::NotEnabled(_) => StatusCode::CONFLICT,
+        PluginError::ManifestInvalid(_)
+        | PluginError::ApprovalMismatch
+        | PluginError::NotEnabled(_)
+        | PluginError::AlreadyInstalled(_) => StatusCode::CONFLICT,
         PluginError::Io(message) => {
             tracing::error!("plugins: {message}");
             StatusCode::INTERNAL_SERVER_ERROR

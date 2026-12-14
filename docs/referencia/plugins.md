@@ -233,8 +233,9 @@ Notificação, quando o usuário salva a configuração com o plugin rodando: `{
 #### `shutdown`
 
 Pedido antes de encerrar o plugin (desligado, ocioso, manifesto alterado, daemon saindo). O plugin tem
-**2 s** para responder e deve sair sozinho; depois o daemon manda `SIGTERM` e, **3 s** depois,
-`SIGKILL` a tudo o que estiver no sandbox.
+**2 s** para responder e deve sair sozinho; depois o daemon encerra o sandbox: o `SIGTERM` vai ao
+bubblewrap, que ao sair derruba tudo o que estiver dentro de uma vez (o plugin não recebe o `SIGTERM`, então
+grave o que precisar no `shutdown`), com `SIGKILL` **3 s** depois se ainda houver processo.
 
 ### Do plugin para o daemon
 
@@ -297,7 +298,7 @@ Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}
 
 ## Ferramentas
 
-No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada. Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.
+No SDK TypeScript, o quarto argumento de `callTool` recebe o contexto da chamada; nos SDKs Rust e Python, implemente `call_tool_in` (o `call_tool` sem contexto continua valendo). Para tarefas, inclui `autonomy`, `task_id` e `project_id`. Nos três SDKs, o `project` dos pedidos `work_items/*` traz em `config` a configuração efetiva do projeto. Confira as permissões em cada chamada, mesmo se a ferramenta estiver no catálogo.
 
 Com `contributes.tools`, tarefas com preset recebem a lista `plugin_tools` do preset. Para novas tarefas sem preset, o daemon copia os plugins com `tools_without_preset: true` autorizados para o projeto. O limite é de oito em cada modalidade. O envio sem preset continua proibido de preencher a lista. O hospedeiro confere a concessão ao listar e chamar as ferramentas.
 
@@ -366,7 +367,7 @@ o plugin usa a [ponte](#ponte-para-a-api) com os escopos `work_items:*`, como qu
 | Linhas inválidas seguidas até encerrar | 20 |
 | Pedidos do plugin ao mesmo tempo | 8 |
 | Prazo do `initialize` | 10 s |
-| Prazo do `shutdown`, depois `SIGTERM` → `SIGKILL` | 2 s, 3 s |
+| Prazo do `shutdown`, depois o encerramento do sandbox (`SIGTERM` ao bubblewrap → `SIGKILL`) | 2 s, 3 s |
 | Mudanças por pedido `changes` / prazo / espera para repetir | 100 / 30 s / 5 s |
 | Prazo de `tools/list` / `tools/call` | 10 s / 120 s |
 | Prazo de cada pedido `work_items/*` | 30 s |

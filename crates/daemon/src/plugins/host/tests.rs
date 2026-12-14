@@ -946,3 +946,14 @@ done"#;
     assert_eq!(lines[0]["event"]["exit_code"], 17);
     d.hosts.shutdown().await;
 }
+
+#[tokio::test]
+async fn diagnostico_de_plugin_desconhecido_e_404_e_reinstalar_oficial_e_409() {
+    let d = Daemon::new(HostOptions::default());
+    let (status, body) = d.call(Method::GET, "/api/plugins/nada/diagnostics", None).await;
+    assert_eq!((status, body["code"].as_str()), (404, Some("plugin_not_found")), "{body}");
+    // Uma pasta `todo` já no lugar: instalar o oficial não depende do `node` da máquina (o CI não tem).
+    d.install("todo", &manifesto_sh("todo", "true"), None);
+    let (status, body) = d.call(Method::POST, "/api/plugins/catalog/todo/install", None).await;
+    assert_eq!((status, body["code"].as_str()), (409, Some("plugin_already_installed")), "{body}");
+}
