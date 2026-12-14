@@ -994,7 +994,7 @@ export interface LiveNarrationSettings {
   /** Esforço de raciocínio (`reasoning_effort`); `null` não manda o campo e, no llama-swap, desliga o raciocínio. */
   effort?: string | null;
   /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-  credential?: CredentialSource | { from: "stored" } | null;
+  credential?: ApiCredential | null;
 }
 
 export interface LiveNarrationConfiguration {
@@ -1004,8 +1004,11 @@ export interface LiveNarrationConfiguration {
   key?: { host: string } | null;
 }
 
-/** De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-export type ApiCredential = CredentialSource | { from: "stored" };
+/**
+ * De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. O cofre
+ * vale só nas conexões: a narração e o resumo não o aceitam.
+ */
+export type ApiCredential = Exclude<CredentialSource, { from: "vault" }> | { from: "stored" };
 
 /** Provedor do modelo de resumo do diário (decisão 0014). */
 export type SummaryProvider =

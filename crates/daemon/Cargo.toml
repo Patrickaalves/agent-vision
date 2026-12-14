@@ -32,6 +32,9 @@ tar = { version = "0.4", default-features = false }
 flate2 = "1"
 which = "8"
 cron = "0.15"
+# O cofre (`vault.rs`): o valor dos segredos fica no chaveiro do sistema (Credential Manager no Windows, Secret
+# Service no Linux). O `v1` padrão escolhe o backend nativo de cada plataforma.
+keyring = "4.2"
 
 [target.'cfg(unix)'.dependencies]
 # `ETXTBSY` (`ai_memory.rs`), `sysconf` (`usage.rs`) e `kill` no sandbox e no `lib.rs`.
