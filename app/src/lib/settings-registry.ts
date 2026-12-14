@@ -329,6 +329,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
   onOff("delegateIsolated", { section: "autonomy", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  { id: "isolation", kind: "panel", section: "autonomy", label: "isolation.title", description: "isolation.description" },
   onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "autonomy", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
