@@ -18,6 +18,9 @@ use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, T
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
+// O `Manager` passa a usar no passo das regras das pendências.
+#[allow(dead_code)]
+pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;
 mod workspaces;
@@ -869,6 +872,7 @@ impl Store {
         work::init(&conn)?;
         docbot::init(&conn)?;
         schedules::init(&conn)?;
+        pending::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.

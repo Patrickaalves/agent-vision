@@ -1567,6 +1567,140 @@ export type OverviewFailure = { target: JournalTarget, title: string, error: str
 export type OverviewFormat = "standup" | "changelog" | "report";
 
 /**
+ * Uma decisão pedida à pessoa.
+ */
+export type Pending = { 
+/**
+ * O número mostrado como `#12`, crescente; vem da coluna do banco.
+ */
+seq: number, id: string, 
+/**
+ * O projeto da pasta da tarefa que criou (`None`: fora de projetos).
+ */
+project_id: string | null, 
+/**
+ * A tarefa que criou, provada pelo token dela.
+ */
+task_id: string, kind: PendingKind, state: PendingState, title: string, context: string, options: Array<PendingOption>, recommendation_reason: string | null, 
+/**
+ * A pergunta aceita «Outra» em texto livre.
+ */
+allow_other: boolean, attachments: Array<PendingAttachment>, 
+/**
+ * Prazo do agent; passado, a pendência vence.
+ */
+due_at: string | null, 
+/**
+ * Idempotência: com a mesma chave aberta no projeto, criar devolve a existente.
+ */
+dedupe_key: string | null, 
+/**
+ * O número da rodada anterior (já fechada) que esta substitui.
+ */
+replaces: number | null, group: PendingGroup | null, answer: PendingAnswer | null, 
+/**
+ * Calculado pelo daemon ao gravar a resposta, nunca aceito do cliente.
+ */
+followed_recommendation: boolean | null, 
+/**
+ * As respostas anteriores, quando a pessoa corrige.
+ */
+answer_history: Array<PendingAnswer>, 
+/**
+ * O que a criação cortou, deixou de fora ou acha que falta, cada um com o que fazer.
+ */
+warnings: Array<string>, cancelled: PendingCancel | null, delivery: PendingDelivery | null, 
+/**
+ * A primeira vez que a tarefa leu a resposta (`pending_status`).
+ */
+read_at: string | null, created_at: string, updated_at: string, };
+
+export type PendingActor = "agent" | "user";
+
+/**
+ * A resposta da pessoa.
+ */
+export type PendingAnswer = { form: PendingAnswerForm, 
+/**
+ * A letra, na forma `option`.
+ */
+option: string | null, 
+/**
+ * O texto livre de `other` e `adjust`, ou o comentário que acompanha a opção.
+ */
+text: string | null, 
+/**
+ * Por onde a pessoa respondeu (`app`).
+ */
+by: string, at: string, };
+
+export type PendingAnswerForm = "option" | "other" | "adjust";
+
+/**
+ * A cópia de uma imagem anexada, guardada pelo daemon como `<n>.png` na pasta da pendência.
+ */
+export type PendingAttachment = { 
+/**
+ * O caminho de origem, como o agent mandou: só informa a pessoa, nunca é aberto de novo.
+ */
+source: string, caption: string | null, 
+/**
+ * SHA-256 da cópia, em hexadecimal.
+ */
+sha256: string, bytes: number, };
+
+export type PendingCancel = { by: PendingActor, reason: string | null, at: string, };
+
+/**
+ * O que a tela mostra no contador e no cartão «Precisa de você».
+ */
+export type PendingCount = { 
+/**
+ * Abertas, contando as vencidas.
+ */
+open: number, expired: number, questions: number, designs: number, };
+
+/**
+ * Como a resposta chegou à tarefa que perguntou.
+ */
+export type PendingDelivery = { outcome: PendingDeliveryOutcome, reason: string | null, at: string, };
+
+export type PendingDeliveryOutcome = "sent" | "queued" | "failed";
+
+/**
+ * O rótulo que junta várias pendências do mesmo assunto, para a pessoa responder em série.
+ */
+export type PendingGroup = { 
+/**
+ * `[a-z0-9-]`, até [`MAX_GROUP_KEY`].
+ */
+key: string, 
+/**
+ * Vale o título da primeira pendência do grupo.
+ */
+title: string, 
+/**
+ * A posição na série; empate se resolve pelo número (`seq`).
+ */
+order: number, };
+
+/**
+ * O que a pendência pede.
+ */
+export type PendingKind = "question" | "design";
+
+/**
+ * Uma opção; a letra é a posição (A é a primeira).
+ */
+export type PendingOption = { label: string, 
+/**
+ * O efeito da opção, para a pessoa decidir.
+ */
+detail: string | null, recommended: boolean, };
+
+export type PendingState = "open" | "answered" | "cancelled" | "expired";
+
+/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
