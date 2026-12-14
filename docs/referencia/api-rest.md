@@ -600,6 +600,17 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 | POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pela marca `builtin`, ou um novo; `400` se não existe e o code-index não está configurado) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
 
+## ai-memory
+
+Handlers em `crates/daemon/src/routes/ai_memory.rs` (sonda em `crates/daemon/src/ai_memory_status.rs`). Uso em
+[ai-memory](../guias/integracoes/ai-memory.md). Só o token mestre (fora de `scopes::ROUTES`). O daemon não lê nem
+guarda o token do servidor: a CLI o resolve.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/ai-memory/status` | Estado da integração: `{state, path?, version?, server_version?, counts?: {sessions, observations, pages_latest}, url, problem}`. `state` é `off` (integração desligada nas Configurações), `not_installed`, `server_down`, `needs_token` ou `ready`, com `problem` dizendo o que fazer (vazio em `ready`). A sonda procura o binário em `AV_AI_MEMORY_BIN` ou no `PATH`, roda `--version` (prazo de 3 s) e consulta `GET <url>/admin/status` (prazo de 2 s) só em loopback, sem proxy e sem seguir redirecionamento; da resposta lê só versão e contagens. URL fora de loopback é recusada. |
+| GET, PUT | `/api/ai-memory/settings` | Preferências gravadas em `settings` (chave `ai_memory`): `{enabled, handoff}`, os dois ligados por padrão. `enabled: false` deixa o estado em `off`; `handoff: false` desliga o resumo deixado no fim da tarefa. O PUT salva e devolve as preferências. |
+
 ## Plugins
 
 Arquivo: `crates/daemon/src/routes/plugins.rs` (regras em `crates/daemon/src/plugins/`). Uso em
