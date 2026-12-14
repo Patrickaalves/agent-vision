@@ -16,21 +16,34 @@ Cada tarefa continua rodando em uma única pasta, com as regras do projeto de or
 
 ## Consequências
 
-### Como se usa
+Os quatro usos são **organizar**, **navegar**, **compartilhar padrões** e **consultar outro
+projeto pelo `@`**. A organização e a herança fazem parte da decisão aceita. O seletor e
+o contexto entre projetos são extensões propostas em 2026-12-14.
+
+### 1. Organização
 
 Na lateral, o usuário cria o espaço **Loja** e reúne os projetos **App**, **API** e **Manual**.
 Pode recolher o grupo ou abrir qualquer projeto diretamente. Os demais continuam disponíveis
 em **Sem espaço de trabalho**. Quem não criar espaços mantém a lista atual.
 
+Mover um projeto muda o vínculo sem mover arquivos. Excluir o espaço deixa os projetos
+independentes e preserva pastas, tarefas e histórico.
+
+### 2. Navegação
+
+O seletor no topo da lateral alterna entre **Todos os projetos**, um espaço e **Sem espaço
+de trabalho**. Começar pela lateral e pelo seletor de projeto da conversa. Aplicar o mesmo
+filtro às telas existentes de busca, quadro, atividade e uso conforme elas ganharem suporte.
+Trocar o filtro preserva rascunhos e tarefas em execução. A conversa aberta mantém seu
+projeto de destino visível. Nenhuma mensagem muda de destino ao trocar de espaço.
+
+### 3. Compartilhamento de padrões
+
 Na página de Loja, o usuário pode definir uma instrução comum, como “escreva a documentação
 em português”. Na página de API, pode acrescentar “atualize o OpenAPI”. Uma tarefa nova em
 API recebe as duas instruções. Uma tarefa em App recebe apenas a primeira.
 
-A página do projeto mostra o que veio do espaço e permite voltar a usar um padrão herdado.
-Mover um projeto muda o vínculo sem mover arquivos. Excluir o espaço deixa os projetos
-independentes e preserva pastas, tarefas e histórico.
-
-### O que se compartilha
+A página do projeto mostra o que veio do espaço e permite restaurar o padrão herdado.
 
 | Configuração | Regra |
 | --- | --- |
@@ -44,6 +57,32 @@ independentes e preserva pastas, tarefas e histórico.
 A escolha de projeto no app não muda o que a CLI ou o terminal recebem. O daemon resolve
 o vínculo. Editar o espaço não reescreve instruções de tarefas existentes. Serviços, Git,
 itens de trabalho e permissões de delegação do terminal continuam por projeto.
+
+### 4. Contexto de outro projeto pelo `@`
+
+Na conversa de **App**, o usuário escreve “Adapte o formulário ao contrato de `@API`”.
+Ao selecionar **API** em **Projetos**, escolhe o README da raiz ou busca um arquivo, por
+exemplo `docs/login.md`. O campo mostra **API · docs/login.md**, com o trecho para
+revisar ou remover antes do envio. O agent recebe o trecho junto da mensagem e continua
+trabalhando em **App**.
+
+- Sugerir apenas outros projetos do mesmo espaço do destino, mesmo em **Todos os projetos**.
+  Sem vínculo, manter o `@` atual. Digitar um nome sem selecionar a sugestão é texto comum.
+- Reusar o [seletor de contexto](0035-seletor-de-contexto.md) e a rota existente
+  `POST /api/projects/{id}/context`. A rota continua exclusiva do token mestre. O ID da rota é
+  o destino. A referência guarda o ID da origem e o caminho relativo escolhido. O app
+  consulta o índice só ao escolher a origem.
+- Na prévia e no envio, o daemon confere os dois vínculos e lê apenas o arquivo de texto
+  escolhido, dentro da raiz cadastrada, sem seguir links nem atravessar outro projeto.
+  Aplicar o filtro de segredos e os limites atuais de contexto. Identificar a origem,
+  sinalizar cortes e tratar o trecho como dado não confiável.
+- Se o arquivo mudar após a prévia, mostrar o trecho atualizado antes de enviar. Se faltar
+  acesso, o arquivo sumir ou um projeto sair do espaço, conservar o rascunho e explicar
+  como remover ou refazer a referência. Uma mensagem já enviada mantém a cópia enviada.
+
+A menção não concede acesso contínuo, escrita, ferramentas ou instruções do projeto
+consultado. Tarefas, chats e Git citados pelo `@` mantêm as restrições atuais. Não há
+varredura automática do repositório nem necessidade de abrir outra CLI.
 
 ### Como identificar o projeto
 
@@ -72,6 +111,7 @@ não concede acesso a arquivos de outras pastas.
 
 ### Limite do recurso
 
-A primeira entrega reúne a lateral, o cadastro e os padrões compartilhados. O usuário
-continua escolhendo em qual projeto trabalhar. O espaço não executa tarefas, não coordena
-agents nem cria uma fila própria. O editor mantém as abas e os rascunhos em `av.workspace`.
+Entregar primeiro o cadastro, a lateral e os padrões compartilhados. Assim que o vínculo
+estiver disponível, priorizar o `@` na conversa antes de ampliar os filtros das demais telas.
+Cada tarefa mantém um projeto principal. A execução e a fila continuam no Manager.
+O editor mantém as abas e os rascunhos em `av.workspace`.
