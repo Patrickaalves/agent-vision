@@ -1,4 +1,4 @@
-//! As ferramentas MCP do Dify (`av_core::orchestration::DIFY_TOOLS`): `dify_apps` e `dify_run`.
+//! As ferramentas MCP do Dify (`av_core::orchestration::DIFY_TOOLS`): `dify_apps`, `dify_run` e `dify_propose_import`.
 //!
 //! # Regras
 //!
@@ -8,15 +8,17 @@
 //!   o valor nem o nome no cofre.
 //! - `dify_run` fica de fora da tarefa só leitura (o app do Dify pode agir fora daqui). O prazo é
 //!   [`DIFY_RUN_DEFAULT_SECS`], até [`DIFY_RUN_MAX_SECS`]; as entradas são um objeto de até [`MAX_INPUT_BYTES`].
+//! - `dify_propose_import` só vale numa tarefa (abre uma pendência em nome dela, `proposal.rs`); fora do terminal.
 //! - As saídas são texto de fora: passam pelo filtro de segredos (`av_core::journal::redact`) e são cortadas em
 //!   [`MAX_OUTPUT_CHARS`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use av_core::orchestration::{DIFY_EXECUTE, DIFY_INSTRUCTIONS, DIFY_RUN_DEFAULT_SECS, DIFY_RUN_MAX_SECS, DIFY_TOOLS, input_schema};
+use av_core::orchestration::{DIFY_EXECUTE, DIFY_INSTRUCTIONS, DIFY_TASK_ONLY, DIFY_RUN_DEFAULT_SECS, DIFY_RUN_MAX_SECS, DIFY_TOOLS, input_schema};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use super::Dify;
 use super::client::RunOutcome;
@@ -32,6 +34,8 @@ pub(crate) struct DifySource {
     pub dify: Arc<Dify>,
     /// Por que `dify_run` fica de fora; `None`: vale.
     pub run_off: Option<&'static str>,
+    /// A tarefa que chama; `None` na sessão do terminal, que não abre pendência.
+    pub task: Option<Uuid>,
 }
 
 impl ToolSource for DifySource {
@@ -47,7 +51,11 @@ impl ToolSource for DifySource {
         Box::pin(async {
             let mut catalog = SourceCatalog { instructions: Some(DIFY_INSTRUCTIONS.to_owned()), ..Default::default() };
             for tool in DIFY_TOOLS {
-                match self.run_off.filter(|_| DIFY_EXECUTE.contains(&tool.name)) {
+                let off = match self.task {
+                    None if DIFY_TASK_ONLY.contains(&tool.name) => Some("a proposta abre uma pendência, que só uma tarefa pede"),
+                    _ => self.run_off.filter(|_| DIFY_EXECUTE.contains(&tool.name)),
+                };
+                match off {
                     Some(reason) => catalog.skipped.push((tool.name.to_owned(), reason.to_owned())),
                     None => catalog.tools.push(json!({ "name": tool.name, "description": tool.doc, "inputSchema": input_schema(tool) })),
                 }
@@ -87,6 +95,17 @@ impl DifySource {
                 let deadline = Duration::from_secs(secs.min(DIFY_RUN_MAX_SECS));
                 let outcome = self.dify.run(app, &inputs, deadline, |_| {}).await.map_err(|e| e.to_string())?;
                 Ok(run_text(&outcome))
+            }
+            "dify_propose_import" => {
+                let task = self.task.ok_or("a proposta abre uma pendência, que só uma tarefa pede")?;
+                let dsl = args["dsl"].as_str().filter(|d| !d.trim().is_empty()).ok_or("o argumento `dsl` é obrigatório")?;
+                let reason = args["reason"].as_str().map(str::trim).filter(|r| !r.is_empty());
+                let proposal = self.dify.propose(task, dsl, reason).await.map_err(|e| e.to_string())?;
+                let mut value = serde_json::to_value(&proposal).map_err(|e| e.to_string())?;
+                value["pending"] = format!("#{}", proposal.pending).into();
+                value["next"] = "Nada foi importado. Cite o número na conversa: o usuário responde na tela Decisões, e só a                     resposta A importa. O resultado fica na pendência (`pending_status`)."
+                    .into();
+                Ok(pretty(&value))
             }
             other => Err(format!("ferramenta desconhecida: {other}")),
         }
@@ -136,7 +155,7 @@ mod tests {
     use super::*;
 
     fn source(run_off: Option<&'static str>, dify: Arc<Dify>) -> DifySource {
-        DifySource { dify, run_off }
+        DifySource { dify, run_off, task: None }
     }
 
     #[tokio::test]
@@ -144,7 +163,7 @@ mod tests {
         let server = fake::start().await;
         let tools = source(None, fake::dify(&fake::config(&server.url), fake::secrets(), None));
         let names: Vec<String> = tools.catalog().await.unwrap().tools.iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(names, ["dify_apps", "dify_run"]);
+        assert_eq!(names, ["dify_apps", "dify_run"], "o terminal não recebe a proposta");
 
         let result = tools.call("dify_run", &json!({ "app": "app-1", "inputs": { "texto": "abc" } })).await.unwrap();
         assert_eq!(result["isError"], false, "{result}");
@@ -171,7 +190,7 @@ mod tests {
         let tools = source(Some("a tarefa só lê"), fake::dify(&fake::config(&server.url), fake::secrets(), None));
         let catalog = tools.catalog().await.unwrap();
         assert_eq!(catalog.tools.len(), 1);
-        assert_eq!(catalog.skipped, [("dify_run".to_owned(), "a tarefa só lê".to_owned())]);
+        assert_eq!(catalog.skipped[0], ("dify_run".to_owned(), "a tarefa só lê".to_owned()));
         let result = tools.call("dify_run", &json!({ "app": "app-1" })).await.unwrap();
         assert_eq!(result["isError"], true);
         assert!(server.state.runs.lock().unwrap().is_empty());

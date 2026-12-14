@@ -236,7 +236,7 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if dify {
         let run_off = (task.spec.autonomy == av_core::Autonomy::ReadOnly).then_some("a tarefa só lê");
-        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off }));
+        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off, task: Some(id) }));
     }
     if Manager::uses_plugin_tools(&task) {
         let context = json!({
@@ -276,7 +276,7 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
     }
     connection_sources(s, &connections, &all, false, &mut out);
     if dify {
-        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off: None }));
+        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off: None, task: None }));
     }
     skills_source(s, &skills, &mut out);
     if let Some(project) = &project {
@@ -885,8 +885,8 @@ mod tests {
 
         let mut config = crate::dify::config::DifyConfig { enabled: true, base_url: "http://127.0.0.1:9".into(), ..Default::default() };
         manager.save_setting(crate::dify::config::KEY, &config).unwrap();
-        assert_eq!(names(list(edit.id).await), ["dify_apps", "dify_run"]);
-        assert_eq!(names(list(read_only.id).await), ["dify_apps"]);
+        assert_eq!(names(list(edit.id).await), ["dify_apps", "dify_run", "dify_propose_import"]);
+        assert_eq!(names(list(read_only.id).await), ["dify_apps", "dify_propose_import"]);
 
         config.enabled = false;
         manager.save_setting(crate::dify::config::KEY, &config).unwrap();

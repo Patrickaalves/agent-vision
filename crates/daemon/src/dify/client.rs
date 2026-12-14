@@ -613,7 +613,6 @@ pub(crate) struct Published {
 
 /// O resultado de `POST /console/api/apps/imports`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[allow(dead_code, reason = "a importação de DSL entra com a proposta (DI-5)")]
 pub(crate) struct ImportOutcome {
     pub import_id: Option<String>,
     /// `completed`, `completed-with-warnings`, `pending` ou `failed`.
@@ -793,7 +792,6 @@ impl Console {
 
     /// `POST /console/api/apps/imports` com o texto do DSL. Se o Dify pedir confirmação (`pending`: versão de DSL
     /// diferente), confirma uma vez em `/apps/imports/{id}/confirm`.
-    #[allow(dead_code, reason = "a importação de DSL entra com a proposta (DI-5)")]
     pub(crate) async fn import(&mut self, dsl: &str, name: Option<&str>) -> Result<ImportOutcome, DifyError> {
         let mut body = json!({ "mode": "yaml-content", "yaml_content": dsl });
         if let Some(name) = name {
@@ -840,7 +838,6 @@ fn console_app(json: &Value) -> Option<ConsoleApp> {
     })
 }
 
-#[allow(dead_code, reason = "a importação de DSL entra com a proposta (DI-5)")]
 fn import_outcome(json: &Value) -> ImportOutcome {
     ImportOutcome {
         import_id: text(&json["id"]),
