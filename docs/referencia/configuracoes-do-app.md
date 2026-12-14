@@ -45,7 +45,7 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Liquid Glass, Obsidian Glass, Aurora Glass, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
@@ -89,8 +89,14 @@ tarefa muda de estado, o nome do estado vira como a palheta de um painel de part
 
 ### Efeitos de vidro
 
-Em **Aparência**, escolha **Vidro** para laterais foscas em tons de azul acinzentado ou **Vidro 3D**
-para curvas de luz e reflexos nas bordas. Os dois temas compartilham as preferências de **Efeitos de vidro**.
+Em **Aparência**, escolha **Vidro** para laterais foscas em tons de azul acinzentado e painéis contínuos.
+Os outros três temas de vidro separam o cabeçalho, a conversa e as laterais com pequenos espaços.
+
+- **Liquid Glass** combina reflexos claros e tons de água. Substitui o antigo Vidro 3D nas preferências salvas.
+- **Obsidian Glass** usa vidro fumê no escuro e cinza perolado no claro, com destaque neutro.
+- **Aurora Glass** distribui luz violeta, rosa e verde nas laterais.
+
+Os quatro temas compartilham as preferências de **Efeitos de vidro**.
 Transparência, desfoque, reflexos e sombras têm quatro níveis cada, com **Do tema** como padrão.
 A área de leitura do chat tem menos transparência que as laterais. A cor própria da área central tem prioridade.
 

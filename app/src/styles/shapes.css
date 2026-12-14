@@ -3,7 +3,7 @@
    altura de nada.
 
    - "theme" (ou atributo ausente, antes do app montar): a forma do tema. O Pixel usa a forma "Pixel", o Estúdio
-     a "Relevo", o Vidro 3D a dele (no `index.css`) e os outros a sombra suave de sempre.
+     a "Relevo", os temas de vidro a deles (no `index.css`) e os outros a sombra suave de sempre.
    - "flat": sem sombra nos blocos e sem relevo nenhum.
    - "relief": teclas em relevo que afundam no clique e acendem uma faixa quando ligadas, campos rebaixados.
    - "pixel": contorno de 2px com canto em degrau, blocos com base marcada, botões em relevo.

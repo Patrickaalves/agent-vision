@@ -149,7 +149,7 @@ export function ChatView({ task, compact = false, details }: {
   );
   if (!details) return view;
   return (
-    <div className="relative flex h-full min-h-0 min-w-0">
+    <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
       {view}
       {details.open && details.render(chat.messages)}
     </div>

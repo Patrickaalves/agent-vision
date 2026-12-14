@@ -46,7 +46,7 @@ export async function storeWallpaper(file: File) {
 }
 
 export function useGlassWallpaper({ preset, glassBackdrop }: UserSettings) {
-  const active = glassBackdrop === "image" && (preset === "glass" || preset === "glass3d");
+  const active = glassBackdrop === "image" && preset.startsWith("glass");
   useEffect(() => {
     if (!active) return;
     let url: string | undefined;

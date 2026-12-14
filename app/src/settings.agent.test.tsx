@@ -395,8 +395,8 @@ test("a aparência vale e é gravada na hora, e continua ao fechar", async () =>
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
-  // Vidro e Vidro 3D: superfícies translúcidas sobre um papel de parede de gradientes.
-  for (const [name, id] of [["Glass", "glass"], ["Glass 3D", "glass3d"]]) {
+  // Temas de vidro: superfícies translúcidas sobre um papel de parede de gradientes.
+  for (const [name, id] of [["Glass", "glass"], ["Liquid Glass", "glass3d"], ["Obsidian Glass", "glassobsidian"], ["Aurora Glass", "glassaurora"]]) {
     fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
     await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
   }
@@ -1251,9 +1251,9 @@ test("os temas de vidro compartilham ajustes locais de fundo, transparência, de
   await run(option("Sombras do vidro", "Suave"));
   const background = within(dialog.getByRole("radiogroup", { name: "Fundo do vidro" }));
   fireEvent.click(background.getByRole("radio", { name: "Sólido" }));
-  fireEvent.click(themes.getByRole("radio", { name: "Vidro 3D" }));
+  fireEvent.click(themes.getByRole("radio", { name: "Aurora Glass" }));
   expect(loadUserSettings()).toMatchObject({
-    preset: "glass3d", glassBlur: "low", glassTransparency: "high", glassShine: "off", glassDepth: "low", glassBackdrop: "solid",
+    preset: "glassaurora", glassBlur: "low", glassTransparency: "high", glassShine: "off", glassDepth: "low", glassBackdrop: "solid",
   });
   expect(document.documentElement.getAttribute("data-av-glass-backdrop")).toBe("solid");
 });

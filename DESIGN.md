@@ -142,8 +142,9 @@ atributos de aparência) são postos por `app/public/appearance.js` antes da pri
 - **Indigo**, **Ardósia** (azul), **Areia** (âmbar), **Papel**, **Névoa**, **Crepúsculo**: paletas
   sóbrias. Ardósia e Areia têm bordas mais fortes, para telas LCD.
 - **Oliva**, **Orquídea**, **Argila**: criados pelos próprios agents (Codex, Oh My Pi e Claude).
-- **Vidro** e **Vidro 3D**: laterais translúcidas, sobreposições quase opacas e área de leitura com
-  fundo estável. O 3D usa curvas de luz, reflexos nas bordas e sombras suaves nas superfícies flutuantes.
+- **Vidro** tem laterais foscas e contínuas. **Liquid Glass** (água), **Obsidian Glass** (fumê) e
+  **Aurora Glass** (luz colorida) separam os painéis e usam reflexos nas bordas. Os quatro mantêm
+  a área de leitura estável e as sobreposições quase opacas.
 - **Anime**: rosa e índigo, retícula de mangá no cabeçalho e sombra sólida deslocada.
 - **Gruvbox**, **Catppuccin**, **Nord**, **Rosé Pine**, **Everforest**, **Kanagawa**, **Tokyo Night**: as paletas
   conhecidas de editor e terminal. O escuro segue a paleta (a mesma do Hyprland/Quickshell do autor); o claro, a

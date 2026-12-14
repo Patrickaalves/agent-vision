@@ -406,9 +406,8 @@
 }
 
 /* Vidro fosco nas laterais. A base de leitura também protege o contraste sobre fotos claras ou escuras. */
-:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]),
-[data-av-preview="glass"],
-[data-av-preview="glass3d"] {
+:root[data-av-preset^="glass"],
+[data-av-preview^="glass"] {
   --av-pane: light-dark(oklch(0.986 0.004 245), oklch(0.19 0.012 255));
   --av-base: light-dark(oklch(0.93 0.018 240), oklch(0.24 0.02 250));
   --ui-background: color-mix(in oklch, var(--av-pane) var(--av-control-opacity, 91%), transparent);
@@ -435,23 +434,56 @@
     var(--av-base);
 }
 
-/* No Vidro 3D, duas curvas de luz cruzam o fundo. O reflexo fica na borda superior de cada superfície. */
+/* glass3d mantém a escolha de quem já usava Vidro 3D. */
 :root[data-av-preset="glass3d"],
 [data-av-preview="glass3d"] {
-  --av-pane: light-dark(oklch(0.988 0.006 275), oklch(0.182 0.026 276));
-  --av-base: light-dark(oklch(0.9 0.047 260), oklch(0.248 0.06 275));
-  --av-preset-primary: light-dark(oklch(0.49 0.18 273), oklch(0.816 0.107 277));
-  --av-reflection: light-dark(rgb(255 255 255 / 0.95), rgb(225 240 255 / 0.23));
-  --av-light: 78%;
-  --av-depth: 70%;
-  --av-surface-sheen: linear-gradient(155deg, var(--av-shine) -80%, transparent 46%);
-  --av-card-shadow: inset 0 1px var(--av-shine), 0 6px 20px -12px var(--av-shade);
-  --av-rim: light-dark(oklch(0.99 0.005 260), oklch(0.71 0.1 228));
-  --av-wave: light-dark(oklch(0.74 0.127 283), oklch(0.45 0.149 277));
+  --av-pane: light-dark(oklch(0.994 0.004 216), oklch(0.189 0.025 238));
+  --av-base: light-dark(oklch(0.905 0.047 229), oklch(0.282 0.058 247));
+  --av-preset-primary: light-dark(oklch(0.464 0.135 246), oklch(0.86 0.105 202));
+  --av-reflection: light-dark(white, rgb(201 249 255 / 0.48));
+  --av-light: 85%;
+  --av-depth: 62%;
+  --av-opacity: 54%;
   --av-wallpaper:
-    radial-gradient(ellipse 82% 102% at 2% -50%, transparent 74%, var(--av-wave) 94%, var(--av-rim) 99%, transparent 103%),
-    radial-gradient(ellipse 85% 112% at 116% 124%, transparent 67%, var(--av-wave) 92%, var(--av-rim) 99%, transparent 103%),
-    linear-gradient(135deg, var(--av-base) 15%, light-dark(oklch(0.84 0.08 222), oklch(0.38 0.078 217)), var(--av-base) 86%);
+    radial-gradient(ellipse 64% 75% at 6% 2%, light-dark(oklch(0.99 0.01 209), oklch(0.56 0.092 207)), transparent 80%),
+    radial-gradient(ellipse 46% 78% at 96% 90%, light-dark(oklch(0.97 0.046 194), oklch(0.52 0.111 220)), transparent),
+    linear-gradient(142deg, var(--av-base) 12%, light-dark(oklch(0.76 0.096 244), oklch(0.38 0.121 258)) 49%, var(--av-base) 82%);
+}
+
+:root[data-av-preset="glassobsidian"],
+[data-av-preview="glassobsidian"] {
+  --av-pane: light-dark(oklch(0.988 0.001 260), oklch(0.145 0.003 260));
+  --av-base: light-dark(oklch(0.86 0.004 260), oklch(0.14 0.003 260));
+  --ui-foreground: light-dark(oklch(0.18 0.003 260), oklch(0.97 0.002 260));
+  --ui-muted-foreground: light-dark(oklch(0.404 0.006 260), oklch(0.762 0.008 260));
+  --ui-muted: light-dark(rgb(0 0 0 / 0.066), rgb(255 255 255 / 0.085));
+  --av-surface: light-dark(rgb(255 255 255 / 0.54), rgb(255 255 255 / 0.036));
+  --av-preset-primary: light-dark(oklch(0.24 0.006 260), oklch(0.95 0.004 260));
+  --av-reflection: light-dark(white, rgb(255 255 255 / 0.32));
+  --av-light: 66%;
+  --av-depth: 95%;
+  --av-opacity: 70%;
+  --av-wallpaper:
+    linear-gradient(123deg, transparent 43%, light-dark(rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.12)) 57%, transparent 67%),
+    radial-gradient(ellipse 52% 82% at 0 0, light-dark(white, oklch(0.42 0.013 260)), transparent),
+    linear-gradient(155deg, var(--av-base) 61%, light-dark(oklch(0.76 0.006 260), oklch(0.32 0.007 260)));
+}
+
+:root[data-av-preset="glassaurora"],
+[data-av-preview="glassaurora"] {
+  --av-pane: light-dark(oklch(0.992 0.006 301), oklch(0.182 0.032 285));
+  --av-base: light-dark(oklch(0.92 0.042 290), oklch(0.26 0.075 285));
+  --av-preset-primary: light-dark(oklch(0.455 0.176 296), oklch(0.842 0.114 303));
+  --av-reflection: light-dark(white, rgb(248 218 255 / 0.37));
+  --av-light: 70%;
+  --av-depth: 72%;
+  --av-opacity: 58%;
+  --av-wallpaper:
+    radial-gradient(ellipse 39% 72% at 3% 92%, light-dark(oklch(0.88 0.094 178), oklch(0.53 0.116 182)), transparent 89%),
+    radial-gradient(ellipse 57% 82% at 92% -10%, light-dark(oklch(0.86 0.108 348), oklch(0.52 0.177 339)), transparent 84%),
+    radial-gradient(ellipse 56% 112% at 5% -4%, light-dark(oklch(0.794 0.117 288), oklch(0.485 0.201 289)), transparent 88%),
+    radial-gradient(ellipse 50% 73% at 92% 95%, light-dark(oklch(0.817 0.097 249), oklch(0.48 0.157 256)), transparent),
+    var(--av-base);
 }
 
 :root[data-av-glass-transparency="off"] { --av-opacity: 100%; --av-paper: 100%; --av-control-opacity: 100%; --av-overlay-opacity: 100%; }
@@ -467,13 +499,12 @@
 :root[data-av-glass-depth="low"] { --av-depth: 20%; }
 :root[data-av-glass-depth="high"] { --av-depth: 100%; }
 
-:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]),
-[data-av-preview="glass"],
-[data-av-preview="glass3d"] {
+:root[data-av-preset^="glass"],
+[data-av-preview^="glass"] {
   background: var(--av-wallpaper);
 }
 
-:root:is([data-av-preset="glass"], [data-av-preset="glass3d"]) {
+:root[data-av-preset^="glass"] {
   &[data-av-glass-backdrop="solid"] { background: var(--av-base); }
   &[data-av-glass-backdrop="image"] {
     background: linear-gradient(var(--av-tint), var(--av-tint)), var(--av-photo, var(--av-wallpaper));
@@ -504,26 +535,70 @@
   }
 }
 
-:root[data-av-preset="glass3d"][data-av-shape="theme"] {
-  & :is(.app-header, [data-tool-window], .av-details) {
-    background-image: var(--av-surface-sheen);
-    box-shadow: var(--av-card-shadow);
+/* A moldura fica dentro do espaço de cada painel. As alças de redimensionamento mantêm a posição. */
+:root[data-av-preset^="glass"]:not([data-av-preset="glass"]) {
+  --av-gap: clamp(5px, 0.6vw, 12px);
+  --av-panel-radius: calc(2 * var(--ui-radius));
+  --av-edge: color-mix(in srgb, var(--av-shine) 42%, var(--ui-border));
+  --av-panel-light: linear-gradient(147deg, color-mix(in srgb, var(--av-shine) 28%, transparent), transparent 32%);
+  --av-panel-shadow: inset 0 1px 0 var(--av-shine), inset 0 -1px var(--ui-border), 0 5px 15px -7px var(--av-shade);
+  & .app-header {
+    margin: var(--av-gap) var(--av-gap) 0;
+  }
+  & .av-workbench {
+    padding: var(--av-gap) calc(var(--av-gap) / 2);
+  }
+  & .av-workbench > [role="group"] {
+    margin-inline: calc(var(--av-gap) / 2);
+    background: var(--av-frost);
+  }
+  & [data-tool-window]:not(.contents), & [data-workbench-main] {
+    margin-inline: calc(var(--av-gap) / 2);
+  }
+  & .av-chat-layout { gap: var(--av-gap); }
+  & [data-tool-window="projects"] > aside { container: projects / inline-size; }
+  @container projects (width < 15rem) {
+    & .av-add-project-label { display: none; }
+  }
+  & .av-workbench > [data-slot="resizable"] > [data-slot="resizable-handle"]:not(:hover):not(:focus-visible) {
+    background: transparent;
+  }
+  & :is(.app-header, .av-workbench > [role="group"], [data-tool-window]:not(.contents), .av-chat-reading, .av-details) {
+    border: 1px solid var(--av-edge);
+    border-radius: var(--av-panel-radius);
+  }
+  & .av-chat-reading, & [data-tool-window]:not(.contents) { overflow: clip; }
+  & .av-details > :last-child { border-end-end-radius: inherit; border-end-start-radius: inherit; }
+  & [data-tool-window="projects"] button[aria-current="true"] {
+    border-radius: var(--av-panel-radius);
+    background-color: color-mix(in oklch, var(--ui-primary) 18%, var(--av-surface));
   }
   & .av-chat-reading .av-message-box {
-    box-shadow: inset 0 1px var(--av-shine), 0 10px 28px -15px var(--av-shade);
-    background-image: var(--av-surface-sheen);
+    border-radius: var(--av-panel-radius);
+    background-color: color-mix(in oklch, var(--av-surface) 52%, var(--ui-background));
   }
-  & :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"]) {
-    box-shadow: inset 0 1px var(--av-shine), 0 18px 55px -12px var(--av-shade);
+  &[data-av-shape="theme"] {
+    --av-card-shadow: inset 0 1px color-mix(in srgb, var(--av-shine) 45%, transparent), 0 3px 12px -9px var(--av-shade);
+    & :is(.app-header, .av-workbench > [role="group"], [data-tool-window]:not(.contents), .av-details, .av-message-box, [data-tool-window="projects"] button[aria-current="true"]) {
+      background-image: var(--av-panel-light);
+      box-shadow: var(--av-panel-shadow);
+    }
+    & :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="popover-content"]) {
+      box-shadow: inset 0 1px var(--av-shine), 0 18px 55px -12px var(--av-shade);
+    }
+  }
+  @media (width < 64rem) {
+    --av-gap: 4px;
+    & [data-tool-window]:not(.contents) { margin-block: 2px; height: auto; }
   }
 }
 
 @layer components {
-  :root[data-av-preset="glass3d"][data-av-shape="theme"] :is([data-slot="button"], [data-slot="select-trigger"]):not(.bg-transparent, .shadow-none) {
-    background-image: var(--av-surface-sheen);
+  :root[data-av-preset^="glass"]:not([data-av-preset="glass"])[data-av-shape="theme"] :is([data-slot="button"], [data-slot="select-trigger"]):not(.bg-transparent, .shadow-none) {
+    background-image: var(--av-panel-light);
     box-shadow: inset 0 1px var(--av-shine), 0 2px 5px -3px var(--av-shade);
   }
-  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
+  :root[data-av-preset^="glass"]
     :is(
       .bg-bg,
       [data-slot="popover-content"],
@@ -545,7 +620,7 @@
   }
 
   /* O que abre por cima de tudo fica quase opaco: o texto de baixo não pode atravessar. */
-  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"])
+  :root[data-av-preset^="glass"]
     :is(
       [data-slot="popover-content"],
       [data-slot="menu-content"],
@@ -773,8 +848,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 
 /* Item que entra numa lista (tarefa na lateral, cartão no quadro): roda ao montar, então um item novo
    aparece suave e a lista inteira, ao abrir, só faz um fade curto. É `animation`, e não `transition`,
-   para não trocar as transições de cor do item; `backwards` larga o `translate` no fim (o hover do Vidro 3D
-   usa). */
+   para não trocar as transições de cor do item; `backwards` larga o `translate` no fim. */
 @keyframes av-enter {
   from {
     opacity: 0;
@@ -841,7 +915,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
 
 /* Sem backdrop-filter, o vidro vira cores sólidas para o texto continuar legível. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root:is([data-av-preset="glass"], [data-av-preset="glass3d"]) {
+  :root[data-av-preset^="glass"] {
     --ui-background: light-dark(oklch(0.975 0.008 280), oklch(0.2 0.025 278));
     --av-glass-overlay: var(--ui-background);
     --av-frost: var(--av-pane);

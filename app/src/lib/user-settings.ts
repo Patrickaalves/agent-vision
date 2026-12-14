@@ -8,7 +8,7 @@ export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type 
 export const GLASS_LEVELS = ["off", "low", "theme", "high"] as const;
 export const GLASS_BACKDROPS = ["gradient", "solid", "image"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
+export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
 /**
  * Fontes que o app traz (`styles/fonts.css`), para títulos e botões e para os números grandes. "theme" é a do
  * tema: a Geist, menos no Pixel, no Estúdio e no Metrô. O mostrador de 7 segmentos só serve aos números.

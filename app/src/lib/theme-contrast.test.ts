@@ -81,7 +81,7 @@ describe.each(THEMES)("tema $name", ({ file, faces, strokes, pairs }) => {
 });
 
 /** Temas com fundo opaco: no Vidro o fundo é translúcido sobre um papel de parede, sem contraste fixo. */
-const OPAQUE = PRESETS.filter((p) => p !== "glass" && p !== "glass3d");
+const OPAQUE = PRESETS.filter((p) => !p.startsWith("glass"));
 const ACCENT_COLORS = ACCENTS.map((a) => (a === "preset" ? "av-preset-primary" : `av-accent-${a}`));
 const READING = ["ui-foreground", "ui-muted-foreground"];
 

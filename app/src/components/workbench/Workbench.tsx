@@ -278,7 +278,7 @@ export function Workbench({ contents, available, stripes, children }: {
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="av-workbench relative flex min-h-0 flex-1">
       {stripes && <Stripe side="left" available={available} layout={layout} />}
       <Resizable
         key={wide ? "wide" : "narrow"}

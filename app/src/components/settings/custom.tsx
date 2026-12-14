@@ -74,6 +74,8 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   tokyonight: "settings.tokyonight",
   glass: "settings.glass",
   glass3d: "settings.glass3d",
+  glassobsidian: "settings.glassobsidian",
+  glassaurora: "settings.glassaurora",
   contrast: "settings.highContrast",
 };
 
