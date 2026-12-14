@@ -161,6 +161,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/sessions/{agent}/{id}/info", "stats:read"),
     ("GET", "/api/comms/tree", "stats:read"),
     ("GET", "/api/comms/pending", "stats:read"),
+    // `GET /api/ai-jail/status` fica só do mestre: o daemon abre o ai-jail e o bwrap para a sonda.
 ];
 
 /// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
