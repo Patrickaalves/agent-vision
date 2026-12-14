@@ -8,6 +8,10 @@ impl Manager {
         Ok(self.inner.store.workspaces()?)
     }
 
+    pub fn share_workspace(&self, a: Uuid, b: Uuid) -> Result<bool> {
+        Ok(a != b && self.inner.store.share_workspace(a, b)?)
+    }
+
     pub fn save_workspace(&self, id: Option<Uuid>, mut w: Workspace) -> Result<Workspace> {
         w.id = id.unwrap_or_else(Uuid::new_v4);
         if id.is_none() {
@@ -78,14 +82,10 @@ impl Manager {
 
     /// Apenas para leitura. Não gravar padrões herdados no cadastro do projeto.
     pub fn effective_project(&self, mut project: Project) -> Result<Project> {
-        for w in self
-            .workspaces()?
-            .into_iter()
-            .filter(|w| w.projects.contains(&project.id))
-        {
+        for (w, inherited) in self.inner.store.workspace_policies(project.id)? {
             project.paused |= w.paused;
             project.local_summaries |= w.local_summaries;
-            if w.primary_for.contains(&project.id) {
+            if inherited {
                 if !w.instructions.trim().is_empty() {
                     project.instructions =
                         format!("{}\n\n{}", w.instructions, project.instructions)

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { isIdle, type Project, type Task, type TaskSummary } from "@/api";
+import { isIdle, type Project, type SearchResult, type Task, type TaskSummary } from "@/api";
 import { refreshSoon } from "@/lib/task-invalidations";
 import { COMMS_KEY } from "@/lib/comms";
 import { itemRefs } from "@/lib/work-items";
@@ -10,10 +10,27 @@ import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
 export function upsertTask(qc: QueryClient, task: Task) {
-  refreshSoon(qc, ["scoped"]);
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
   const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
+  // O daemon decide em qual espaço entra uma tarefa nova. Para uma tarefa já listada,
+  // aproveite o evento em todas as páginas sem refazer a paginação inteira.
+  if (!before || !!before.chat !== !!task.chat) {
+    refreshSoon(qc, ["scoped", "tasks"]);
+    refreshSoon(qc, ["scoped", "chats"]);
+  }
+  if (changed || finished || before?.title !== task.title) refreshSoon(qc, ["scoped", "search"]);
+  qc.setQueriesData<TaskPages>({ queryKey: ["scoped", "tasks"] }, data => {
+    if (!data?.pages.some(page => page.tasks.some(t => t.id === task.id))) return data;
+    if (task.chat) return withoutTask(data, task.id);
+    return { ...data, pages: data.pages.map(page => ({
+      ...page, tasks: page.tasks.map(t => t.id === task.id ? task : t),
+    })) };
+  });
+  if (task.chat || before?.chat) {
+    qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data =>
+      isUserChat(task) ? data?.map(t => t.id === task.id ? task : t) : data?.filter(t => t.id !== task.id));
+  }
   const worktreeChanged = before?.worktree?.state !== task.worktree?.state;
   if (!task.chat || !before?.chat) {
     // Só o daemon sabe quais conclusões e reenvios entram no recorte.
@@ -130,6 +147,9 @@ function syncProjectChats(qc: QueryClient, task: Task, mine: boolean) {
 }
 
 export function removeTask(qc: QueryClient, id: string) {
+  qc.setQueriesData<TaskPages>({ queryKey: ["scoped", "tasks"] }, data => data && withoutTask(data, id));
+  qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data => data?.filter(t => t.id !== id));
+  qc.setQueriesData<SearchResult[]>({ queryKey: ["scoped", "search"] }, data => data?.filter(hit => hit.task.id !== id));
   void qc.invalidateQueries({ queryKey: keys.dashboard });
   qc.setQueryData<TaskPages>(keys.tasks, (old) =>
     old && {

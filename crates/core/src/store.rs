@@ -107,9 +107,15 @@ impl StoreFilter {
             args.push(end.into());
         };
         if let Some(members) = &self.members {
-            sql.push_str(" AND (0");
-            for (path, nested) in members {
-                sql.push_str(" OR (");
+            sql.push_str(" AND (");
+            if members.is_empty() {
+                sql.push('0');
+            }
+            for (index, (path, nested)) in members.iter().enumerate() {
+                if index > 0 {
+                    sql.push_str(" OR ");
+                }
+                sql.push('(');
                 path_clause(sql, path);
                 for child in nested {
                     sql.push_str(" AND NOT ");
@@ -3450,17 +3456,22 @@ mod tests {
         assert_eq!(store.task_counts(&outside).unwrap().completed, 4);
 
         let conn = store.read();
-        let mut sql = String::from("SELECT data FROM tasks WHERE 1");
-        let mut args = Vec::new();
-        StoreFilter { within: Some(p("/proj")), ..StoreFilter::default() }.push_where(&mut sql, &mut args, true);
-        let plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
-            .unwrap()
-            .query_map(params_from_iter(args), |r| r.get::<_, String>(3))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert!(plan.iter().any(|step| step.contains("tasks_cwd_origin")), "{plan:?}");
+        for filter in [
+            StoreFilter { within: Some(p("/proj")), ..Default::default() },
+            StoreFilter { members: Some(vec![(p("/proj"), vec![]), (p("/proj-b"), vec![])]), ..Default::default() },
+        ] {
+            let mut sql = String::from("SELECT data FROM tasks WHERE 1");
+            let mut args = Vec::new();
+            filter.push_where(&mut sql, &mut args, true);
+            let plan: Vec<String> = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(params_from_iter(args), |r| r.get::<_, String>(3))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert!(plan.iter().any(|step| step.contains("tasks_cwd_origin")), "{plan:?}");
+        }
     }
 
     #[test]

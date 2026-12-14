@@ -68,7 +68,10 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
         }
         body.projects = old.projects;
     }
-    respond(blocking(&s.manager, move |m| m.save_workspace(id, body)).await)
+    // A exclusão de projeto segura o lado exclusivo até remover os serviços e o cadastro.
+    lifecycle(s, false, move |s| async move {
+        respond(blocking(&s.manager, move |m| m.save_workspace(id, body)).await)
+    }).await
 }
 
 async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
@@ -139,15 +142,15 @@ async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) ->
 }
 
 async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> Response {
-    if !caller.is_master() {
-        match blocking(&s.manager, move |m| m.workspaces()).await {
-            Ok(list) if list.iter().any(|w| w.projects.contains(&id)) =>
-                return crate::scopes::forbidden("só o token mestre pode desvincular projetos"),
-            Err(e) => return super::manager_error(e),
-            _ => {}
-        }
-    }
     lifecycle(s, true, move |s| async move {
+        if !caller.is_master() {
+            match blocking(&s.manager, move |m| m.workspaces()).await {
+                Ok(list) if list.iter().any(|w| w.projects.contains(&id)) =>
+                    return crate::scopes::forbidden("só o token mestre pode desvincular projetos"),
+                Err(e) => return super::manager_error(e),
+                _ => {}
+            }
+        }
         let deleted: ApiResult = async {
             let configs = blocking(&s.manager, move |m| m.services(Some(id))).await?;
             let stopped = futures_util::future::join_all(

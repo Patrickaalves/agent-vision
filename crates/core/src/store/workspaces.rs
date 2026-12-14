@@ -63,7 +63,12 @@ fn origin(c: &Connection, cwd: &str) -> anyhow::Result<Option<String>> {
                 if rows.next()?.is_some() || !visited.insert(root.to_owned()) {
                     return Ok(None);
                 }
-                next = Some(Path::new(&repo).join(path.strip_prefix(root)?));
+                let suffix = path.strip_prefix(root)?;
+                let mut mapped = std::path::PathBuf::from(repo);
+                if !suffix.as_os_str().is_empty() {
+                    mapped.push(suffix);
+                }
+                next = Some(mapped);
                 break;
             }
         }
@@ -93,6 +98,50 @@ impl Store {
         origin(&self.read(), cwd)
     }
 
+    /// Não carregue instruções e ferramentas ao montar filtros ou conferir uma referência.
+    pub(crate) fn workspace_members(
+        &self,
+        id: Option<Uuid>,
+    ) -> anyhow::Result<std::collections::HashSet<Uuid>> {
+        let c = self.read();
+        let mut q = c.prepare_cached(
+            "SELECT project_id FROM workspace_projects WHERE workspace_id=?1
+             UNION ALL SELECT DISTINCT project_id FROM workspace_projects WHERE ?1 IS NULL",
+        )?;
+        let mut ids = std::collections::HashSet::new();
+        let mut rows = q.query([id.map(|id| id.to_string())])?;
+        while let Some(row) = rows.next()? {
+            ids.insert(Uuid::parse_str(&row.get::<_, String>(0)?)?);
+        }
+        Ok(ids)
+    }
+
+    pub(crate) fn share_workspace(&self, a: Uuid, b: Uuid) -> anyhow::Result<bool> {
+        Ok(self.read().query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_projects a JOIN workspace_projects b USING(workspace_id)
+             WHERE a.project_id=? AND b.project_id=?)",
+            params![a.to_string(), b.to_string()], |r| r.get(0),
+        )?)
+    }
+
+    /// Na fila só interessam as políticas dos espaços vinculados ao projeto.
+    pub(crate) fn workspace_policies(&self, id: Uuid) -> anyhow::Result<Vec<(Workspace, bool)>> {
+        let c = self.read();
+        let mut q = c.prepare_cached(
+            "SELECT w.data, p.inherited FROM workspace_projects p JOIN workspaces w ON w.id=p.workspace_id
+             WHERE p.project_id=?"
+        )?;
+        let mut rows = q.query([id.to_string()])?;
+        let mut policies = Vec::new();
+        while let Some(row) = rows.next()? {
+            policies.push((
+                serde_json::from_str(&row.get::<_, String>(0)?)?,
+                row.get(1)?,
+            ));
+        }
+        Ok(policies)
+    }
+
     pub(crate) fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
         json_rows(&self.read(),"SELECT json_set(w.data,
         '$.projects',json((SELECT json_group_array(project_id) FROM workspace_projects WHERE workspace_id=w.id)),
@@ -107,7 +156,10 @@ impl Store {
         let mut data = w.clone();
         data.projects.clear();
         data.primary_for.clear();
-        data.revision += 1;
+        let Some(revision) = data.revision.checked_add(1) else {
+            return Ok(false);
+        };
+        data.revision = revision;
         let name = w.name.to_lowercase();
         if tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE name=? AND id<>?)",
@@ -249,16 +301,30 @@ mod tests {
             commit: None,
             state: WorktreeState::Discarded,
         });
-        let child = make(&work.join("api"), 2.);
+        let second = tmp.path().join("av-bbbbbbbb");
+        let mut parent = make(&work, 0.);
+        let mut nested = owner.worktree.clone().unwrap();
+        nested.path = second.display().to_string();
+        nested.repo = work.display().to_string();
+        nested.dir = nested.path.clone();
+        parent.worktree = Some(nested);
+        let child = make(&second.join("api"), 2.);
         {
             let store = Store::open(&path).unwrap();
             store.save_task(&owner).unwrap();
+            store.save_task(&parent).unwrap();
             store.save_task(&child).unwrap();
             store
                 .conn()
                 .execute("DELETE FROM settings WHERE key='task_origins_v1'", [])
                 .unwrap();
         }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.get_task(parent.id).unwrap().unwrap().origin(),
+            root.to_string_lossy()
+        );
+        drop(store);
         let store = Store::open(&path).unwrap();
         let expected = root.join("api").display().to_string();
         assert_eq!(

@@ -92,12 +92,7 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
                     ref path,
                 } => {
                     let denied = || ManagerError::Invalid("arquivo indisponível ou sem espaço em comum".into());
-                    if source == project_id
-                        || !m
-                            .workspaces()?
-                            .iter()
-                            .any(|w| w.projects.contains(&source) && w.projects.contains(&project_id))
-                    {
+                    if !m.share_workspace(source, project_id)? {
                         return Err(denied());
                     }
                     let other = m.project(source)?;
@@ -291,7 +286,10 @@ mod workspace_tests {
             std::os::unix::fs::symlink("README.md", dir.path().join("api/link")).unwrap();
             assert!(read(front, "link").is_err());
         }
+        let backup = add("Outro espaço direto", api);
         m.delete_workspace(a).unwrap();
+        assert!(read(front, "README.md").is_ok());
+        m.delete_workspace(backup).unwrap();
         assert!(read(front, "README.md").is_err());
         assert_eq!(m.workspaces().unwrap()[0].id, b);
     }
