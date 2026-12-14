@@ -1,6 +1,6 @@
 # SPEC: aprovação por conteúdo (workflows, apps e fontes)
 
-> Destino: master
+> Destino: frente/av-aprovacao
 
 Desenho: seção 5.3 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0041 (`av-fundacao#FU-3`). Referência no agents-hub:
 `internal/engine/internal/executor/review/approval_hash.go`, `internal/trust/internal/repo/trusted_workflows.go` e
