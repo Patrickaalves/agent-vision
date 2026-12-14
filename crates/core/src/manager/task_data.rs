@@ -1,7 +1,6 @@
 //! Consulta e manutenção das tarefas gravadas: leitura, anotações, exclusão e esperas.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -74,6 +73,19 @@ impl Manager {
         Ok(self.inner.store.tail_events(id, n)?)
     }
 
+    /// Mesmo recorte de pastas das tarefas para fontes locais sem consulta SQL.
+    pub fn scope_matcher(&self, scope: ProjectScope) -> Result<impl Fn(&str) -> bool + Send + use<>> {
+        let filter = self.store_filter(&TaskFilter { project: Some(scope), ..Default::default() })?;
+        Ok(move |dir: &str| {
+            let below = |root: &String| crate::paths::is_within(dir, root);
+            filter.within.as_ref().is_none_or(below)
+                && !filter.exclude.iter().any(below)
+                && filter.members.as_ref().is_none_or(|members| {
+                    members.iter().any(|(root, nested)| below(root) && !nested.iter().any(below))
+                })
+        })
+    }
+
     /// Traduz o projeto do filtro em pastas, do mesmo jeito que o app atribui uma tarefa
     /// ao projeto mais específico que contém o `cwd`.
     pub(super) fn store_filter(&self, filter: &TaskFilter) -> Result<StoreFilter> {
@@ -109,7 +121,7 @@ impl Manager {
                         let nested = projects
                             .into_iter()
                             .map(|p| p.path)
-                            .filter(|path| path != &root && Path::new(path).starts_with(&root))
+                            .filter(|path| path != &root && crate::paths::is_within(path, &root))
                             .collect();
                         (Some(root), nested)
                     }

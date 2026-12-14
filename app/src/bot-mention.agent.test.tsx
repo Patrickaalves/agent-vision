@@ -375,6 +375,8 @@ test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trec
   expect(screen.queryByRole("option", { name: /Sem vínculo/ })).toBeNull();
   fireEvent.click(await screen.findByRole("option", { name: /API Loja/ }));
   fireEvent.click(await screen.findByRole("option", { name: /API Loja · README.md/ }));
+  // A seleção devolve o foco ao campo no quadro seguinte, ao fechar o seletor.
+  await waitFor(() => expect(document.activeElement).toBe(field()));
   fireEvent.click(await screen.findByRole("button", { name: "Ver prévia de API Loja · README.md" }));
   await screen.findByText(changed ? "versão original" : "contrato novo");
   fireEvent.click(screen.getByRole("button", { name: "Ver prévia de API Loja · README.md" }));

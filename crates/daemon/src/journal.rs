@@ -776,9 +776,12 @@ struct OverviewSourceView {
 
 async fn overview_sources(s: &AppState, project: &Project, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<OverviewSource>, ManagerError> {
     let mut sources = Vec::new();
-    let tasks = {
+    let (tasks, includes) = {
         let project = project.clone();
-        crate::routes::blocking(&s.manager, move |m| m.project_tasks_between(&project, from, to)).await?
+        crate::routes::blocking(&s.manager, move |m| {
+            let includes = m.scope_matcher(av_core::ProjectScope::Project(project.id))?;
+            Ok((m.project_tasks_between(&project, from, to)?, includes))
+        }).await?
     };
     for task in tasks.into_iter().filter(|t| !t.spec.chat) {
         sources.push(OverviewSource {
@@ -792,6 +795,9 @@ async fn overview_sources(s: &AppState, project: &Project, from: DateTime<Utc>, 
     let path = project.path.clone();
     let list = tokio::task::spawn_blocking(move || reader.list(vec![path])).await.map_err(anyhow::Error::from)?;
     for session in list.sessions() {
+        if !session.cwd().is_some_and(&includes) {
+            continue;
+        }
         let updated = session.updated_at();
         // As sessões das tarefas do av já entram pela tarefa.
         if updated < from || updated >= to || session.task_id().is_some() {

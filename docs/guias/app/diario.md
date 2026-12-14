@@ -51,6 +51,8 @@ na janela [Atividade](atividade.md). Se o último resumo falhou, a vista mostra 
 
 ## Panorama do projeto
 
+O panorama exclui tarefas e sessões de projetos cadastrados dentro da pasta, mesmo que compartilhem um espaço.
+
 Na visão do projeto, o bloco **Panorama** junta os resumos das tarefas e sessões de um período (últimas
 24 horas, 7 ou 30 dias) num texto só, em um destes formatos:
 
