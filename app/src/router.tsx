@@ -17,9 +17,10 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelBottomIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
-import { DAEMON_ADDR, ongoingCount } from "@/api";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
+import { TitleTooltip } from "@/components/TitleTooltip";
 import { TaskActionHost } from "@/components/TaskActionHost";
 import { SessionActionHost } from "@/components/SessionActionHost";
 import { ProjectActionHost } from "@/components/ProjectActionHost";
@@ -55,7 +56,6 @@ import {
   useAgents,
   useProjects,
   useTask,
-  useTaskCounts,
   useTaskEvents,
   useTasks,
   type Connection,
@@ -64,10 +64,8 @@ import { SetupDialog } from "@/components/setup/SetupDialog";
 import { compareIds } from "@/lib/compare";
 import "@/lib/app-actions";
 import { cx } from "@/lib/cx";
-import { useCostToday } from "@/lib/cost-today";
-import { money } from "@/lib/format";
-import { useNow } from "@/hooks/use-now";
-import i18n, { applyLanguage } from "@/lib/i18n";
+import { WorkspacePicker } from "@/components/WorkspacePicker";
+import { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
@@ -152,13 +150,11 @@ function AppShell() {
   useDocumentTitle(settings.titleCounts, settings.countSubtasks);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
-  const { data: counts } = useTaskCounts(settings.countSubtasks);
   const layout = useLayout();
   const pluginWindows = usePluginWindows();
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
-  const docked = panelState.open && !panelState.maximized;
   useActionRouting();
   useLayoutEffect(
     () => configureShortcuts({ keymap: settings.keymap, enabled: settings.keyboardShortcuts }),
@@ -166,22 +162,27 @@ function AppShell() {
   );
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const previousPath = useRef(pathname);
+  // A troca de tela da abertura (a última tela, reaberta no lugar da inicial) não é uma navegação do usuário:
+  // o painel em tela cheia gravado continua em tela cheia.
+  const href = useRouterState({ select: (s) => s.location.href });
+  const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
+  useLayoutEffect(() => {
+    if (previousPath.current !== pathname) {
+      if (startup.restoring) startup.restoring = false;
+      else if (fullscreen) panel.setMaximized(false);
+    }
+    previousPath.current = pathname;
+  }, [pathname, fullscreen, startup]);
   const botsArea = pathname === "/links" || pathname === "/agents";
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
   useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
-  const completed = (counts?.completed ?? 0) + (counts?.review ?? 0);
-  const failed = counts?.failed ?? 0;
-  const ongoingHint = (["waiting", "blocked"] as const)
-    .filter((status) => counts?.[status])
-    .map((status) => t(`task.tree.count.${status}`, { count: counts?.[status] }))
-    .join(" · ");
-
   return (
+    <UserSettingsContext value={settings}>
+    <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
-      {/* As ações adicionais podem quebrar linha. Os rótulos voltam conforme a largura
-          sobra: o nome em 1440px, os contadores em 1510px, a busca em 2xl e o resto em 1800px. */}
-      <header className="app-header border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 xl:flex-nowrap min-[1800px]:gap-x-6">
+      <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
         <Button
           aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
           title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
@@ -195,59 +196,32 @@ function AppShell() {
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
             <BotIcon aria-hidden className="size-4" />
           </span>
-          <span className="xl:max-[1440px]:sr-only">agent-vision</span>
+          <span className="max-[1650px]:sr-only">agent-vision</span>
         </div>
-        <nav aria-label={t("nav.main")} className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5 min-[1800px]:gap-1">
-          <Button
-            render={<Link to="/" search={(s) => validateRootSearch(s)} activeOptions={{ exact: true, includeSearch: false }} />}
-            className={NAV_LINK}
-          >
-            <HouseIcon aria-hidden /> {t("nav.home")}
-          </Button>
-          <Button render={<Link to="/chat" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <MessageSquareIcon aria-hidden /> {t("nav.chat")}
-          </Button>
-          <Button render={<Link to="/board" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <SquareKanbanIcon aria-hidden /> {t("nav.board")}
-          </Button>
-          <Button render={<Link to="/live" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <RadioIcon aria-hidden /> {t("nav.live")}
-          </Button>
-          {/* Agents e Vínculos são parte da área dos bots: o botão fica marcado nelas também. */}
-          <Button
-            render={<Link to="/bots" search={(s) => validateRootSearch(s)} />}
-            className={cx(NAV_LINK, botsArea && "bg-muted text-fg")}
-          >
-            <BotMessageSquareIcon aria-hidden /> {t("nav.bots")}
-          </Button>
-          <Button render={<Link to="/schedules" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <CalendarClockIcon aria-hidden /> {t("nav.agenda")}
-          </Button>
-          <Button render={<Link to="/usage" search={(s) => validateRootSearch(s)} />} className={NAV_LINK}>
-            <ChartColumnIcon aria-hidden /> {t("nav.usage")}
-          </Button>
+        <WorkspacePicker disabled={connection !== "online"} />
+        <nav aria-label={t("nav.main")} className="border-line order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
+          {DESTINATIONS.map(([to, key, Icon]) => (
+            <Button key={to} title={t(key)}
+              render={<Link to={to} search={s => validateRootSearch(s)}
+                activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
+              className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
+              <Icon aria-hidden />
+              <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
+            </Button>
+          ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
             render={<Link to="/plugins/$pluginId/$screenId" params={{ pluginId: a.plugin, screenId: a.id }} />}
             title={a.title} className={cx(NAV_LINK, "min-w-0 max-w-full")}>
             <a.Icon aria-hidden /> <span className="truncate">{a.label}</span>
           </Button>)}
         </nav>
-        <div className="text-muted-fg hidden min-w-0 shrink-0 items-center gap-3 text-sm whitespace-nowrap sm:flex min-[1800px]:gap-4">
-          <Stat
-            value={ongoingCount(counts)}
-            label={t("router.running")}
-            className="text-running"
-            title={ongoingHint || undefined}
-          />
-          <Stat value={completed} label={t("router.completed", { count: completed })} className="text-completed" />
-          <Stat value={failed} label={t("router.failed", { count: failed })} className="text-failed" />
-          {settings.showCostToday && <CostToday />}
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5 min-[1800px]:gap-3">
+        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 2xl:gap-2">
+          <CommandPalette />
           <ConnectionIndicator connection={connection} />
+          <ActivityButton />
           <Button
             aria-label={t("panel.fullscreen")}
-            title={t("panel.fullscreenHint")}
+            title={t(fullscreen ? "panel.hide" : "panel.fullscreenHint")}
             aria-pressed={fullscreen}
             onClick={panel.toggleFullscreen}
             className="text-muted-fg aria-pressed:bg-muted aria-pressed:text-fg gap-1.5 border-transparent bg-transparent px-2 shadow-none"
@@ -255,19 +229,8 @@ function AppShell() {
             <SquareTerminalIcon aria-hidden />
             <span className="hidden text-sm min-[1800px]:inline">{t("panel.consoleLabel")}</span>
           </Button>
-          <Button
-            aria-label={t("panel.toggle")}
-            title={t("panel.toggleHint")}
-            aria-pressed={docked}
-            onClick={() => runAction("view.togglePanel", undefined, "button")}
-            className="text-muted-fg border-transparent bg-transparent px-1.5 shadow-none aria-pressed:text-fg"
-          >
-            <PanelBottomIcon aria-hidden />
-          </Button>
-          {settings.showActivityButton && <ActivityButton countSubtasks={settings.countSubtasks} />}
           <DndButton />
           <PluginActionHost />
-          <CommandPalette />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
           <AnalyzePullDialog />
@@ -289,7 +252,6 @@ function AppShell() {
       )}
 
       <main className="flex min-h-0 flex-1">
-        <UserSettingsContext value={settings}>
         <UpdateUserSettingsContext value={updateSettings}>
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
@@ -338,38 +300,24 @@ function AppShell() {
           <JobActionHost />
         </TaskWorkspaceProvider>
         </UpdateUserSettingsContext>
-        </UserSettingsContext>
       </main>
     </div>
+    </UserSettingsContext>
   );
 }
+
+const DESTINATIONS = [
+  ["/", "nav.home", HouseIcon],
+  ["/chat", "nav.chat", MessageSquareIcon],
+  ["/board", "nav.board", SquareKanbanIcon],
+  ["/live", "nav.live", RadioIcon],
+  ["/bots", "nav.bots", BotMessageSquareIcon],
+  ["/schedules", "nav.agenda", CalendarClockIcon],
+  ["/usage", "nav.usage", ChartColumnIcon],
+] as const;
 
 const NAV_LINK =
-  "text-muted-fg no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
-
-/** Gasto do dia pelo uso agregado do daemon (como a tela Uso); some enquanto nada de hoje tem custo. */
-function CostToday() {
-  const { t } = useTranslation();
-  // A virada do dia não precisa de precisão de segundos.
-  const now = useNow(60_000);
-  const { total } = useCostToday(now);
-  if (total == null) return null;
-  return (
-    <span title={t("router.costTodayTitle")} className="tabular-nums">
-      {t("router.costToday", { cost: money(total) })}
-    </span>
-  );
-}
-
-function Stat({ value, label, className, title }: { value: number; label: string; className: string; title?: string }) {
-  return (
-    <span title={title ?? label}>
-      <strong className={cx("font-semibold tabular-nums", className)}>
-        {value.toLocaleString(i18n.resolvedLanguage)}
-      </strong><span className="xl:max-[1510px]:sr-only">{" "}{label}</span>
-    </span>
-  );
-}
+  "text-muted-fg shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();
@@ -388,8 +336,8 @@ function ConnectionIndicator({ connection }: { connection: Connection }) {
           connection === "offline" && "bg-failed",
         )}
       />
-      {/* Conectado é o normal: sem folga fica só o ponto; os outros estados sempre trazem o texto. */}
-      <span className={cx(connection === "online" && "sr-only min-[1800px]:not-sr-only")}>{label}</span>
+      {/* Conectado é o normal: fica só o ponto; os outros estados sempre trazem o texto. */}
+      <span className={cx(connection === "online" && "sr-only")}>{label}</span>
     </span>
   );
 }
@@ -720,7 +668,23 @@ function useActionRouting() {
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location.pathname });
   const params = useParams({ strict: false }) as Record<string, string>;
-  setActionRoute({ pathname: location, params, navigate: (to) => void navigate({ to }) });
+  setActionRoute({
+    pathname: location, params,
+    navigate: (to, search) => void navigate({ to, search: (s) => ({ ...validateRootSearch(s), ...search }) }),
+  });
+}
+
+/** A última tela, se o app que abre em `href` vai reabri-la no lugar da inicial. */
+function lastLocationFor(href: string): string | null {
+  const last = getSidebarState().last;
+  // Terminais vivem na memória do daemon e podem não existir mais.
+  return href === "/" && last && last !== "/" && !last.startsWith("/terminals/") ? last : null;
+}
+
+/** A abertura em `href` vai trocar de tela (e não só de filtro) ao reabrir a última? */
+function restoresOtherPath(href: string): boolean {
+  const last = lastLocationFor(href);
+  return !!last && last.split(/[?#]/)[0] !== "/";
 }
 
 /** Reabre a última tela (tarefa, sessão, filtro) quando o app começa na tela inicial, e acompanha a navegação. */
@@ -731,9 +695,8 @@ function useRestoreLastLocation() {
   useEffect(() => {
     if (!restored.current) {
       restored.current = true;
-      const last = getSidebarState().last;
-      // Terminais vivem na memória do daemon e podem não existir mais.
-      if (href === "/" && last && last !== "/" && !last.startsWith("/terminals/")) {
+      const last = lastLocationFor(href);
+      if (last) {
         void navigate({ href: last, replace: true });
         return;
       }

@@ -185,6 +185,11 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Subtarefas como cartões no quadro", true);
   await check("Painel da sprint no quadro", true);
   openTab("Lateral");
+  await run(option("Densidade da lateral", "Confortável"));
+  await run(option("Linhas do título", "Uma linha"));
+  await run(option("Datas na lateral", "Ocultas"));
+  await check("Mostrar informações Git nos projetos", false);
+  await check("Sempre mostrar filtros adicionais", true);
   await run(option("Atividade ao lado dos projetos", "Apenas indicador"));
   await run(option("Sessões locais na lateral", "30 dias"));
   await run(option("Detalhes nas sessões", "Só o estado"));
@@ -193,6 +198,7 @@ test("preferências gerais e da lateral são editáveis pelo agent e gravadas na
   await check("Backlog na barra lateral", false);
   expect(saved()).toMatchObject({
     titleCounts: false, showCostToday: false, boardTreeCost: false, countSubtasks: true, reviewFailures: "week", boardSubtasks: true, boardSprint: true,
+    sidebarDensity: "comfortable", sidebarTitleLines: "1", sidebarDates: "hidden", sidebarGit: false, sidebarFilters: true,
     activityIndicator: "dot", sessionMaxAge: "30", sessionDetails: "state", showTaskSessions: true,
     sidebarBacklog: false, sidebarBacklogAccepted: true,
   });
@@ -759,9 +765,12 @@ test("a principal que espera subtarefas conta como em execução no título e no
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   renderApp();
   await waitFor(() => expect(document.title).toBe("(3 ▶) agent-vision"));
-  const stat = screen.getByTitle("2 aguardando subtarefas · 1 com entrega retida");
-  expect(stat.textContent).toBe("3 em execução");
-  expect(stat.parentElement!.textContent).toContain("4 concluídas4 falhas");
+  fireEvent.click(await screen.findByRole("button", { name: /Atividade · 3 itens rodando/ }));
+  const summary = within(await screen.findByRole("dialog", { name: "Atividade" }));
+  expect(summary.getByTitle("2 aguardando subtarefas · 1 com entrega retida").textContent).toContain("3");
+  expect(summary.getByRole("link", { name: "Concluídas 3" })).toBeTruthy();
+  expect(summary.getByRole("link", { name: "Aguardando revisão 1" })).toBeTruthy();
+  expect(summary.getByRole("link", { name: "Falhas 4" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Resumo" })).toBeNull();
   expect(vi.mocked(api.taskCounts).mock.calls.every(([filter]) => filter?.roots)).toBe(true);
 });

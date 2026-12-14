@@ -1,4 +1,6 @@
 export const en = {
+  "ws.find": "Find a workspace",
+  "ws.noMatches": "No matching workspaces",
   "ws.scope": "Workspace",
   "ws.settings": "Defaults",
   "ws.resources": "Tools",
@@ -469,6 +471,10 @@ export const en = {
   "sidebar.allLabels": "All labels",
   "sidebar.noMatchingTasks": "No tasks match this filter.",
   "sidebar.sessions": "Sessions",
+  "sidebar.moreFilters": "Additional task filters",
+  "sidebar.sessionScope": "Filter sessions by CLI",
+  "sidebar.newChat": "New chat in {{name}}",
+  "sidebar.newTask": "New task in {{name}}",
   "sidebar.filterSessions": "Filter sessions",
   "sidebar.allSessions": "All",
   "sidebar.noProjects": "Add a project to delegate tasks and view its local sessions.",
@@ -554,6 +560,7 @@ export const en = {
   "sidebar.activeSessions_one": "{{count, number}} active session",
   "sidebar.activeSessions_other": "{{count, number}} active sessions",
   "sidebar.showLess": "Show less",
+  "sidebar.entryOptions": "Sidebar menu for {{name}}",
   "sidebar.projectOptions": "Options for {{name}}",
   "sidebar.projectOptionsHint": "Project options (or right-click)",
   "sidebar.copyPath": "Copy path",
@@ -1263,6 +1270,8 @@ export const en = {
 };
 
 export const pt = {
+  "ws.find": "Buscar espaço de trabalho",
+  "ws.noMatches": "Nenhum espaço encontrado",
   "ws.scope": "Espaço de trabalho",
   "ws.settings": "Padrões",
   "ws.resources": "Ferramentas",
@@ -1743,6 +1752,10 @@ export const pt = {
   "sidebar.allLabels": "Todas",
   "sidebar.noMatchingTasks": "Nenhuma tarefa com esse filtro.",
   "sidebar.sessions": "Sessões",
+  "sidebar.moreFilters": "Filtros adicionais de tarefas",
+  "sidebar.sessionScope": "Filtrar sessões por CLI",
+  "sidebar.newChat": "Novo chat em {{name}}",
+  "sidebar.newTask": "Nova tarefa em {{name}}",
   "sidebar.filterSessions": "Filtrar sessões",
   "sidebar.allSessions": "Todas",
   "sidebar.noProjects": "Adicione um projeto para delegar tarefas e ver as sessões locais dele.",
@@ -1848,6 +1861,7 @@ export const pt = {
   "sidebar.activeSessions_many": "{{count, number}} sessões ativas",
   "sidebar.activeSessions_other": "{{count, number}} sessões ativas",
   "sidebar.showLess": "Mostrar menos",
+  "sidebar.entryOptions": "Menu lateral de {{name}}",
   "sidebar.projectOptions": "Opções de {{name}}",
   "sidebar.projectOptionsHint": "Opções do projeto (ou clique direito)",
   "sidebar.copyPath": "Copiar caminho",

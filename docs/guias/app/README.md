@@ -64,11 +64,14 @@ seletor de pasta nativo).
 
 ## Espaços de trabalho
 
-Na lateral, clique em **Criar espaço de trabalho**, dê um nome e marque os projetos.
+Na barra superior, abra **Todos os projetos** e escolha **Criar espaço de trabalho**.
+Dê um nome e marque os projetos. O seletor continua acessível com a lateral fechada.
+Busque pelo nome do espaço. O número ao lado indica quantos projetos ele reúne.
 Por exemplo, inclua Front e API em Loja. Você pode incluir o mesmo Front em Admin.
-O seletor filtra a lateral, a busca, o quadro, a atividade e o uso. **Todos os projetos**
+O seletor filtra a lateral, a busca, a tabela de tarefas, o quadro, a atividade e o uso. **Todos os projetos**
 mostra Front uma vez. **Sem espaço de trabalho** mostra os projetos sem vínculo.
-Use a seta para recolher os projetos do espaço e o lápis para editar ou excluir.
+Na lateral, use a seta junto de **Projetos** para recolher a lista do espaço.
+Para editar ou excluir o espaço ativo, abra o seletor e escolha **Editar espaço de trabalho**.
 Na aba **Projetos**, busque por nome ou pasta. A busca mantém a seleção.
 As abas **Padrões** e **Ferramentas** reúnem as opções compartilhadas. Os projetos e o histórico ficam intactos.
 
@@ -90,6 +93,10 @@ precisam compartilhar diretamente pelo menos um espaço para usar essa referênc
 A lateral de projetos é a janela de ferramentas **Projetos**. Ela também abre e fecha pelo botão no
 canto do cabeçalho.
 
+- Use o **+** de **Conversas** para iniciar um chat na pasta do projeto e o de **Tarefas** para abrir
+  a delegação com o projeto selecionado. Os dois funcionam mesmo quando a lista está vazia.
+- Passe o mouse ou mova o foco para uma linha e use **⋯** para abrir suas ações. O clique direito
+  também abre o menu.
 - Cada projeto lista as tarefas dele. A lista carrega 50 tarefas por vez (**Carregar tarefas mais
   antigas**).
 - O alfinete ao lado do estado **fixa** a tarefa no topo da lista do projeto.
@@ -102,8 +109,9 @@ canto do cabeçalho.
   tem número com **Contar subtarefas** desligado e sem **Só fixadas** nem etiqueta, que se somam a ele.
 - Uma subtarefa cuja mãe não está carregada aparece solta, e **Tarefas · N** conta só as tarefas
   principais.
-- Além do filtro de estado, **Só fixadas** e o **Filtro de etiquetas** restringem as tarefas de cada
-  projeto (a escolha também fica em `av.sidebar`).
+- Abra **Filtros adicionais de tarefas** no topo para combinar **Só fixadas** e o **Filtro de etiquetas**
+  com o estado. O número no botão indica quantos filtros adicionais estão ativos. As escolhas ficam em `av.sidebar`.
+- O seletor ao lado de **Sessões** filtra por agent em todos os projetos. Escolha **Todas** para limpar.
 - As etiquetas das tarefas aparecem na lateral; a causa provável de uma falha também.
 - A seção **Sessões** lista as sessões locais das CLIs (ver [Sessões locais](sessoes.md#na-lateral)).
 
@@ -144,7 +152,7 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 
 ## Cabeçalho e título da janela
 
-- As contagens do cabeçalho (em execução, concluídas, com falha), dos filtros da lateral e do título da
+- As contagens do resumo de [Atividade](atividade.md), dos filtros da lateral e do título da
   janela contam só as tarefas principais, não as subtarefas que os agents delegaram: um pedido que
   delegou a outros dois agents conta uma vez. **Contar subtarefas** (Configurações → Geral) soma as
   subtarefas também.
@@ -153,13 +161,13 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
   olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
   título da janela**).
-- O cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
+- O resumo no cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
   **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
-- Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel
-  inferior e **Chats e terminais**.
+- Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos) e
+  **Chats e terminais**.
 
 ## Janelas de ferramentas
 
