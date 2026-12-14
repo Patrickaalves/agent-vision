@@ -1,0 +1,126 @@
+//! Workflows nativos: um arquivo YAML com passos encadeados, cada um numa CLI, modelo e esforço próprios, com
+//! entradas, dependências (`needs`) e confirmação humana.
+//!
+//! - [`spec`]: os tipos do subconjunto aceito (etapa 4a). [`parse`] lê o texto e devolve um [`Workflow`] ou a lista
+//!   de problemas, cada um com código, linha e coluna.
+//!
+//! Regras:
+//!
+//! - **O conteúdo é não confiável** (o arquivo do projeto vem do repositório, que um agent pode ter escrito): a
+//!   leitura tem teto de tamanho ([`MAX_FILE_BYTES`]), de profundidade ([`MAX_DEPTH`]) e de itens, e recusa âncora,
+//!   alias, tag e chave de mesclagem do YAML. Nada do arquivo vira comando, caminho ou consulta sem passar pelas
+//!   regras de quem executa.
+//! - **Nada é ignorado em silêncio.** Campo desconhecido é erro, com a sugestão do nome mais parecido; campo do
+//!   formato completo que ainda não roda aqui é erro «ainda não suportado» com o nome, nunca descartado.
+//! - **O código de um diagnóstico é estável** ([`Rule::code`]): telas, MCP e testes se apoiam nele, não na mensagem.
+//!   Nunca renomeie um código que já saiu; acrescente outro.
+
+mod parse;
+pub mod spec;
+
+use serde::Serialize;
+
+pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse};
+pub use spec::*;
+
+/// Gravidade de um diagnóstico. Só o erro impede o workflow de rodar; o aviso aponta um provável engano e a dica,
+/// uma melhoria que dá para ignorar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Error,
+    Warning,
+    Hint,
+}
+
+impl Severity {
+    /// Como a mensagem escreve: «erro», «aviso» ou «dica».
+    pub fn label(self) -> &'static str {
+        match self {
+            Severity::Error => "erro",
+            Severity::Warning => "aviso",
+            Severity::Hint => "dica",
+        }
+    }
+}
+
+/// Uma regra de leitura ou de validação: o código estável, a gravidade e como consertar, numa frase curta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rule {
+    pub code: &'static str,
+    pub severity: Severity,
+    pub fix: &'static str,
+}
+
+impl Rule {
+    pub(crate) const fn error(code: &'static str, fix: &'static str) -> Self {
+        Rule { code, severity: Severity::Error, fix }
+    }
+
+    /// O problema que esta regra achou em `pos`, no campo `path`.
+    pub(crate) fn at(self, pos: Pos, path: &str, message: impl Into<String>) -> Diagnostic {
+        Diagnostic {
+            code: self.code,
+            severity: self.severity,
+            message: message.into(),
+            fix: self.fix.to_owned(),
+            path: path.to_owned(),
+            line: pos.line,
+            col: pos.col,
+        }
+    }
+}
+
+/// Um problema do arquivo, com a posição e o caminho do campo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Diagnostic {
+    /// Código estável da regra (`unknown_field`, `cycle`...).
+    pub code: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    /// Como consertar, numa frase.
+    pub fix: String,
+    /// Caminho do campo, como `steps[1].prompt`; vazio quando é o arquivo todo.
+    pub path: String,
+    /// Linha e coluna a partir de 1; 0 quando não se sabe.
+    pub line: u32,
+    pub col: u32,
+}
+
+impl Diagnostic {
+    /// Troca o «como consertar» da regra por um próprio do caso (o «troque por `x`»).
+    pub(crate) fn with_fix(mut self, fix: impl Into<String>) -> Self {
+        self.fix = fix.into();
+        self
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
+/// `linha:coluna: erro: mensagem (caminho)`, sem o que não se sabe.
+impl std::fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.line, self.col) {
+            (0, _) => {}
+            (line, 0) => write!(f, "{line}: ")?,
+            (line, col) => write!(f, "{line}:{col}: ")?,
+        }
+        write!(f, "{}: {}", self.severity.label(), self.message)?;
+        if !self.path.is_empty() {
+            write!(f, " ({})", self.path)?;
+        }
+        Ok(())
+    }
+}
+
+/// Se algum dos diagnósticos é erro.
+pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics.iter().any(Diagnostic::is_error)
+}
+
+/// Põe os diagnósticos na ordem do arquivo; os sem posição vão para o fim.
+pub(crate) fn sort(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by_key(|d| (d.line == 0, d.line, d.col));
+}
