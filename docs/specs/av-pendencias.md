@@ -1,6 +1,6 @@
 # SPEC: pendências (decisões duráveis que os agents pedem à pessoa)
 
-> Destino: master
+> Destino: frente/av-pendencias
 
 Desenho: seção 5.2 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0040 (`av-fundacao#FU-2`). Referência de leitura no
 agents-hub: `docs/specs/pendencias-do-dono.md` (spec mestre), `internal/coordination/internal/pending/` e as telas em

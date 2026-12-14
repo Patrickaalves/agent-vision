@@ -1,6 +1,6 @@
 # SPEC: workflows nativos
 
-> Destino: master
+> Destino: frente/av-workflows
 
 Desenho: seção 5.4 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0042 (`av-fundacao#FU-4`). Referência no agents-hub:
 `docs/workflows.md` (schema v1/v2), `docs/specs/motor-workflow.md` (v3), `internal/engine/internal/executor/spec/` (parser),

@@ -1,6 +1,6 @@
 # SPEC: loja e tela de Apps
 
-> Destino: master
+> Destino: frente/av-loja
 
 Desenho: seção 5.5 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0043 (`av-fundacao#FU-5`). Referência no agents-hub:
 `docs/specs/loja-de-apps.md` (contrato `index.yaml` e `app.yaml`), `internal/platform/contract/`,
