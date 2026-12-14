@@ -64,7 +64,8 @@ Se o manifesto declara ações de interface (`contributes.actions`: tela própri
 painel na conversa, itens da paleta e dos menus), o diálogo as lista em **Onde aparece no app**, todas
 marcadas. As que ficarem marcadas são liberadas junto com a aprovação; o resto das extensões (credenciais,
 ganchos, agenda, ferramentas sem preset) começa vazio. No `av plugin enable`, a lista aparece antes da
-pergunta, e `--no-actions` liga sem liberar nenhuma.
+pergunta, e `--no-actions` liga sem liberar nenhuma. Quando o resumo da pasta estiver indisponível, as
+ações ficam desmarcadas no diálogo, e a CLI exige `--no-actions` para prosseguir sem elas.
 
 O pedido de ligar leva de volta as permissões que o diálogo mostrou. Se o manifesto mudou entre abrir o
 diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta `data` do plugin com modo

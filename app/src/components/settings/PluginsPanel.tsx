@@ -261,7 +261,7 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   useEffect(() => {
     if (plugin) {
       setShown(plugin);
-      setGranted((plugin.manifest?.contributes.actions ?? []).map((a) => a.id));
+      setGranted(plugin.digest ? (plugin.manifest?.contributes.actions ?? []).map((a) => a.id) : []);
       enable.reset();
     }
     // `enable.reset` muda a cada render; só a troca de plugin importa.
@@ -275,7 +275,7 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
   const confirm = async () => {
     if (!shown || !manifest) return;
     try {
-      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: offered.map((a) => a.id).filter((id) => granted.includes(id)) });
+      await enable.mutateAsync({ id: shown.id, manifest, digest: shown.digest, actions: granted });
       onClose();
     } catch {
       // O erro aparece no diálogo; a lista é relida para mostrar o manifesto atual.
@@ -374,10 +374,13 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
             {offered.length > 0 && (
               <fieldset className="border-line flex flex-col gap-2 rounded-lg border p-3 text-sm">
                 <legend className="px-1 font-medium">{t("plugins.approve.actions")}</legend>
-                <p className="text-muted-fg text-xs">{t("plugins.approve.actionsHelp")}</p>
+                <p className="text-muted-fg text-xs">
+                  {t(shown.digest ? "plugins.approve.actionsHelp" : "plugins.approve.actionsUnavailable")}
+                </p>
                 {offered.map((action) => (
                   <label key={action.id} className="flex items-start gap-2">
                     <Checkbox
+                      disabled={!shown.digest || enable.isPending}
                       checked={granted.includes(action.id)}
                       onCheckedChange={(on) => toggle(action.id, on === true)}
                       className="mt-0.5"

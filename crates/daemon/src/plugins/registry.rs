@@ -111,7 +111,7 @@ pub struct EnableRequest {
     pub max_autonomy: Option<Autonomy>,
     pub command: Vec<String>,
     /// Os ids das ações de interface do manifesto (`contributes.actions`) que já ficam liberadas ao ligar.
-    /// O resto das extensões (credenciais, ganchos, agenda, ferramentas sem preset) começa vazio.
+    /// Exige o resumo apresentado ao usuário. O resto das extensões começa vazio.
     #[serde(default)]
     pub actions: Vec<String>,
 }
@@ -424,9 +424,8 @@ impl Registry {
                 actions.push(action.clone());
             }
         }
-        if !actions.is_empty() && digest.is_none() {
-            // Como em `extensions`: sem o resumo, não há como prender a concessão ao conteúdo aprovado.
-            return Err(PluginError::Invalid("não foi possível conferir a origem".into()));
+        if !actions.is_empty() && request.digest.is_none() {
+            return Err(PluginError::Invalid("informe o resumo da pasta exibido na aprovação para liberar ações".into()));
         }
         ensure_data_dir(&folder)?;
         let mut stored = load_stored(manager, id)?;
@@ -770,21 +769,40 @@ max_autonomy = "edit"
             "events = true",
             "events = true\nactions = [{id=\"painel\",label=\"Painel\",location=\"screen\",sidebar=true},{id=\"rapido\",label=\"Rápido\",location=\"palette\"}]",
         );
-        escrever(tmp.path(), "teste", &com_acoes);
-        let base = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Edit));
+        let com_acoes = com_acoes
+            .replace("scopes = [\"tasks:read\", \"tasks:write\"]", "scopes = []")
+            .replace("max_autonomy = \"edit\"", "");
+        let dir = escrever(tmp.path(), "teste", &com_acoes);
+        let base = pedido(&[], None);
         // Sem pedir, nada liberado (como antes).
         registry.enable(&manager, "teste", base.clone()).unwrap();
         assert!(registry.extensions(&manager, "teste", None).unwrap().actions.is_empty());
+        let mut approval = EnableRequest { actions: vec!["painel".into(), "painel".into()], ..base };
+        // Sem o resumo exibido ao usuário, a concessão falha mesmo com a pasta legível.
+        let err = registry.enable(&manager, "teste", approval.clone()).unwrap_err();
+        assert!(matches!(err, PluginError::Invalid(_)));
+        assert!(registry.extensions(&manager, "teste", None).unwrap().actions.is_empty());
+
         // Só a pedida, com os campos do manifesto, e o resto das extensões vazio.
-        registry.enable(&manager, "teste", EnableRequest { actions: vec!["painel".into(), "painel".into()], ..base.clone() }).unwrap();
+        approval.digest = registry.get(&manager, "teste").unwrap().digest;
+        registry.enable(&manager, "teste", approval.clone()).unwrap();
         let policy = registry.extensions(&manager, "teste", None).unwrap();
         assert_eq!(policy.actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["painel"]);
         assert!(policy.actions[0].sidebar);
         assert_eq!(policy, super::super::extensions::Extensions { actions: policy.actions.clone(), ..Default::default() });
         // Uma ação fora do manifesto: o manifesto mudou no meio, nada muda.
-        let err = registry.enable(&manager, "teste", EnableRequest { actions: vec!["outra".into()], ..base }).unwrap_err();
-        assert!(matches!(err, PluginError::ApprovalMismatch));
-        assert_eq!(registry.extensions(&manager, "teste", None).unwrap().actions.len(), 1);
+        let unknown = EnableRequest { actions: vec!["outra".into()], ..approval.clone() };
+        assert!(matches!(registry.enable(&manager, "teste", unknown), Err(PluginError::ApprovalMismatch)));
+        assert_eq!(registry.extensions(&manager, "teste", None).unwrap(), policy);
+
+        // O mesmo id com outro rótulo exige um novo resumo e revoga as ações até nova aprovação.
+        let changed = com_acoes.replace("Painel", "Tarefas").replace("ID", "teste");
+        std::fs::write(dir.join(manifest::MANIFEST_FILE), changed).unwrap();
+        assert!(matches!(registry.enable(&manager, "teste", approval), Err(PluginError::ApprovalMismatch)));
+        let info = registry.get(&manager, "teste").unwrap();
+        assert_eq!(info.status, PluginStatus::NeedsApproval);
+        assert!(info.actions.is_empty());
+        assert!(registry.approved_plugin(&manager, "teste").unwrap().is_none());
     }
 
     #[test]

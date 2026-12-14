@@ -380,6 +380,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 eprintln!("Conteúdo da pasta (SHA-256, sem data/): {digest}");
             }
             let actions = if no_actions { &[][..] } else { &manifest.contributes.actions[..] };
+            if !actions.is_empty() && entry.digest.is_none() {
+                bail!("o resumo da pasta do plugin está indisponível. Use --no-actions para ligar sem liberar ações de interface");
+            }
             eprint!("{}", render::plugin_granted_actions(actions, manifest.contributes.actions.len()));
             if !confirm(&format!("Aprovar estas permissões e ligar {}?", manifest.name), yes)? {
                 eprintln!("nada mudou");
@@ -387,7 +390,9 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
             }
             let mut approval = manifest.approval();
             approval["digest"] = json!(entry.digest);
-            approval["actions"] = json!(actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>());
+            if !actions.is_empty() {
+                approval["actions"] = json!(actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>());
+            }
             let info = client.enable_plugin(&id, &approval).await.map_err(|e| {
                 e.context("não deu para ligar (se o manifesto mudou enquanto você lia, rode de novo)")
             })?;
@@ -913,6 +918,10 @@ mod tests {
     async fn ligar_configurar_e_desligar_pelo_av_plugin() {
         let tmp = tempfile::tempdir().unwrap();
         instalar(&tmp.path().join("plugins"));
+        let manifest = tmp.path().join("plugins/fluxo/plugin.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let text = text.replace("tools = true", "tools = true\nactions = [{id=\"resumo\",label=\"Resumo\",location=\"screen\"}]");
+        std::fs::write(manifest, text).unwrap();
         let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
         let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
 
@@ -922,6 +931,14 @@ mod tests {
         assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
         assert!(tmp.path().join("plugins/fluxo/data").is_dir());
+        let extensions = client.plugin_extensions("fluxo", None).await.unwrap();
+        assert_eq!(extensions["actions"], json!([{"id":"resumo","label":"Resumo","location":"screen"}]));
+
+        assert_eq!(run(&client, PluginAction::Disable { id: "fluxo".into() }, true).await.unwrap(), ExitCode::SUCCESS);
+        let enable = PluginAction::Enable { id: "fluxo".into(), yes: true, no_actions: true };
+        assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
+        let extensions = client.plugin_extensions("fluxo", None).await.unwrap();
+        assert_eq!(extensions["actions"], json!([]));
 
         let policy = tmp.path().join("policy.json");
         std::fs::write(&policy, r#"{"interval_secs":120}"#).unwrap();
