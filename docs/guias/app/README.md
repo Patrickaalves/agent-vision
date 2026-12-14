@@ -133,7 +133,7 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - O cabeçalho soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
-  **Configurações → Geral → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
+  **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje no cabeçalho**).
 - O sino é o **Não perturbe** (ver [Notificações](notificacoes.md#não-perturbe)).
 - Também ficam no cabeçalho **Ao vivo**, **Uso**, a busca (paleta de comandos), o botão do painel
   inferior e **Chats e terminais**.
@@ -190,7 +190,7 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    GitHub ou do Azure DevOps.
 4. **Como você delega**: agent padrão (só entre as CLIs encontradas, cada uma com **Com login** ou **Sem
    login**), autonomia padrão e **Isolar as tarefas numa worktree**. Grava nas mesmas preferências de
-   **Configurações → Tarefas**. Se o agent padrão está sem login e outro tem, o passo já começa com o que tem.
+   **Configurações → Inteligência artificial**. Se o agent padrão está sem login e outro tem, o passo já começa com o que tem.
    Embaixo, os **Presets prontos** que o daemon criou na primeira subida (nome, agent e para que servem), com
    **Gerenciar presets**.
 5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o

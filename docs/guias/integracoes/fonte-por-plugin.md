@@ -10,7 +10,7 @@ quadro como mais uma fonte, com o nome que o manifesto dá.
 - Por padrão, a fonte vale para todo projeto cadastrado enquanto o plugin está ligado, aprovado e não bloqueado;
   o plugin decide o que devolver para cada projeto (recebe id, pasta e nome dele em cada pedido).
   Desligado, sem aprovação ou sem sandbox, a fonte some da lista.
-- Não há formulário em **Configurações → Integrações**: o que a fonte precisa (servidor, projeto, filtro)
+- Não há formulário em **Configurações → GitHub e Azure DevOps**: o que a fonte precisa (servidor, projeto, filtro)
   fica na configuração do próprio plugin, na seção **Plugins**. As [extensões](../../referencia/extensoes.md) permitem vincular credenciais e restringir os projetos atendidos.
 - O plugin sobe sob demanda, no primeiro pedido, e para depois de 10 minutos sem uso. Cada pedido tem 30 s.
 

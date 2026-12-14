@@ -23,7 +23,7 @@ const LONG_SUMMARY = 240;
 
 /**
  * O que o code-index sabe do repositório do projeto. Só aparece com a integração configurada
- * (Configurações → Integrações) e o projeto com remote do GitHub ou do Azure DevOps.
+ * (Configurações → Code Index) e o projeto com remote do GitHub ou do Azure DevOps.
  * Tudo o que vem do índice é mostrado como texto: resumos e títulos não são confiáveis.
  */
 export function ProjectCodeIndex({ project }: { project: Project }) {

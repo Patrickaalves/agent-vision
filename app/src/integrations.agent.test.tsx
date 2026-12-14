@@ -246,7 +246,7 @@ async function openIntegrationsSettings() {
   await screen.findByText("conectado");
   fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Integrações" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "GitHub e Azure DevOps" }));
   await dialog.findByRole("region", { name: "Azure DevOps" });
   return dialog;
 }

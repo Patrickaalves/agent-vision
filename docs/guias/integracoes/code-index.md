@@ -12,7 +12,7 @@ O login é o mesmo do `code-index login`:
   `$XDG_CONFIG_HOME/code-index/credentials.toml` (sem `XDG_CONFIG_HOME`,
   `~/.config/code-index/credentials.toml`). `CODE_INDEX_CREDENTIALS` muda o caminho.
 - Vale a regra da CLI do code-index: o token do arquivo só vale para o servidor gravado com ele.
-- O daemon não guarda token. Em **Configurações → Integrações → code-index** ficam só o liga/desliga e uma
+- O daemon não guarda token. Em **Configurações → Code Index** ficam só o liga/desliga e uma
   URL opcional (vazia usa a do ambiente ou do `code-index login`), com **Testar conexão** (mostra o dono
   do token e os scopes).
 - O token só vai no header `Authorization` das chamadas do daemon e nunca chega ao app nem às CLIs. O

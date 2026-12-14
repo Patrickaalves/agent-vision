@@ -118,7 +118,7 @@ O **Delegar tarefa** mostra, abaixo do formulário, o custo e a duração típic
 A tela **Uso** mostra quanto o período deve fechar (`GET /api/stats/usage/forecast`,
 `crates/core/src/forecast.rs`), a partir do [histórico de uso](armazenamento.md) das tarefas e das sessões:
 
-- o período é o **mês corrente** ou os **próximos 30 dias** (**Configurações → Geral → Projeção do uso**);
+- o período é o **mês corrente** ou os **próximos 30 dias** (**Configurações → Uso e custos → Projeção do uso**);
 - a métrica segue o [custo mostrado](#custo-mostrado-no-app): gasto, ou gasto mais equivalente em API;
 - a série vai do primeiro dia com uso nos últimos 90 dias até ontem: hoje, incompleto, fica fora do ajuste
   e conta no mínimo o que já foi gasto;
@@ -194,7 +194,7 @@ principal do agent.
 
 ### Custo mostrado no app
 
-Em **Configurações → Geral → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
+Em **Configurações → Uso e custos → Custo mostrado** (`costDisplay`), o app escolhe o que entra em todo valor de
 custo que mostra: tarefas, sessões, quadro, árvore, mural ao vivo, comparação, uso, saúde do projeto,
 visão geral, gasto de hoje, resumos, estimativa, presets e o aviso de custo das notificações.
 

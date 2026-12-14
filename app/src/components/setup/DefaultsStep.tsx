@@ -18,7 +18,7 @@ const AUTONOMIES: readonly Autonomy[] = ["read_only", "edit", "full"];
 const CARD = "border-line flex items-start gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary";
 
 /**
- * Passo 4: os padrões do Delegar, gravados na hora nas preferências (as mesmas de Configurações → Tarefas),
+ * Passo 4: os padrões do Delegar, gravados na hora nas preferências (as mesmas de Configurações → Inteligência artificial),
  * com o login de cada agent (do cache do passo Agents) e os presets que o daemon já criou.
  */
 export function DefaultsStep() {

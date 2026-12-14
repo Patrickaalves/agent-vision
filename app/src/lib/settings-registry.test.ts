@@ -59,11 +59,13 @@ test("a busca ignora acentos e maiúsculas e exige todas as palavras", () => {
   expect(searchSettings("animacoes", t).map((def) => def.id)).toContain("reduceMotion");
   expect(searchSettings("terminal efeitos", t).map((def) => def.id)).toEqual(["terminalEffects"]);
   expect(searchSettings("   ", t)).toEqual([]);
-  // Por início de palavra: "tema" acha o Tema, e não as opções "Sistema" do Idioma e do Modo.
+  // "Tema e cor" inclui o Modo. A opção "Sistema" do Idioma não basta para dar resultado.
   const tema = searchSettings("tema", t).map((def) => def.id);
   expect(tema).toContain("preset");
   expect(tema).not.toContain("language");
-  expect(tema).not.toContain("theme");
+  expect(tema).toContain("theme");
+  expect(searchSettings("avatares", t).map((def) => def.id)).toContain("cliFaces");
+  expect(searchSettings("chat imagens", t).map((def) => def.id)).toContain("toolImages");
 });
 
 test("o painel descarta seções desconhecidas e duplicadas, completa as ausentes e limita a largura", () => {

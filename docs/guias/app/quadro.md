@@ -113,7 +113,7 @@ Uma tarefa **Na fila** diz por que ainda não começou: agendada para um horári
 anterior terminar ou esperando vaga no projeto (`Task.waiting`, que some quando ela começa). Num projeto
 pausado, a linha diz "o projeto está pausado". O mesmo motivo aparece na tela da tarefa e no mural.
 
-Uma tarefa rodando que não manda evento há mais que o limite de **Configurações → Tarefas → Avisar de
+Uma tarefa rodando que não manda evento há mais que o limite de **Configurações → Monitoramento → Avisar de
 tarefa parada** (padrão 10 min) ganha o aviso "sem atividade há N min" no quadro, no mural Ao vivo e
 na tela dela. O daemon guarda em memória a hora do último evento de cada CLI aberta
 (`GET /api/tasks/activity`).

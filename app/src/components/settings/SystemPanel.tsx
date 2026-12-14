@@ -1,7 +1,8 @@
+import { Accordion, AccordionItem, AccordionHeader, AccordionPanel, AccordionTrigger } from "@ui-sdk/react/accordion";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCwIcon } from "lucide-react";
+import { ChevronDownIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { AGENT_LABEL, DAEMON_ADDR, api, type AgentKind, type FormatStats } from "@/api";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
@@ -87,186 +88,193 @@ export function SystemPanel({ active }: { active: boolean }) {
       {info && <CliLinksBlock />}
 
       {info && limits && (
-        <section aria-labelledby="settings-system-orchestration" className="flex flex-col gap-2">
-          <h3 id="settings-system-orchestration" className="text-sm font-medium">
-            {t("settings.system.orchestration")}
-          </h3>
-          <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
-            <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
-            <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
-            <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
-            <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
-            <Row label={t("settings.system.maxCost")}>
-              {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
-            </Row>
-            <Row label={t("settings.system.maxDailyCost")}>
-              {limits.max_daily_cost != null
-                ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
-                : t("settings.system.noLimit")}
-            </Row>
-            <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
-            <Row label={t("settings.system.autoPrune")}>
-              {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}
-            </Row>
-            <Row label={t("settings.system.retryDelay")}>
-              {t("settings.system.seconds", { count: limits.retry_delay_secs ?? 10 })}
-            </Row>
-            <Row label={t("settings.system.maxRunning")}>
-              {limits.max_running != null ? count(limits.max_running) : t("settings.system.noLimit")}
-            </Row>
-            {limits.bot_runs_per_hour != null && (
-              <Row label={t("settings.system.botRunsPerHour")}>
-                {limits.bot_runs_per_hour > 0
-                  ? t("settings.system.botRunsPerHourValue", { count: limits.bot_runs_per_hour })
-                  : t("settings.system.noLimit")}
-              </Row>
-            )}
-            <Row label={t("settings.system.resumeInterrupted")}>
-              {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
-            </Row>
-            {limits.live_sessions != null && (
-              <Row label={t("settings.system.liveSessions")}>
-                {limits.live_sessions > 0
-                  ? t("settings.system.liveSessionsValue", { count: limits.live_sessions })
-                  : t("settings.system.liveSessionsOff")}
-              </Row>
-            )}
-            {limits.live_sessions !== 0 && limits.live_idle_secs != null && (
-              <Row label={t("settings.system.liveIdle")}>{span(limits.live_idle_secs)}</Row>
-            )}
-            {limits.live_sessions !== 0 && limits.live_background_secs != null && (
-              <Row label={t("settings.system.liveBackground")}>{span(limits.live_background_secs)}</Row>
-            )}
-            {limits.permission_timeout_secs != null && (
-              <Row label={t("settings.system.permissionTimeout")}>{span(limits.permission_timeout_secs)}</Row>
-            )}
-            {info.session_scan_secs != null && (
-              <Row label={t("settings.system.sessionScan")}>
-                {info.session_scan_secs > 0
-                  ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.session_watch_secs != null && (
-              <Row label={t("settings.system.sessionWatch")}>
-                {info.session_watch_secs > 0
-                  ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.work_watch_secs != null && (
-              <Row label={t("settings.system.workWatch")}>
-                {info.work_watch_secs > 0
-                  ? t("settings.system.sessionScanEvery", { count: info.work_watch_secs })
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.docbot_watch_secs != null && (
-              <Row label={t("settings.system.docbotWatch")}>
-                {info.docbot_watch_secs > 0
-                  ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.schedules_enabled != null && (
-              <Row label={t("settings.system.schedules")}>
-                {t(info.schedules_enabled ? "settings.system.schedulesOn" : "settings.system.schedulesOff")}
-              </Row>
-            )}
-            {info.shell && (
-              <Row label={t("settings.system.shell")} mono>{info.shell}</Row>
-            )}
-            {info.service_stop_secs != null && (
-              <Row label={t("settings.system.serviceStop")}>
-                {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
-              </Row>
-            )}
-            {info.live_narration && (
-              <Row label={t("settings.system.liveNarration")}>
-                {info.live_narration.base_url
-                  ? `${info.live_narration.model} · ${info.live_narration.base_url}`
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.journal && (
-              <>
-                <Row label={t("settings.system.journalProvider")}>
-                  {info.journal.provider.model ? `${info.journal.provider.name} · ${info.journal.provider.model}` : info.journal.provider.name}
+        <Accordion defaultValue={["limits"]}>
+          <AccordionItem value="limits">
+            <AccordionHeader>
+              <AccordionTrigger className="flex w-full items-center justify-between text-sm font-medium">
+                {t("settings.advanced")} · {t("settings.system.orchestration")}
+                <ChevronDownIcon aria-hidden className="size-4" />
+              </AccordionTrigger>
+            </AccordionHeader>
+            <AccordionPanel>
+              <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
+                <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
+                <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
+                <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
+                <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
+                <Row label={t("settings.system.maxCost")}>
+                  {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
                 </Row>
-                <Row label={t("settings.system.journalSpeechDays")}>
-                  {info.journal.speech_days === 0
-                    ? t("settings.system.journalSpeechForever")
-                    : t("settings.system.journalSpeechDaysValue", { count: info.journal.speech_days })}
+                <Row label={t("settings.system.maxDailyCost")}>
+                  {limits.max_daily_cost != null
+                    ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
+                    : t("settings.system.noLimit")}
                 </Row>
-              </>
-            )}
-            {info.benchmarks && (
-              <Row label={t("settings.system.benchmarks")}>
-                {info.benchmarks.key_configured
-                  ? t("settings.system.benchmarksValue", {
-                    count: info.benchmarks.cached_models,
-                    hours: info.benchmarks.ttl_hours,
-                  })
-                  : t("settings.system.benchmarksUnconfigured", { hours: info.benchmarks.ttl_hours })}
-              </Row>
-            )}
-            {info.service_health_secs != null && (
-              <Row label={t("settings.system.serviceHealth")}>
-                {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}
-              </Row>
-            )}
-            {info.credential_ttl_secs != null && (
-              <Row label={t("settings.system.credentialTtl")}>
-                {t("settings.system.sessionScanEvery", { count: info.credential_ttl_secs })}
-              </Row>
-            )}
-            {info.stdio_idle_secs != null && (
-              <Row label={t("settings.system.stdioIdle")}>
-                {t("settings.system.sessionScanEvery", { count: info.stdio_idle_secs })}
-              </Row>
-            )}
-            {info.tool_output_chars != null && (
-              <Row label={t("settings.system.toolOutput")}>
-                {t("settings.system.toolOutputValue", { count: info.tool_output_chars })}
-              </Row>
-            )}
-            {info.claude_plan_tools != null && (
-              <Row label={t("settings.system.claudePlanTools")}>
-                {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
-              </Row>
-            )}
-            {info.jdk_dirs != null && (
-              <Row label={t("settings.system.jdkDirs")}>
-                {info.jdk_dirs.length > 0 ? (
-                  <span className="flex flex-col font-mono text-xs">
-                    {info.jdk_dirs.map((dir) => <span key={dir} className="break-all">{dir}</span>)}
-                  </span>
-                ) : (
-                  t("settings.system.jdkDirsDefault")
+                <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
+                <Row label={t("settings.system.autoPrune")}>
+                  {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}
+                </Row>
+                <Row label={t("settings.system.retryDelay")}>
+                  {t("settings.system.seconds", { count: limits.retry_delay_secs ?? 10 })}
+                </Row>
+                <Row label={t("settings.system.maxRunning")}>
+                  {limits.max_running != null ? count(limits.max_running) : t("settings.system.noLimit")}
+                </Row>
+                {limits.bot_runs_per_hour != null && (
+                  <Row label={t("settings.system.botRunsPerHour")}>
+                    {limits.bot_runs_per_hour > 0
+                      ? t("settings.system.botRunsPerHourValue", { count: limits.bot_runs_per_hour })
+                      : t("settings.system.noLimit")}
+                  </Row>
                 )}
-              </Row>
-            )}
-            {limits.github_status_secs != null && (
-              <Row label={t("settings.system.githubStatusCache")}>
-                {limits.github_status_secs > 0
-                  ? t("settings.system.githubStatusCacheSeconds", { count: limits.github_status_secs })
-                  : t("settings.system.off")}
-              </Row>
-            )}
-            {info.claude_homes && info.claude_homes.length > 0 && (
-              <Row label={t("settings.system.claudeHomes")}>
-                <span className="flex flex-col font-mono text-xs">
-                  {info.claude_homes.map((home) => <span key={home} className="break-all">{home}</span>)}
-                </span>
-              </Row>
-            )}
-            {info.limits_dir && (
-              <Row label={t("settings.system.limitsDir")}>
-                <span className="font-mono text-xs break-all">{info.limits_dir}</span>
-              </Row>
-            )}
-          </dl>
-        </section>
+                <Row label={t("settings.system.resumeInterrupted")}>
+                  {t(limits.resume_interrupted ? "settings.system.yes" : "settings.system.no")}
+                </Row>
+                {limits.live_sessions != null && (
+                  <Row label={t("settings.system.liveSessions")}>
+                    {limits.live_sessions > 0
+                      ? t("settings.system.liveSessionsValue", { count: limits.live_sessions })
+                      : t("settings.system.liveSessionsOff")}
+                  </Row>
+                )}
+                {limits.live_sessions !== 0 && limits.live_idle_secs != null && (
+                  <Row label={t("settings.system.liveIdle")}>{span(limits.live_idle_secs)}</Row>
+                )}
+                {limits.live_sessions !== 0 && limits.live_background_secs != null && (
+                  <Row label={t("settings.system.liveBackground")}>{span(limits.live_background_secs)}</Row>
+                )}
+                {limits.permission_timeout_secs != null && (
+                  <Row label={t("settings.system.permissionTimeout")}>{span(limits.permission_timeout_secs)}</Row>
+                )}
+                {info.session_scan_secs != null && (
+                  <Row label={t("settings.system.sessionScan")}>
+                    {info.session_scan_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.session_scan_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.session_watch_secs != null && (
+                  <Row label={t("settings.system.sessionWatch")}>
+                    {info.session_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.session_watch_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.work_watch_secs != null && (
+                  <Row label={t("settings.system.workWatch")}>
+                    {info.work_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.work_watch_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.docbot_watch_secs != null && (
+                  <Row label={t("settings.system.docbotWatch")}>
+                    {info.docbot_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.schedules_enabled != null && (
+                  <Row label={t("settings.system.schedules")}>
+                    {t(info.schedules_enabled ? "settings.system.schedulesOn" : "settings.system.schedulesOff")}
+                  </Row>
+                )}
+                {info.shell && (
+                  <Row label={t("settings.system.shell")} mono>{info.shell}</Row>
+                )}
+                {info.service_stop_secs != null && (
+                  <Row label={t("settings.system.serviceStop")}>
+                    {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
+                  </Row>
+                )}
+                {info.live_narration && (
+                  <Row label={t("settings.system.liveNarration")}>
+                    {info.live_narration.base_url
+                      ? `${info.live_narration.model} · ${info.live_narration.base_url}`
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.journal && (
+                  <>
+                    <Row label={t("settings.system.journalProvider")}>
+                      {info.journal.provider.model ? `${info.journal.provider.name} · ${info.journal.provider.model}` : info.journal.provider.name}
+                    </Row>
+                    <Row label={t("settings.system.journalSpeechDays")}>
+                      {info.journal.speech_days === 0
+                        ? t("settings.system.journalSpeechForever")
+                        : t("settings.system.journalSpeechDaysValue", { count: info.journal.speech_days })}
+                    </Row>
+                  </>
+                )}
+                {info.benchmarks && (
+                  <Row label={t("settings.system.benchmarks")}>
+                    {info.benchmarks.key_configured
+                      ? t("settings.system.benchmarksValue", {
+                        count: info.benchmarks.cached_models,
+                        hours: info.benchmarks.ttl_hours,
+                      })
+                      : t("settings.system.benchmarksUnconfigured", { hours: info.benchmarks.ttl_hours })}
+                  </Row>
+                )}
+                {info.service_health_secs != null && (
+                  <Row label={t("settings.system.serviceHealth")}>
+                    {t("settings.system.sessionScanEvery", { count: info.service_health_secs })}
+                  </Row>
+                )}
+                {info.credential_ttl_secs != null && (
+                  <Row label={t("settings.system.credentialTtl")}>
+                    {t("settings.system.sessionScanEvery", { count: info.credential_ttl_secs })}
+                  </Row>
+                )}
+                {info.stdio_idle_secs != null && (
+                  <Row label={t("settings.system.stdioIdle")}>
+                    {t("settings.system.sessionScanEvery", { count: info.stdio_idle_secs })}
+                  </Row>
+                )}
+                {info.tool_output_chars != null && (
+                  <Row label={t("settings.system.toolOutput")}>
+                    {t("settings.system.toolOutputValue", { count: info.tool_output_chars })}
+                  </Row>
+                )}
+                {info.claude_plan_tools != null && (
+                  <Row label={t("settings.system.claudePlanTools")}>
+                    {t(info.claude_plan_tools ? "settings.system.claudePlanToolsOn" : "settings.system.claudePlanToolsOff")}
+                  </Row>
+                )}
+                {info.jdk_dirs != null && (
+                  <Row label={t("settings.system.jdkDirs")}>
+                    {info.jdk_dirs.length > 0 ? (
+                      <span className="flex flex-col font-mono text-xs">
+                        {info.jdk_dirs.map((dir) => <span key={dir} className="break-all">{dir}</span>)}
+                      </span>
+                    ) : (
+                      t("settings.system.jdkDirsDefault")
+                    )}
+                  </Row>
+                )}
+                {limits.github_status_secs != null && (
+                  <Row label={t("settings.system.githubStatusCache")}>
+                    {limits.github_status_secs > 0
+                      ? t("settings.system.githubStatusCacheSeconds", { count: limits.github_status_secs })
+                      : t("settings.system.off")}
+                  </Row>
+                )}
+                {info.claude_homes && info.claude_homes.length > 0 && (
+                  <Row label={t("settings.system.claudeHomes")}>
+                    <span className="flex flex-col font-mono text-xs">
+                      {info.claude_homes.map((home) => <span key={home} className="break-all">{home}</span>)}
+                    </span>
+                  </Row>
+                )}
+                {info.limits_dir && (
+                  <Row label={t("settings.system.limitsDir")}>
+                    <span className="font-mono text-xs break-all">{info.limits_dir}</span>
+                  </Row>
+                )}
+              </dl>
+            </AccordionPanel>
+          </AccordionItem>
+        </Accordion>
       )}
 
       {agents.length > 0 && (

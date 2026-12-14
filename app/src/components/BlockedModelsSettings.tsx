@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { AGENT_LABEL, type AgentKind, type BlockedModels } from "@/api";
 import { useAgents, useBlockedModels, useModels, useSetBlockedModels } from "@/lib/daemon";
 import { groupByProvider } from "@/lib/model-groups";
@@ -72,6 +72,16 @@ function AgentBlocked({ agent, available, ids, busy, onChange }: {
           <Button onClick={() => onChange([])} disabled={busy}>{t("blockedModels.unblockAll")}</Button>
         )}
       </div>
+      {ids.length > 0 && (
+        <div className="flex flex-wrap gap-1 pb-2">
+          {ids.map((id) => (
+            <Button key={id} disabled={busy} className="bg-muted h-auto max-w-full gap-1 px-2 py-1 text-xs"
+              aria-label={t("settings.unblock", { model: id })} onClick={() => toggle(id, false)}>
+              <span className="truncate">{id}</span><XIcon aria-hidden className="size-3" />
+            </Button>
+          ))}
+        </div>
+      )}
       <CollapsiblePanel className="flex flex-col gap-2 pb-3 pl-6">
         {!available ? (
           <p className="text-muted-fg text-sm">{t("blockedModels.unavailable")}</p>

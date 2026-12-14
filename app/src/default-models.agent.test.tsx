@@ -44,8 +44,8 @@ test("modelo padrão do agent é gravado na hora e preenchido no Delegar", async
 
   fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
   const settings = within(await screen.findByRole("dialog", { name: "Configurações" }));
-  fireEvent.click(settings.getByRole("tab", { name: "Tarefas" }));
-  fireEvent.change(settings.getByRole("textbox", { name: "Codex" }), { target: { value: "gpt-6.2-sol" } });
+  fireEvent.click(settings.getByRole("tab", { name: "Agents e modelos" }));
+  fireEvent.change(settings.getByRole("combobox", { name: "Codex" }), { target: { value: "gpt-6.2-sol" } });
   await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!).defaultModels).toEqual({ codex: "gpt-6.2-sol" }));
 
   const trigger = await screen.findByRole("button", { name: "Novo trabalho" });

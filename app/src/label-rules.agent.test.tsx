@@ -48,7 +48,7 @@ async function openSection() {
     expect(result.ok, result.error?.message).toBe(true);
   }
   const dialog = await screen.findByRole("dialog", { name: "Configurações" });
-  fireEvent.click(within(dialog).getByRole("tab", { name: "Tarefas" }));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Planejamento" }));
   return screen.findByRole("region", { name: "Etiquetas automáticas" });
 }
 

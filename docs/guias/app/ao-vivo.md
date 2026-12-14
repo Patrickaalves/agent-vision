@@ -3,7 +3,7 @@
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra, lado a lado, o que está rodando agora:
 tarefas, sessões locais das CLIs e serviços, com a saída atualizada pelo WebSocket. Acima deles, uma faixa
 mostra os jobs em segundo plano (resumos, panoramas e as outras operações da [Atividade](atividade.md)),
-que dá para desligar em **Configurações → Tarefas**.
+que dá para desligar em **Configurações → Monitoramento**.
 
 ## Visualização e filtros
 
@@ -81,7 +81,7 @@ quando há alguma: as três mais recentes, com horário e origem (**Abrir origem
 **Ver mais** abre até 12 delas, recebidas nesta janela do app. A fala mais nova aparece no topo.
 
 O padrão é **Texto**, em lotes de até uma fala a cada 15 segundos quando houver novidade. No
-ícone ou em **Configurações → Tarefas → Monitoramento → Narrador Spark**, você pode desligar a
+ícone ou em **Configurações → Monitoramento → Narrador Spark**, você pode desligar a
 narração, escolher **Texto e voz** ou mudar o intervalo. No modo **Texto e voz**, o
 texto continua visível e a voz usa a síntese do sistema quando disponível. Na mesma seção de
 configurações, **Modelo e prompt da narração** permite editar o modelo,
@@ -144,13 +144,13 @@ cada) saem da máquina e cada chamada conta no limite ou no custo do provedor.
   de ferramentas ficam em um bloco com a ação mais recente, identificada pelo nome e pelo comando.
   Abra o bloco para ler os detalhes disponíveis no histórico do mural. O número de chamadas se refere
   às linhas recentes, sem contar a sessão inteira.
-  **Atividade por cartão no Ao vivo** (Configurações → Tarefas: 12, 24 ou 40 linhas; padrão 24) diz
+  **Atividade por cartão no Ao vivo** (Configurações → Monitoramento: 12, 24 ou 40 linhas; padrão 24) diz
   quantas linhas o cartão mostra; em foco, ele mostra até 80. Uma tarefa na fila diz por que ainda não começou, e uma tarefa sem eventos
   há mais que o limite ganha o aviso de tarefa parada (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
 - **Sessões locais**: na mesma grade entram as sessões das CLIs mexidas há pouco, com as últimas linhas
   (até 40, lidas do fim do histórico, no mesmo formato dos cartões de tarefa),
   o projeto, o modelo e há quanto tempo estão abertas. "Há pouco" é a **Janela de sessão ativa no Ao
-  vivo** (Configurações → Tarefas: 1, 2, 5, 10, 15, 30 ou 60 min; padrão 5 min). A sessão de uma tarefa
+  vivo** (Configurações → Monitoramento: 1, 2, 5, 10, 15, 30 ou 60 min; padrão 5 min). A sessão de uma tarefa
   do av fica de fora, porque a tarefa já está no mural.
 - Sem nada rodando, o mural oferece **Delegar tarefa** e lista as últimas tarefas concluídas ou com
   falha.
@@ -187,7 +187,7 @@ própria abaixo das tarefas e sessões, um cartão cada:
   pacote e mensagem; contexto e thread ficam só na janela Serviços), com o stack trace recolhido na
   entrada do erro (a exceção e quantas linhas vieram depois).
 
-A altura acompanha o conteúdo até o limite de rolagem. **Configurações → Aparência → Mostrar o consumo dos
+A altura acompanha o conteúdo até o limite de rolagem. **Configurações → Serviços → Mostrar o consumo dos
 serviços** desliga a memória e a CPU. A janela Serviços em si está em [Serviços](../servicos.md).
 
 ## Foco e faixas

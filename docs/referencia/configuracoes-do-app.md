@@ -6,19 +6,45 @@ padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/
 cliente.
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
-- As seções ficam na barra lateral, em três grupos: **App** (Geral, Aparência, Lateral, Atalhos,
-  Notificações), **Trabalho** (Tarefas, Contas) e **Daemon** (Integrações, Tokens da API, Plugins, Manutenção,
-  Sistema).
+- A lateral agrupa **App**, **Inteligência artificial**, **Ambiente de trabalho**, **Integrações** e **Sistema**. Selecione uma
+  seção para ver tudo ou escolha uma subseção, como **Aparência → Tipografia** ou **Geral → Quadro**.
+  Clique de novo na seção aberta para recolher a lista. Arraste o canto inferior direito para
+  redimensionar a janela. A prévia em **Aparência** acompanha o tema, as fontes e o rosto do agent padrão.
+- Os quatro ícones no rodapé da lateral abrem, em ordem, **Favoritos**, **Modificadas**,
+  **Perfis e transferência** e **Histórico de alterações**. Passe o ponteiro para ver o nome.
+- A estrela guarda a opção ou o painel em **Favoritos** neste dispositivo (`av.settings.favorites`).
+  **Modificadas** reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa.
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) na própria linha;
   **Restaurar padrões da seção** volta todas as da seção aberta aos valores desta página. O idioma fica
   de fora, e nenhum dos dois mexe nas opções do daemon.
 - **Buscar nas configurações**, no alto da barra lateral, acha opções de todas as seções pelo nome, pela
-  descrição ou pelos valores, sem diferenciar acentos, e deixa mudar ali mesmo. Com texto digitado, a
+  descrição, pelos valores e pelos títulos de blocos, sem diferenciar acentos. Também reconhece sinônimos,
+  como “avatares” para os rostos. Edite a preferência ali mesmo ou abra o painel no trecho destacado.
+  Com texto digitado, a
   [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre a seção com a opção marcada.
 - As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
   (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
   `AV_*` de [Ambiente](ambiente.md), mostradas na aba **Sistema**.
+
+## Perfis, transferência e histórico
+
+Em **Perfis e transferência**, dê um nome ao conjunto atual e clique em **Salvar perfil atual**.
+Os perfis locais (`av.settings.profiles`) são cópias. Alterações posteriores não modificam a cópia.
+Use **Revisar alterações** para conferir as diferenças e **Aplicar alterações** para trocar de perfil.
+
+**Exportar JSON** baixa as preferências atuais do app, sem a conta Claude nem o código personalizado
+de shader. **Importar JSON** aceita o arquivo de até 1 MB e mostra as opções que mudariam antes de
+aplicar. Revise principalmente a autonomia. O arquivo não transfere os perfis salvos, os favoritos,
+as credenciais, as configurações do daemon ou os arquivos de imagem dos avatares.
+
+**Histórico de alterações** guarda em memória as últimas 50 mudanças feitas nas preferências por
+esta janela. **Desfazer** volta uma mudança por vez, da mais recente à mais antiga. Aplicar um perfil,
+importar ou restaurar uma seção conta como uma mudança. Fechar o app limpa esse histórico.
+Ações dos painéis do daemon e a administração dos perfis não entram nele.
+
+As opções que dependem de outra preferência somem da seção enquanto ela está desligada. A busca
+continua encontrando essas opções. Ao reativar a preferência, o app recupera as escolhas anteriores.
 
 ## Geral
 
@@ -27,9 +53,6 @@ cliente.
 | **Idioma** | Inglês, Português (Brasil), Sistema | Sistema | idioma da interface; **Sistema** segue o idioma do navegador ou do sistema (português se for `pt*`, senão inglês), também quando ele muda com o app aberto |
 | **Contagem no título da janela** | Ligado, Desligado | Ligado | tarefas em execução (inclusive aguardando subtarefas ou com entrega retida) e falhas não vistas no título, como `(2 ▶ · 1 ✕) agent-vision` |
 | **Gasto de hoje no cabeçalho** | Ligado, Desligado | Ligado | soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), como a tela Uso |
-| **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
-| **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
-| **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
 | **Janela de ajuda** | Ligado, Desligado | Ligado | a janela **Ajuda** do assistente do [code-index](../guias/integracoes/code-index.md) (`Alt+3`) |
 | **Contar subtarefas** | Ligado, Desligado | Desligado | as contagens do topo, da lateral e do título somam as subtarefas delegadas pelos agents |
 | **Falhas na Revisão** | Nenhuma, As de hoje, Últimos 7 dias | As de hoje | quais tarefas que falharam a janela [Revisão](../guias/app/revisao.md) lista |
@@ -40,7 +63,26 @@ cliente.
 O bloco **Assistente de configuração** reabre o assistente da primeira abertura (idioma, tema e avisos, agents,
 projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop](../guias/app/README.md#primeiros-passos)).
 
+## Uso e custos
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
+| **Projeção do uso** | Mês corrente, Próximos 30 dias | Mês corrente | até quando a tela **Uso** projeta o gasto pelo ritmo passado ([Custos e limites](../conceitos/custos-e-limites.md#projeção-do-uso)) |
+| **Orçamento do período (US$)** | número ou vazio | vazio | na [projeção do uso](../conceitos/custos-e-limites.md#projeção-do-uso), avisa quando o período pode passar do valor, no custo mostrado |
+
 ## Aparência
+
+Em **Tema e cor → Cor da área central → Personalizada**, escolha uma cor pelo mapa, pelo código HEX
+ou pelos três canais RGB. As últimas oito cores ficam em `av.settings.colors` neste dispositivo.
+
+Em **Tipografia**, abra a lista de cada uso para ver as amostras e pesquisar pelo nome. O tamanho
+do código e a largura do painel de detalhes aceitam tanto o controle deslizante quanto o valor digitado. Todos oferecem o mesmo catálogo
+de famílias, a opção **Do sistema** e **Instalada** para digitar o nome de uma fonte local.
+O catálogo inclui Geist, Inter, Roboto, IBM Plex Sans, Atkinson Hyperlegible, Barlow Semi Condensed,
+Overpass, Jersey 10, Source Serif 4, Newsreader, Literata, Geist Mono, JetBrains Mono, IBM Plex Mono
+e 7 segmentos. Esta última desenha algarismos e pontuação, com outra fonte para as letras.
+Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
@@ -49,20 +91,15 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
 | **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
-| **Fonte dos títulos** | Do tema, Geist, Geist Mono, Jersey 10, Barlow Semi Condensed, Overpass | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
-| **Fonte dos números** | as mesmas, mais 7 segmentos | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
-| **Fonte da interface** | Geist, Inter, Roboto, IBM Plex Sans, Atkinson Hyperlegible, Do sistema, Instalada | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
-| **Fonte do texto** | Igual à interface, Source Serif 4, Newsreader, Literata, Roboto, Atkinson Hyperlegible, Instalada | Igual à interface | texto de leitura: respostas do agent, Markdown, notas e descrição dos work items. O código dentro do texto continua na fonte do código |
-| **Fonte do código** | Geist Mono, JetBrains Mono, IBM Plex Mono, Do sistema, Instalada | Geist Mono | blocos de código, diffs, editor e terminal |
+| **Fonte dos títulos** | Catálogo comum, Do tema | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
+| **Fonte dos números** | Catálogo comum, Do tema | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
+| **Fonte da interface** | Catálogo comum | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
+| **Fonte do texto** | Catálogo comum, Igual à interface | Igual à interface | texto de leitura: respostas do agent, Markdown, notas e descrição dos work items. O código dentro do texto continua na fonte do código |
+| **Fonte do código** | Catálogo comum | Geist Mono | blocos de código, diffs, editor e terminal |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
-| **Fonte do código e do terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
-| **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
-| **Efeitos do terminal** | CRT, Brilho, Fósforo, Chuva, Estado, Personalizado | nenhum | shaders em cadeia sobre o terminal, com o **Código do shader (GLSL)** do efeito personalizado (até 20.000 caracteres); ver [Terminais](../guias/app/terminais.md#efeitos-do-terminal) |
-| **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
-| **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
-| **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
+| **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
 | **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, os efeitos do terminal que usam `iTime`, a entrada do texto e o cursor |
 | **Entrada do texto** | Suave, Desfoque, Subindo, Desligada | Suave | como o texto novo entra na conversa ao vivo, no mural e nas falas do narrador ([conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação)) |
 | **Cursor ao escrever** | Ligado, Desligado | Ligado | cursor no fim da resposta enquanto o agent escreve |
@@ -105,9 +142,24 @@ O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. 
 no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
 **Excluir imagem** remove a cópia local e preserva o arquivo original.
 
-### Painel de detalhes
+## Terminal
 
-Em **Aparência → Painel de detalhes**, escolha o que aparece à direita no chat, na tarefa e na sessão local.
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
+| **Efeitos do terminal** | CRT, Brilho, Fósforo, Chuva, Estado, Personalizado | nenhum | shaders em cadeia sobre o terminal, com o **Código do shader (GLSL)** do efeito personalizado (até 20.000 caracteres); ver [Terminais](../guias/app/terminais.md#efeitos-do-terminal) |
+
+## Serviços
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
+| **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
+| **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
+
+## Painel de detalhes
+
+Em **Configurações → Painel de detalhes**, escolha o que aparece à direita no chat, na tarefa e na sessão local.
 O botão **Personalizar painel** no cabeçalho também dá acesso aos layouts, à ordem, à visibilidade, à largura e à densidade.
 Arraste pela alça ou use as setas ao lado de cada seção. Só aparecem as seções disponíveis naquela conversa.
 
@@ -147,33 +199,77 @@ Ver [Sessões locais](../guias/app/sessoes.md#na-lateral).
 
 ## Tarefas
 
-Os padrões desta aba podem ser mudados ao delegar cada tarefa.
+As preferências antes reunidas em Tarefas agora têm seções próprias. Você pode alterar os padrões
+de cada tarefa ao delegar. Em **Agents e modelos**, abra as sugestões para consultar o catálogo da CLI
+ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear cada um.
+
+### Agents e modelos
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
 | **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
+
+### Autonomia e permissões
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
 | **Autonomia padrão** | Somente leitura, Pode editar, Total | Pode editar | com o que o Delegar e os chats novos do painel começam (o padrão do projeto vale mais); **Total** mostra o aviso de que o agent roda sem sandbox nem aprovações ([Autonomia](autonomia.md)) |
+| **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
+| **Isolar as tarefas numa worktree** | Ligado, Desligado | Desligado | o Delegar começa com a tarefa numa branch e numa cópia próprias (só em repositório git com commit); a chave no Delegar muda só aquele pedido |
+
+### Delegação
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Modo padrão do Delegar** | Nenhum (os seus padrões), Direto, Com revisão, Coordenado | Nenhum | o [modo](../guias/app/delegar.md) que o Delegar já deixa escolhido; projeto com preset ou worktree próprios fica com os dele |
+| **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
+| **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
+| **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
+
+### Monitoramento
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
 | **Avisar de tarefa parada** | Desligado, 5, 10, 20, 30 min | 10 min | aviso "sem atividade há N min" numa tarefa rodando sem evento novo por esse tempo |
-| **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
-| **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 | **Atividade por cartão no Ao vivo** | 12, 24, 40 linhas | 24 | quantas linhas recentes cada cartão do [mural](../guias/app/ao-vivo.md#cartões) mostra; em foco, mais |
 | **Janela de sessão ativa no Ao vivo** | 1, 2, 5, 10, 15, 30, 60 min | 5 min | o [mural ao vivo](../guias/app/ao-vivo.md) mostra as sessões cujo histórico mudou dentro desse tempo e as que encerraram por hook na mesma janela. Sessões em execução ou aguardando prompt seguem a validade do [hook de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) |
 | **Narrador Spark** | Desligado, Texto, Texto e voz | Texto | mostra no mural falas do modelo local sobre eventos novos de tarefas, chats e sessões locais |
 | **Intervalo da narração** | 5, 15, 30 s | 15 s | intervalo entre lotes de eventos novos do [narrador](../guias/app/ao-vivo.md#narração) |
-| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 12 000 tokens, 900 s, 72 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
 | **Modelo e prompt da narração** | Provedor, endereço da API (HTTP local ou HTTPS), modelo, esforço, chave, temperatura, tokens, tempo limite, duração e limite da conversa, prompt | Spark no llama-swap, sem chave, 0,1, 380 tokens, 15 s, conversa de 10 min ou 16 000 tokens | aplica a configuração salva no próximo lote. Permite testar com uma mensagem de exemplo e carregar os padrões ([provedor](../guias/app/ao-vivo.md#provedor-do-modelo)) |
 | **Avisar dos limites do plano** | Só quando atingir, 50%, 70%, 80%, 90% | 80% | o Delegar avisa quando o agent já usou essa parte de uma janela do plano; o limite atingido sempre aparece |
-| **Tempo máximo padrão** | Sem limite, 15 min, 30 min, 1 h, 2 h | Sem limite | cada turno de uma tarefa nova para depois desse tempo e a tarefa falha |
-| **Modo padrão do Delegar** | Nenhum (os seus padrões), Direto, Com revisão, Coordenado | Nenhum | o [modo](../guias/app/delegar.md) que o Delegar já deixa escolhido; projeto com preset ou worktree próprios fica com os dele |
-| **Isolar as tarefas numa worktree** | Ligado, Desligado | Desligado | o Delegar começa com a tarefa numa branch e numa cópia próprias (só em repositório git com commit); a chave no Delegar muda só aquele pedido |
-| **Abrir o Delegar com as Opções expandidas** | Ligado, Desligado | Desligado | mostra logo agent, modelo, execução e limites, em vez de só o resumo |
+
+### Diário e resumos
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Modelo de resumo** (bloco **Diário**) | CLI (Claude Code, Codex, Oh My Pi), API compatível com OpenAI (atalhos Local e OpenCode Go) ou API da Anthropic; modelo, esforço, chave, limite da resposta, tempo limite, evidência por chamada | CLI do Claude Code, modelo padrão da CLI, 12 000 tokens, 900 s, 72 000 tokens | o modelo que escreve os resumos e panoramas do [diário](../guias/app/diario.md#modelo-de-resumo), separado do narrador. Guardado no daemon |
+
+### Conversa
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Ferramentas na conversa** | Fechadas, Abertas | Fechadas | como os blocos de chamadas de ferramenta da [conversa](../guias/app/tarefa.md#conversa-linha-do-tempo-e-comunicação) começam; o do trabalho atual abre sozinho |
+| **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
+
+### Editor
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Aberto | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
-| **Avisar de pedido repetido no Delegar** | Ligado, Desligado | Ligado | aponta uma tarefa parecida do mesmo projeto na fila, rodando ou concluída nas últimas 24 h |
-| **Avisar no Delegar quando as tarefas param com o app** | Ligado, Desligado | Ligado | com o [daemon embutido](../comecar/daemon-e-app.md#daemon-embutido-no-app), o Delegar lembra que fechar o app para as tarefas |
+
+### Comunicação
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
 | **Mensagens pendentes entre agents** | 1, 3, 7, 30 dias | 7 dias | até quantos dias atrás a visão geral procura mensagens entre agents que falharam ou não chegaram |
 | **Mostrar mensagens inferidas** | Ligado, Desligado | Ligado | na aba **Comunicação**, mensagens ligadas por texto e horário parecidos, sem a chave da CLI |
+
+### Planejamento
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
 | **Comentar no item ao encerrar** | Perguntar, Nunca | Perguntar | abre o comentário ao encerrar uma tarefa vinculada, se você ainda não comentou |
 | **Nome da tarefa pelo item vinculado** | Ligado, Desligado | Ligado | mostra o número e o título do item em vez do pedido |
 | **Item planejado na tela da tarefa** | Épico › feature › tarefa, Feature › tarefa, Esconder | Épico › feature › tarefa | o caminho do item planejado acima do título da execução ([Planejamento](../guias/app/planejamento.md)) |
@@ -208,10 +304,15 @@ Ver [Atalhos e paleta](../guias/app/atalhos-e-paleta.md) e a lista em [Atalhos](
 | **Tocar um som curto** | marcado ou não | desmarcado | |
 | **Avisar quando uma tarefa passar de (US$)** | valor | vazio (desligado) | um aviso, uma vez, enquanto a tarefa roda |
 | **Permissão do sistema** | Concedida, Negada, Ainda não pedida, Não suportada aqui | (do sistema) | não é preferência: mostra a permissão de notificação e, enquanto ninguém respondeu, **Pedir permissão** |
-| **Webhook** **(daemon)** | URL, formato, eventos, projetos, etiquetas | desligado | ver [Webhook](../guias/integracoes/webhook.md) |
 
 **Testar notificação** mostra um aviso de exemplo com as escolhas atuais. Ver
 [Notificações](../guias/app/notificacoes.md).
+
+## Webhooks
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Webhook** **(daemon)** | URL, formato, eventos, projetos, etiquetas | desligado | ver [Webhook](../guias/integracoes/webhook.md) |
 
 ## Contas
 
@@ -225,6 +326,9 @@ conta** / **Parar de repassar**). Ver [Contas do Claude Code](../guias/app/conta
 | **Conta com que o Delegar começa** | a do daemon, ou uma das outras contas | a do daemon | a conta do Claude Code das tarefas novas; o Delegar ainda deixa trocar a cada pedido. Só se escolhe com mais de uma conta |
 
 ## Integrações
+
+A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e work items.
+**Code Index**, **Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |

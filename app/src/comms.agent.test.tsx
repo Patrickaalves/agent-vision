@@ -325,7 +325,7 @@ test("sem a preferência, as mensagens inferidas ficam ocultas e a aba avisa qua
   const thread = await screen.findByRole("region", { name: /Mensagens/ });
   expect(within(thread).getAllByRole("listitem")).toHaveLength(4);
   expect(within(thread).queryByText("palpite")).toBeNull();
-  expect(within(thread).getByText("1 mensagem inferida oculta (Configurações → Tarefas).")).toBeTruthy();
+  expect(within(thread).getByText("1 mensagem inferida oculta (Configurações → Comunicação).")).toBeTruthy();
 });
 
 test("a sessão sem comunicação mostra o estado vazio", async () => {

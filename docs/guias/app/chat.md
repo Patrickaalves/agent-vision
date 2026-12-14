@@ -99,7 +99,7 @@ planejamento ficam nas telas delas. Uma subtarefa que o chat delega também fica
   atalho muda em Configurações → Atalhos.
 - Cada edição do agent aparece como diff abaixo da ferramenta, mesmo com o bloco fechado: o arquivo, as linhas a
   mais e a menos e o trecho trocado (ou o arquivo novo inteiro), com rolagem a partir de 400 linhas. A edição que
-  falhou fica dentro da ferramenta. **Edições do agent**, em Configurações → Tarefas, põe o diff só dentro da
+  falhou fica dentro da ferramenta. **Edições do agent**, em Configurações → Conversa, põe o diff só dentro da
   ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
   junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho
   relativo à pasta da conversa (a worktree, o repositório ou a pasta da tarefa; fora delas, o caminho inteiro) e as

@@ -6,7 +6,7 @@ aberturas do app.
 
 ## Painel Arquivos
 
-- O painel já vem aberto; em **Configurações → Tarefas** dá para fazê-lo começar fechado. O botão ao lado
+- O painel já vem aberto; em **Configurações → Editor** dá para fazê-lo começar fechado. O botão ao lado
   dos detalhes abre e fecha.
 - Fica ao lado da conversa quando há largura e abaixo dela quando não há. Arraste a divisória para mudar o
   tamanho, que fica guardado. A caixa de mensagem segue a largura da coluna da conversa.
@@ -20,7 +20,7 @@ aberturas do app.
 
 Escolher um arquivo abre uma aba no editor, que divide a área central com a conversa, com divisória
 ajustável. Por padrão os dois ficam lado a lado (a conversa à esquerda, o editor junto do painel de
-arquivos) e voltam a empilhar quando a janela fica estreita. Em **Configurações → Tarefas → Editor e
+arquivos) e voltam a empilhar quando a janela fica estreita. Em **Configurações → Editor → Editor e
 conversa** dá para escolher **Empilhados** (editor em cima, conversa embaixo).
 
 O editor é o Monaco, o mesmo do VS Code, com realce de sintaxe, busca, minimapa e as cores do tema do app.

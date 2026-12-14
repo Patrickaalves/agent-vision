@@ -11,7 +11,7 @@ lacunas, vínculos, títulos parecidos, andamento dos filhos e totais das execu�
 
 No formulário do item, **Assistente de planejamento** permite conversar com um agent em modo só
 leitura. Escolha o agent, o modelo e o esforço antes da primeira mensagem. O campo de modelo começa
-com o padrão do agent em **Configurações → Tarefas** ou usa o padrão da CLI se a configuração estiver
+com o padrão do agent em **Configurações → Agents e modelos** ou usa o padrão da CLI se a configuração estiver
 vazia. Trocar de agent restaura o modelo padrão e limpa o esforço. Após o envio, o cabeçalho exibe o
 agent e o modelo da conversa. Cada mensagem continua a mesma sessão e inclui o rascunho atual, com
 as edições manuais feitas desde a mensagem anterior. Use **Anexar arquivo**, arraste um arquivo para
@@ -50,20 +50,20 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
 - **Opções** guarda o resto (preset, item, critérios, agent, execução, ferramentas, limites e prévia), com um
   resumo numa linha. Fechar não perde nada do que foi escolhido. Ela abre expandida ao editar e reenviar, usar
   um modelo de tarefa ou partir de um item. Autonomia total e o que impede o envio aparecem mesmo com ela fechada.
-- Em **Configurações → Tarefas**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
+- Em **Configurações → Delegação**, **Modo padrão do Delegar** escolhe com qual ele abre (**Nenhum** fica com
   os seus padrões; padrão), **Isolar as tarefas numa worktree** decide se ele começa com a worktree ligada, e
   **Abrir o Delegar com as Opções expandidas** pula o resumo. Mudar a chave da worktree no Delegar vale só
   para aquele pedido. O modo padrão não vale em projeto com preset ou worktree nos próprios padrões.
 
 ## Padrões
 
-- O agent e a autonomia padrão vêm de **Configurações → Tarefas** (**Agent padrão**, **Autonomia
-  padrão**). Autonomia total só pode ser escolhida por tarefa. Os níveis estão em
+- O agent padrão fica em **Configurações → Agents e modelos** e a autonomia em
+  **Configurações → Autonomia e permissões**. Os níveis estão em
   [Autonomia](../../referencia/autonomia.md).
 - **Perguntar** (o Claude Code pede sua aprovação na conversa, ver
   [Aprovar ferramentas](tarefa.md#aprovar-ferramentas)) fica desabilitado, com o motivo escrito embaixo, para outro
   agent, numa tarefa agendada ou repetida, numa comparação com outro agent ou com a sessão viva desligada no daemon.
-- **Configurações → Tarefas → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
+- **Configurações → Agents e modelos → Modelo padrão por agent** escolhe o modelo que o Delegar já deixa
   preenchido para cada CLI; vazio usa o padrão da própria CLI.
 - Ao escolher o projeto, o Delegar preenche os **Padrões ao delegar** dele (preset, agent, autonomia e
   isolar em worktree), por cima das preferências do app; dá para mudar antes de enviar (ver
@@ -114,14 +114,14 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   aparece; o critério está em [Custos e limites](../../conceitos/custos-e-limites.md#estimativa-antes-de-delegar).
 - Se o prompt repete uma tarefa do mesmo projeto que está na fila, rodando ou foi concluída nas
   últimas 24 h, um aviso com link para ela aparece acima do botão, sem impedir o envio. Desligue em
-  **Configurações → Tarefas → Avisar de pedido repetido no Delegar**.
+  **Configurações → Delegação → Avisar de pedido repetido no Delegar**.
 - Se a tarefa vai escrever direto na pasta e outra tarefa ativa já escreve nela sem worktree, um aviso com
   link para a outra aparece, sem impedir o envio.
 - Com o [daemon embutido](../../comecar/daemon-e-app.md#daemon-embutido-no-app) (o que o app subiu e
   termina com ele), uma linha no rodapé lembra que fechar o app para as tarefas. Desligue em
-  **Configurações → Tarefas → Avisar no Delegar quando as tarefas param com o app**.
+  **Configurações → Delegação → Avisar no Delegar quando as tarefas param com o app**.
 - O Delegar avisa quando o agent escolhido passou da porcentagem de **Avisar dos limites do plano**
-  (Configurações → Tarefas; padrão 80%) ou já está bloqueado.
+  (Configurações → Monitoramento; padrão 80%) ou já está bloqueado.
 - **O que o agent vai receber**, no fim do Delegar, pede ao daemon a prévia do envio sem criar nada: as
   instruções de sistema finais (preset, critérios de aceite e instruções do projeto), as etiquetas
   automáticas e o comando da CLI com os argumentos.
@@ -149,7 +149,7 @@ abre em seguida com todas. Os outros agents usam o modelo padrão da própria CL
 ### Tempo máximo
 
 **Tempo máximo** (também `av run --timeout 30m` e `timeout_secs` na API): passado esse tempo num turno,
-a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em **Configurações → Tarefas
+a CLI é encerrada e a tarefa falha com o motivo. O padrão do Delegar fica em **Configurações → Autonomia e permissões
 → Tempo máximo padrão** (sem limite, 15 min, 30 min, 1 h ou 2 h; padrão sem limite).
 
 ### Se falhar, tentar de novo
@@ -177,7 +177,7 @@ rodar. A tela da tarefa mostra de quem ela depende. Reenviar uma tarefa encadead
 
 ## Etiquetas automáticas
 
-As regras de **Configurações → Tarefas → Etiquetas automáticas** etiquetam as tarefas já no envio:
+As regras de **Configurações → Planejamento → Etiquetas automáticas** etiquetam as tarefas já no envio:
 
 - Cada regra tem uma etiqueta e uma ou mais condições: o prompt contém um texto (**Prompt contém**), a
   pasta é de um projeto (**Projeto**), o agent é tal CLI (**Agent**). Todas as preenchidas precisam
