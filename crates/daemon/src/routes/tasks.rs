@@ -405,8 +405,10 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
     plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
-/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos.
-const DAEMON_META_NAMESPACES: [&str; 2] = ["bot", "schedule"];
+/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos, e
+/// o papel, o nível e a origem das conversas do assistente (ADR 0039), que é o que dá a uma tarefa o poder de
+/// mudar o agent-vision.
+const DAEMON_META_NAMESPACES: [&str; 3] = ["bot", "schedule", av_core::assistant::META_NAMESPACE];
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o
@@ -485,11 +487,20 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
 
 /// Para as rotas que continuam uma tarefa existente (`/retry`, `/messages`): o teto do plugin vale para
 /// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
+///
+/// A conversa do assistente (ADR 0039) só é continuada pelo token mestre: quem fala com ela dirige um agent que
+/// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela.
 fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
-    if !matches!(caller, Caller::Plugin { .. }) {
+    if caller.is_master() {
         return None;
     }
     let task = s.manager.get_task(id).ok()?;
+    if av_core::Manager::uses_assistant_tools(&task) {
+        return Some(forbidden("a conversa do assistente só é continuada pelo token mestre"));
+    }
+    if !matches!(caller, Caller::Plugin { .. }) {
+        return None;
+    }
     plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd)
 }
 
@@ -1023,7 +1034,8 @@ mod tests {
                 scopes: vec!["tasks:read".into(), "tasks:write".into()],
                 max_autonomy: av_core::Autonomy::Edit,
             };
-            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" })] {
+            // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039).
+            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" })] {
                 let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "edit",
                     "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": meta });
                 let params = json!({ "method": "POST", "path": "/api/tasks", "body": body });

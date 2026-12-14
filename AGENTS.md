@@ -129,6 +129,14 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
   sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
   `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
+- `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
+  **O poder é da conversa**: só a tarefa com a meta `assistant.role` chama as ferramentas (`reach_of`: a do chat,
+  sem mãe, alcança tudo; a do `@assistente`, subtarefa de quem chamou, só o projeto em `assistant.scope`), e o
+  namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas e só ele chama o assistente. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
+  passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
+  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
+  da trava da conversa. Mudança pendente devolve na
+  hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
@@ -223,6 +231,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os
   serviços que o usuário cadastrou**: nada ali cria ou edita um (o `service_propose` só confere e devolve um rascunho,
   que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
+- `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): as ferramentas do assistente como fonte MCP da conversa
+  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.

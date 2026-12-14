@@ -972,6 +972,29 @@ mod tests {
             out.push_str(&tool_section(tool));
         }
         out.push_str(
+            "## Assistente\n\n\
+             A conversa do [assistente](../guias/app/assistente.md) (decisão 0039) recebe as ferramentas abaixo, e só \
+             ela: a tarefa com a marca `assistant.role`, que só o token mestre grava. A conversa aberta pelo chat não \
+             tem tarefa mãe e alcança qualquer projeto; a chamada por `@assistente` de dentro de outra conversa é \
+             subtarefa dela e só muda sem clique o projeto daquela conversa. Nenhuma outra tarefa, subtarefa ou sessão \
+             do terminal vê estas ferramentas.\n\n\
+             - As que só leem (`projects`, `workspaces`, `presets`, `tasks`, `task`, `task_wait`) executam sempre.\n\
+             - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create` e `preset_create` \
+             seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
+             numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
+             (`AV_ASSISTANT_ACTIONS_PER_HOUR`).\n\
+             - Pedem o clique em qualquer nível: `service_create`, `worktree_merge`, `worktree_discard`, \
+             `pull_publish`, `task_delete` e `project_remove`; `project_add` numa pasta fora da pasta do usuário ou \
+             que não é um repositório git; e `task_message` e `task_cancel` numa tarefa que a conversa não delegou.\n\
+             - Na conversa chamada por `@assistente`, o que sai do projeto dela pede o clique também: delegar ou \
+             falar com tarefa de outro projeto, `project_add`, `workspace_create` e `preset_create`.\n\
+             - Uma conversa do assistente nunca é alvo destas ferramentas, e nenhuma delas muda o nível.\n\n",
+        );
+        out.push_str(&format!("> {}\n\n", crate::assistant::INSTRUCTIONS));
+        for tool in crate::assistant::TOOLS {
+            out.push_str(&tool_section(tool));
+        }
+        out.push_str(
             "## Bots\n\n\
              As tarefas que podem delegar e as sessões do terminal (`av mcp`) recebem também as ferramentas dos \
              [bots](../guias/app/bots.md) (decisão 0034). Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi \
@@ -1028,7 +1051,7 @@ mod tests {
         let crate_dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("rode pelo cargo");
         let path = std::path::Path::new(&crate_dir).join("../../docs/referencia/mcp.md");
         let page = referencia_mcp();
-        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(BOT_TOOLS) {
+        for tool in TOOLS.iter().chain([&NOTIFY_PARENT]).chain(SERVICE_TOOLS).chain(crate::assistant::TOOLS).chain(BOT_TOOLS) {
             assert!(page.contains(&format!("### `{}`", tool.name)), "{}", tool.name);
         }
         // Sem CRLF: num checkout antigo do Windows (de antes do `eol=lf` do `.gitattributes`) só o fim de linha difere.
