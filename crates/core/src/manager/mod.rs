@@ -260,10 +260,18 @@ pub struct ServiceTransition {
 
 type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
 
+/// A sonda do ai-jail que o daemon dá ao `Manager` (o core não abre a sonda): `Ok` com o ai-jail pronto, `Err` com o
+/// motivo de não estar. Chamada a cada turno de tarefa isolada, para valer o estado de agora.
+pub type JailProbe = dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<crate::process::Jail, String>> + Send>>
+    + Send
+    + Sync;
+
 struct Inner {
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
     task_gate: OnceLock<Arc<TaskGate>>,
+    /// A sonda do ai-jail, posta pelo daemon (`set_jail_probe`); sem ela, a tarefa isolada não começa.
+    jail_probe: OnceLock<Arc<JailProbe>>,
     store: Store,
     bus: broadcast::Sender<BusMessage>,
     local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
@@ -676,6 +684,7 @@ impl Manager {
         let manager = Self {
             inner: Arc::new(Inner {
                 task_gate: OnceLock::new(),
+                jail_probe: OnceLock::new(),
                 service_transitions: broadcast::channel(512).0,
                 default_plugins: OnceLock::new(),
                 store,
@@ -808,6 +817,11 @@ impl Manager {
 
     pub fn set_task_gate(&self, gate: Arc<TaskGate>) {
         let _ = self.inner.task_gate.set(gate);
+    }
+
+    /// A sonda do ai-jail ([`JailProbe`]), posta pelo daemon na subida.
+    pub fn set_jail_probe(&self, probe: Arc<JailProbe>) {
+        let _ = self.inner.jail_probe.set(probe);
     }
 
     fn check_gate(&self, spec: &crate::model::TaskSpec, parent: Option<Uuid>, merge: Option<Uuid>) -> Result<()> {

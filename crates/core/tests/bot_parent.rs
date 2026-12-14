@@ -40,6 +40,7 @@ fn bot(s: &Scene, name: &str, autonomy: Option<Autonomy>) -> Uuid {
                 skills: Vec::new(),
                 commands: Vec::new(),
                 avatar: None,
+                isolation: Default::default(),
             })
             .unwrap()
             .id

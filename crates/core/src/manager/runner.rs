@@ -54,6 +54,14 @@ struct Runner {
     keeps_token: bool,
     /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
     cache_ttl: Option<crate::model::CacheTtl>,
+    /// O ai-jail da tarefa isolada, conferido no começo do turno ([`Manager::jail_for`]): vale para a sessão viva e
+    /// para o modo por turno, então nenhum dos dois abre a CLI fora do isolamento.
+    jail: Option<crate::process::Jail>,
+}
+
+/// O motivo de uma tarefa isolada não abrir a CLI.
+fn jail_refused(why: String) -> String {
+    format!("a tarefa pede isolamento com ai-jail, e ele está indisponível: {why}. A CLI não foi aberta")
 }
 
 /// Linhas da CLI já disponíveis que entram numa mesma transação.
@@ -212,13 +220,68 @@ impl LiveTurn {
 }
 
 impl Manager {
+    /// O ai-jail de uma tarefa isolada ([`crate::model::Isolation`]): `Ok(None)` sem isolamento, `Ok(Some)` com o
+    /// ai-jail pronto e com tudo o que o embrulho precisa (`process::jail_check`), `Err` com o motivo de não dar.
+    /// Quem recebe `Err` não abre a CLI (falha fechada). Consulta a sonda a cada chamada: vale o estado de agora.
+    pub(super) async fn jail_for(&self, spec: &TaskSpec) -> std::result::Result<Option<crate::process::Jail>, String> {
+        if !spec.isolation.is_ai_jail() {
+            return Ok(None);
+        }
+        // PENDENTE (Windows): o ai-jail só existe no Linux; no Windows a tarefa isolada recusa (use o WSL).
+        if cfg!(not(unix)) {
+            return Err(jail_refused("o ai-jail só roda no Linux; no Windows use o agent-vision dentro do WSL".into()));
+        }
+        let Some(probe) = self.inner.jail_probe.get().cloned() else {
+            return Err(jail_refused("o daemon não procurou o ai-jail".into()));
+        };
+        let jail = probe().await.map_err(jail_refused)?;
+        crate::process::jail_check(&jail, self.account_dir(spec).as_deref()).map_err(jail_refused)?;
+        Ok(Some(jail))
+    }
+
+    /// A pasta da conta da tarefa que o adapter põe no ambiente (`CLAUDE_CONFIG_DIR`), se houver.
+    fn account_dir(&self, spec: &TaskSpec) -> Option<PathBuf> {
+        let home = spec.account.as_deref().and_then(|a| self.claude_home_for(a))?;
+        adapters::of(spec.agent).account_env(&home).into_iter().find_map(|(_, value)| value)
+    }
+
     /// O comando da CLI de uma tarefa, no modo por turno e na sessão viva: argumentos e ambiente da invocação, a
     /// marca [`adapters::TASK_ENV`], a pasta, as três saídas em pipe e a conta da tarefa. Abra com
-    /// `process::spawn_agent`.
-    pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation) -> Command {
-        let mut cmd = Command::new(&inv.program);
-        cmd.args(&inv.args)
-            .envs(inv.env.iter().map(|(k, v)| (k, v)))
+    /// `process::spawn_agent`. Com `jail` (de [`Manager::jail_for`]), a CLI vai embrulhada no ai-jail
+    /// (`process::jail_command`): o resto do comando é o mesmo, e as variáveis que parecem segredo saem do ambiente.
+    /// `Err` com o motivo quando o embrulho recusa: a CLI não abre.
+    pub(super) fn agent_command(&self, spec: &TaskSpec, inv: &Invocation, jail: Option<&crate::process::Jail>) -> std::result::Result<Command, String> {
+        let account = spec
+            .account
+            .as_deref()
+            .and_then(|a| self.claude_home_for(a))
+            .map(|home| adapters::of(spec.agent).account_env(&home))
+            .unwrap_or_default();
+        let wrapped = match jail {
+            None => None,
+            Some(jail) => {
+                let mut names: Vec<&str> = inv.env.iter().map(|(k, _)| k.as_str()).collect();
+                names.push(adapters::TASK_ENV);
+                names.extend(account.iter().filter(|(_, v)| v.is_some()).map(|(k, _)| *k));
+                let account_dir = account.iter().find_map(|(_, v)| v.as_deref());
+                let inherited = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok());
+                let wrapped = crate::process::jail_command(jail, &inv.program, &inv.args, &names, inherited, account_dir);
+                Some(wrapped.map_err(jail_refused)?)
+            }
+        };
+        let mut cmd = match &wrapped {
+            Some(w) => {
+                let mut cmd = Command::new(&w.program);
+                cmd.args(&w.args);
+                cmd
+            }
+            None => {
+                let mut cmd = Command::new(&inv.program);
+                cmd.args(&inv.args);
+                cmd
+            }
+        };
+        cmd.envs(inv.env.iter().map(|(k, v)| (k, v)))
             .env(adapters::TASK_ENV, "1")
             .current_dir(&spec.cwd)
             .stdin(Stdio::piped())
@@ -229,15 +292,17 @@ impl Manager {
             .env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
         // A conta da tarefa: a CLI lê login e histórico da pasta dela.
-        if let Some(home) = spec.account.as_deref().and_then(|a| self.claude_home_for(a)) {
-            for (name, value) in adapters::of(spec.agent).account_env(&home) {
-                match value {
-                    Some(value) => cmd.env(name, value),
-                    None => cmd.env_remove(name),
-                };
-            }
+        for (name, value) in account {
+            match value {
+                Some(value) => cmd.env(name, value),
+                None => cmd.env_remove(name),
+            };
         }
-        cmd
+        // Isolada: o que parece segredo sai por último, depois de tudo o que foi definido acima.
+        for name in wrapped.iter().flat_map(|w| &w.remove) {
+            cmd.env_remove(name);
+        }
+        Ok(cmd)
     }
 
     pub(super) fn start(&self, task: Task, program: PathBuf, turn: Turn, seq: u64, start: TurnStart) -> anyhow::Result<Task> {
@@ -279,6 +344,7 @@ impl Manager {
             cli_turn,
             keeps_token: false,
             cache_ttl: None,
+            jail: None,
         };
         tokio::spawn(runner.run(program, cancel_rx));
         Ok(task)
@@ -708,6 +774,12 @@ impl Runner {
                 _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
             });
         }
+        // Isolada: o ai-jail é conferido antes de qualquer CLI abrir, na sessão viva ou no modo por turno. Sem ele,
+        // o turno falha com o motivo e nada roda fora do isolamento (falha fechada).
+        self.jail = match self.mgr.jail_for(&spec).await {
+            Ok(jail) => jail,
+            Err(why) => return Ok((TaskStatus::Failed, None, Some(why))),
+        };
         let mut notice = None;
         if self.mgr.live_enabled(spec.agent) {
             match self.live(&spec, &program, cancel).await {
@@ -735,7 +807,10 @@ impl Runner {
             self.emit(EventKind::Notice { text });
         }
         let inv = claude::with_cache_ttl(adapters::build_invocation(&spec, program, &self.turn), self.cache_ttl);
-        let mut cmd = self.mgr.agent_command(&spec, &inv);
+        let mut cmd = match self.mgr.agent_command(&spec, &inv, self.jail.as_ref()) {
+            Ok(cmd) => cmd,
+            Err(why) => return Ok((TaskStatus::Failed, None, Some(why))),
+        };
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
@@ -941,7 +1016,13 @@ impl Runner {
             o.token = self.mgr.issue_task_token(id);
         }
         let inv = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
-        let cmd = self.mgr.agent_command(spec, &inv);
+        let cmd = match self.mgr.agent_command(spec, &inv, self.jail.as_ref()) {
+            Ok(cmd) => cmd,
+            Err(why) => {
+                self.mgr.live_unreserve();
+                return Err(Some(why));
+            }
+        };
         self.mgr.live_open(id, cmd, inv).await.map_err(|reason| {
             Some(format!("a sessão viva do Claude Code não abriu ({reason}); este turno rodou no modo por turno"))
         })

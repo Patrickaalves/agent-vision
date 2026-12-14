@@ -307,6 +307,7 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     connections: p.connections.clone(),
                     skills: p.skills.clone(),
                     avatar: p.avatar.clone(),
+                    isolation: p.isolation,
                 },
                 delegates_to_names: p.delegates_to.iter().filter_map(name_of).collect(),
             })
@@ -595,6 +596,7 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             connections: target.connections.clone(),
             skills: target.skills.clone(),
             avatar: target.avatar.clone(),
+            isolation: target.isolation,
         };
         mgr.update_preset(target.id, input)?;
     }
