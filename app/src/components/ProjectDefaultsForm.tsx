@@ -5,11 +5,12 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { AGENT_LABEL, isAgentKind, type Project, type ProjectDefaults } from "@/api";
+import { useWorkspaces } from "@/lib/workspaces";
 import { usePresets, useUpdateProject } from "@/lib/daemon";
 
 const ANY = "any";
 
-/** Padrões que o Delegar aplica ao escolher este projeto. "Padrão" deixa valer a preferência do app. */
+/** Escolhas locais têm prioridade sobre os padrões herdados. */
 export function ProjectDefaultsForm({ project, onDraft }: {
   project: Pick<Project, "id" | "defaults">;
   onDraft?: (defaults: ProjectDefaults, invalid: boolean) => void;
@@ -17,6 +18,11 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
   const update = useUpdateProject();
+  const source = useWorkspaces().data?.find(w => w.primary_for.includes(project.id));
+  const inherited = source?.defaults;
+  const fallback = (value?: string, key = "projectDefaults.app") =>
+    value ? t("ws.inherit", { value }) : t(key);
+  const inheritedPreset = presets.find(p => p.id === inherited?.preset_id);
   const saved = project.defaults ?? {};
   const [draft, setDraft] = useState<ProjectDefaults>(saved);
   const [status, setStatus] = useState<string | null>(null);
@@ -58,25 +64,25 @@ export function ProjectDefaultsForm({ project, onDraft }: {
   return (
     <section aria-label={t("projectDefaults.title")} className="flex flex-col gap-2">
       <h2 className="text-sm font-medium">{t("projectDefaults.title")}</h2>
-      <p className="text-muted-fg text-xs">{t("projectDefaults.hint")}</p>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <p className="text-muted-fg text-xs">{t(onDraft ? "ws.defaults" : source ? "ws.restore" : "projectDefaults.hint")}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
         {choose(t("projectDefaults.preset"), draft.preset_id ?? ANY,
-          [[ANY, t("projectDefaults.none")], ...presets.map((p) => [p.id, p.name] as [string, string])],
+          [[ANY, fallback(inheritedPreset?.name, "projectDefaults.none")], ...presets.map((p) => [p.id, p.name] as [string, string])],
           (v) => setDraft((d) => ({ ...d, preset_id: v === ANY ? null : v })))}
         {choose(t("projectDefaults.agent"), draft.agent ?? ANY,
-          [[ANY, t("projectDefaults.app")], ...Object.entries(AGENT_LABEL)],
+          [[ANY, fallback(inherited?.agent ? AGENT_LABEL[inherited.agent] : undefined)], ...Object.entries(AGENT_LABEL)],
           (v) => setDraft((d) => ({ ...d, agent: isAgentKind(v) ? v : null })))}
         {choose(t("projectDefaults.autonomy"), draft.autonomy ?? ANY,
-          [[ANY, t("projectDefaults.app")], ["read_only", t("delegate.autonomy.read_only")], ["edit", t("delegate.autonomy.edit")]],
+          [[ANY, fallback(inherited?.autonomy ? t(`delegate.autonomy.${inherited.autonomy}`) : undefined)], ["read_only", t("delegate.autonomy.read_only")], ["edit", t("delegate.autonomy.edit")]],
           (v) => setDraft((d) => ({ ...d, autonomy: v === "read_only" || v === "edit" ? v : null })))}
         {choose(t("projectDefaults.worktree"), draft.isolated == null ? ANY : draft.isolated ? "yes" : "no",
-          [[ANY, t("projectDefaults.app")], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
+          [[ANY, fallback(inherited?.isolated == null ? undefined : t(inherited.isolated ? "projectDefaults.yes" : "projectDefaults.no"))], ["yes", t("projectDefaults.yes")], ["no", t("projectDefaults.no")]],
           (v) => setDraft((d) => ({ ...d, isolated: v === ANY ? null : v === "yes" })))}
       </div>
       <Field invalid={capInvalid}>
         <FieldLabel>{t("projectDefaults.dailyCap")}</FieldLabel>
         <Input value={cap} onValueChange={setCap} inputMode="decimal" placeholder={t("projectDefaults.noCap")} className="w-40" />
-        <FieldDescription>{t("projectDefaults.dailyCapHint")}</FieldDescription>
+        <FieldDescription>{t(onDraft ? "ws.cap" : "projectDefaults.dailyCapHint")}</FieldDescription>
       </Field>
       {!onDraft && <div className="flex items-center gap-3">
         <Button onClick={() => void save()} disabled={!dirty || capInvalid || update.isPending} className="bg-primary text-primary-fg border-primary">

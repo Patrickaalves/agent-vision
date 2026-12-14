@@ -45,9 +45,17 @@ test("criar, filtrar e excluir o espaço preserva o projeto", async () => {
   expect(result.ok, result.error?.message).toBe(true);
   fireEvent.input(await screen.findByRole("textbox", { name: "Nome do espaço" }), { target: { value: "Loja" } });
   fireEvent.click(await screen.findByRole("checkbox", { name: /Front/ }));
+  fireEvent.input(screen.getByRole("searchbox"), { target: { value: "api" } });
+  expect(screen.queryByRole("checkbox", { name: /Front/ })).toBeNull();
+  expect(screen.getByText("Selecionados: 1")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Padrões" }));
+  fireEvent.change(screen.getByLabelText("Instruções compartilhadas"), { target: { value: "Use português" } });
+  fireEvent.click(screen.getByRole("tab", { name: "Projetos" }));
   fireEvent.click(screen.getByRole("button", { name: "Salvar espaço" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("workspace:loja"));
-  expect(save.mock.calls[0][0]).toMatchObject({ name: "Loja", projects: ["front"] });
+  expect(save.mock.calls[0][0]).toMatchObject({ name: "Loja", projects: ["front"], instructions: "Use português" });
+  fireEvent.click(await screen.findByRole("button", { name: "Recolher espaço" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expandir espaço" }));
   fireEvent.click(await screen.findByRole("button", { name: "Editar espaço de trabalho" }));
   fireEvent.click(await screen.findByRole("button", { name: "Excluir espaço" }));
   expect(remove).not.toHaveBeenCalled();

@@ -157,6 +157,7 @@ export function ProjectSidebar({
 }) {
   const { t, i18n } = useTranslation();
   const scope = useScope();
+  const collapsed = useSidebarState(s => scope.scope.startsWith("workspace:") && !!s.collapsed[scope.scope]);
   const tasks = useTasks(true, scope.param);
   const counts = useTaskCounts(undefined, scope.param);
   const projects = useProjects();
@@ -329,7 +330,7 @@ export function ProjectSidebar({
           <p className="text-muted-fg p-4 text-center text-sm">{t("sidebar.noMatchingProjects")}</p>
         )}
         {settings.sidebarJobs && <SidebarJobs />}
-        {list.map((group) => (
+        {!collapsed && list.map((group) => (
           <ProjectGroup
             key={group.key}
             group={group}
@@ -340,7 +341,7 @@ export function ProjectSidebar({
             selection={group === selected ? (params.taskId ?? `${params.agent}:${params.sessionId}`) : undefined}
           />
         ))}
-        {tasks.hasNextPage && (
+        {!collapsed && tasks.hasNextPage && (
           <Button
             onClick={() => void tasks.fetchNextPage()} disabled={tasks.isFetchingNextPage}
             className="w-full text-xs"
