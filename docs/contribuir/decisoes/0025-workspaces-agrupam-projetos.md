@@ -3,6 +3,11 @@
 - **Estado:** aceita
 - **Data:** 2026-12-01
 
+A decisão de 2026-12-01 continua aceita. Os exemplos de 2026-12-14 esclarecem a implementação
+prevista. Na base `a009357`, o cadastro de workspaces e a origem persistida ainda não existem.
+Veja o [plano de implantação e validação](../workspaces.md) e a
+[proposta de coordenação entre projetos](0036-coordenacao-entre-projetos.md).
+
 ## Contexto
 
 ### Configuração repetida
@@ -53,7 +58,7 @@ O workspace herdaria a mesma falha, porque é achado pelo projeto.
   e `project_at` em SQL (`store/usage.rs`);
 - no daemon: `inside_project` (`routes/tasks.rs`) e o webhook;
 - na CLI: `SourceState` (`main.rs`);
-- no app: `lib/projects.ts` (`projectOf`, com 25 chamadas) e duas cópias locais, em `SearchView.tsx` e em
+- no app: `lib/projects.ts` (`projectOf`) e duas cópias locais, em `SearchView.tsx` e em
   `projectOfDir` (`SessionView.tsx`).
 
 ## Decisão
@@ -81,6 +86,23 @@ O workspace herdaria a mesma falha, porque é achado pelo projeto.
   `TaskFiles.tsx`, por exemplo, o caminho relativo continua sendo calculado sobre a pasta onde a tarefa roda.
 - **O mesmo cálculo serve para uma pasta solta**, como a sessão de terminal aberta numa worktree:
   `terminal_tools` e o `av mcp` passam a dar a essa sessão as conexões e skills do projeto de origem.
+
+#### Exemplo de resolução
+
+Considere os projetos `/loja` e `/loja/api`. A tarefa A tem `spec.cwd = /loja/api`,
+`worktree.repo = /loja`, `worktree.path = /wt/av-aaaaaaaa` e `worktree.dir = /wt/av-aaaaaaaa/api`.
+
+| Operação | Pasta usada | Resultado |
+| --- | --- | --- |
+| Abrir um arquivo da tarefa A | `run_dir()` | `/wt/av-aaaaaaaa/api` |
+| Delegar a partir de A | `spec.cwd` da filha recebe o `run_dir()` de A | `/wt/av-aaaaaaaa/api` |
+| Resolver a origem da filha | Trocar a raiz `path` por `repo`, preservando `api` | `/loja/api` |
+| Aplicar as configurações à filha | Projeto mais específico da origem | API, mesmo se só Loja tiver workspace |
+| Abrir um terminal em `/wt/av-aaaaaaaa/api/src` | Resolver a origem para as ferramentas e manter o diretório do terminal | Ferramentas de API, shell na worktree |
+
+Usar `dir` no lugar de `path` na troca perderia o segmento `api`. O nome curto ajuda a localizar
+candidatos. O caminho registrado e a cadeia de origem é que permitem atribuir o projeto.
+A atribuição, sozinha, nunca autoriza abrir um arquivo, lançar um processo ou continuar uma tarefa.
 
 ### Workspaces
 
@@ -111,6 +133,21 @@ O workspace herdaria a mesma falha, porque é achado pelo projeto.
 
 Teto e pausa somam em vez de substituir porque são limites: o workspace serve para conter o conjunto, e um
 projeto não escapa do limite do grupo por ter um valor próprio.
+
+#### O que é copiado e o que é consultado de novo
+
+| Momento | Regra |
+| --- | --- |
+| Abrir o Delegar | Preencher campos ainda sem escolha. Exibir a origem de cada valor. Uma escolha explícita como `isolated = false` tem valor próprio. |
+| Prévia e novo envio | O daemon resolve o projeto e a camada de workspace a partir da pasta. O envio refaz a resolução. A prévia não reserva gasto nem concede acesso. |
+| Preparar ferramentas | Em `resolve_layers`, lista ausente usa a união ordenada, sem repetir nomes. Lista explícita substitui a união, inclusive `[]`. Conexões e skills são resolvidas separadamente. |
+| Continuar a mesma tarefa | Preservar instruções e nomes gravados. Uma conexão continua sujeita à definição e disponibilidade atuais, como na [0013](0013-conexoes-e-skills-no-daemon.md). |
+| Esperar na fila | Reavaliar a pausa do projeto e do workspace atuais. Acordar o Runner não altera a configuração copiada. |
+| Solicitar um resumo | Conferir a política efetiva ao atender o pedido, inclusive para uma conversa antiga. |
+
+Os padrões do formulário não concedem permissões. A validação de autonomia, os limites da
+árvore e as regras das sessões do terminal continuam no daemon. Uma sessão do terminal sem
+preset recebe as camadas próprias do terminal, do workspace e do projeto.
 
 ### Quem pode mudar o quê
 
@@ -201,11 +238,17 @@ O primeiro recorte mexe no mínimo de telas:
 `docs/referencia/cli.md`, uma página de guia sobre workspaces e uma linha no `AGENTS.md` com a regra
 `origin_dir` para pertencer e `run_dir()` para rodar.
 
+### Como verificar a decisão
+
+A mesma pasta deve levar ao mesmo projeto por app, CLI, terminal e tarefas sem usuário na frente.
+O [plano de validação](../workspaces.md) reúne os casos de migração, concorrência, limites e
+troca de workspace. As propostas desse plano não alteram o escopo aceito aqui.
+
 ### Fora desta decisão
 
 - **Tarefa em vários repositórios (multi-root):** precisa de outra decisão.
 - **Filtro de workspace ativo e visões somadas** (quadro, saúde e uso do workspace). O filtro precisaria de um
-  `ProjectScope` por workspace no `TaskFilter` e de mudanças em cerca de 37 componentes que usam
+  `ProjectScope` por workspace no `TaskFilter` e de mudanças em componentes que usam
   `useProjects`.
 - **Importar `.code-workspace`:** é JSONC com pastas relativas ao arquivo. Ler um caminho do disco seria uma
   rota só do token mestre.

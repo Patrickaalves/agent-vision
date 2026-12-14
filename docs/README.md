@@ -88,6 +88,7 @@ está em [`diagramas/README.md`](diagramas/README.md).
 - [Adicionar um agent](contribuir/adicionar-agent.md) ·
   [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)
 - [Decisões de arquitetura (ADRs)](contribuir/decisoes/README.md)
+- [Workspaces — plano de implantação e validação](contribuir/workspaces.md)
 
 ## Como manter esta documentação
 
