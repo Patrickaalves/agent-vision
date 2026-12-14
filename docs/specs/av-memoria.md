@@ -1,6 +1,6 @@
 # SPEC: ai-memory completo (opcional)
 
-> Destino: master
+> Destino: frente/av-memoria
 
 Desenho: seção 5.7 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0045 (`av-fundacao#FU-7`). O agent-vision já tem a
 ponte de ferramentas em `crates/daemon/src/ai_memory.rs` (leia o `//!` dele). Referência no agents-hub:

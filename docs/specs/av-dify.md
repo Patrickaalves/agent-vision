@@ -1,6 +1,6 @@
 # SPEC: Dify nos dois sentidos
 
-> Destino: master
+> Destino: frente/av-dify
 
 Desenho: seção 5.6 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0044 (`av-fundacao#FU-6`), com a decisão D7 (os dois
 sentidos nesta rodada). Referência no agents-hub: `docs/specs/motor-workflow-dify-estudo.md`,
