@@ -20,6 +20,9 @@
 //!
 //! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
 //!
+//! - as do Dify (`dify/tools.rs`, ADR 0044), só com o Dify configurado, também nas sessões do terminal; `dify_run`
+//!   fica de fora da tarefa só leitura.
+//!
 //! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
 //! catálogo ele alcança por `av_call`).
 //!
@@ -40,6 +43,7 @@ use av_core::connections::Connection;
 
 use crate::AppState;
 use crate::ai_memory::AiMemorySource;
+use crate::dify::tools::DifySource;
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
@@ -121,6 +125,13 @@ struct TaskRead {
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,
+    /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0044).
+    dify: bool,
+}
+
+/// Se o Dify está configurado; a leitura que falha conta como não.
+fn dify_ready(manager: &Manager) -> bool {
+    crate::dify::Dify::load(manager).is_ok_and(|config| config.ready())
 }
 
 /// Lê a tarefa e o que as fontes dela pedem. Só a falta da tarefa é erro; o resto que falhar fica de fora.
@@ -134,6 +145,7 @@ fn read_task(manager: &Manager, code_index: &crate::code_index::CodeIndex, id: U
         code_index: Manager::uses_code_index(&task).then(|| code_index.tools_target(manager)),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
+        dify: dify_ready(manager),
         task,
     })
 }
@@ -154,7 +166,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project, dify } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -222,6 +234,10 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
             worktree,
         }));
     }
+    if dify {
+        let run_off = (task.spec.autonomy == av_core::Autonomy::ReadOnly).then_some("a tarefa só lê");
+        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off }));
+    }
     if Manager::uses_plugin_tools(&task) {
         let context = json!({
             "task_id": task.id, "project_id": project, "preset_id": task.spec.preset_id, "agent": task.spec.agent,
@@ -249,16 +265,19 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
         };
         let (connections, skills, project) = manager.terminal_tools(cwd.as_deref()).unwrap_or_default();
         let all = read_connections(&manager, &connections);
-        (caller, connections, skills, project, all)
+        (caller, connections, skills, project, all, dify_ready(&manager))
     })
     .await;
-    let (caller, connections, skills, project, all) =
-        read.unwrap_or_else(|_| (None, Vec::new(), Vec::new(), None, Ok(Vec::new())));
+    let (caller, connections, skills, project, all, dify) =
+        read.unwrap_or_else(|_| (None, Vec::new(), Vec::new(), None, Ok(Vec::new()), false));
     let mut out = Assembled { sources: Vec::new(), delegate: caller.is_some(), skipped: Vec::new() };
     if let Some(caller) = caller {
         out.sources.push(Box::new(TerminalOrchestration { manager: s.manager.clone(), caller }));
     }
     connection_sources(s, &connections, &all, false, &mut out);
+    if dify {
+        out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off: None }));
+    }
     skills_source(s, &skills, &mut out);
     if let Some(project) = &project {
         out.sources.push(Box::new(ServicesSource {
@@ -839,5 +858,40 @@ mod tests {
             .unwrap();
         assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let _ = manager.cancel(task.id);
+    }
+
+    /// As ferramentas do Dify só aparecem com ele configurado, e `dify_run` fica fora da tarefa só leitura.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dify_ferramentas_so_com_o_dify_configurado() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let submit = |autonomy: &str| {
+            let spec = serde_json::from_value(json!({
+                "agent": "claude_code", "prompt": "x", "cwd": std::env::temp_dir(), "autonomy": autonomy,
+                "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+            })).unwrap();
+            manager.submit(spec).unwrap()
+        };
+        let (edit, read_only) = (submit("edit"), submit("read_only"));
+        let names = |body: Value| -> Vec<String> {
+            body["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).filter(|n| n.starts_with("dify_")).collect()
+        };
+        let list = |task: Uuid| {
+            let (app, token) = (app.clone(), manager.issue_task_token_for_tests(task));
+            async move { rpc(&app, &format!("/mcp/{task}"), &token, "tools/list", json!({})).await }
+        };
+        assert!(names(list(edit.id).await).is_empty(), "desligado, nenhuma dify_*");
+
+        let mut config = crate::dify::config::DifyConfig { enabled: true, base_url: "http://127.0.0.1:9".into(), ..Default::default() };
+        manager.save_setting(crate::dify::config::KEY, &config).unwrap();
+        assert_eq!(names(list(edit.id).await), ["dify_apps", "dify_run"]);
+        assert_eq!(names(list(read_only.id).await), ["dify_apps"]);
+
+        config.enabled = false;
+        manager.save_setting(crate::dify::config::KEY, &config).unwrap();
+        assert!(names(list(edit.id).await).is_empty(), "desligado de novo, somem");
+        let _ = manager.cancel(edit.id);
+        let _ = manager.cancel(read_only.id);
     }
 }

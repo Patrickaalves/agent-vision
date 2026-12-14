@@ -9,8 +9,6 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
-// As rotas e as ferramentas MCP que usam o cliente entram no passo seguinte (DI-3).
-#[allow(dead_code, reason = "o cliente do Dify ganha quem o use nas rotas e ferramentas do DI-3")]
 mod dify;
 mod docbot;
 mod editor;
@@ -463,6 +461,8 @@ struct AppState {
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
     /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
     vault: std::sync::Arc<vault::Vault>,
+    /// O Dify: configuração, cliente e sessão do console (`dify/`, rotas em `routes/dify.rs`).
+    dify: std::sync::Arc<dify::Dify>,
 }
 
 struct SystemStatic {
@@ -536,7 +536,11 @@ pub(crate) fn router_parts(
     let vault = std::sync::Arc::new(
         vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
     );
+    // As propostas de importação do Dify ficam ao lado do banco; sem banco em arquivo (testes), sem pasta.
+    let dify_dir = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("dify"));
+    let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
     let state = AppState {
+        dify,
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
@@ -634,6 +638,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
+        .merge(routes::dify::routes())
         .merge(routes::docbot::routes())
         .merge(routes::schedules::routes())
         .merge(routes::pending::routes())
