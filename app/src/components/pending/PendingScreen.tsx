@@ -10,7 +10,9 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import type { Pending } from "@/api";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { PendingDetail } from "@/components/pending/PendingDetail";
-import { AnswerConfirmDialog, type AnswerDraft } from "@/components/pending/PendingDialogs";
+import { AnswerConfirmDialog, FollowAllDialog, type AnswerDraft } from "@/components/pending/PendingDialogs";
+import { Link } from "@tanstack/react-router";
+import { validateRootSearch } from "@/router-search";
 import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
 import { canFollow, isWaiting, recommendedOption, usePendingList } from "@/lib/daemon/pending";
@@ -26,14 +28,21 @@ export function filterPending(list: readonly Pending[], kind: KindFilter, state:
   return list.filter((p) => (kind === "all" || p.kind === kind) && (state === "open" ? isWaiting(p) : p.state === state));
 }
 
-export function PendingScreen({ actions }: { actions?: ReactNode }) {
+export function PendingScreen() {
   const { t } = useTranslation();
   const list = usePendingList();
   const [kind, setKind] = useState<KindFilter>("all");
   const [state, setState] = useState<StateFilter>("open");
+  const [following, setFollowing] = useState(false);
   const shown = filterPending(list.data ?? [], kind, state);
+  // Conta só as perguntas com recomendação; desenhos nunca entram.
+  const followable = (list.data ?? []).filter(canFollow);
+  const actions: ReactNode = followable.length > 0 && kind !== "design" ? (
+    <Button className={PRIMARY} onClick={() => setFollowing(true)}>{t("pending.followAll.button", { count: followable.length })}</Button>
+  ) : null;
   return (
     <AreaPage title={t("pending.screen.title")} subtitle={t("pending.screen.subtitle")} actions={actions}>
+      {following && <FollowAllDialog pending={list.data ?? []} onClose={() => setFollowing(false)} />}
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl aria-label={t("pending.filter.kind")} value={kind}
           onValueChange={(v) => { const next = KIND_FILTERS.find((k) => k === v); if (next) setKind(next); }}>
@@ -98,7 +107,14 @@ function PendingRow({ pending: p }: { pending: Pending }) {
               <span>{t("pending.age", { age: age(p.created_at, now) })}</span>
               {isWaiting(p) && <><span aria-hidden>·</span><span>{recommendationSummary(p, t)}</span></>}
               {p.state === "expired" && <span className="text-failed font-medium">{t("pending.expired")}</span>}
-              {p.group && <><span aria-hidden>·</span><span>{t("pending.group", { title: p.group.title })}</span></>}
+              {p.group && (
+                <>
+                  <span aria-hidden>·</span>
+                  <Link to="/decisions/series/$key" params={{ key: p.group.key }} search={(s) => validateRootSearch(s)}>
+                    {t("pending.group", { title: p.group.title })}
+                  </Link>
+                </>
+              )}
             </p>
           </div>
         </div>

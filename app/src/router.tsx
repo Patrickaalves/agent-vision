@@ -110,6 +110,7 @@ const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").the
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
+const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -638,6 +639,25 @@ const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sc
 
 const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
 
+const decisionsSeriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/decisions/series/$key",
+  // `n`: o número aberto na série; `0` é o resumo; sem ele, a primeira que falta.
+  validateSearch: (search: Record<string, unknown>): { n?: number } => {
+    const n = Number(search.n);
+    return Number.isInteger(n) && n >= 0 ? { n } : {};
+  },
+  component: function DecisionsSeriesPage() {
+    const { key } = decisionsSeriesRoute.useParams();
+    const { n } = decisionsSeriesRoute.useSearch();
+    const navigate = decisionsSeriesRoute.useNavigate();
+    return (
+      <PendingSeries key={key} seriesKey={key} current={n === undefined ? undefined : n === 0 ? null : n}
+        onOpen={(seq) => void navigate({ search: (s) => ({ ...validateRootSearch(s), n: seq ?? 0 }) })} />
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newChatRoute,
@@ -663,6 +683,7 @@ const routeTree = rootRoute.addChildren([
   linksRoute,
   schedulesRoute,
   decisionsRoute,
+  decisionsSeriesRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

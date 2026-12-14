@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
+import { notifyApproval, notifyCostAlert, notifyPending, notifyTaskFinished, notifyWorkItemChanges } from "@/lib/notify";
 import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
@@ -251,7 +251,10 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
         // As decisões: só os números chegam; relê as listas e o contador.
         else if (bus.kind === "pending_created" || bus.kind === "pending_answered" || bus.kind === "pending_cancelled"
-          || bus.kind === "pending_updated") void invalidatePending(qc);
+          || bus.kind === "pending_updated") {
+          void invalidatePending(qc);
+          if (bus.kind === "pending_created") notifyPending();
+        }
         else if (bus.kind === "work_watch_changed") {
           applyWorkWatch(qc, bus.data.changes);
           notifyWorkItemChanges(bus.data.changes, (change) => changeText(change, i18next.t));

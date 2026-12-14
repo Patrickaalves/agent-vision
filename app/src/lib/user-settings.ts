@@ -260,6 +260,8 @@ export type UserSettings = {
   notifyJobs: boolean;
   /** Mudanças que a vigia do daemon viu nos work items (comentário, estado, menção...). */
   notifyWorkItems: boolean;
+  /** Uma decisão nova pedida por um agent (tela Decisões); desligado por padrão. */
+  notifyPending: boolean;
   notifyChannel: NotifyChannel;
   notifySound: boolean;
   /** Avisa quando uma tarefa rodando passa deste custo, em dólares. `null`: desligado. */
@@ -433,6 +435,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifySubtasks: false,
   notifyJobs: true,
   notifyWorkItems: true,
+  notifyPending: false,
   notifyChannel: "both",
   notifySound: false,
   costAlertUsd: null,
@@ -616,6 +619,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     notifySubtasks: bool(values.notifySubtasks, d.notifySubtasks),
     notifyJobs: bool(values.notifyJobs, d.notifyJobs),
     notifyWorkItems: bool(values.notifyWorkItems, d.notifyWorkItems),
+    notifyPending: bool(values.notifyPending, d.notifyPending),
     notifyChannel: oneOf(NOTIFY_CHANNELS, values.notifyChannel, d.notifyChannel),
     notifySound: bool(values.notifySound, d.notifySound),
     costAlertUsd:
