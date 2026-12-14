@@ -3,6 +3,11 @@
 //!
 //! - [`spec`]: os tipos do subconjunto aceito (etapa 4a). [`parse`] lê o texto e devolve um [`Workflow`] ou a lista
 //!   de problemas, cada um com código, linha e coluna.
+//! - [`validate`] confere o que cruza campos (ids, `needs` sem ciclo, referências só a passos anteriores) e
+//!   [`Graph`] dá as ondas de execução; [`check_inputs`] confere as entradas de uma execução.
+//! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
+//! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
+//!   problemas de um texto, para as telas e o MCP.
 //!
 //! Regras:
 //!
@@ -15,13 +20,32 @@
 //! - **O código de um diagnóstico é estável** ([`Rule::code`]): telas, MCP e testes se apoiam nele, não na mensagem.
 //!   Nunca renomeie um código que já saiu; acrescente outro.
 
+pub mod interp;
 mod parse;
 pub mod spec;
+mod validate;
 
 use serde::Serialize;
 
+pub use interp::{Context, InterpError, StepValue, Template, interpolate};
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse};
 pub use spec::*;
+pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
+
+/// Lê e valida. `Ok` traz o workflow e os avisos e dicas; `Err`, todos os problemas, com ao menos um erro.
+pub fn load(src: &str) -> Result<(Workflow, Vec<Diagnostic>), Vec<Diagnostic>> {
+    let workflow = parse(src)?;
+    let diagnostics = validate(&workflow);
+    if has_errors(&diagnostics) { Err(diagnostics) } else { Ok((workflow, diagnostics)) }
+}
+
+/// Todos os problemas de um texto: os da leitura ou, se ela passar, os da validação.
+pub fn check(src: &str) -> Vec<Diagnostic> {
+    match parse(src) {
+        Ok(workflow) => validate(&workflow),
+        Err(diagnostics) => diagnostics,
+    }
+}
 
 /// Gravidade de um diagnóstico. Só o erro impede o workflow de rodar; o aviso aponta um provável engano e a dica,
 /// uma melhoria que dá para ignorar.
@@ -55,6 +79,14 @@ pub struct Rule {
 impl Rule {
     pub(crate) const fn error(code: &'static str, fix: &'static str) -> Self {
         Rule { code, severity: Severity::Error, fix }
+    }
+
+    pub(crate) const fn warning(code: &'static str, fix: &'static str) -> Self {
+        Rule { code, severity: Severity::Warning, fix }
+    }
+
+    pub(crate) const fn hint(code: &'static str, fix: &'static str) -> Self {
+        Rule { code, severity: Severity::Hint, fix }
     }
 
     /// O problema que esta regra achou em `pos`, no campo `path`.
