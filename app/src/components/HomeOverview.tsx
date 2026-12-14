@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { ActivityIcon, CircleCheckIcon, InboxIcon, WalletIcon } from "lucide-react";
+import { ActivityIcon, CircleCheckIcon, InboxIcon, SignpostIcon, WalletIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ongoingCount } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { useCostDisplay } from "@/lib/cost";
 import { usageCostToday } from "@/lib/cost-today";
 import { useTaskCounts, useUsage } from "@/lib/daemon";
+import { usePendingCount } from "@/lib/daemon/pending";
 import { count, dayMonth, money } from "@/lib/format";
 import { useUserSettings } from "@/lib/settings-context";
 
@@ -19,6 +20,8 @@ export function HomeOverview({ attention }: { attention: number }) {
     { label: t("home.completed"), value: counts && counts.completed + counts.review, icon: CircleCheckIcon, color: "text-completed" },
   ];
   return (
+    <div className="flex flex-col gap-3">
+    <PendingCard />
     <dl aria-label={t("home.overview")} className={`grid gap-3 ${showCostToday ? "grid-cols-2 @3xl:grid-cols-4" : "@sm:grid-cols-3"}`}>
       {metrics.map(({ label, value, icon: Icon, color }) => (
         <div key={label} className="border-line rounded-lg border px-4 py-3">
@@ -30,6 +33,26 @@ export function HomeOverview({ attention }: { attention: number }) {
       ))}
       {showCostToday && <DailyCost />}
     </dl>
+    </div>
+  );
+}
+
+/** «Precisa de você»: as decisões que esperam a pessoa, com o atalho para a tela. Some quando não há nenhuma. */
+function PendingCard() {
+  const { t } = useTranslation();
+  const pending = usePendingCount().data;
+  if (!pending?.open) return null;
+  return (
+    <section aria-label={t("pending.home.title")}
+      className="border-waiting/50 bg-waiting/5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3">
+      <div className="flex items-center gap-2 text-sm">
+        <SignpostIcon aria-hidden className="text-waiting size-4 shrink-0" />
+        <span className="font-semibold">{t("pending.home.title")}</span>
+        <span>{t("pending.home.count", { count: pending.open })}</span>
+        {pending.expired > 0 && <span className="text-failed">· {t("pending.home.expired", { count: pending.expired })}</span>}
+      </div>
+      <Link to="/decisions" search={(s) => s} className="text-sm font-medium">{t("pending.home.open")}</Link>
+    </section>
   );
 }
 

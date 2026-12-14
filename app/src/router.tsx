@@ -17,7 +17,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SignpostIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -50,6 +50,7 @@ import { ActivityButton } from "@/components/ActivityButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
+import { usePendingCount } from "@/lib/daemon/pending";
 import { TaskView } from "@/components/TaskView";
 import {
   useDaemonSync,
@@ -108,6 +109,7 @@ const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
+const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -207,6 +209,7 @@ function AppShell() {
               className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
               <Icon aria-hidden />
               <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
+              {to === "/decisions" && <PendingNavCount />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
@@ -313,11 +316,25 @@ const DESTINATIONS = [
   ["/live", "nav.live", RadioIcon],
   ["/bots", "nav.bots", BotMessageSquareIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
+  ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
 
 const NAV_LINK =
   "text-muted-fg shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+
+/** O número de decisões esperando a pessoa, no item da navegação; vermelho se alguma venceu. */
+function PendingNavCount() {
+  const { t } = useTranslation();
+  const count = usePendingCount().data;
+  if (!count?.open) return null;
+  return (
+    <span aria-label={t("pending.nav.count", { count: count.open })} title={t("pending.nav.count", { count: count.open })}
+      className={cx("rounded-pill px-1.5 text-xs font-semibold tabular-nums", count.expired ? "bg-failed text-white" : "bg-waiting/20 text-waiting")}>
+      {count.open}
+    </span>
+  );
+}
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();
@@ -619,6 +636,8 @@ const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links"
 
 const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
 
+const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newChatRoute,
@@ -643,6 +662,7 @@ const routeTree = rootRoute.addChildren([
   agentsRoute,
   linksRoute,
   schedulesRoute,
+  decisionsRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

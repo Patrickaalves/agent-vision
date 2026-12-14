@@ -17,6 +17,7 @@ import { ACTIVITY_TAIL, keys } from "./cache";
 import { eventsQuery, cachedTask } from "./tasks";
 import { invalidateProjects } from "./projects";
 import { upsertTask, removeTask } from "./task-sync";
+import { invalidatePending } from "./pending";
 
 /** Guarda a resposta parcial, se ela ainda não foi substituída por um evento gravado. */
 function setPartial(qc: QueryClient, partial: TaskPartial) {
@@ -248,6 +249,9 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "plugins_changed") void qc.invalidateQueries({ queryKey: PLUGINS_KEY, exact: true });
         else if (bus.kind === "journal_changed") void qc.invalidateQueries({ queryKey: JOURNAL_KEY });
         else if (bus.kind === "job_changed") upsertJob(qc, bus.data);
+        // As decisões: só os números chegam; relê as listas e o contador.
+        else if (bus.kind === "pending_created" || bus.kind === "pending_answered" || bus.kind === "pending_cancelled"
+          || bus.kind === "pending_updated") void invalidatePending(qc);
         else if (bus.kind === "work_watch_changed") {
           applyWorkWatch(qc, bus.data.changes);
           notifyWorkItemChanges(bus.data.changes, (change) => changeText(change, i18next.t));

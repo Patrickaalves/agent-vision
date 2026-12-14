@@ -576,12 +576,9 @@ pub fn build(input: &PendingInput, task_id: Uuid, project_id: Option<Uuid>, now:
                 warnings.push("a pergunta veio sem opções: a pessoa só responde em texto livre".into());
             }
         }
-        // O desenho sem opções ganha as duas de sempre; aprovar é a recomendada quando há motivo.
+        // O desenho sem opções ganha «Aprovar», a recomendada quando há motivo; pedir ajuste é a forma `adjust`.
         PendingKind::Design if options.is_empty() => {
-            options = vec![
-                PendingOption { label: "Aprovar".into(), detail: None, recommended: reason.is_some() },
-                PendingOption { label: "Pedir ajuste".into(), detail: None, recommended: false },
-            ];
+            options = vec![PendingOption { label: "Aprovar".into(), detail: None, recommended: reason.is_some() }];
         }
         PendingKind::Design => {}
     }
@@ -807,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn desenho_ganha_aprovar_e_ajuste_e_nunca_aceita_outra() {
+    fn desenho_ganha_aprovar_e_nunca_aceita_outra() {
         let design = PendingInput {
             kind: PendingKind::Design,
             options: Vec::new(),
@@ -815,7 +812,7 @@ mod tests {
             ..input()
         };
         let p = build_ok(&design);
-        assert_eq!(p.options.len(), 2);
+        assert_eq!(p.options.len(), 1);
         assert!(p.options[0].recommended && !p.allow_other);
         assert!(p.has_recommendation());
     }
