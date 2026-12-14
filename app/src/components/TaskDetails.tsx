@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import type { Task } from "@/api";
-import { modelBrand } from "@/lib/brands";
+import { AGENT_LABEL, type Task } from "@/api";
+import { useUserSettings } from "@/lib/settings-context";
+import { TaskFace } from "./TaskFace";
+import { StatusBadge } from "./StatusBadge";
+import { CopyButton } from "./CopyButton";
 import { costText, taskCost, taskParts, useCostDisplay } from "@/lib/cost";
 import { useModelName } from "@/lib/daemon";
 import { cost } from "@/lib/format";
@@ -28,6 +31,8 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
   const { t } = useTranslation();
   const model = task.model_used ?? task.model;
   const modelName = useModelName(task.agent, model);
+  const { detailIdentity, detailModelId, detailTokens } = useUserSettings();
+  const displayModel = modelName || model || t("task.defaultModel");
   const below = descendants(tree, task.id);
   const branch = [task, ...below];
   const costMode = useCostDisplay();
@@ -40,17 +45,35 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
 
   return (
     <ConversationDetails cwd={task.cwd} worktree={task.worktree} messages={messages} taskId={task.id}
+      identity={
+        <div className="flex items-center gap-2">
+          <TaskFace task={task} size="md" status={task.status} metadata />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold">
+              {AGENT_LABEL[task.agent]}
+              <StatusBadge status={task.status} className="text-xs font-normal" />
+            </div>
+            <div className="text-muted-fg flex items-center gap-1 text-xs">
+              <span className="truncate" title={model || displayModel}>{displayModel}</span>
+              {model && <CopyButton text={model} label={t("details.model")} className="shrink-0" />}
+            </div>
+            {detailModelId && model && model !== displayModel && <code className="text-muted-fg block wrap-anywhere text-xs">{model}</code>}
+          </div>
+        </div>
+      }
+      sections={{
+        background: <ChatBackground task={task} />,
+        tree: <TaskTree task={task} tasks={tree} />,
+        tools: <TaskTools task={task} />,
+        notes: <TaskNotes key={task.id} task={task} />,
+      }}
       environment={<>
         <BotOriginMeta task={task} />
         {task.account && <Meta label={t("chat.account")} value={task.account} wide />}
-        <Meta
-          label={t("task.model")}
-          value={modelName ? (modelName !== model ? `${modelName} (${model})` : modelName) : model || t("task.defaultModel")}
-          brand={modelBrand(task.agent, model)}
-          wide
-        />
+        {!detailIdentity && <Meta label={t("task.model")} wide value={detailModelId ? model || displayModel : displayModel}
+          copy={model ? { text: model, label: t("details.model") } : undefined} />}
         <Meta label={t("task.autonomy")} value={t(`task.autonomy.${task.autonomy}`)} />
-        <Meta label={t("task.duration")} value={<TaskDuration task={task} />} />
+        <Meta label={t("details.turn")} value={<TaskDuration task={task} />} />
         {below.length > 0 && branch.some((other) => other.started_at) && (
           <Meta label={t("task.treeDuration")} value={<TreeDuration tasks={branch} />} />
         )}
@@ -67,15 +90,11 @@ export function TaskDetails({ task, messages, tree, environment, children }: {
           {below.some((other) => taskCost(other, costMode) != null) && (
             <Meta label={t("task.treeCost")} value={`${treeEstimated ? "~" : ""}${cost(treeCost)}`} />
           )}
-          <TaskModelUsage task={task} />
+          {detailTokens && <TaskModelUsage task={task} />}
         </dl>
       </>}
     >
-      <ChatBackground task={task} />
-      <TaskTree task={task} tasks={tree} />
       {children}
-      <TaskTools task={task} />
-      <TaskNotes task={task} />
     </ConversationDetails>
   );
 }

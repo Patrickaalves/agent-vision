@@ -1,10 +1,10 @@
 import { ActionButton } from "./ActionButton";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { DetailGroup } from "./DetailGroup";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { PinIcon, PinOffIcon } from "lucide-react";
+import { NotebookPenIcon, PinIcon, PinOffIcon } from "lucide-react";
 import type { Task } from "@/api";
 import { useAnnotateTask } from "@/lib/daemon";
 
@@ -48,11 +48,7 @@ export function TaskNotes({ task }: { task: Task }) {
   };
 
   return (
-    <Collapsible defaultOpen={saved.length > 0}>
-      <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-        {t("task.notes")}
-      </CollapsibleTrigger>
-      <CollapsiblePanel className="mt-2 flex flex-col gap-1">
+    <DetailGroup id="notes" icon={NotebookPenIcon} label={t("task.notes")} initial={saved.length > 0}>
         <Textarea
           rows={3}
           aria-label={t("task.notes")}
@@ -69,7 +65,6 @@ export function TaskNotes({ task }: { task: Task }) {
         <p role="status" className="text-muted-fg text-xs">
           {state === "saving" ? t("task.notesSaving") : state === "saved" ? t("task.notesSaved") : t("task.notesHint")}
         </p>
-      </CollapsiblePanel>
-    </Collapsible>
+    </DetailGroup>
   );
 }

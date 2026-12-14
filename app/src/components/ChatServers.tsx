@@ -4,13 +4,17 @@ import { ActionButton } from "./ActionButton";
 // ferramentas MCP; só a tarefa que subiu um serviço o vê marcado como dela.
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { ExternalLinkIcon } from "lucide-react";
+import { useUserSettings } from "@/lib/settings-context";
+import { count } from "@/lib/format";
+import { DetailGroup } from "./DetailGroup";
+import { ExternalLinkIcon, ServerIcon } from "lucide-react";
 import type { Service } from "@/api";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
 import {
   type ServiceAction,
   SERVICE_DOT,
+  hasProcess,
   portUrl,
   selectService,
   serviceControls,
@@ -20,7 +24,6 @@ import {
 } from "@/lib/services";
 import { toolWindows } from "@/lib/tool-windows";
 
-const HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
 const ICON = "text-muted-fg hover:text-fg size-7 shrink-0 border-transparent bg-transparent p-0 shadow-none";
 
 function openServices(id?: string) {
@@ -31,20 +34,23 @@ function openServices(id?: string) {
 export function ChatServers({ projectId, taskId }: { projectId: string; taskId?: string }) {
   const { t } = useTranslation();
   const services = (useServices().data ?? []).filter((service) => service.project_id === projectId);
+  const { detailStopped, detailActiveFirst } = useUserSettings();
+  const active = services.filter(s => hasProcess(s.status));
+  const visible = !detailStopped ? active : detailActiveFirst ? [...active, ...services.filter(s => !hasProcess(s.status))] : services;
   const action = useServiceAction();
   const pending = usePendingServiceActions();
 
   return (
-    <section aria-label={t("chat.servers")} className="flex flex-col gap-2">
-      <h3 className={HEADING}>{t("chat.servers")}</h3>
+    <DetailGroup id="servers" label={t("chat.servers")} icon={ServerIcon}
+      summary={t("details.active", { active: count(active.length), total: count(services.length) })}>
       {services.length === 0 ? (
         <div className="flex flex-col items-start gap-1">
           <p className="text-muted-fg text-xs">{t("chat.noServers")}</p>
-          <Button className="h-7 px-2 text-xs" onClick={() => openServices()}>{t("chat.openServices")}</Button>
+
         </div>
       ) : (
         <ul aria-label={t("chat.serverList")} className="flex flex-col gap-1">
-          {services.map((service) => (
+          {visible.map((service) => (
             <ServerRow
               key={service.id}
               service={service}
@@ -55,8 +61,11 @@ export function ChatServers({ projectId, taskId }: { projectId: string; taskId?:
           ))}
         </ul>
       )}
+      <Button className="text-muted-fg h-7 self-start border-0 bg-transparent px-1 text-xs shadow-none" onClick={() => openServices()}>
+        {t("chat.openServices")}
+      </Button>
       {action.isError && <p role="alert" className="text-failed text-xs">{action.error.message}</p>}
-    </section>
+    </DetailGroup>
   );
 }
 
@@ -70,12 +79,12 @@ function ServerRow({ service, mine, busy, onAction }: {
   const controls = serviceControls(service.status);
   const name = service.name;
   const target = { kind: "service" as const, id: service.id, source: { service, busy, perform: onAction } };
-  const url = service.port != null ? portUrl(service.port) : null;
+  const url = hasProcess(service.status) && service.port != null ? portUrl(service.port) : null;
   return (
     <li className="flex min-w-0 items-center gap-1 text-sm">
       <button
         type="button"
-        title={t("chat.openService", { name })}
+        title={[t("chat.openService", { name }), t(`services.status.${service.status}`)].join(" · ")}
         onClick={() => openServices(service.id)}
         className="focus-visible:outline-primary hover:bg-muted flex min-w-0 flex-1 flex-col items-start rounded-md px-1 py-0.5 text-start focus-visible:outline-2"
       >
@@ -83,7 +92,7 @@ function ServerRow({ service, mine, busy, onAction }: {
           <span aria-hidden className={cx("size-2 shrink-0 rounded-pill", SERVICE_DOT[service.status])} />
           <span className="truncate font-medium">{name}</span>
         </span>
-        <span className="text-muted-fg max-w-full truncate ps-4 text-xs">
+        <span className={mine || service.status === "exited" ? "text-muted-fg max-w-full truncate ps-4 text-xs" : "sr-only"}>
           {[t(`services.status.${service.status}`), ...(mine ? [t("chat.startedHere")] : [])].join(" · ")}
         </span>
       </button>

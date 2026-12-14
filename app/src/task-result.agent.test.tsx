@@ -138,7 +138,9 @@ test("com um modelo só, tokens, cache e turnos ficam num bloco, sem repetir em 
   expect(within(tokens).getByText(/3 turnos/)).toBeTruthy();
   expect(within(tokens).getByText("claude-opus-5-5")).toBeTruthy();
   expect(details.queryByText(/Por modelo/)).toBeNull();
-  expect(details.getAllByText(/800 do cache/)).toHaveLength(1);
+  const cache = within(details.getByTitle("800 do cache"));
+  expect(cache.getByText("Leitura de cache")).toBeTruthy();
+  expect(cache.getByText("800")).toBeTruthy();
 });
 
 test("abrir no terminal manda a tarefa ao daemon e, com o turno aberto lá, a tela avisa da fila", async () => {

@@ -332,7 +332,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
 
       {detailsOpen && (
         <DetailsPanel id="task-details" label={t("task.details")}
-          width={view === "details" ? "w-[min(24rem,100%)] lg:w-88 xl:w-96" : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]"}
+          width={view === "details" ? undefined : "w-[min(36rem,100%)] lg:w-[28rem] xl:w-[34rem]"}
           onClose={() => {
             setDetailsOpen(false);
             detailsTrigger.current?.focus();

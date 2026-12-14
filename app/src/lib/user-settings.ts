@@ -1,3 +1,4 @@
+import { detailWidth, readDetailLayout, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
@@ -143,7 +144,23 @@ export type LanguagePreference = (typeof LANGUAGES)[number];
 /** Autonomia que o Delegar e o Novo chat escolhem sozinhos; `full` é opção consciente, com aviso. */
 export type DefaultAutonomy = Autonomy;
 
+
 export type UserSettings = {
+  detailLayout: DetailLayout;
+  detailWidth: number;
+  detailDensity: "inherit" | Density;
+  detailsOpen: boolean;
+  detailIdentity: boolean;
+  detailModelId: boolean;
+  detailFullPath: boolean;
+  detailMeter: boolean;
+  detailTokens: boolean;
+  detailStopped: boolean;
+  detailActiveFirst: boolean;
+  detailExpand: boolean;
+  detailRemember: boolean;
+  detailMotion: boolean;
+
   theme: Theme;
   preset: Preset;
   titleFont: TitleFont;
@@ -337,6 +354,21 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shape: "theme",
   fontSize: "md",
   density: "comfortable",
+  detailLayout: readDetailLayout(null),
+  detailWidth: 352,
+  detailDensity: "inherit",
+  detailsOpen: true,
+  detailIdentity: true,
+  detailModelId: false,
+  detailFullPath: false,
+  detailMeter: true,
+  detailTokens: true,
+  detailStopped: true,
+  detailActiveFirst: true,
+  detailExpand: false,
+  detailRemember: true,
+  detailMotion: false,
+
   radius: "none",
   reduceMotion: "system",
   textAnimation: "fade",
@@ -485,6 +517,20 @@ export function loadUserSettings(): UserSettings {
     mainSurfaceColor: hexColor(values.mainSurfaceColor) || d.mainSurfaceColor,
     shape: oneOf(SHAPES, values.shape, d.shape),
     fontSize: oneOf(FONT_SIZES, values.fontSize, d.fontSize),
+    detailLayout: readDetailLayout(values.detailLayout),
+    detailWidth: typeof values.detailWidth === "number" && Number.isFinite(values.detailWidth) ? detailWidth(values.detailWidth) : d.detailWidth,
+    detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
+    detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
+    detailIdentity: bool(values.detailIdentity, d.detailIdentity),
+    detailModelId: bool(values.detailModelId, d.detailModelId),
+    detailFullPath: bool(values.detailFullPath, d.detailFullPath),
+    detailMeter: bool(values.detailMeter, d.detailMeter),
+    detailTokens: bool(values.detailTokens, d.detailTokens),
+    detailStopped: bool(values.detailStopped, d.detailStopped),
+    detailActiveFirst: bool(values.detailActiveFirst, d.detailActiveFirst),
+    detailExpand: bool(values.detailExpand, d.detailExpand),
+    detailRemember: bool(values.detailRemember, d.detailRemember),
+    detailMotion: bool(values.detailMotion, d.detailMotion),
     density: oneOf(DENSITIES, values.density, d.density),
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),

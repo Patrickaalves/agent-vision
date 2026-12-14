@@ -3,14 +3,14 @@
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
-import { SquareIcon } from "lucide-react";
+import { DetailGroup } from "./DetailGroup";
+import { TerminalIcon, SquareIcon } from "lucide-react";
 import { api, type Task } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { runningBackground } from "@/lib/background";
 import { useTaskEvents } from "@/lib/daemon";
 import { elapsed } from "@/lib/format";
 
-const HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
 const KINDS = new Set(["local_bash", "local_agent"]);
 
 export function ChatBackground({ task }: { task: Task }) {
@@ -22,8 +22,7 @@ export function ChatBackground({ task }: { task: Task }) {
   if (items.length === 0) return null;
 
   return (
-    <section aria-label={t("chat.background")} className="flex flex-col gap-2">
-      <h3 className={HEADING}>{t("chat.background")}</h3>
+    <DetailGroup id="background" icon={TerminalIcon} label={t("chat.background")}>
       <ul aria-label={t("chat.backgroundList")} className="flex flex-col gap-1">
         {items.map((item) => {
           const name = item.description ?? item.task_id;
@@ -50,6 +49,6 @@ export function ChatBackground({ task }: { task: Task }) {
         })}
       </ul>
       {stop.isError && <p role="alert" className="text-failed text-xs">{stop.error.message}</p>}
-    </section>
+    </DetailGroup>
   );
 }

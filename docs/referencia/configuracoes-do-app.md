@@ -87,6 +87,32 @@ no cabeçalho, amarelo no que está escolhido e um selo redondo com a inicial de
 tarefa muda de estado, o nome do estado vira como a palheta de um painel de partidas (a preferência
 **Reduzir animações** desliga).
 
+### Painel de detalhes
+
+Em **Aparência → Painel de detalhes**, escolha o que aparece à direita no chat, na tarefa e na sessão local.
+O botão **Personalizar painel** no cabeçalho também dá acesso aos layouts, à ordem, à visibilidade, à largura e à densidade.
+Arraste pela alça ou use as setas ao lado de cada seção. Só aparecem as seções disponíveis naquela conversa.
+
+| Layout | Seções |
+| --- | --- |
+| Essencial | Ambiente e Contexto e custo |
+| Desenvolvimento | Essencial mais Alterações, Servidores, Em segundo plano e Anotações |
+| Monitoramento | Essencial mais Servidores, Árvore de delegação, Em segundo plano e Ferramentas |
+| Completo (padrão) | Todas |
+
+Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, você pode ajustá-las individualmente.
+**Restaurar painel** volta todas as preferências desse bloco aos padrões.
+
+- **Largura** começa em 352 px e aceita de 280 a 640 px, respeitando o espaço disponível. Em telas largas,
+  arraste a borda esquerda ou foque nela e use as setas esquerda e direita.
+- **Densidade** segue o aplicativo ou pode ser compacta ou confortável. A redução de animações do app também vale aqui.
+  É possível reduzir só as do painel.
+- **Visibilidade** começa com o painel aberto no chat. O botão da conversa atualiza a mesma preferência.
+  O app lembra as seções recolhidas por padrão. A expansão automática de Alterações ao editar vem desligada.
+- **Identidade e consumo** mostram o agent, a barra de contexto quando há limite conhecido e os tokens detalhados.
+  O identificador técnico do modelo e o caminho completo ficam ocultos por padrão.
+- **Servidores** mostra os ativos primeiro e inclui os parados. As duas escolhas são independentes.
+
 ## Lateral
 
 | Opção | Valores | Padrão | O que faz |

@@ -1,21 +1,25 @@
 // As seções que os painéis de detalhes do chat, da tarefa e da sessão local têm em comum: o git da pasta, o
 // contexto usado e os arquivos que a conversa mudou. Cada painel junta as dele em volta destas.
-import { useMemo, useState } from "react";
+import { useUserSettings } from "@/lib/settings-context";
+import { useNavigate } from "@tanstack/react-router";
+import { useWorkspaceStore, openWorkspaceFile, projectWorkspaceKey, type FileMode } from "@/lib/task-workspace";
+import { CopyButton } from "./CopyButton";
+import { isWindowsPath, relativeTo, joinPath } from "@/lib/paths";
+import { useDetailOpen } from "./DetailGroup";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
-import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
-import type { GitInfo, Project, Task, TaskWorktree } from "@/api";
-import { useProjectChanges, useProjectGit, useProjects } from "@/lib/daemon";
+import { ChevronRightIcon, FileDiffIcon, PencilIcon } from "lucide-react";
+import type { FileDiff, GitInfo, Project, Task, TaskWorktree } from "@/api";
+import { useProjectChanges, useProjectGit, useProjects, useTaskReview } from "@/lib/daemon";
 import { compactCount, count } from "@/lib/format";
 import { projectOf } from "@/lib/projects";
-import { conversationChanges } from "@/lib/work-summary";
+import { changePath, conversationChanges } from "@/lib/work-summary";
 import { ChangeRoots, ChangedFilesList, ChangedFilesTotals } from "./ChangedFiles";
 import { FileLineCounts } from "./FileLineCounts";
 import { Meta } from "./DetailMeta";
-
-export const DETAIL_HEADING = "text-muted-fg text-xs font-semibold tracking-wide uppercase";
 
 /** O projeto da pasta e o git dela. O git só vale quando a conversa roda na pasta do projeto; numa worktree, o branch é o dela. */
 export function useFolderGit(cwd: string | null, worktree: TaskWorktree | null = null): { project?: Project; git: GitInfo | null } {
@@ -35,12 +39,18 @@ export function BranchMeta({ worktree, git }: { worktree: TaskWorktree | null; g
 
 export function ContextMeter({ context }: { context: Task["context"] }) {
   const { t } = useTranslation();
+  const { detailMeter } = useUserSettings();
   if (!context) return <p className="text-muted-fg text-xs">{t("chat.noContext")}</p>;
   const key = context.window ? "chat.contextValue" : "chat.contextUsed";
   const exact = t(key, { used: count(context.used), window: count(context.window ?? 0) });
   const compact = t(key, { used: compactCount(context.used), window: compactCount(context.window ?? 0) });
   const values = exact === compact ? exact : <><span aria-hidden>{compact}</span><span className="sr-only">{exact}</span></>;
-  if (!context.window) return <p className="text-sm" title={exact}>{values}</p>;
+  if (!context.window || !detailMeter) return (
+    <div>
+      <p className="text-sm tabular-nums" title={exact}>{values}</p>
+      {!context.window && <p className="text-muted-fg text-xs">{t("details.limit")}</p>}
+    </div>
+  );
   return (
     <Meter value={Math.min(100, (context.used / context.window) * 100)} className="flex flex-col gap-1 text-xs">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -58,15 +68,34 @@ export function ContextMeter({ context }: { context: Task["context"] }) {
 }
 
 /** Os arquivos que a conversa mudou, contados pelo que o agent mandou às ferramentas, e o estado do git da pasta. */
-export function ChangesSection({ messages, git, projectId, roots }: {
+export function ChangesSection({ messages, git, projectId, projectRoot, cwd, taskId, worktree, roots }: {
   messages: ReadonlyArray<UIMessage>;
   git: GitInfo | null;
   projectId?: string;
+  projectRoot?: string;
+  cwd: string | null;
+  taskId?: string;
+  worktree?: TaskWorktree | null;
   /** As pastas conhecidas da conversa, para os caminhos relativos (`ChangedFilesList`). */
   roots: ReadonlyArray<string | null | undefined>;
 }) {
   const { t } = useTranslation();
   const changes = useMemo(() => conversationChanges(messages), [messages]);
+  const state = useDetailOpen("changes", false);
+  const { detailExpand } = useUserSettings();
+  const last = useRef(changes);
+  useEffect(() => {
+    if (last.current === changes) return;
+    if (detailExpand && !state.open && changes.length && JSON.stringify(last.current) !== JSON.stringify(changes)) {
+      state.onOpenChange(true);
+    }
+    last.current = changes;
+  }, [changes, detailExpand, state]);
+  const review = useTaskReview(taskId ?? "", !!taskId && !!worktree && worktree.state !== "discarded" && state.open,
+    4000, worktree?.state === "active" ? 4000 : false);
+  const folder = worktree?.dir ?? cwd;
+  const root = worktree?.path ?? projectRoot;
+  const destination = worktree ? { taskId } : { projectId };
   const pending = git ? git.staged + git.unstaged + git.untracked + git.conflicted : 0;
   const gitSummary = git && [
     pending === 0 ? t("chat.gitClean") : !projectId && t("chat.gitPending", { count: pending }),
@@ -76,13 +105,17 @@ export function ChangesSection({ messages, git, projectId, roots }: {
 
   return (
     <section aria-label={t("chat.changes")}>
-      <Collapsible>
+      <Collapsible {...state}>
         <h3>
           <CollapsibleTrigger className="group hover:bg-muted flex h-auto min-h-7 w-full flex-wrap justify-start gap-x-1.5 gap-y-0.5 border-0 bg-transparent px-0 py-1 text-start text-xs shadow-none [&_svg]:size-3.5 [&_svg]:shrink-0">
-            <ChevronRightIcon aria-hidden className="group-aria-expanded:rotate-90" />
-            <span className={DETAIL_HEADING}>{t("chat.changes")}</span>
-            {changes.length > 0 && <span className="ms-auto" />}
-            {changes.length > 0 && <ChangedFilesTotals changes={changes} className="text-muted-fg font-normal" />}
+            <FileDiffIcon aria-hidden className="text-muted-fg" />
+            <span className="text-sm font-medium">{t("chat.changes")}</span>
+            <span className="text-muted-fg ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-1 font-normal">
+              {changes.length ? <ChangedFilesTotals changes={changes} /> : pending
+                ? <span title={t("chat.gitPending", { count: pending })}>{t("details.pending", { value: count(pending) })}</span>
+                : count(0)}
+            </span>
+            <ChevronRightIcon aria-hidden className="text-muted-fg group-aria-expanded:rotate-90" />
           </CollapsibleTrigger>
         </h3>
         <CollapsiblePanel className="flex flex-col gap-2 pt-2">
@@ -90,7 +123,14 @@ export function ChangesSection({ messages, git, projectId, roots }: {
             <p className="text-muted-fg text-xs">{t("chat.noChanges")}</p>
           ) : (
             <ChangeRoots value={roots}>
-              <ChangedFilesList changes={changes} label={t("chat.changedList")} />
+              <ChangedFilesList changes={changes} label={t("chat.changedList")} renderPath={raw => {
+                const label = changePath(raw, roots);
+                const absolute = /^\//.test(raw) || isWindowsPath(raw) ? raw : folder && joinPath(folder, label);
+                const path = absolute && root ? relativeTo(absolute, root) : null;
+                const file = worktree && review.data?.files.find(item => item.path === path);
+                return <DetailFile {...destination} path={path} label={label} file={file || undefined}
+                  editable={!worktree || worktree.state === "active"} />;
+              }} />
             </ChangeRoots>
           )}
           {git && pending > 0 && projectId && <PendingChanges key={projectId} projectId={projectId} pending={pending} />}
@@ -123,7 +163,7 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
           <ul aria-label={t("chat.gitChangedList")} className="flex flex-col gap-1">
             {review.files.map((file) => (
               <li key={file.path} className="flex items-baseline gap-2 font-mono text-xs">
-                <span className="min-w-0 flex-1 wrap-anywhere">{file.path}</span>
+                <DetailFile projectId={projectId} path={file.path} label={file.path} file={file} editable />
                 <FileLineCounts added={file.binary ? null : file.additions} removed={file.binary ? null : file.deletions} />
               </li>
             ))}
@@ -132,5 +172,35 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
         {!!review?.omitted && <p className="text-muted-fg text-xs">{t("review.omitted", { count: review.omitted })}</p>}
       </CollapsiblePanel>
     </Collapsible>
+  );
+}
+
+function DetailFile({ path, label, projectId, taskId, file, editable }: {
+  path: string | null; label: string; projectId?: string; taskId?: string; file?: FileDiff; editable: boolean;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const store = useWorkspaceStore();
+  const valid = path && !path.split(/[\\/]/).includes("..") && (taskId || projectId);
+  const edit = valid && editable && !file?.binary && file?.change !== "deleted";
+  const diff = valid && file;
+  function open(mode: FileMode) {
+    if (!path || !valid) return;
+    openWorkspaceFile(store, taskId ?? projectWorkspaceKey(projectId!), path, mode);
+    if (taskId) void navigate({ to: "/tasks/$taskId", params: { taskId }, search: s => s });
+    else if (projectId) void navigate({ to: "/projects/$projectId", params: { projectId } });
+  }
+  return (
+    <>
+      {file && <span className="text-muted-fg text-xs">{t("review.change." + file.change)}</span>}
+      {edit || diff ? (
+        <button type="button" className="hover:text-primary min-w-0 flex-1 truncate text-start font-mono hover:underline" dir="ltr"
+          title={path ?? label} aria-label={t(diff ? "details.diff" : "details.edit", { path: label })}
+          onClick={() => open(diff ? "diff" : "edit")}>{label}</button>
+      ) : <span className="min-w-0 flex-1 truncate font-mono" dir="ltr">{label}</span>}
+      {edit && diff && <button type="button" className="text-muted-fg hover:text-fg" aria-label={t("details.edit", { path: label })}
+        onClick={() => open("edit")}><PencilIcon aria-hidden className="size-3.5" /></button>}
+      <CopyButton text={label} label={t("details.copy", { path: label })} />
+    </>
   );
 }

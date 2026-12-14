@@ -1223,3 +1223,18 @@ test("bloquear um modelo grava no daemon e desbloquear todos limpa a CLI", async
   fireEvent.click(within(panel).getByRole("button", { name: "Desbloquear todos" }));
   await waitFor(() => expect(save).toHaveBeenLastCalledWith({ models: {} }));
 });
+
+test("o painel de detalhes guarda o layout, a ordem, a largura e as preferências de aparência", async () => {
+  await openSettings();
+  openTab("Aparência");
+  await run({ ref: "Desenvolvimento", action: "press" });
+  expect(loadUserSettings().detailLayout.hidden).toEqual(["tree", "tools"]);
+  await run({ ref: "Mover Ambiente para baixo", action: "press" });
+  expect(loadUserSettings().detailLayout.order[0]).toBe("usage");
+  await check("Mostrar serviços parados", false);
+  expect(loadUserSettings().detailStopped).toBe(false);
+  const width = screen.getByRole("spinbutton", { name: "Largura do painel (px)" });
+  fireEvent.change(width, { target: { value: "419" } });
+  fireEvent.blur(width);
+  expect(loadUserSettings().detailWidth).toBe(419);
+});
