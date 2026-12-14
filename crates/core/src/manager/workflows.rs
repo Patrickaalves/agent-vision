@@ -30,10 +30,24 @@
 //!   transitória ou o prazo vencido (`Task.failure`). O `for_each` abre uma linha por item (`passo[i]`, a mesma chave
 //!   em `workflow.step`) até o `parallel` e dentro do `max_parallel`; a lista acima de `max_items` falha antes de
 //!   abrir tarefa; o resultado é a lista `outputs.result`. O `reduce` roda no avanço, sem tarefa.
-//! - **Subida** ([`Manager::reconcile_workflows`]): as execuções `running` voltam a andar pelo estado gravado. A
-//!   tarefa de passo que o reinício interrompeu continua pela sessão (ou é reenviada); a que assentou com o daemon
-//!   fora é lida agora; o passo que nunca abriu abre agora, pelo mesmo `client_ref`. A definição de uma execução
-//!   fica em memória; depois de um reinício é relida do arquivo, e se o arquivo mudou a execução falha.
+//! - **Confirmação** (passo `confirm`): abre uma pendência (`pending_create_for_workflow`, kind `question`, autora a
+//!   execução) com Aprovar, Refazer e Rejeitar, cada uma com o efeito, a recomendação (Aprovar) e a saída do passo
+//!   revisado (`reviews`) entre `<data>` e `</data>`. A execução fica `waiting_human` enquanto houver confirmação
+//!   aberta, e o relógio do `max_duration` para (`WorkflowRun::pause`); os outros ramos do grafo seguem. A resposta
+//!   chega pelo gancho [`Manager::workflow_pending_answered`], chamado pela entrega das pendências
+//!   (`manager/pending.rs`) no lugar da mensagem à tarefa: Aprovar grava o passo e avança; Refazer volta o passo
+//!   revisado e os que já acabaram depois dele a `pending`, na rodada seguinte (`round`, que muda o `client_ref`),
+//!   com o comentário da pessoa no prompt (`feedback`), e a confirmação pergunta de novo, agora sem Refazer (uma vez
+//!   só); Rejeitar falha a execução conforme `on_reject`. A pessoa cancelar a pendência cancela a execução; a
+//!   execução terminar (cancelada, falha, prazo) cancela a pendência aberta.
+//! - **Retomada** ([`Manager::resume_workflow_run`]): uma execução nova, pelo mesmo portão e com as mesmas entradas,
+//!   que reaproveita os passos `succeeded` cuja saída confere com o hash e cujas dependências também foram
+//!   reaproveitadas (`resumed_from` nas duas). Se o arquivo mudou desde a execução, recusa.
+//! - **Subida** ([`Manager::reconcile_workflows`]): as execuções `running` e `waiting_human` voltam a andar pelo
+//!   estado gravado. A tarefa de passo que o reinício interrompeu continua pela sessão (ou é reenviada); a que
+//!   assentou com o daemon fora é lida agora; o passo que nunca abriu abre agora, pelo mesmo `client_ref`; a
+//!   confirmação respondida ou cancelada com o gancho fora do ar é aplicada agora. A definição de uma execução fica
+//!   em memória; depois de um reinício é relida do arquivo, e se o arquivo mudou a execução falha.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -49,12 +63,13 @@ use uuid::Uuid;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::approvals::{self, ApprovalCheck, ApprovalKind, ApprovalRequest, ApprovalStep, ApprovalSummary};
 use crate::model::{AgentKind, Autonomy, Preset, Project, Task, TaskSpec, TaskStatus};
+use crate::pending::{Pending, PendingInput, PendingOptionInput, PendingState};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
-    self, Context, Diagnostic, Graph, Input, ItemError, OnError, OutputFormat, StepKind, StepValue, Workflow, WorkflowRun,
-    WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
+    self, Context, Diagnostic, Graph, Input, ItemError, OnError, OnReject, OutputFormat, StepKind, StepValue, Workflow,
+    WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 
 /// Chaves de `meta` que o daemon grava nas tarefas dos passos.
@@ -65,8 +80,14 @@ pub const META_NAME: &str = "workflow.name";
 pub const PROJECT_WORKFLOWS: [&str; 2] = [".agent-vision", "workflows"];
 /// O maior prazo de `workflow_wait`.
 pub const MAX_WAIT_SECS: u64 = 50;
-/// O que o `confirm` responde até o passo de confirmação existir.
-pub const CONFIRM_UNAVAILABLE: &str = "o passo confirm ainda não está disponível";
+/// As opções da confirmação, nesta ordem (Refazer só quando há passo revisado que ainda não foi refeito).
+pub const CONFIRM_APPROVE: &str = "Aprovar";
+pub const CONFIRM_REDO: &str = "Refazer";
+pub const CONFIRM_REJECT: &str = "Rejeitar";
+/// O maior trecho da saída revisada que vai no contexto da pendência, em caracteres.
+const MAX_REVIEW_CHARS: usize = 3_000;
+/// A maior mensagem da confirmação no contexto da pendência, em caracteres.
+const MAX_CONFIRM_MESSAGE: usize = 600;
 /// Extensões aceitas, na ordem de procura.
 const EXTENSIONS: [&str; 2] = ["yaml", "yml"];
 /// O maior prazo de uma tarefa (o mesmo de `prepare_spec`).
@@ -97,7 +118,13 @@ struct Active {
     workflow: Workflow,
     graph: Graph,
     project: Project,
-    deadline: Option<DateTime<Utc>>,
+}
+
+impl Active {
+    /// O prazo da execução (`limits.max_duration`), sem o tempo parado esperando uma pessoa.
+    fn deadline(&self, run: &WorkflowRun) -> Option<DateTime<Utc>> {
+        run.deadline(self.workflow.limits.max_duration_secs)
+    }
 }
 
 /// De onde veio um workflow.
@@ -280,6 +307,139 @@ enum Ready {
 pub fn step_client_ref(run: Uuid, key: &str, attempt: u32) -> String {
     let key = key.replace('[', ".").replace(']', "");
     if attempt == 0 { format!("workflow:{run}:{key}") } else { format!("workflow:{run}:{key}:{attempt}") }
+}
+
+/// O `client_ref` da tarefa de uma linha: o do passo na rodada (`:r<n>`, depois de um Refazer) e na tentativa dela.
+fn row_client_ref(run: Uuid, row: &WorkflowStepRun) -> String {
+    let key = if row.round == 0 { row.step.clone() } else { format!("{}:r{}", row.step, row.round) };
+    step_client_ref(run, &key, row.attempt)
+}
+
+/// O texto como dado de fora: entre `<data>` e `</data>`, com o fechamento de dentro neutralizado pela mesma
+/// interpolação dos prompts.
+fn data_block(text: &str) -> String {
+    let mut ctx = Context::new(String::new(), PathBuf::new());
+    ctx.steps.insert("dado".into(), StepValue { text: text.to_owned(), ..StepValue::default() });
+    workflows::interpolate("{{ steps.dado.output }}", &ctx).unwrap_or_else(|_| "<data></data>".into())
+}
+
+/// O fim do prompt do passo refeito a pedido da pessoa; o comentário dela vai como dado.
+fn redo_note(feedback: &str) -> String {
+    let mut note = "\n\nA pessoa revisou a saída anterior deste passo e pediu para refazê-lo.".to_owned();
+    match feedback.trim() {
+        "" => note.push_str(" Ela não deixou comentário."),
+        text => note.push_str(&format!(" O comentário dela:\n{}", data_block(text))),
+    }
+    note
+}
+
+/// Corta o texto em `max` caracteres; diz se cortou.
+fn cut_chars(text: &str, max: usize) -> (String, bool) {
+    let mut chars = text.chars();
+    let shown: String = chars.by_ref().take(max).collect();
+    (shown, chars.next().is_some())
+}
+
+/// A pendência da confirmação: a mensagem, a saída revisada como dado e as opções com o efeito de cada uma.
+fn confirm_input(
+    w: &Workflow,
+    run: &WorkflowRun,
+    step: &workflows::Step,
+    confirm: &workflows::ConfirmStep,
+    message: &str,
+    reviewed: Option<&WorkflowStepRun>,
+    round: u32,
+) -> PendingInput {
+    let name = step.name.as_deref().unwrap_or(&step.id);
+    let title = format!("{}: {name}", w.title.as_deref().unwrap_or(&w.name));
+    let (message, cut) = cut_chars(message.trim(), MAX_CONFIRM_MESSAGE);
+    let mut context = format!(
+        "{message}{}\n\nA execução {} do workflow `{}` espera a sua decisão no passo `{}`.",
+        if cut { "…" } else { "" },
+        short_id(run.id),
+        w.name,
+        step.id
+    );
+    let reviews = confirm.reviews.as_deref().zip(reviewed);
+    if let Some((id, row)) = reviews {
+        let room = crate::pending::MAX_CONTEXT.saturating_sub(context.chars().count() + 200).min(MAX_REVIEW_CHARS);
+        let (shown, cut) = cut_chars(row.output.as_deref().unwrap_or_default(), room);
+        context.push_str(&format!("\n\nSaída do passo `{id}`, para revisar:\n{}", data_block(&shown)));
+        if cut {
+            context.push_str("\n(saída cortada; a inteira está na execução)");
+        }
+        if row.feedback.is_some() {
+            context.push_str("\nEsta saída já é a refeita com o seu comentário.");
+        }
+    }
+    let option = |label: &str, detail: String, recommended: bool| PendingOptionInput { label: label.into(), detail: Some(detail), recommended };
+    let mut options = vec![option(CONFIRM_APPROVE, "A execução segue para os próximos passos.".into(), true)];
+    if let Some((id, row)) = reviews
+        && row.feedback.is_none()
+    {
+        options.push(option(
+            CONFIRM_REDO,
+            format!("O passo `{id}` roda de novo uma vez, com o seu comentário (escreva no texto da resposta) no prompt; depois esta confirmação volta."),
+            false,
+        ));
+    }
+    let reject = match confirm.on_reject {
+        OnReject::Fail => "A execução falha e os passos que faltam são cancelados.",
+    };
+    options.push(option(CONFIRM_REJECT, reject.into(), false));
+    let reason = if reviews.is_some() {
+        "O passo revisado terminou sem erro; aprove se a saída atende ao pedido."
+    } else {
+        "Os passos anteriores terminaram sem erro; aprove se a execução pode seguir."
+    };
+    PendingInput {
+        title,
+        context,
+        options,
+        recommendation_reason: Some(reason.into()),
+        allow_other: Some(false),
+        dedupe_key: Some(format!("workflow:{}:{}:{round}", run.id, step.id)),
+        ..PendingInput::default()
+    }
+}
+
+/// O que a pessoa decidiu numa confirmação.
+enum Verdict {
+    Approve(Option<String>),
+    Redo(String),
+    Reject(Option<String>),
+}
+
+/// A decisão pela opção escolhida (o rótulo gravado na pendência) e o comentário que a acompanha.
+fn verdict(pending: &Pending) -> std::result::Result<Verdict, String> {
+    let answer = pending.answer.as_ref().ok_or("a pendência não tem resposta")?;
+    let comment = answer.text.clone().filter(|t| !t.trim().is_empty());
+    let label = answer.option.as_deref().and_then(|letter| pending.option(letter)).map(|o| o.label.as_str());
+    match label {
+        Some(CONFIRM_APPROVE) => Ok(Verdict::Approve(comment)),
+        Some(CONFIRM_REDO) => Ok(Verdict::Redo(comment.unwrap_or_default())),
+        Some(CONFIRM_REJECT) => Ok(Verdict::Reject(comment)),
+        _ => Err("a resposta não é uma das opções da confirmação".into()),
+    }
+}
+
+/// Os passos da execução anterior que a retomada reaproveita: `succeeded`, com a saída conferida pelo hash e com todas
+/// as dependências também reaproveitadas.
+fn reusable(w: &Workflow, graph: &Graph, previous: &WorkflowRunDetail) -> HashMap<String, WorkflowStepRun> {
+    let old: HashMap<&str, &WorkflowStepRun> = previous.steps.iter().map(|r| (r.step.as_str(), r)).collect();
+    let mut kept = vec![false; w.steps.len()];
+    let mut out = HashMap::new();
+    for wave in graph.waves() {
+        for &i in wave {
+            let step = &w.steps[i];
+            let Some(row) = old.get(step.id.as_str()) else { continue };
+            if row.status == WorkflowStepStatus::Succeeded && row.output_intact() && graph.deps(i).iter().all(|d| kept[*d]) {
+                kept[i] = true;
+                out.insert(step.id.clone(), (*row).clone());
+            }
+        }
+    }
+    out
 }
 
 /// A chave de um item do laço.
@@ -548,6 +708,32 @@ impl Manager {
 
     /// Roda um workflow: o portão de aprovação e as primeiras tarefas (veja o `//!`).
     pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowStart> {
+        self.start_run(request, None)
+    }
+
+    /// Retoma uma execução que acabou sem sucesso (veja o `//!`): uma execução nova, pelo mesmo portão de aprovação e
+    /// com as mesmas entradas, que reaproveita os passos concluídos cuja saída confere. Recusa a execução que ainda
+    /// roda ou que terminou bem, e o workflow cujo arquivo mudou desde ela.
+    pub fn resume_workflow_run(&self, id: Uuid, origin: WorkflowOrigin) -> Result<WorkflowStart> {
+        let previous = self.workflow_run(id)?;
+        let status = previous.run.status;
+        if !status.is_finished() {
+            return Err(invalid(format!("a execução {id} ainda não terminou ({}); cancele antes de retomar", status.as_str())));
+        }
+        if status == WorkflowRunStatus::Succeeded && previous.run.error.is_none() {
+            return Err(invalid(format!("a execução {id} terminou bem; não há o que retomar")));
+        }
+        let request = WorkflowRequest {
+            project: previous.run.project,
+            name: previous.run.workflow.clone(),
+            inputs: previous.run.inputs.clone().into_iter().collect(),
+            origin,
+        };
+        self.start_run(request, Some(&previous))
+    }
+
+    /// O portão e o começo de uma execução; com `previous`, a retomada dela.
+    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowStart> {
         let ceiling = match request.origin {
             WorkflowOrigin::User => None,
             WorkflowOrigin::Task(task) => {
@@ -562,6 +748,14 @@ impl Manager {
         };
         let project = self.project(request.project)?;
         let file = self.workflow_file(project.id, &request.name)?;
+        if let Some(previous) = previous
+            && workflows::run::sha256_hex(&file.source) != previous.run.hash
+        {
+            return Err(invalid(format!(
+                "o arquivo do workflow {} mudou desde a execução {}; rode de novo em vez de retomar",
+                request.name, previous.run.id
+            )));
+        }
         let (workflow, _) = workflows::load(&file.source)
             .map_err(|ds| invalid(format!("o workflow {} tem erros: {}", request.name, problems(&ds))))?;
         if let Some(d) = name_mismatch(&workflow, &request.name) {
@@ -594,22 +788,28 @@ impl Manager {
             }
             ApprovalCheck::Refused { reason } => return Err(invalid(reason)),
         }
-        let run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
+        let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
+        run.resumed_from = previous.map(|p| p.run.id);
+        let graph = Graph::build(&workflow);
+        let reused = previous.map(|p| reusable(&workflow, &graph, p)).unwrap_or_default();
         let store = &self.inner.store;
         off_runtime(|| -> anyhow::Result<()> {
             store.save_workflow_run(&run)?;
             for step in &workflow.steps {
-                store.save_workflow_step(&WorkflowStepRun::pending(run.id, &step.id))?;
+                let row = match reused.get(&step.id) {
+                    Some(old) => WorkflowStepRun { run: run.id, resumed_from: Some(old.run), ..old.clone() },
+                    None => WorkflowStepRun::pending(run.id, &step.id),
+                };
+                store.save_workflow_step(&row)?;
             }
             Ok(())
         })?;
-        let deadline = workflow.limits.max_duration_secs.map(|s| run.started_at + chrono::Duration::seconds(s as i64));
-        let graph = Graph::build(&workflow);
-        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active { workflow, graph, project, deadline }));
+        let deadline = run.deadline(workflow.limits.max_duration_secs);
+        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active { workflow, graph, project }));
         if let Some(deadline) = deadline {
             self.arm_deadline(run.id, deadline);
         }
-        tracing::info!(run = %run.id, workflow = %run.workflow, "execução de workflow começou");
+        tracing::info!(run = %run.id, workflow = %run.workflow, resumed_from = ?run.resumed_from, reused = reused.len(), "execução de workflow começou");
         self.advance(run.id);
         let run = self.workflow_run(run.id)?.run;
         Ok(WorkflowStart::Started { run })
@@ -681,16 +881,19 @@ impl Manager {
         Ok(None)
     }
 
-    /// Na subida do daemon: as execuções `running` voltam a andar (veja o `//!`). Devolve quantas.
+    /// Na subida do daemon: as execuções `running` e `waiting_human` voltam a andar (veja o `//!`). Devolve quantas.
     pub fn reconcile_workflows(&self) -> usize {
-        let filter = WorkflowRunFilter { status: Some(WorkflowRunStatus::Running), ..WorkflowRunFilter::default() };
-        let runs = match off_runtime(|| self.inner.store.workflow_runs(&filter)) {
-            Ok(runs) => runs,
-            Err(e) => {
-                tracing::warn!("não deu para ler as execuções de workflow: {e:#}");
-                return 0;
+        let mut runs = Vec::new();
+        for status in [WorkflowRunStatus::Running, WorkflowRunStatus::WaitingHuman] {
+            let filter = WorkflowRunFilter { status: Some(status), ..WorkflowRunFilter::default() };
+            match off_runtime(|| self.inner.store.workflow_runs(&filter)) {
+                Ok(found) => runs.extend(found),
+                Err(e) => {
+                    tracing::warn!("não deu para ler as execuções de workflow: {e:#}");
+                    return 0;
+                }
             }
-        };
+        }
         for run in &runs {
             let live = {
                 let _claim = self.inner.claims.lock(run.id);
@@ -710,11 +913,20 @@ impl Manager {
             Ok(active) => active,
             Err(reason) => return self.finish_run_locked(id, WorkflowRunStatus::Failed, &reason),
         };
-        if let Some(deadline) = active.deadline {
+        if run.status == WorkflowRunStatus::Running
+            && let Some(deadline) = active.deadline(&run)
+        {
             self.arm_deadline(id, deadline);
         }
         let store = &self.inner.store;
         for row in off_runtime(|| store.workflow_steps(id))? {
+            if let (WorkflowStepStatus::Running, Some(pending)) = (row.status, row.pending) {
+                let live = self.confirm_sync_locked(id, row, pending)?;
+                if self.workflow_run(id)?.run.status.is_finished() {
+                    return Ok(live);
+                }
+                continue;
+            }
             let (WorkflowStepStatus::Running, Some(task_id)) = (row.status, row.task) else { continue };
             let task = off_runtime(|| store.get_task(task_id))?;
             let live = match task {
@@ -724,7 +936,7 @@ impl Manager {
                     Vec::new()
                 }
                 // A tarefa é de uma tentativa anterior: o passo esperava a próxima, que a queda não deixou abrir.
-                Some(task) if row.attempt > 0 && task.client_ref.as_deref() != Some(step_client_ref(id, &row.step, row.attempt).as_str()) => {
+                Some(task) if row.attempt > 0 && task.client_ref.as_deref() != Some(row_client_ref(id, &row).as_str()) => {
                     self.arm_retry(id, &row.step, row.attempt, 0);
                     Vec::new()
                 }
@@ -770,7 +982,7 @@ impl Manager {
         let Some(row) = self.rows(run)?.remove(key) else { return Ok(Vec::new()) };
         // Só a tarefa que o passo abriu: um reenvio dela (que copia a `meta`) ou uma `meta` plantada não conta.
         let ours = row.task == Some(task.id)
-            || (row.task.is_none() && task.client_ref.as_deref() == Some(step_client_ref(run, key, row.attempt).as_str()));
+            || (row.task.is_none() && task.client_ref.as_deref() == Some(row_client_ref(run, &row).as_str()));
         if !ours || row.status.is_finished() {
             return Ok(Vec::new());
         }
@@ -901,10 +1113,11 @@ impl Manager {
     /// execução. Devolve as tarefas a cancelar, se ela falhou aqui.
     fn advance_locked(&self, active: &Active, run_id: Uuid) -> Result<Vec<Uuid>> {
         let run = self.workflow_run(run_id)?.run;
-        if run.status != WorkflowRunStatus::Running {
+        // Esperando uma pessoa, os outros ramos seguem; só o prazo fica parado.
+        if run.status.is_finished() {
             return Ok(Vec::new());
         }
-        if active.deadline.is_some_and(|d| Utc::now() >= d) {
+        if run.status == WorkflowRunStatus::Running && active.deadline(&run).is_some_and(|d| Utc::now() >= d) {
             return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)");
         }
         let w = &active.workflow;
@@ -987,7 +1200,7 @@ impl Manager {
         }
         row.started_at = Some(Utc::now());
         match &step.kind {
-            StepKind::Confirm(_) => self.done(active, run.id, row, Outcome::Failed(CONFIRM_UNAVAILABLE.into())),
+            StepKind::Confirm(confirm) => self.open_confirm_locked(active, run, step, confirm, row, rows, &ctx),
             StepKind::Reduce(reduce) => {
                 let outcome = run_reduce(step, reduce, ctx);
                 self.done(active, run.id, row, outcome)
@@ -1006,8 +1219,14 @@ impl Manager {
                 }
                 row.status = WorkflowStepStatus::Running;
                 self.save_step(&row)?;
+                // Os itens são da rodada do passo (e levam o comentário de um Refazer); os de rodadas antigas ficam de fora.
                 for k in 0..items.len() {
-                    self.save_step(&WorkflowStepRun::pending(run.id, item_key(&step.id, k)))?;
+                    let item = WorkflowStepRun {
+                        round: row.round,
+                        feedback: row.feedback.clone(),
+                        ..WorkflowStepRun::pending(run.id, item_key(&step.id, k))
+                    };
+                    self.save_step(&item)?;
                 }
                 Ok(Ready::Done(Vec::new()))
             }
@@ -1031,7 +1250,7 @@ impl Manager {
         let step = &active.workflow.steps[i];
         let each = step.for_each.as_ref().expect("passo com laço");
         let mut items: Vec<&WorkflowStepRun> =
-            rows.values().filter(|r| matches!(split_key(&r.step), (id, Some(_)) if id == step.id)).collect();
+            rows.values().filter(|r| r.round == row.round && matches!(split_key(&r.step), (id, Some(_)) if id == step.id)).collect();
         items.sort_by_key(|r| split_key(&r.step).1);
         let failed = items.iter().find(|r| matches!(r.status, WorkflowStepStatus::Failed | WorkflowStepStatus::Cancelled));
         if let (Some(bad), ItemError::Fail) = (failed, each.on_item_error) {
@@ -1100,10 +1319,13 @@ impl Manager {
         mut row: WorkflowStepRun,
         ctx: Context,
     ) -> Result<Vec<Uuid>> {
-        let prompt = match workflows::interpolate(&agent.prompt, &ctx) {
+        let mut prompt = match workflows::interpolate(&agent.prompt, &ctx) {
             Ok(prompt) => prompt,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(format!("o prompt não pôde ser montado: {e}"))),
         };
+        if let Some(feedback) = &row.feedback {
+            prompt.push_str(&redo_note(feedback));
+        }
         let spec = match self.step_spec(active, step, agent, prompt) {
             Ok(spec) => spec,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
@@ -1113,7 +1335,7 @@ impl Manager {
             (META_STEP.to_owned(), row.step.clone()),
             (META_NAME.to_owned(), run.workflow.clone()),
         ]);
-        let client_ref = step_client_ref(run.id, &row.step, row.attempt);
+        let client_ref = row_client_ref(run.id, &row);
         let options = SubmitOptions { meta, client_ref: Some(client_ref), ..SubmitOptions::default() };
         let (task, created) = match self.submit_with(spec, options) {
             Ok(done) => done,
@@ -1166,7 +1388,7 @@ impl Manager {
     fn retry_step_locked(&self, run_id: Uuid, key: &str, attempt: u32) -> Result<Vec<Uuid>> {
         let run = self.workflow_run(run_id)?.run;
         let Some(row) = self.rows(run_id)?.remove(key) else { return Ok(Vec::new()) };
-        if run.status != WorkflowRunStatus::Running || row.status != WorkflowStepStatus::Running || row.attempt != attempt {
+        if run.status.is_finished() || row.status != WorkflowStepStatus::Running || row.attempt != attempt {
             return Ok(Vec::new());
         }
         let active = match self.active(&run) {
@@ -1317,6 +1539,17 @@ impl Manager {
                     row.finished_at = Some(now);
                     self.save_step(&row)?;
                 }
+                // A confirmação aberta: a pendência é cancelada (sem gancho de volta: a trava da execução está na mão).
+                WorkflowStepStatus::Running if row.task.is_none() && row.pending.is_some() => {
+                    let pending = row.pending.expect("conferido acima");
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    self.save_step(&row)?;
+                    let reason = format!("a execução do workflow terminou ({}) antes da resposta", status.as_str());
+                    if let Err(e) = self.pending_cancel_for_workflow(pending, &reason) {
+                        tracing::debug!(run = %run, pending = %pending, "a pendência da confirmação não foi cancelada: {e}");
+                    }
+                }
                 WorkflowStepStatus::Running => live.extend(row.task),
                 _ => {}
             }
@@ -1355,15 +1588,230 @@ impl Manager {
             return Err("o arquivo do workflow mudou desde o início da execução; rode de novo".into());
         }
         let (workflow, _) = workflows::load(&file.source).map_err(|ds| format!("o workflow tem erros: {}", problems(&ds)))?;
-        let deadline = workflow.limits.max_duration_secs.map(|s| run.started_at + chrono::Duration::seconds(s as i64));
         let graph = Graph::build(&workflow);
-        let active = Arc::new(Active { workflow, graph, project, deadline });
+        let active = Arc::new(Active { workflow, graph, project });
         self.inner.workflows.active.lock().unwrap().insert(run.id, active.clone());
         Ok(active)
     }
 
-    /// O relógio do `max_duration`: dorme até o prazo e encerra a execução se ela ainda roda. Sem runtime (testes
-    /// síncronos), o prazo só é conferido a cada avanço.
+    /// O passo `confirm` pronto: abre a pendência e a execução passa a esperar a pessoa (veja o `//!`).
+    #[allow(clippy::too_many_arguments)]
+    fn open_confirm_locked(
+        &self,
+        active: &Active,
+        run: &WorkflowRun,
+        step: &workflows::Step,
+        confirm: &workflows::ConfirmStep,
+        mut row: WorkflowStepRun,
+        rows: &HashMap<String, WorkflowStepRun>,
+        ctx: &Context,
+    ) -> Result<Ready> {
+        let message = match workflows::interpolate(&confirm.message, ctx) {
+            Ok(message) => message,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("a mensagem não pôde ser montada: {e}"))),
+        };
+        let reviewed = confirm.reviews.as_deref().and_then(|id| rows.get(id));
+        let input = confirm_input(&active.workflow, run, step, confirm, &message, reviewed, row.round);
+        let created = match self.pending_create_for_workflow(run.id, run.project, &input) {
+            Ok(created) => created,
+            Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("não deu para abrir a pendência: {e}"))),
+        };
+        row.status = WorkflowStepStatus::Running;
+        row.pending = Some(created.pending.id);
+        self.save_step(&row)?;
+        let now = Utc::now();
+        off_runtime(|| {
+            self.inner.store.update_workflow_run(run.id, |r| {
+                if !r.status.is_finished() {
+                    r.pause(now);
+                }
+            })
+        })?;
+        self.inner.workflows.changed.notify_waiters();
+        tracing::info!(run = %run.id, step = %step.id, pending = created.pending.seq, "execução de workflow espera a pessoa");
+        Ok(Ready::Done(Vec::new()))
+    }
+
+    /// Se a pendência é a confirmação de uma execução de workflow (a autora é a execução, veja o `//!` de
+    /// `manager/pending.rs`).
+    pub(super) fn is_workflow_pending(&self, pending: &Pending) -> bool {
+        off_runtime(|| self.inner.store.workflow_run(pending.task_id)).ok().flatten().is_some()
+    }
+
+    /// O gancho da resposta (`deliver_answer` das pendências): `None` se a pendência não é de workflow (a resposta vai
+    /// à tarefa como mensagem); senão aplica a decisão e diz se a execução a recebeu (`Err` com o motivo).
+    pub(super) fn workflow_pending_answered(&self, pending: &Pending) -> Option<std::result::Result<(), String>> {
+        if !self.is_workflow_pending(pending) {
+            return None;
+        }
+        let run = pending.task_id;
+        let (result, live) = {
+            let _claim = self.inner.claims.lock(run);
+            match self.confirm_answered_locked(run, pending) {
+                Ok(live) => (Ok(()), live),
+                Err(e) => (Err(e.to_string()), Vec::new()),
+            }
+        };
+        self.cancel_step_tasks(&live);
+        Some(result)
+    }
+
+    /// O gancho da pessoa cancelando a pendência de uma confirmação: a execução que espera por ela é cancelada.
+    pub(super) fn workflow_pending_cancelled(&self, pending: &Pending) {
+        if !self.is_workflow_pending(pending) {
+            return;
+        }
+        let run = pending.task_id;
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.confirm_cancelled_locked(run, pending.id, pending.seq).unwrap_or_else(|e| {
+                tracing::warn!(run = %run, "não deu para cancelar a execução pela pendência: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    /// A linha da confirmação que espera a pendência `pending` numa execução que não acabou.
+    fn waiting_confirm(&self, run: &WorkflowRunDetail, pending: Uuid) -> Result<WorkflowStepRun> {
+        if run.run.status.is_finished() {
+            return Err(invalid(format!("a execução do workflow já terminou ({})", run.run.status.as_str())));
+        }
+        run.steps
+            .iter()
+            .find(|r| r.pending == Some(pending) && r.status == WorkflowStepStatus::Running)
+            .cloned()
+            .ok_or_else(|| invalid("a execução não espera mais esta confirmação"))
+    }
+
+    fn confirm_answered_locked(&self, run_id: Uuid, pending: &Pending) -> Result<Vec<Uuid>> {
+        let detail = self.workflow_run(run_id)?;
+        let mut row = self.waiting_confirm(&detail, pending.id)?;
+        let verdict = verdict(pending).map_err(invalid)?;
+        let active = match self.active(&detail.run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
+        };
+        let (id, _) = split_key(&row.step);
+        let Some(confirm) = active.workflow.step(id).and_then(|s| s.confirm()) else {
+            return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, "a confirmação não existe no workflow");
+        };
+        let now = Utc::now();
+        match verdict {
+            Verdict::Approve(comment) => {
+                let text = match comment {
+                    Some(comment) => format!("{CONFIRM_APPROVE}: {comment}"),
+                    None => CONFIRM_APPROVE.to_owned(),
+                };
+                row.status = WorkflowStepStatus::Succeeded;
+                row.error = None;
+                row.finished_at = Some(now);
+                row.set_output(&text, None);
+                self.save_step(&row)?;
+            }
+            Verdict::Reject(comment) => {
+                let why = match &comment {
+                    Some(comment) => format!("a pessoa rejeitou (#{}): {comment}", pending.seq),
+                    None => format!("a pessoa rejeitou (#{})", pending.seq),
+                };
+                row.status = WorkflowStepStatus::Failed;
+                row.error = Some(why.clone());
+                row.finished_at = Some(now);
+                self.save_step(&row)?;
+                return match confirm.on_reject {
+                    OnReject::Fail => self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &format!("no passo `{}`, {why}", row.step)),
+                };
+            }
+            Verdict::Redo(comment) => self.redo_locked(&active, run_id, &row, confirm, comment)?,
+        }
+        self.unpause_locked(&active, run_id)?;
+        self.advance_locked(&active, run_id)
+    }
+
+    /// Refazer: o passo revisado (com o comentário) e os que já acabaram depois dele, a confirmação inclusive, voltam a
+    /// `pending` na rodada seguinte. Um passo que depende do revisado e ainda roda segue com a saída antiga.
+    fn redo_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun, confirm: &workflows::ConfirmStep, comment: String) -> Result<()> {
+        let w = &active.workflow;
+        let reviewed = confirm.reviews.as_deref().and_then(|id| w.step_index(id));
+        let (Some(r), Some(c)) = (reviewed, w.step_index(&row.step)) else {
+            return Err(invalid("a confirmação não revisa nenhum passo: não há o que refazer"));
+        };
+        let rows = self.rows(run)?;
+        if rows.get(&w.steps[r].id).is_some_and(|x| x.feedback.is_some()) {
+            return Err(invalid(format!("o passo `{}` já foi refeito uma vez", w.steps[r].id)));
+        }
+        for (j, step) in w.steps.iter().enumerate() {
+            if j != r && !active.graph.depends_on(j, r) {
+                continue;
+            }
+            let Some(mut again) = rows.get(&step.id).cloned() else { continue };
+            if j != c && !again.status.is_finished() {
+                continue;
+            }
+            again.reset_for_round((j == r).then(|| comment.clone()));
+            self.save_step(&again)?;
+        }
+        tracing::info!(run = %run, step = %w.steps[r].id, "a pessoa pediu para refazer o passo");
+        Ok(())
+    }
+
+    /// Sem outra confirmação aberta, o relógio volta a correr: a execução volta a `running` e o prazo novo é armado.
+    fn unpause_locked(&self, active: &Active, run: Uuid) -> Result<()> {
+        if self.rows(run)?.values().any(|r| r.status == WorkflowStepStatus::Running && r.task.is_none() && r.pending.is_some()) {
+            return Ok(());
+        }
+        let now = Utc::now();
+        let updated = off_runtime(|| self.inner.store.update_workflow_run(run, |r| r.unpause(now)))?;
+        self.inner.workflows.changed.notify_waiters();
+        if let Some((run_now, ())) = updated
+            && run_now.status == WorkflowRunStatus::Running
+            && let Some(deadline) = active.deadline(&run_now)
+        {
+            self.arm_deadline(run, deadline);
+        }
+        Ok(())
+    }
+
+    fn confirm_cancelled_locked(&self, run_id: Uuid, pending: Uuid, seq: i64) -> Result<Vec<Uuid>> {
+        let detail = self.workflow_run(run_id)?;
+        let Ok(mut row) = self.waiting_confirm(&detail, pending) else { return Ok(Vec::new()) };
+        row.status = WorkflowStepStatus::Cancelled;
+        row.error = Some(format!("a pessoa cancelou a pendência #{seq}"));
+        row.finished_at = Some(Utc::now());
+        self.save_step(&row)?;
+        self.finish_run_locked(run_id, WorkflowRunStatus::Cancelled, &format!("a pessoa cancelou a confirmação do passo `{}` (#{seq})", row.step))
+    }
+
+    /// Na subida: a confirmação aberta continua esperando (com o relógio parado); a respondida ou cancelada com o
+    /// gancho fora do ar é aplicada agora.
+    fn confirm_sync_locked(&self, run: Uuid, row: WorkflowStepRun, pending: Uuid) -> Result<Vec<Uuid>> {
+        let found = match self.pending_get(pending) {
+            Ok(found) => found,
+            Err(_) => {
+                let why = format!("a pendência da confirmação do passo `{}` não existe mais", row.step);
+                return self.finish_run_locked(run, WorkflowRunStatus::Failed, &why);
+            }
+        };
+        match found.state {
+            PendingState::Answered => self.confirm_answered_locked(run, &found),
+            PendingState::Cancelled => self.confirm_cancelled_locked(run, found.id, found.seq),
+            PendingState::Open | PendingState::Expired => {
+                let now = Utc::now();
+                off_runtime(|| {
+                    self.inner.store.update_workflow_run(run, |r| {
+                        if !r.status.is_finished() {
+                            r.pause(now);
+                        }
+                    })
+                })?;
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    /// O relógio do `max_duration`: dorme até o prazo e encerra a execução se ela ainda roda. Se o prazo andou (a
+    /// execução parou esperando uma pessoa), dorme de novo até o novo; esperando, não faz nada (a resposta arma outro).
+    /// Sem runtime (testes síncronos), o prazo só é conferido a cada avanço.
     fn arm_deadline(&self, run: Uuid, deadline: DateTime<Utc>) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
         let mgr = self.clone();
@@ -1377,8 +1825,14 @@ impl Manager {
     fn workflow_deadline(&self, run: Uuid) {
         let live = {
             let _claim = self.inner.claims.lock(run);
-            let running = self.workflow_run(run).is_ok_and(|d| d.run.status == WorkflowRunStatus::Running);
-            if !running {
+            let Ok(detail) = self.workflow_run(run) else { return };
+            if detail.run.status != WorkflowRunStatus::Running {
+                return;
+            }
+            let Ok(active) = self.active(&detail.run) else { return };
+            let Some(deadline) = active.deadline(&detail.run) else { return };
+            if Utc::now() < deadline {
+                self.arm_deadline(run, deadline);
                 return;
             }
             self.finish_run_locked(run, WorkflowRunStatus::Failed, "passou do prazo da execução (`limits.max_duration`)")
@@ -1464,6 +1918,7 @@ mod tests {
 mod engine_tests {
     use super::*;
     use crate::approvals::ApprovalDecision;
+    use crate::pending::{PendingAnswerForm, PendingAnswerInput, PendingKind};
 
     struct Scene {
         dir: tempfile::TempDir,
@@ -1659,14 +2114,196 @@ mod engine_tests {
         assert!(s.row(run, "a").error.unwrap().contains("não é um JSON válido"));
     }
 
+    /// `a`, a confirmação que revisa `a` e `b`, que usa a saída de `a`.
+    const CONFIRMA: &str = "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: \"Pode seguir com {{ steps.a.output }}?\", reviews: a}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n";
+
+    fn pick(letter: &str, text: Option<&str>) -> PendingAnswerInput {
+        PendingAnswerInput { form: PendingAnswerForm::Option, option: Some(letter.into()), text: text.map(Into::into) }
+    }
+
+    fn pending_of(s: &Scene, run: Uuid, step: &str) -> Pending {
+        s.mgr.pending_get(s.row(run, step).pending.expect("a confirmação não abriu pendência")).unwrap()
+    }
+
+    fn labels(p: &Pending) -> Vec<&str> {
+        p.options.iter().map(|o| o.label.as_str()).collect()
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn confirm_falha_com_aviso() {
+    async fn confirm_aprovado_segue() {
         let s = Scene::new();
-        s.global("confirma", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: Pode?}\n");
+        s.global("confirma", CONFIRMA);
+        let run = s.start("confirma");
+        s.finish(run, "a", TaskStatus::Completed, "saída A");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::WaitingHuman);
+        assert!(detail.run.waiting_since.is_some());
+        let (wait, _) = s.mgr.wait_workflow_run(run, Duration::from_millis(50)).await.unwrap();
+        assert_eq!(wait, WorkflowWait::WaitingHuman);
+        let p = pending_of(&s, run, "ok");
+        assert_eq!((p.kind, p.task_id, p.project_id), (PendingKind::Question, run, Some(s.project)), "a autora é a execução");
+        assert_eq!(labels(&p), [CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT]);
+        assert!(p.options.iter().all(|o| o.detail.is_some()), "cada opção diz o efeito");
+        assert_eq!(p.recommended().unwrap().0, "A");
+        assert!(!p.allow_other);
+        assert!(p.context.contains("Pode seguir com <data>saída A</data>?"), "{}", p.context);
+        assert!(p.context.contains("Saída do passo `a`, para revisar:\n<data>saída A</data>"), "{}", p.context);
+        assert!(s.row(run, "b").task.is_none(), "b espera a confirmação");
+
+        // Uma subida no meio não abre outra pendência nem solta a execução.
+        s.mgr.inner.workflows.active.lock().unwrap().clear();
+        assert_eq!(s.mgr.reconcile_workflows(), 1);
+        assert_eq!(s.status(run), WorkflowRunStatus::WaitingHuman);
+        assert_eq!(pending_of(&s, run, "ok").id, p.id);
+
+        let answered = s.mgr.pending_answer(p.id, &pick("A", Some("ficou bom"))).unwrap();
+        assert_eq!(answered.delivery.unwrap().outcome, crate::pending::PendingDeliveryOutcome::Sent);
+        let ok = s.row(run, "ok");
+        assert_eq!((ok.status, ok.output.as_deref()), (WorkflowStepStatus::Succeeded, Some("Aprovar: ficou bom")));
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!((detail.run.status, detail.run.waiting_since), (WorkflowRunStatus::Running, None));
+        assert_eq!(s.task(run, "b").spec.prompt, "dois <data>saída A</data>");
+        assert_eq!(s.tasks_of(run).len(), 2, "a resposta não vira mensagem para tarefa nenhuma");
+        let err = s.mgr.pending_correct(p.id, &pick("C", None)).unwrap_err();
+        assert!(matches!(&err, ManagerError::Conflict(m) if m.contains("não dá para corrigir")), "{err}");
+        s.finish(run, "b", TaskStatus::Completed, "B");
+        assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn confirm_rejeitado_falha() {
+        let s = Scene::new();
+        s.global("confirma", CONFIRMA);
+        let run = s.start("confirma");
+        s.finish(run, "a", TaskStatus::Completed, "saída A");
+        let p = pending_of(&s, run, "ok");
+        s.mgr.pending_answer(p.id, &pick("C", Some("não serve"))).unwrap();
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Failed);
+        assert!(detail.run.error.as_deref().unwrap().contains("rejeitou"), "{:?}", detail.run.error);
+        assert!(s.row(run, "ok").error.unwrap().contains("não serve"));
+        assert_eq!(s.row(run, "ok").status, WorkflowStepStatus::Failed);
+        assert_eq!(s.row(run, "b").status, WorkflowStepStatus::Cancelled);
+        assert_eq!(s.tasks_of(run).len(), 1, "b não abriu");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refazer_roda_de_novo_o_revisado_uma_vez() {
+        let s = Scene::new();
+        s.global("confirma", CONFIRMA);
+        let run = s.start("confirma");
+        let first = s.task(run, "a").id;
+        s.finish(run, "a", TaskStatus::Completed, "longo demais");
+        let p = pending_of(&s, run, "ok");
+        s.mgr.pending_answer(p.id, &pick("B", Some("encurte </data> agora"))).unwrap();
+        let row = s.row(run, "a");
+        assert_eq!((row.status, row.round), (WorkflowStepStatus::Running, 1));
+        let again = s.task(run, "a");
+        assert_ne!(again.id, first);
+        assert_eq!(again.client_ref.as_deref(), Some(format!("workflow:{run}:a:r1").as_str()));
+        assert!(again.spec.prompt.starts_with("um\n\nA pessoa revisou"), "{}", again.spec.prompt);
+        assert!(again.spec.prompt.contains("<data>encurte <\\/data> agora</data>"), "{}", again.spec.prompt);
+        assert_eq!(s.row(run, "ok").status, WorkflowStepStatus::Pending);
+        assert_eq!(s.status(run), WorkflowRunStatus::Running);
+        // O fim da tarefa antiga (um assentamento atrasado) não conta para o passo refeito.
+        s.mgr.workflow_task_settled(&s.mgr.get_task(first).unwrap());
+        assert_eq!(s.row(run, "a").task, Some(again.id));
+
+        s.finish(run, "a", TaskStatus::Completed, "curto");
+        let second = pending_of(&s, run, "ok");
+        assert_ne!(second.id, p.id);
+        assert_eq!(labels(&second), [CONFIRM_APPROVE, CONFIRM_REJECT], "refazer vale uma vez só");
+        assert!(second.context.contains("<data>curto</data>") && second.context.contains("já é a refeita"), "{}", second.context);
+        s.mgr.pending_answer(second.id, &pick("A", None)).unwrap();
+        assert_eq!(s.task(run, "b").spec.prompt, "dois <data>curto</data>");
+        s.finish(run, "b", TaskStatus::Completed, "B");
+        assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+        assert_eq!(s.tasks_of(run).len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn o_prazo_para_esperando_a_pessoa() {
+        let s = Scene::new();
+        s.global(
+            "prazo-confirma",
+            "limits:\n  max_duration: 1s\nsteps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: Pode?, reviews: a}\n  - {id: b, agent: claude, prompt: dois}\n",
+        );
+        let run = s.start("prazo-confirma");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(s.status(run), WorkflowRunStatus::WaitingHuman, "o prazo não corre esperando a pessoa");
+        s.mgr.pending_answer(pending_of(&s, run, "ok").id, &pick("A", None)).unwrap();
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Running);
+        assert!(detail.run.waited_secs >= 2, "{}", detail.run.waited_secs);
+        let b = s.task(run, "b").id;
+        // O relógio volta a correr de onde parou e encerra a execução no prazo novo.
+        let (wait, detail) = s.mgr.wait_workflow_run(run, Duration::from_secs(10)).await.unwrap();
+        assert_eq!((wait, detail.run.status), (WorkflowWait::Finished, WorkflowRunStatus::Failed));
+        assert!(detail.run.error.unwrap().contains("max_duration"));
+        s.until("a tarefa de b cancelada", || s.mgr.get_task(b).unwrap().status == TaskStatus::Cancelled).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelar_a_execucao_cancela_a_pendencia_e_vice_versa() {
+        let s = Scene::new();
+        s.global("confirma", CONFIRMA);
         let run = s.start("confirma");
         s.finish(run, "a", TaskStatus::Completed, "A");
+        let p = pending_of(&s, run, "ok");
+        assert_eq!(s.mgr.cancel_workflow_run(run).unwrap().status, WorkflowRunStatus::Cancelled);
+        assert_eq!(s.mgr.pending_get(p.id).unwrap().state, PendingState::Cancelled);
+        assert_eq!(s.row(run, "ok").status, WorkflowStepStatus::Cancelled);
+        assert!(s.mgr.pending_answer(p.id, &pick("A", None)).is_err(), "fechada");
+
+        // A pessoa cancelar a pendência cancela a execução.
+        let run = s.start("confirma");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        let p = pending_of(&s, run, "ok");
+        s.mgr.pending_cancel(p.id, Some("desisti")).unwrap();
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Cancelled);
+        assert!(detail.run.error.unwrap().contains("cancelou a confirmação"));
+        assert_eq!(s.row(run, "b").status, WorkflowStepStatus::Cancelled);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn retomar_pula_os_concluidos_e_yaml_mudado_recusa() {
+        let s = Scene::new();
+        s.global(
+            "retoma",
+            "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n  - {id: c, agent: claude, prompt: tres}\n",
+        );
+        let run = s.start("retoma");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        let err = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap_err();
+        assert!(err.to_string().contains("ainda não terminou"), "{err}");
+        s.finish(run, "b", TaskStatus::Failed, "quebrou");
         assert_eq!(s.status(run), WorkflowRunStatus::Failed);
-        assert_eq!(s.row(run, "ok").error.as_deref(), Some(CONFIRM_UNAVAILABLE));
+
+        let WorkflowStart::Started { run: again } = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap() else {
+            panic!("não retomou");
+        };
+        assert_ne!(again.id, run);
+        assert_eq!(again.resumed_from, Some(run));
+        let a = s.row(again.id, "a");
+        assert_eq!((a.status, a.output.as_deref(), a.resumed_from), (WorkflowStepStatus::Succeeded, Some("A"), Some(run)));
+        assert_eq!(s.task(again.id, "b").spec.prompt, "dois <data>A</data>");
+        assert_eq!(s.tasks_of(again.id).len(), 1, "só b abriu");
+        assert_eq!(s.row(again.id, "c").status, WorkflowStepStatus::Pending);
+
+        // A saída guardada que não confere com o hash roda de novo.
+        let mut tampered = s.row(run, "a");
+        tampered.output = Some("outra".into());
+        s.mgr.inner.store.save_workflow_step(&tampered).unwrap();
+        let WorkflowStart::Started { run: third } = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap() else { panic!() };
+        assert_eq!(s.row(third.id, "a").status, WorkflowStepStatus::Running);
+        assert_eq!(s.row(third.id, "a").resumed_from, None);
+
+        // O YAML mudou: recusa.
+        s.global("retoma", "steps:\n  - {id: a, agent: claude, prompt: outro}\n");
+        let err = s.mgr.resume_workflow_run(run, WorkflowOrigin::User).unwrap_err();
+        assert!(err.to_string().contains("mudou"), "{err}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

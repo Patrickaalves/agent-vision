@@ -10,6 +10,12 @@
 //!   turno se ela está parada, entra na fila se está rodando. O que aconteceu fica em `Pending::delivery`; não
 //!   entregar não desfaz a resposta. A correção (até [`CORRECT_WINDOW_SECS`] segundos) manda outra mensagem,
 //!   que diz qual vale, e a resposta anterior vai para `answer_history`.
+//! - **A pendência do passo `confirm` de um workflow** (`manager/workflows.rs`) não tem tarefa: a autora é a
+//!   execução, e `task_id` guarda o id dela (nenhuma tarefa tem esse id, então nenhuma recomenda, cancela ou espera
+//!   essa pendência pelo MCP). A resposta vai ao executor ([`Manager::workflow_pending_answered`]) em vez de virar
+//!   mensagem; a pessoa cancelar a pendência cancela a execução. Não há correção: a execução já seguiu com a
+//!   primeira resposta. O executor chama este arquivo sem gancho de volta (`pending_create_for_workflow`,
+//!   `pending_cancel_for_workflow`), porque segura a trava da execução.
 //! - **Imagens anexadas** são copiadas uma vez, na criação, de dentro da pasta da tarefa (a da worktree ou a
 //!   `cwd`), sem seguir link (`nofollow`), só PNG conferido pela assinatura; servir usa só a cópia
 //!   (`<anexos>/decisions/<id>/<n>.png`, nome montado aqui). O anexo que falha fica de fora com aviso.
@@ -162,6 +168,29 @@ impl Manager {
         })
     }
 
+    /// A pendência do passo `confirm` da execução `run` (veja o `//!`): sem anexos nem rodada anterior. Não chama
+    /// o executor de volta.
+    pub(super) fn pending_create_for_workflow(&self, run: Uuid, project: Uuid, input: &PendingInput) -> Result<PendingCreated> {
+        let now = Utc::now();
+        let pending = pending::build(input, run, Some(project), now).map_err(ManagerError::Invalid)?;
+        let inserted = match self.inner.store.insert_pending(&pending, now)? {
+            Ok(inserted) => inserted,
+            Err(refused) => return Err(ManagerError::Invalid(refused.to_string())),
+        };
+        Ok(match inserted {
+            Inserted::New(pending) => {
+                self.publish_pending(&pending, BusMessage::PendingCreated);
+                PendingCreated { pending, already_existed: false }
+            }
+            Inserted::Existing(pending) => PendingCreated { pending, already_existed: true },
+        })
+    }
+
+    /// A execução do workflow cancela a própria pendência (ela acabou); não chama o executor de volta.
+    pub(super) fn pending_cancel_for_workflow(&self, id: Uuid, reason: &str) -> Result<Pending> {
+        self.cancel_pending(id, PendingActor::Agent, Some(reason))
+    }
+
     /// `replaces`: só vale uma rodada anterior fechada do mesmo projeto; a nova herda o grupo dela.
     fn link_previous_round(&self, pending: &mut Pending, project: Option<Uuid>, now: DateTime<Utc>) -> Result<()> {
         let Some(seq) = pending.replaces else { return Ok(()) };
@@ -290,9 +319,11 @@ impl Manager {
         self.cancel_pending(id, PendingActor::Agent, reason)
     }
 
-    /// A pessoa cancela qualquer uma.
+    /// A pessoa cancela qualquer uma. A de um workflow cancela também a execução que espera por ela.
     pub fn pending_cancel(&self, id: Uuid, reason: Option<&str>) -> Result<Pending> {
-        self.cancel_pending(id, PendingActor::User, reason)
+        let pending = self.cancel_pending(id, PendingActor::User, reason)?;
+        self.workflow_pending_cancelled(&pending);
+        Ok(pending)
     }
 
     fn cancel_pending(&self, id: Uuid, by: PendingActor, reason: Option<&str>) -> Result<Pending> {
@@ -335,6 +366,13 @@ impl Manager {
     /// A pessoa corrige a resposta, até [`CORRECT_WINDOW_SECS`] segundos depois. A anterior vai para o histórico, e
     /// a tarefa recebe a nova como mensagem.
     pub fn pending_correct(&self, id: Uuid, input: &PendingAnswerInput) -> Result<Pending> {
+        let current = self.pending_get(id)?;
+        if self.is_workflow_pending(&current) {
+            return Err(ManagerError::Conflict(format!(
+                "a #{} é a confirmação de um workflow, que já seguiu com a primeira resposta: não dá para corrigir",
+                current.seq
+            )));
+        }
         let now = Utc::now();
         let updated = self.inner.store.update_pending(id, now, |p| {
             let Some(previous) = p.answer.clone().filter(|_| p.state == PendingState::Answered) else {
@@ -404,20 +442,13 @@ impl Manager {
         Ok(results)
     }
 
-    /// Leva a resposta à tarefa que perguntou e grava como foi. Não entregar não desfaz a resposta.
+    /// Leva a resposta a quem perguntou e grava como foi: a tarefa recebe uma mensagem; a execução de workflow, o
+    /// aviso no executor. Não entregar não desfaz a resposta.
     fn deliver_answer(&self, pending: Pending, corrected: bool) -> Pending {
-        let text = answer_message(&pending, corrected);
-        let delivery = match self.queue_message(pending.task_id, text.clone(), Vec::new()) {
-            Ok(task) if task.queue.iter().any(|q| q.text == text) => PendingDelivery { outcome: PendingDeliveryOutcome::Queued, reason: None, at: Utc::now() },
-            Ok(_) => PendingDelivery { outcome: PendingDeliveryOutcome::Sent, reason: None, at: Utc::now() },
-            Err(e) => PendingDelivery {
-                outcome: PendingDeliveryOutcome::Failed,
-                reason: Some(match e {
-                    ManagerError::NotFound(_) => "a tarefa que perguntou não existe mais".into(),
-                    other => other.to_string(),
-                }),
-                at: Utc::now(),
-            },
+        let delivery = match self.workflow_pending_answered(&pending) {
+            Some(Ok(())) => PendingDelivery { outcome: PendingDeliveryOutcome::Sent, reason: None, at: Utc::now() },
+            Some(Err(reason)) => PendingDelivery { outcome: PendingDeliveryOutcome::Failed, reason: Some(reason), at: Utc::now() },
+            None => self.deliver_to_task(&pending, corrected),
         };
         let id = pending.id;
         match self.inner.store.update_pending(id, Utc::now(), |p| {
@@ -432,6 +463,23 @@ impl Manager {
                 tracing::warn!(pending = %id, "não deu para gravar a entrega da resposta: {other:?}");
                 pending
             }
+        }
+    }
+
+    /// A resposta como mensagem à tarefa que perguntou.
+    fn deliver_to_task(&self, pending: &Pending, corrected: bool) -> PendingDelivery {
+        let text = answer_message(pending, corrected);
+        match self.queue_message(pending.task_id, text.clone(), Vec::new()) {
+            Ok(task) if task.queue.iter().any(|q| q.text == text) => PendingDelivery { outcome: PendingDeliveryOutcome::Queued, reason: None, at: Utc::now() },
+            Ok(_) => PendingDelivery { outcome: PendingDeliveryOutcome::Sent, reason: None, at: Utc::now() },
+            Err(e) => PendingDelivery {
+                outcome: PendingDeliveryOutcome::Failed,
+                reason: Some(match e {
+                    ManagerError::NotFound(_) => "a tarefa que perguntou não existe mais".into(),
+                    other => other.to_string(),
+                }),
+                at: Utc::now(),
+            },
         }
     }
 
