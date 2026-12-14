@@ -5,6 +5,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type Task, type TerminalInfo } from "@/api";
 import { panel } from "@/lib/bottom-panel";
+import type { UserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
 
@@ -46,7 +47,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup({ strict = false, route = "/" } = {}) {
+function setup({ strict = false, route = "/", settings }: { strict?: boolean; route?: string; settings?: Partial<UserSettings> } = {}) {
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "taskCounts").mockResolvedValue(taskCountsDefaults);
   vi.spyOn(api, "projects").mockResolvedValue([project]);
@@ -65,7 +66,7 @@ function setup({ strict = false, route = "/" } = {}) {
     constructor() { queueMicrotask(() => this.onopen?.()); }
     close() {}
   });
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", ...settings }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -417,7 +418,7 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
     root: project.path, branch: "main", head: null, upstream: "origin/main", ahead: 2, behind: 0, staged: 1, unstaged: 2, untracked: 0, conflicted: 0,
   });
   const projectChanges = vi.spyOn(api, "projectChanges").mockResolvedValue({
-    files: [{ path: "src/config.ts", change: "modified", old_path: null, additions: 1, deletions: 0, binary: false, truncated: false, patch: "" }],
+    files: [{ path: "src/config.ts", change: "added", old_path: null, additions: 1, deletions: 0, binary: false, truncated: false, patch: "" }],
     omitted: 0, additions: 1, deletions: 0, target_branch: "main",
   });
   vi.spyOn(api, "events").mockResolvedValue([
@@ -636,4 +637,16 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
   const restored = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
   expect(restored.style.width).toBe("360px");
   expect(within(restored).getByRole("button", { name: "Ambiente" }).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("aplicar um layout restaura a expansão mesmo sem lembrar as seções", async () => {
+  setup({ route: `/chat/${chat.id}`, settings: { detailRemember: false } });
+  const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
+  const ambiente = details.getByRole("button", { name: "Ambiente" });
+  fireEvent.click(ambiente);
+  expect(ambiente.getAttribute("aria-expanded")).toBe("false");
+
+  fireEvent.click(details.getByRole("button", { name: "Personalizar painel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Completo" }));
+  expect(ambiente.getAttribute("aria-expanded")).toBe("true");
 });

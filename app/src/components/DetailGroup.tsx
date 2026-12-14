@@ -7,13 +7,15 @@ import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 export function useDetailOpen(id: DetailSection, initial = true) {
   const { detailLayout, detailRemember } = useUserSettings();
   const update = useUpdateUserSettings();
-  const [local, setLocal] = useState<boolean>();
-  const open = (detailRemember ? detailLayout.expanded[id] : local) ?? initial;
+  const { expanded } = detailLayout;
+  const [local, setLocal] = useState<{ open: boolean; layout: typeof expanded }>();
+  const localOpen = local?.layout === expanded ? local.open : undefined;
+  const open = (detailRemember ? expanded[id] : localOpen) ?? initial;
   return {
     open,
     onOpenChange(next: boolean) {
-      if (!detailRemember) setLocal(next);
-      else update({ detailLayout: { ...detailLayout, expanded: { ...detailLayout.expanded, [id]: next } } });
+      if (!detailRemember) setLocal({ open: next, layout: expanded });
+      else update({ detailLayout: { ...detailLayout, expanded: { ...expanded, [id]: next } } });
     },
   };
 }

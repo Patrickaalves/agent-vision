@@ -183,7 +183,7 @@ function DetailFile({ path, label, projectId, taskId, file, editable }: {
   const store = useWorkspaceStore();
   const valid = path && !path.split(/[\\/]/).includes("..") && (taskId || projectId);
   const edit = valid && editable && !file?.binary && file?.change !== "deleted";
-  const diff = valid && file && (!edit || file.change !== "added");
+  const diff = valid && file;
   function open(mode: FileMode) {
     if (!path || !valid) return;
     openWorkspaceFile(store, taskId ?? projectWorkspaceKey(projectId!), path, mode);
