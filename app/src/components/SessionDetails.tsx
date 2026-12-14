@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
+import { AgentChip } from "./StatusBadge";
 import type { LocalSession } from "@/api";
 import { ConversationDetails, DetailsPanel } from "./ConversationDetails";
 import { Meta } from "./DetailMeta";
@@ -16,6 +17,7 @@ export function SessionDetails({ session, messages, onClose }: {
   return (
     <DetailsPanel label={t("session.details")} closeLabel={t("session.hideDetails")} onClose={onClose}>
       <ConversationDetails cwd={session.cwd} messages={messages}
+        identity={<div><AgentChip agent={session.agent} /></div>}
         environment={<>
           <Meta
             label={t("session.lastActivity")}

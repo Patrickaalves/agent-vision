@@ -38,25 +38,29 @@ o contexto do momento em que ela entrou na fila.
 
 O painel à direita da tela de chat (o botão no cabeçalho da conversa abre e fecha; o app lembra a escolha) traz o
 que serve a quem conversa. O chat, a [tarefa](tarefa.md#detalhes) e a [sessão local](sessoes.md#detalhes-da-sessão)
-usam o mesmo painel para os dados em comum:
+usam o mesmo painel para os dados em comum. No cabeçalho, **Personalizar painel** permite
+[escolher um layout e ajustar as seções](../../referencia/configuracoes-do-app.md#painel-de-detalhes).
+O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado do modelo copia o identificador técnico.
 
 - **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
-  quando não é a principal, o modelo e o que respondeu de fato. Chat e tarefa também mostram a autonomia e a
-  duração. Os botões ao lado do diretório e do branch copiam esses valores.
+  quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
+  vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
+  caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.
 - **Contexto e custo**: a barra do contexto ocupado na janela do modelo, o custo da conversa (com o das subtarefas,
   quando ela delega) e os tokens. Com um modelo só, tokens, cache e turnos ficam num bloco; com vários, os totais
   ficam à vista e **Por modelo (N)** abre o detalhe de cada um. A sessão local mostra o que o índice do histórico
-  traz (ver [Sessões](sessoes.md)). Os totais e os valores por modelo abreviam milhares e milhões.
-  Passe o mouse sobre o valor para ver a contagem exata.
+  traz (ver [Sessões](sessoes.md)). Os tokens acumulados aparecem com os valores exatos.
+  Quando a CLI informa o contexto usado sem o limite, o painel mostra o consumo sem calcular uma porcentagem.
 - **Alterações**: os arquivos que a conversa mudou somados de todos os turnos, com as linhas a mais e a menos
   (contadas pelo que o agent mandou às ferramentas, não pelo git), e o estado do git da pasta: mudanças fora de
   commit e commits para enviar ou trazer. A seção começa recolhida com o total de arquivos e de linhas no título,
   e a lista é a mesma do resumo de fim de turno, com o acumulado da conversa.
   Selecione a contagem de mudanças fora de commit para expandir a lista de arquivos da pasta do projeto.
+  Use o botão de cópia para copiar o caminho exibido. Clique num caminho do projeto ou da worktree para
+  abrir o arquivo no editor ou ver o diff quando disponível. O lápis ao lado de um diff abre o editor.
 - **Servidores**: os [serviços](../servicos.md) do projeto da conversa, com o estado, a porta (que abre no
   navegador) e os botões de rodar, reiniciar e parar; clicar no nome abre o serviço na janela Serviços. O serviço que
-  a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. Sem serviço cadastrado, o botão
-  **Abrir Serviços** leva ao cadastro.
+  a conversa subiu pelas ferramentas do agent leva **iniciado por esta conversa**. O botão **Abrir Serviços** leva ao gerenciador.
 - **Em segundo plano** (só quando há): os comandos que o Claude Code deixou rodando e que seguram o turno, com o
   tipo, há quanto tempo rodam e **Parar**. Parado o último, a conversa assenta.
 - **Ferramentas** (conexões, skills e MCP), **Subtarefas**, quando o chat delega, e **Notas**.

@@ -32,9 +32,11 @@ export function TaskModelUsage({ task }: { task: Task }) {
       <Meta label={t("task.tokens")} wide value={
         <span className="flex min-w-0 flex-col gap-0.5">
           {/* O total da tarefa vale mais que o do modelo: tarefa antiga pode ter o uso por modelo parcial. */}
-          <TokenBreakdown tokens={task.tokens ?? only.tokens} showCache />
+          <TokenBreakdown tokens={task.tokens ?? only.tokens} showCache vertical />
           <span className="flex min-w-0 items-baseline gap-2">
-            <span className="text-muted-fg min-w-0 truncate text-xs" title={only.model || undefined}>{nameOf(only)}</span>
+            {only.model && only.model !== (task.model_used ?? task.model) && (
+              <span className="text-muted-fg min-w-0 truncate text-xs" title={only.model}>{nameOf(only)}</span>
+            )}
             {facts(only)}
           </span>
         </span>
@@ -44,7 +46,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
 
   return (
     <>
-      {task.tokens && <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={task.tokens} showCache />} wide />}
+      {task.tokens && <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={task.tokens} showCache vertical />} wide />}
       {byModel.length > 1 && (
         // Dentro do `dl`, só `div` com `dt`/`dd`: o recolhível fica no `dd`.
         <div className="col-span-2 min-w-0 sm:max-w-md">
@@ -62,7 +64,7 @@ export function TaskModelUsage({ task }: { task: Task }) {
                       <span className="min-w-0 truncate font-medium" title={usage.model || undefined}>{nameOf(usage)}</span>
                       <span className="ms-auto">{facts(usage)}</span>
                     </span>
-                    <TokenBreakdown tokens={usage.tokens} showCache />
+                    <TokenBreakdown tokens={usage.tokens} showCache vertical />
                   </li>
                 ))}
               </ul>

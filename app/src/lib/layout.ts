@@ -1,3 +1,4 @@
+import { useUpdateUserSettings, useUserSettings } from "./settings-context";
 import type { ResizableStorage } from "@ui-sdk/react/resizable";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 
@@ -114,7 +115,9 @@ export function useTaskDetailsOpen() {
 
 /** Detalhes da conversa (ambiente, contexto, alterações) abertos ou recolhidos na tela de chat. */
 export function useChatDetailsOpen() {
-  return usePersistentState(`${PREFIX}chatDetails`, true);
+  const { detailsOpen } = useUserSettings();
+  const update = useUpdateUserSettings();
+  return [detailsOpen, (open: boolean) => update({ detailsOpen: open })] as const;
 }
 
 /** Detalhes da sessão local (ambiente, uso, alterações, servidores) abertos ou recolhidos. */

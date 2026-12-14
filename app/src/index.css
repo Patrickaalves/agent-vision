@@ -1077,3 +1077,16 @@ pre code {
 [data-av-shading] .xterm .xterm-screen {
   background-color: transparent !important;
 }
+
+.av-details[data-density="compact"] {
+  --spacing: 0.2rem;
+  --ui-spacing: 0.2rem;
+}
+.av-details[data-density="comfortable"] {
+  --spacing: 0.25rem;
+  --ui-spacing: 0.25rem;
+}
+.av-details[data-reduce-motion="true"] * {
+  animation: none !important;
+  transition: none !important;
+}

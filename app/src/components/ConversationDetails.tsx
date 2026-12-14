@@ -1,12 +1,17 @@
-import type { ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
 import { Button } from "@ui-sdk/react/button";
-import { XIcon } from "lucide-react";
+import { basename } from "@/lib/paths";
+import { detailWidth, type DetailSection } from "@/lib/detail-layout";
+import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
+import { DetailGroup } from "./DetailGroup";
+import { DetailMenu } from "./DetailOptions";
+import { FolderIcon, ChartPieIcon, XIcon } from "lucide-react";
 import type { TaskWorktree } from "@/api";
 import { cx } from "@/lib/cx";
 import { ChatServers } from "./ChatServers";
-import { BranchMeta, ChangesSection, DETAIL_HEADING, useFolderGit } from "./DetailSections";
+import { BranchMeta, ChangesSection, useFolderGit } from "./DetailSections";
 import { Meta } from "./DetailMeta";
 
 export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, children }: {
@@ -19,14 +24,40 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const settings = useUserSettings();
+  const update = useUpdateUserSettings();
+  const [preview, setPreview] = useState<number>();
+  const start = useRef<number | null>(null);
+  const size = preview ?? settings.detailWidth;
   const close = closeLabel ?? t("task.closeDetails");
   return (
-    <aside id={id} aria-label={label} className={cx(
-      "border-line bg-bg absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:static lg:shadow-none",
-      width ?? "w-[min(22rem,100%)] lg:w-80 xl:w-88",
+    <aside id={id} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
+      style={width ? undefined : { width: size }} aria-label={label} className={cx(
+      "av-details border-line bg-surface absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
+      width ?? "max-w-full lg:max-w-[max(280px,60%)]",
     )}>
-      <div className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b px-3 py-2">
+      {!width && <button type="button" aria-label={t("details.resize")} title={t("details.resize")}
+        className="hover:bg-primary/40 focus-visible:bg-primary/40 absolute inset-y-0 -start-1 z-10 hidden w-2 touch-none cursor-ew-resize lg:block"
+        onKeyDown={e => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          update({ detailWidth: detailWidth(size + (e.key === "ArrowLeft" ? 8 : -8)) });
+        }}
+        onPointerDown={e => {
+          if (e.button !== 0) return;
+          start.current = e.clientX + e.currentTarget.parentElement!.getBoundingClientRect().width;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={e => { if (start.current !== null) setPreview(detailWidth(start.current - e.clientX)); }}
+        onLostPointerCapture={() => {
+          if (preview !== undefined) update({ detailWidth: preview });
+          setPreview(undefined);
+          start.current = null;
+        }}
+      />}
+      <div className="border-line grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b px-3 py-2">
         {selector ?? <h2 className="text-sm font-medium">{label}</h2>}
+        {!width && <DetailMenu />}
         <Button aria-label={close} title={close} onClick={onClose}
           className="text-muted-fg size-7 self-start border-transparent bg-transparent p-0 shadow-none">
           <XIcon aria-hidden />
@@ -37,11 +68,13 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   );
 }
 
-export function ConversationDetails({ cwd, worktree, messages, taskId, environment, usageLabel, usage, children }: {
+export function ConversationDetails({ cwd, worktree, messages, taskId, identity, sections, environment, usageLabel, usage, children }: {
   cwd: string | null;
   worktree?: TaskWorktree | null;
   messages: ReadonlyArray<UIMessage>;
   taskId?: string;
+  identity?: ReactNode;
+  sections?: Partial<Record<DetailSection, ReactNode>>;
   environment: ReactNode;
   usageLabel?: string;
   usage: ReactNode;
@@ -50,23 +83,31 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, environme
   const { t } = useTranslation();
   const { project, git } = useFolderGit(cwd, worktree);
   const usageTitle = usageLabel ?? t("chat.contextCost");
-  return (
-    <div className="flex flex-col gap-5 px-4 py-4">
-      <section aria-label={t("chat.env")} className="flex flex-col gap-2">
-        <h3 className={DETAIL_HEADING}>{t("chat.env")}</h3>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-          <Meta label={t("task.directory")} value={cwd || t("session.noProject")} mono wide
+  const { detailFullPath, detailLayout, detailIdentity } = useUserSettings();
+  const content: Partial<Record<DetailSection, ReactNode>> = {
+    ...sections,
+    environment: (
+      <DetailGroup id="environment" label={t("chat.env")} icon={FolderIcon}>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          <Meta label={t("task.directory")} value={cwd ? (detailFullPath ? cwd : basename(cwd)) : t("session.noProject")} mono wide wrap={detailFullPath}
             copy={cwd ? { text: cwd, label: t("chat.copyDirectory") } : undefined} />
           <BranchMeta worktree={worktree ?? null} git={git} />
           {environment}
         </dl>
-      </section>
-      <section aria-label={usageTitle} className="flex flex-col gap-2">
-        <h3 className={DETAIL_HEADING}>{usageTitle}</h3>
-        {usage}
-      </section>
-      <ChangesSection messages={messages} git={git} projectId={project?.id} roots={[worktree?.path, worktree?.repo, cwd]} />
-      {project && <ChatServers projectId={project.id} taskId={taskId} />}
+      </DetailGroup>
+    ),
+    usage: <DetailGroup id="usage" label={usageTitle} icon={ChartPieIcon}>{usage}</DetailGroup>,
+    changes: <ChangesSection key={taskId ?? cwd} messages={messages} git={git} projectId={project?.id}
+      cwd={cwd} projectRoot={project?.path} taskId={taskId} worktree={worktree} roots={[worktree?.path, worktree?.repo, cwd]} />,
+    servers: project && <ChatServers projectId={project.id} taskId={taskId} />,
+  };
+  const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
+  return (
+    <div className="divide-line flex flex-col divide-y px-4 [&>*]:py-3">
+      {detailIdentity && identity}
+      {visible.map(id => <Fragment key={id}>{content[id]}</Fragment>)}
+      {!visible.length &&
+        <p className="text-muted-fg text-xs">{t("details.empty")}</p>}
       {children}
     </div>
   );

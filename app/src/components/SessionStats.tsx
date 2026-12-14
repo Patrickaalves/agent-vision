@@ -4,6 +4,7 @@ import type { AgentKind, SessionStats } from "@/api";
 import { cost, count, elapsed } from "@/lib/format";
 import { costText as shownCostText, sessionParts, useCostDisplay } from "@/lib/cost";
 import { useSessionStat } from "@/lib/sessions";
+import { useUserSettings } from "@/lib/settings-context";
 import { cx } from "@/lib/cx";
 import { Meta } from "./DetailMeta";
 import { TokenBreakdown } from "./TokenBreakdown";
@@ -19,6 +20,7 @@ export function sessionCostText(stats: Pick<SessionStats, "cost_usd" | "cost_est
 export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sessionId: string }) {
   const { t } = useTranslation();
   const costMode = useCostDisplay();
+  const { detailTokens } = useUserSettings();
   const query = useSessionStat(agent, sessionId);
   const stats = query.data;
 
@@ -45,8 +47,8 @@ export function SessionStatsPanel({ agent, sessionId }: { agent: AgentKind; sess
         <Meta label={t("session.stats.apiEquivalent")}
           value={t("session.stats.apiEquivalentValue", { value: cost(stats.api_equivalent_usd) })} wide wrap />
       )}
-      {input + output + cached + cache_write > 0 && (
-        <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={stats.tokens} showCache />} wide />
+      {detailTokens && input + output + cached + cache_write > 0 && (
+        <Meta label={t("task.tokens")} value={<TokenBreakdown tokens={stats.tokens} showCache vertical />} wide />
       )}
       <Meta label={t("session.stats.messages")} value={count(stats.messages)} />
       <Meta label={t("session.stats.toolCalls")} wrap value={<>

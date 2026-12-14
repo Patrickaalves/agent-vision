@@ -1,7 +1,7 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCwIcon, WrenchIcon } from "lucide-react";
+import { ChevronRightIcon, RefreshCwIcon, WrenchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { useDetailOpen } from "./DetailGroup";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import type { Task } from "@/api";
 import { useTaskTools } from "@/lib/connections";
@@ -13,19 +13,21 @@ import { cx } from "@/lib/cx";
  */
 export function TaskTools({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const report = useTaskTools(task.id, open);
+  const state = useDetailOpen("tools", false);
+  const { open } = state;
   const chosen = [...(task.connections ?? []), ...(task.skills ?? [])];
   const any = chosen.length > 0 || task.code_index || task.ai_memory || (task.plugin_tools?.length ?? 0) > 0 || (task.mcp_servers?.length ?? 0) > 0;
+  const report = useTaskTools(task.id, any && open);
   if (!any) return null;
   const tools = report.data?.tools ?? [];
   const skipped = report.data?.skipped ?? [];
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1">
+    <Collapsible {...state} className="flex flex-col gap-1">
       <div className="flex items-center gap-1">
-        <CollapsibleTrigger className="flex items-center gap-1.5 text-sm font-medium">
+        <CollapsibleTrigger className="group hover:bg-muted flex min-h-7 min-w-0 flex-1 justify-start gap-2 border-0 bg-transparent px-0 text-sm font-medium shadow-none">
           <WrenchIcon aria-hidden className="text-muted-fg size-4" /> {t("taskTools.title")}
-          {chosen.length > 0 && <span className="text-muted-fg text-xs font-normal">({chosen.join(", ")})</span>}
+          {chosen.length > 0 && <span className="text-muted-fg min-w-0 truncate text-xs font-normal" title={chosen.join(", ")}>({chosen.join(", ")})</span>}
+          <ChevronRightIcon aria-hidden className="text-muted-fg ms-auto group-aria-expanded:rotate-90" />
         </CollapsibleTrigger>
         {open && (
           <Button

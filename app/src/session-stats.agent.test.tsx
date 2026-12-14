@@ -144,8 +144,8 @@ test("a sessão mostra modelos, custo estimado, equivalente em API, tokens e fer
   expect(value("Custo")).toBe("~US$ 1,92");
   expect(value("Gasto")).toBe("~US$ 0,42 (estimado pelos tokens)");
   expect(value("Equivalente em API")).toBe("US$ 1,50 (assinatura, não é gasto)");
-  expect(panel.getByText("12 mil ent.")).toBeTruthy();
-  expect(panel.getByText("3 mil cache")).toBeTruthy();
+  expect(panel.getByText("12.000")).toBeTruthy();
+  expect(panel.getByText("3.000")).toBeTruthy();
   expect(panel.getByTitle("800 de saída")).toBeTruthy();
   expect(value("Mensagens")).toBe("14");
   expect(value("Chamadas de ferramenta")).toBe("9 · 2 erros");
@@ -177,7 +177,7 @@ test("a sessão tem o painel de detalhes do chat: ambiente, modelos e custo, alt
   renderAt("/sessions/codex/s1");
 
   const details = await screen.findByRole("complementary", { name: "Detalhes da sessão" });
-  expect(within(details).getByText(project.path)).toBeTruthy();
+  expect(within(details).getByTitle(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
   expect(within(details).getByRole("button", { name: "Copiar diretório" })).toBeTruthy();
   expect(within(details).getByRole("button", { name: "Copiar branch" })).toBeTruthy();

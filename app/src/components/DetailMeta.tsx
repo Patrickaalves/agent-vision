@@ -26,11 +26,11 @@ export function Meta({
     <div className={cx("min-w-0", wide && "col-span-2 sm:max-w-md")}>
       <dt className="text-muted-fg text-xs">{label}</dt>
       <dd className={cx("mt-0.5 tabular-nums", copy && "group flex items-center gap-1", mono && "font-mono text-xs leading-5")}>
-        <span className={cx("block min-w-0", wrap ? "wrap-break-word" : "truncate")} title={typeof value === "string" ? value : undefined}>
+        <span className={cx("block min-w-0", wrap ? "wrap-break-word" : "truncate")} title={copy?.text ?? (typeof value === "string" ? value : undefined)}>
           {brand && <BrandDot brand={brand} className="mr-1.5 align-middle" />}
           {value}
         </span>
-        {copy && <CopyButton {...copy} className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100" />}
+        {copy && <CopyButton {...copy} className="shrink-0 text-muted-fg hover:text-fg" />}
       </dd>
     </div>
   );

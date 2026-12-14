@@ -745,7 +745,9 @@ const AssistantMessage = memo(function AssistantMessage({
             {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
             {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
             {turn.outcome.durationMs != null && turn.outcome.durationMs > 0 && (
-              <span className="text-muted-fg tabular-nums">{elapsed(turn.outcome.durationMs)}</span>
+              <span className="text-muted-fg tabular-nums" title={t("details.reportedDuration")}>
+                {elapsed(turn.outcome.durationMs)}
+              </span>
             )}
             {turn.outcome.costUsd != null && (
               <span className="text-muted-fg tabular-nums">{cost(turn.outcome.costUsd)}</span>

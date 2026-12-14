@@ -2,8 +2,8 @@ import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ChevronDownIcon } from "lucide-react";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { ChevronDownIcon, NetworkIcon } from "lucide-react";
+import { DetailGroup } from "./DetailGroup";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { AGENT_LABEL, type Task, type TaskStatus } from "@/api";
 import { useNow } from "@/hooks/use-now";
@@ -41,11 +41,7 @@ export function TaskTree({ task, tasks }: { task: Task; tasks: Task[] }) {
   if (!task.parent_id && root.size < 2) return null;
 
   return (
-    <Collapsible defaultOpen>
-      <CollapsibleTrigger className="h-auto border-0 bg-transparent px-0 text-sm font-medium">
-        {t("task.tree", { count: root.size })}
-      </CollapsibleTrigger>
-      <CollapsiblePanel className="mt-2 flex flex-col gap-2">
+    <DetailGroup id="tree" icon={NetworkIcon} label={t("task.tree", { count: root.size })}>
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {SUMMARY_ORDER.filter((status) => counts[status] > 0).map((status) => (
             <span key={status} className={SUMMARY_TEXT[status]}>
@@ -65,8 +61,7 @@ export function TaskTree({ task, tasks }: { task: Task; tasks: Task[] }) {
             <TaskTreeItem node={root} currentId={task.id} />
           </Tree>
         </div>
-      </CollapsiblePanel>
-    </Collapsible>
+    </DetailGroup>
   );
 }
 

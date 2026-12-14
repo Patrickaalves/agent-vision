@@ -10,7 +10,7 @@ import {
   resetPatch,
   searchSettings,
 } from "@/lib/settings-registry";
-import { DEFAULT_SETTINGS } from "@/lib/user-settings";
+import { DEFAULT_SETTINGS, loadUserSettings } from "@/lib/user-settings";
 
 test("toda configuração tem rótulo e descrição nos dois idiomas, id único e controle", () => {
   const ids = SETTINGS.map((def) => def.id);
@@ -55,7 +55,7 @@ test("alterado e restaurar comparam com o padrão; o idioma fica de fora", () =>
 
 test("a busca ignora acentos e maiúsculas e exige todas as palavras", () => {
   const t = i18n.getFixedT("pt-BR");
-  expect(searchSettings("DENSIDADE", t).map((def) => def.id)).toEqual(["density"]);
+  expect(searchSettings("DENSIDADE", t).map((def) => def.id)).toEqual(["density", "detailDensity"]);
   expect(searchSettings("animacoes", t).map((def) => def.id)).toContain("reduceMotion");
   expect(searchSettings("terminal efeitos", t).map((def) => def.id)).toEqual(["terminalEffects"]);
   expect(searchSettings("   ", t)).toEqual([]);
@@ -64,4 +64,24 @@ test("a busca ignora acentos e maiúsculas e exige todas as palavras", () => {
   expect(tema).toContain("preset");
   expect(tema).not.toContain("language");
   expect(tema).not.toContain("theme");
+});
+
+test("o painel descarta seções desconhecidas e duplicadas, completa as ausentes e limita a largura", () => {
+  const previous = localStorage.getItem("av.settings");
+  try {
+    localStorage.setItem("av.settings", JSON.stringify({
+      detailWidth: 2000, detailDensity: "grande",
+      detailLayout: { order: ["notes", "notes", "antiga"], hidden: ["foo", "tree"], expanded: { usage: false, servers: 1 } },
+    }));
+    const settings = loadUserSettings();
+    expect(settings.detailWidth).toBe(640);
+    expect(settings.detailDensity).toBe("inherit");
+    expect(settings.detailLayout).toEqual({
+      order: ["notes", "environment", "usage", "changes", "servers", "tree", "background", "tools"],
+      hidden: ["tree"], expanded: { usage: false },
+    });
+  } finally {
+    if (previous == null) localStorage.removeItem("av.settings");
+    else localStorage.setItem("av.settings", previous);
+  }
 });

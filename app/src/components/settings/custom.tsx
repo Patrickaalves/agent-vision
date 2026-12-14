@@ -1,3 +1,4 @@
+import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BellIcon, CheckIcon } from "lucide-react";
@@ -654,6 +655,7 @@ function Keymap({ settings, update }: CustomProps) {
 }
 
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
+  detailLayout: DetailOptions,
   preset: Preset,
   accent: Accent,
   accentPlaces: AccentPlaces,

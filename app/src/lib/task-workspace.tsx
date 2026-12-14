@@ -289,7 +289,11 @@ export function openFile(state: Workspace, path: string, mode: FileMode, line?: 
 
 /** Abre um arquivo do projeto no editor da visão do projeto (`project:<id>`), na linha pedida. */
 export function openProjectFile(store: WorkspaceStore, projectId: string, path: string, line?: number) {
-  store.update(projectWorkspaceKey(projectId), emptyWorkspace("changed"), (state) => openFile(state, path, "edit", line));
+  openWorkspaceFile(store, projectWorkspaceKey(projectId), path, "edit", line);
+}
+
+export function openWorkspaceFile(store: WorkspaceStore, key: string, path: string, mode: FileMode, line?: number) {
+  store.update(key, emptyWorkspace("changed"), (state) => openFile(state, path, mode, line));
 }
 
 /** Fecha a aba e descarta o rascunho dela; o foco vai para a vizinha. */
