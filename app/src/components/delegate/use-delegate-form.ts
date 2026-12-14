@@ -26,6 +26,7 @@ import {
   isScheduleInvalid,
   openFields,
   projectDefaultsPatch,
+  switchProjectPatch,
   taskPatch,
   templateInput,
   templatePatch,
@@ -205,7 +206,7 @@ export function useDelegateForm(defaults: UserSettings) {
         source: keepable ? fields.source : null,
         related: keepable ? fields.related : [],
         projectId: next,
-        ...projectDefaultsPatch(projects.find((p) => p.id === next), presets, defaults.defaultModels),
+        ...switchProjectPatch(fields, project, projects.find((p) => p.id === next), presets, defaults),
       },
     });
     if (keepable) void checkSource(keepable);
@@ -377,7 +378,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const templateFor = (name: string) =>
     templateInput(name, fields, { prompt, projectId: project?.id ?? null, preset, isolated });
 
-  const onOpenChange = (next: boolean) => {
+  const onOpenChange = (next: boolean, targetId?: string) => {
     setPrefill(null);
     // Os anexos acompanham o rascunho; os de um item planejado saem com ele.
     if (planned) clearAttachments();
@@ -388,10 +389,10 @@ export function useDelegateForm(defaults: UserSettings) {
       setIsolate(defaults.delegateIsolated);
       // O rascunho ainda tem o texto do item: o vínculo e o projeto dele voltam junto.
       const restored = draftItem && draftPrompt.includes(draftItem.block) ? draftItem : null;
-      const initialProject =
+      const initialProject = targetId ?? (
         restored?.projectId && projects.some((p) => p.id === restored.projectId)
           ? restored.projectId
-          : defaultProject(projects, params.taskId ? current?.cwd ?? null : null, lastProject);
+          : defaultProject(projects, params.taskId ? current?.origin_dir ?? current?.cwd ?? null : null, lastProject));
       const initial = projects.find((p) => p.id === initialProject);
       const base = { ...fields, ...openFields(defaults, initialProject) };
       const startMode = isDelegateMode(defaults.delegateMode) && !projectOverridesMode(initial) ? defaults.delegateMode : null;
@@ -406,7 +407,7 @@ export function useDelegateForm(defaults: UserSettings) {
           ...own,
           // O projeto que só troca o agent fica com o modelo e o esforço do modo se a CLI for a mesma.
           ...(start?.role && own.agent && (own.agent === start.agent ? { model: start.model, effort: start.effort } : { effort: null })),
-          ...(restored && { source: restored.source }),
+          ...(restored && restored.projectId === initialProject && { source: restored.source }),
         },
       });
     }
@@ -415,7 +416,7 @@ export function useDelegateForm(defaults: UserSettings) {
   // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
   const applyPrefill = (payload: DelegatePrefill) => {
     setPrefill(payload);
-    const { prompt: given, cwd: dir, role: givenRole, autonomy } = payload;
+    const { prompt: given, role: givenRole, autonomy } = payload;
     if (givenRole) changeRole(givenRole);
     if (autonomy) dispatch({ type: "patch", patch: { autonomy } });
     // Sem texto (ex.: "Delegar neste projeto"), só escolhe o projeto e mantém o rascunho.
@@ -425,8 +426,6 @@ export function useDelegateForm(defaults: UserSettings) {
       clearAttachments();
     }
     setHistoryIndex(-1);
-    const origin = projectOf(dir, projects);
-    if (origin) dispatch({ type: "patch", patch: { projectId: origin.id } });
     // O pedido vai no fim, depois do trecho: o cursor espera ali.
     requestAnimationFrame(() => {
       const field = promptRef.current;

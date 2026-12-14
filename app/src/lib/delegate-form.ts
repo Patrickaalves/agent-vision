@@ -176,6 +176,27 @@ export function projectDefaultsPatch(
   return patch;
 }
 
+/** Desfaz os valores automáticos da pasta anterior sem limpar o que o usuário personalizou. */
+export function switchProjectPatch(
+  fields: DelegateFields, previous: Project | undefined, next: Project | undefined, presets: Preset[], defaults: DelegateDefaults,
+): Partial<DelegateFields> {
+  const old = projectDefaultsPatch(previous, presets, defaults.defaultModels);
+  const reset: Partial<DelegateFields> = {};
+  const base = openFields(defaults, next?.id ?? null);
+  const sameRole = !old.role || fields.role === old.role;
+  if (sameRole) {
+    if (old.role) reset.role = base.role;
+    if (old.agent === fields.agent && old.model === fields.model && (old.effort ?? null) === fields.effort) {
+      reset.agent = base.agent;
+      reset.model = base.model;
+      reset.effort = base.effort;
+    }
+    if (old.autonomy === fields.autonomy) reset.autonomy = base.autonomy;
+    if (old.presetIsolate === fields.presetIsolate) reset.presetIsolate = null;
+  }
+  return { ...reset, ...projectDefaultsPatch(next, presets, defaults.defaultModels) };
+}
+
 /** Usar um modelo: o prompt vai à parte (é o rascunho guardado). */
 export function templatePatch(template: TaskTemplate, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
   const templatePreset = presets.find((p) => p.id === template.preset_id);
