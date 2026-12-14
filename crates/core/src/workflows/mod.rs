@@ -7,6 +7,7 @@
 //!   [`Graph`] dá as ondas de execução; [`check_inputs`] confere as entradas de uma execução.
 //! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
+//! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
 //!   problemas de um texto, para as telas e o MCP.
 //!
@@ -24,6 +25,7 @@
 pub mod interp;
 mod parse;
 pub mod run;
+pub mod schema;
 pub mod spec;
 mod validate;
 
