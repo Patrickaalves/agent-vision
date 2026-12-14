@@ -387,7 +387,11 @@ impl Manager {
         if let Some(dir) = project_dir(Path::new(&project.path))? {
             for ext in EXTENSIONS {
                 let file_name = format!("{name}.{ext}");
-                let opened = dir.open_regular(OsStr::new(&file_name)).map_err(anyhow::Error::from)?;
+                let opened = match dir.open_regular(OsStr::new(&file_name)) {
+                    Ok(opened) => opened,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(anyhow::Error::from(e).into()),
+                };
                 if let Some(file) = opened {
                     let source = read_capped(file, name)?;
                     let subject = format!("{}/{}/{file_name}", PROJECT_WORKFLOWS[0], PROJECT_WORKFLOWS[1]);
