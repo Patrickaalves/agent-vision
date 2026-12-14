@@ -17,6 +17,7 @@ import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
+import { VaultPanel } from "@/components/settings/VaultPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { BotsPanel } from "@/components/docbot/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -96,6 +97,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,
+  vault: () => <VaultPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,
