@@ -132,7 +132,7 @@ pub use avatars::MAX_AVATAR_BYTES;
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 pub use workflows::{
-    CONFIRM_UNAVAILABLE, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
+    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
     WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowWait, step_client_ref as workflow_step_client_ref,
 };
 

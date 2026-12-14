@@ -3663,7 +3663,19 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
 /**
  * Por que falhou, foi cancelada ou parou.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, };
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
 
@@ -3702,7 +3714,23 @@ attempt: number,
 /**
  * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
  */
-outputs: unknown, };
+outputs: unknown, 
+/**
+ * Quantas vezes uma confirmação mandou refazer o passo (ou um anterior a ele); entra no `client_ref`.
+ */
+round: number, 
+/**
+ * O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
+ */
+feedback: string | null, 
+/**
+ * No passo `confirm`: a pendência aberta para a pessoa.
+ */
+pending: string | null, 
+/**
+ * A saída foi reaproveitada da execução retomada (o id dela).
+ */
+resumed_from: string | null, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 

@@ -1,5 +1,5 @@
 //! Execução dos workflows com uma CLI falsa (ADR 0042): passos em sequência e em grafo, falha, cancelamento,
-//! aprovação, teto de autonomia, trava contra laço e a subida do daemon no meio de uma execução.
+//! aprovação, confirmação humana, teto de autonomia, trava contra laço e a subida do daemon no meio de uma execução.
 //!
 //! A CLI falsa responde `eco: <o que recebeu>`; com `ESPERE` no pedido, espera o arquivo `liberar` da pasta do teste;
 //! com `FALHE`, sai com erro; com `JSON`, responde `{"nota": 7}`.
@@ -8,9 +8,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use av_core::manager::{
-    CONFIRM_UNAVAILABLE, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowStart,
-};
+use av_core::manager::{WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowStart, WorkflowWait};
+use av_core::pending::{PendingAnswerForm, PendingAnswerInput};
 use av_core::approvals::{ApprovalDecision, ApprovalKind, content_hash};
 use av_core::workflows::{WorkflowRunStatus, WorkflowStepStatus};
 use av_core::{AgentKind, Autonomy, Manager, Store, TaskFilter, TaskStatus};
@@ -302,13 +301,27 @@ async fn saida_json_com_schema() {
 }
 
 #[tokio::test]
-async fn confirm_ainda_falha_com_aviso() {
+async fn confirm_espera_a_pessoa_e_segue_com_a_resposta() {
     let s = Scene::new();
-    s.global("confirma", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: Pode?}\n");
+    s.global(
+        "confirma",
+        "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: Pode?, reviews: a}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n",
+    );
     let run = s.start("confirma");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let detail = loop {
+        let (wait, detail) = s.mgr.wait_workflow_run(run, Duration::from_secs(5)).await.unwrap();
+        if wait == WorkflowWait::WaitingHuman {
+            break detail;
+        }
+        assert!(wait == WorkflowWait::StillRunning && tokio::time::Instant::now() < deadline, "não parou na confirmação: {detail:#?}");
+    };
+    let pending = Scene::step(&detail, "ok").pending.expect("a confirmação abriu a pendência");
+    let answer = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+    s.mgr.pending_answer(pending, &answer).unwrap();
     let detail = s.finished(run).await;
-    assert_eq!(detail.run.status, WorkflowRunStatus::Failed);
-    assert_eq!(Scene::step(&detail, "ok").error.as_deref(), Some(CONFIRM_UNAVAILABLE));
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    assert_eq!(Scene::step(&detail, "ok").status, WorkflowStepStatus::Succeeded);
 }
 
 #[tokio::test]
