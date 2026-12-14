@@ -6,6 +6,7 @@
 mod agent_cli;
 mod ai_memory;
 mod ai_memory_handoff;
+mod ai_memory_setup;
 mod ai_memory_status;
 mod benchmarks;
 mod code_index;
@@ -441,6 +442,8 @@ struct AppState {
     ai_memory: std::sync::Arc<ai_memory::AiMemory>,
     /// Sonda do estado do ai-memory (`ai_memory_status.rs`), com o binário e a URL do ambiente.
     ai_memory_probe: ai_memory_status::Probe,
+    /// Ligação nas CLIs, Docker e marcador do ai-memory (`ai_memory_setup.rs`).
+    ai_memory_setup: ai_memory_setup::Setup,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
@@ -541,6 +544,7 @@ pub(crate) fn router_parts(
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
         ai_memory_probe: ai_memory_status::Probe::from_env(),
+        ai_memory_setup: ai_memory_setup::Setup::from_env(),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,
