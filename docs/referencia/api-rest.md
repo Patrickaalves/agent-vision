@@ -537,9 +537,30 @@ barras do nome escopado vão codificadas (`loja%2Fdify%2Fapi_key`).
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/vault` | `{keyring, secrets: [{name, created_at, defined, used_by: [{kind, name}], env_var}], missing}`. `secrets` junta os nomes registrados e os citados (`created_at` é `null` para um nome que só é citado); `defined` diz se há valor (no chaveiro ou, sem ele, na variável `env_var`); `used_by` diz quem cita o nome (`kind` `connection`); `missing` são os nomes citados sem valor. `keyring` é falso quando o sistema não tem chaveiro: aí definir pelo app não funciona e o valor vem da variável. |
+| GET | `/api/vault` | `{keyring, secrets: [{name, created_at, defined, used_by: [{kind, name}], env_var}], missing}`. `secrets` junta os nomes registrados e os citados (`created_at` é `null` para um nome que só é citado); `defined` diz se há valor (no chaveiro ou, sem ele, na variável `env_var`); `used_by` diz quem cita o nome (`kind` `connection`, ou `dify` com `name` `app:<id>` ou `console`); `missing` são os nomes citados sem valor. `keyring` é falso quando o sistema não tem chaveiro: aí definir pelo app não funciona e o valor vem da variável. |
 | PUT | `/api/vault/{name}` | Define ou troca o valor: `{value, confirm_name}`, com `confirm_name` igual ao nome (senão 422, `code: "confirm_name"`); valor vazio, acima de 8192 caracteres ou nome inválido → 400. Responde a entrada do segredo, como no GET. Esquece a credencial guardada e fecha o processo stdio das conexões que usam o nome. Sem chaveiro → 503 (`vault_unavailable`), com a variável a definir na mensagem. |
 | DELETE | `/api/vault/{name}` | Apaga o valor e o nome: `{name, used_by}`, com os usos que o segredo tinha (que ficam sem credencial). Apagar um nome que não existe não é erro. |
+
+### Dify
+
+Arquivo: `crates/daemon/src/routes/dify.rs`. A ligação com o Dify (decisão 0044): o daemon chama os apps pela
+Service API e, com o login do console no cofre, lista os apps, cria a chave de um app e importa DSL. **Só o token
+mestre, e nenhuma resposta traz segredo**: a ligação guarda só nomes do [cofre](#cofre), e o valor de cada um se
+define por `PUT /api/vault/{name}`. `base_url` é a raiz do Dify, sem `/v1`; `http://` só vale para loopback ou rede
+privada (conferido no IP resolvido), e destino público exige `https://`. O daemon não usa proxy nem segue
+redirecionamento. Os erros vêm com `code`: `dify_not_configured` (409: desligado, sem console ou app sem chave),
+`vault_missing` (409: o nome do cofre está sem valor; a mensagem diz qual), `invalid` (400), `dify_login` (502: o
+console recusou o login, que não é repetido com os mesmos dados), `dify_timeout` (504) e `dify_failed` (502, com a
+mensagem do Dify).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/dify/status` | A ligação: `{enabled, base_url, apps: [{app, key}], console: {email, password} \| null, ready, secrets: [{name, used_by, defined}]}`. `key`, `email` e `password` são nomes do cofre; `ready` diz se está ligado e com endereço (aí as ferramentas MCP `dify_*` aparecem); `secrets` diz quais nomes têm valor. |
+| PUT | `/api/dify/connection` | Grava a ligação: `{enabled, base_url, apps?: [{app, key}], console?: {email?, password?}}`. O `console` vazio usa os nomes `dify/console/email` e `dify/console/password`. Endereço com `/v1`, id de app fora de `[A-Za-z0-9_-]` ou nome de cofre inválido → 400. Esquece a sessão do console aberta. Responde como o GET. |
+| POST | `/api/dify/connection/test` | Testa a ligação do corpo (mesmo formato do PUT, sem gravar) ou, com o corpo vazio, a gravada: `{reachable, error?, apps: [{app, ok, name?, error?}], console: {ok, apps?, error?} \| null}`. `reachable` falso traz o motivo (inclusive o `http://` recusado num endereço público). |
+| GET | `/api/dify/apps` | `{apps: [{id, name, mode, description, has_key}], from_console, notes}`. Com o console, todos os apps dele; sem, só os que têm chave, com o nome de `/v1/info`. `has_key`: dá para rodar. `notes` diz o que não deu para ler. |
+| GET | `/api/dify/apps/{id}` | `{id, has_key, info: {name, description, mode, tags, author}, inputs: [{variable, label, kind, required, options?, max_length?}], outputs: [{variable, kind}], version, notes}`. As entradas vêm de `/v1/parameters` (com chave); as saídas e a `version` (o id do workflow publicado, que muda a cada publicação), do console. |
+| POST | `/api/dify/apps/{id}/use` | «Usar no agent-vision»: cria uma chave da Service API pelo console, guarda no cofre como `dify/app-<id>/api-key` e liga o app a ela. Responde `{app, key}` (o nome, nunca o valor). Sem o login do console → 409. |
 
 ## Terminais
 

@@ -18,6 +18,7 @@
 
 pub(crate) mod client;
 pub(crate) mod config;
+pub(crate) mod tools;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -166,14 +167,6 @@ impl std::fmt::Debug for Dify {
 impl Dify {
     pub(crate) fn new(manager: Manager, vault: Arc<Vault>, dir: Option<PathBuf>) -> Self {
         Self { manager, vault, dir, console: Mutex::new(None), refusal: std::sync::Mutex::new(None) }
-    }
-
-    pub(crate) fn manager(&self) -> &Manager {
-        &self.manager
-    }
-
-    pub(crate) fn dir(&self) -> Option<&PathBuf> {
-        self.dir.as_ref()
     }
 
     /// A configuração gravada (síncrono: chame fora do runtime).
