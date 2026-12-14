@@ -6,6 +6,7 @@
 //! - [`validate`] confere o que cruza campos (ids, `needs` sem ciclo, referências só a passos anteriores) e
 //!   [`Graph`] dá as ondas de execução; [`check_inputs`] confere as entradas de uma execução.
 //! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
+//! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
 //!   problemas de um texto, para as telas e o MCP.
 //!
@@ -22,6 +23,7 @@
 
 pub mod interp;
 mod parse;
+pub mod run;
 pub mod spec;
 mod validate;
 
@@ -29,6 +31,7 @@ use serde::Serialize;
 
 pub use interp::{Context, InterpError, StepValue, Template, interpolate};
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse};
+pub use run::{WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 pub use spec::*;
 pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
 
