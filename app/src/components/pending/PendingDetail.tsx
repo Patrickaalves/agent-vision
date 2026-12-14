@@ -57,7 +57,7 @@ export function PendingDetail({ pending: p, onAnswered }: { pending: Pending; on
 }
 
 /** A recomendação da IA: a opção por extenso, o motivo e o botão principal. Sem recomendação, não aparece. */
-function Recommendation({ pending: p, onFollow }: { pending: Pending; onFollow: () => void }) {
+export function Recommendation({ pending: p, onFollow, hint }: { pending: Pending; onFollow: () => void; hint?: string }) {
   const { t } = useTranslation();
   const recommended = recommendedOption(p);
   if (p.kind === "question" && !recommended) return null;
@@ -74,7 +74,10 @@ function Recommendation({ pending: p, onFollow }: { pending: Pending; onFollow: 
         {p.recommendation_reason ?? t("pending.detail.noReason")}
       </p>
       {recommended && (
-        <div><Button className={PRIMARY} onClick={onFollow}>{t("pending.action.follow")}</Button></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button className={PRIMARY} onClick={onFollow}>{t("pending.action.follow")}</Button>
+          {hint && <span className="text-muted-fg text-xs">{hint}</span>}
+        </div>
       )}
     </div>
   );
@@ -199,7 +202,7 @@ function AnswerSummary({ pending: p, until, now, onCorrect }: { pending: Pending
   );
 }
 
-function PendingImages({ pending: p }: { pending: Pending }) {
+export function PendingImages({ pending: p }: { pending: Pending }) {
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1">
