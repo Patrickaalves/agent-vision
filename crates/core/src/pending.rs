@@ -305,6 +305,64 @@ pub struct PendingFilter {
     pub limit: Option<usize>,
 }
 
+/// A pendência citada num aviso do barramento: só os números, o cliente relê.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingRef {
+    pub id: Uuid,
+    pub seq: i64,
+    pub task_id: Uuid,
+}
+
+impl From<&Pending> for PendingRef {
+    fn from(p: &Pending) -> Self {
+        PendingRef { id: p.id, seq: p.seq, task_id: p.task_id }
+    }
+}
+
+/// A resposta como a pessoa manda (`POST /api/pending/{id}/answer` e `/correct`). Quem responde e se seguiu a
+/// recomendação o daemon calcula.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingAnswerInput {
+    pub form: PendingAnswerForm,
+    #[serde(default)]
+    pub option: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+/// Um item de «Seguir todas as recomendações»: a letra que a tela mostrou, para o daemon conferir.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingFollowItem {
+    pub id: Uuid,
+    pub option: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PendingFollowOutcome {
+    Answered,
+    /// Já estava respondida ou cancelada.
+    AlreadyClosed,
+    /// Não tem opção recomendada (ou é um desenho).
+    NoRecommendation,
+    /// A letra mandada não é mais a recomendada: nada foi gravado.
+    RecommendationChanged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingFollowResult {
+    pub id: Uuid,
+    pub outcome: PendingFollowOutcome,
+}
+
+/// Mais itens num «Seguir todas as recomendações».
+pub const MAX_FOLLOW: usize = 50;
+
 pub const DEFAULT_LIST: usize = 200;
 pub const MAX_LIST: usize = 500;
 
