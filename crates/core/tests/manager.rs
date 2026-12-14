@@ -5039,3 +5039,55 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"vi"}}'"#
     assert!(!log.contains(png) && !log.contains(fake));
     assert_eq!(std::fs::read_dir(mgr.attachments_dir(task.id)).unwrap().count(), 1);
 }
+
+#[tokio::test]
+async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
+    let m = manager(fake_claude("exit 0"));
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("api");
+    std::fs::create_dir(&nested).unwrap();
+    let front = m.add_project(dir.path().to_str().unwrap(), None).unwrap();
+    let api = m.add_project(nested.to_str().unwrap(), None).unwrap();
+    let create = |name: &str| m.save_workspace(None, av_core::Workspace {
+        name: name.into(), projects: vec![front.id], instructions: name.into(), paused: true, ..Default::default()
+    }).unwrap();
+    let loja = create("Loja");
+    let mut admin = create("Admin");
+    let effective = || m.effective_project(front.clone()).unwrap();
+    assert_eq!(effective().instructions, "Loja");
+    assert!(admin.primary_for.is_empty());
+    assert!(m.set_workspace_source(api.id, Some(admin.id)).is_err());
+    m.set_workspace_source(front.id, Some(admin.id)).unwrap();
+    assert_eq!(effective().instructions, "Admin");
+    let mut request = spec();
+    request.prompt = "contrato compartilhado".into();
+    request.cwd = front.path.clone();
+    let first = m.submit(request.clone()).unwrap();
+    assert!(first.spec.instructions.unwrap().contains("Admin"));
+    m.set_project_paused(api.id, true).unwrap();
+    request.cwd = api.path.clone();
+    let second = m.submit(request).unwrap();
+    let ids = |scope| m.list_tasks(1, None, &TaskFilter { project: Some(scope), ..Default::default() }).unwrap()
+        .into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(ProjectScope::Workspace(loja.id)), [first.id]);
+    let found = m.search_scope("contrato", 1, Some(ProjectScope::Workspace(loja.id))).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].task.id, first.id);
+    assert_eq!(ids(ProjectScope::Unassigned), [second.id]);
+    let includes = m.scope_matcher(ProjectScope::Project(front.id)).unwrap();
+    assert!(includes(&front.path));
+    assert!(!includes(&api.path));
+    let now = chrono::Utc::now();
+    let overview = m.project_tasks_between(&front, now - chrono::Duration::days(1), now + chrono::Duration::seconds(1)).unwrap();
+    assert_eq!(overview.iter().map(|task| task.id).collect::<Vec<_>>(), [first.id]);
+    assert!(ids(ProjectScope::Workspace(Uuid::new_v4())).is_empty());
+    admin.projects.clear();
+    m.save_workspace(Some(admin.id), admin.clone()).unwrap();
+    assert!(m.save_workspace(Some(admin.id), admin).is_err());
+    assert!(effective().instructions.is_empty());
+    assert!(effective().paused);
+    m.delete_workspace(loja.id).unwrap();
+    assert!(!effective().paused);
+    assert!(m.project(front.id).is_ok());
+    assert!(m.get_task(first.id).is_ok());
+}

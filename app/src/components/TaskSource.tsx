@@ -14,7 +14,7 @@ import { WorkItemLink, WorkItemPicker } from "./WorkItems";
 /** O item de origem nos detalhes da tarefa: vincular, trocar e desvincular. Na execução planejada, só mostra. */
 export function TaskSource({ task }: { task: Task }) {
   const { t } = useTranslation();
-  const project = projectOf(task.cwd, useProjects().data ?? []);
+  const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const sources = useProjectIntegrations(project?.id).data ?? [];
   const planned = workOf(useWorkIndex(true), task) != null;
   const save = useSetTaskSource();

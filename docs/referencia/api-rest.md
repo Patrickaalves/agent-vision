@@ -60,8 +60,8 @@ mestre).
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
-| `projects:read` | Ler projetos | `GET /api/projects`, `/api/projects/{id}/git`, `/commits`, `/api/github/status` |
-| `projects:write` | Mudar projetos | `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/api/github/status` |
+| `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
@@ -110,14 +110,15 @@ Arquivo: `crates/daemon/src/routes/tasks.rs` (mais as rotas de arquivos, editor 
 | GET | `/api/tasks/counts` | Quantidade por status (`queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed`, `cancelled`); cada tarefa conta num só. Aceita os filtros, exceto `status` e `active`. |
 | GET | `/api/tasks/export.csv?sep=&limit=` | As tarefas do filtro (os mesmos de `/api/tasks`, até 5000) em CSV com BOM. `sep` é `,` (padrão) ou `;` (com vírgula decimal); outro valor responde 400. |
 | GET | `/api/tasks/activity` | `[{id, last_event_at}]` das tarefas com a CLI aberta agora. |
-| GET | `/api/search?q=&limit=&project=` | Busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003`. `limit` padrão 50; `project` restringe a um projeto. |
+| GET | `/api/search?q=&limit=&project=` | Busca de texto (FTS5, sem diferenciar acentos, prefixo por palavra) nos prompts, funções, resultados e na conversa: `[{task, hits: [{seq, kind, snippet}]}]`, com o que casou entre `\u0002` e `\u0003`. `limit` padrão 50; `project` usa os mesmos escopos das tarefas antes de aplicar o limite. |
 
 ### Filtros de tarefas
 
 Valem em `/api/tasks`, `/api/tasks/counts` e `/api/tasks/export.csv`. Todos opcionais; um valor
 inválido responde 400.
 
-- `project`: id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
+- `project`: `workspace:UUID` para os membros de um espaço, `unassigned` para os projetos sem espaço,
+  id de um projeto (sem as tarefas de projetos cadastrados dentro dele) ou `none` para
   as tarefas fora de todos os projetos.
 - `agent`: `claude_code`, `codex` ou `omp`.
 - `status`: `queued`, `running`, `waiting`, `blocked`, `review`, `completed`, `failed` ou `cancelled`
@@ -265,13 +266,18 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
+| GET | `/api/workspaces` | Espaços com os IDs dos membros em `projects`, dos que herdam padrões em `primary_for` e a revisão em `revision`. |
+| POST | `/api/workspaces` | Cria um espaço com `name` e, opcionalmente, projetos e configurações. Vínculos, conexões, skills e resumos locais exigem token mestre na criação e na edição. |
+| PUT | `/api/workspaces/{id}` | Substitui a configuração e os membros com a revisão lida. `primary_for` é calculado pelo daemon. |
+| DELETE | `/api/workspaces/{id}` | Só o token mestre. Remove o espaço e seus vínculos, preservando os projetos. |
+| PUT | `/api/projects/{id}/workspace-source` | Só o token mestre. Corpo JSON com o UUID de um espaço vinculado (string) ou `null` para usar somente o projeto. |
 | GET | `/api/projects` | Projetos cadastrados. |
 | POST | `/api/projects` | Cadastra `{path, name?}` (409 se já existe). |
 | GET | `/api/projects/browse` | Subpastas de uma pasta do host, para escolher o caminho de um projeto novo no navegador: `?path=` (vazio ou ausente é a pasta pessoal; `~` é expandido). Devolve `{path, parent, dirs: [{name, path}]}`, só com nomes de pastas (sem as ocultas, sem ler arquivos). Só o token mestre. |
 | PUT | `/api/projects/{id}` | Muda `{name?, instructions?, defaults?, connections?, skills?, local_summaries?}`. `defaults`: `{agent?, preset_id?, autonomy?, isolated?, max_daily_cost?}` (`max_daily_cost`: teto de gasto das tarefas do projeto nas últimas 24 h, em dólares). As instruções vão para toda tarefa nova do projeto. `connections` e `skills` são nomes das [conexões e skills](../guias/conexoes.md) que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele. `local_summaries: true` recusa provedor externo no [diário](../guias/app/diario.md#recusar-provedor-externo). `connections`, `skills` e `local_summaries` só com o token mestre. |
 | DELETE | `/api/projects/{id}` | Remove o projeto da lista (e apaga os serviços dele). |
 | POST | `/api/projects/{id}/pause` | `{paused}`: pausado, as tarefas novas do usuário no projeto esperam na fila; as que rodam seguem. |
-| POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres. Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
+| POST | `/api/projects/{id}/context` | Só o token mestre. `{refs: [{kind: "task", id} \| {kind: "git"} \| {kind: "project_file", projectId, path}], task_id?}` → `{items: [{text}]}` na ordem dos `refs` (1 a 5, sem repetir). `task`: título, estado, pedido e resposta final de uma tarefa ou chat do mesmo projeto, nunca a de destino. `git`: branch, último commit e caminhos alterados, sem conteúdo, da pasta da tarefa de destino (a worktree, se isolada) ou do projeto. `project_file`: arquivo de texto relativo à raiz do projeto de origem, sem links nem projetos aninhados. A origem e o destino devem compartilhar um espaço diretamente a cada leitura. Cada texto passa pelo filtro de segredos e fica em até 3000 caracteres. Um pedido inválido falha por inteiro (`400` para escopo de projeto ou limites, `404` para IDs ausentes, `422` para formato inválido). |
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |

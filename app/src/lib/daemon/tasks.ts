@@ -30,8 +30,17 @@ export function useDashboardTasks() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api.dashboardTasks() });
 }
 
-export function useTasks(enabled = true) {
-  return useInfiniteQuery({ ...tasksQuery, select: flatten, enabled });
+export function useTasks(enabled = true, scope?: string) {
+  return useInfiniteQuery({
+    queryKey: scope ? ["scoped", "tasks", scope] : keys.tasks,
+    queryFn: async ({ pageParam }): Promise<TaskPage> => {
+      const tasks = scope ? await api.tasks(TASK_PAGE, pageParam, { project: scope }) : await api.tasks(TASK_PAGE, pageParam);
+      return { tasks, more: tasks.length === TASK_PAGE };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: tasksQuery.getNextPageParam,
+    select: flatten, enabled,
+  });
 }
 
 export function cachedTask(qc: QueryClient, id: string) {
@@ -63,12 +72,12 @@ export function useTask(id: string) {
  * Contagens do topo e da lateral: só as tarefas principais, a menos que `countSubtasks` peça todas.
  * Fora do `UserSettingsContext` (o shell do app), quem chama passa a preferência.
  */
-export function useTaskCounts(countSubtasks?: boolean) {
+export function useTaskCounts(countSubtasks?: boolean, project?: string) {
   const fromContext = useUserSettings().countSubtasks;
   const roots = !(countSubtasks ?? fromContext);
   return useQuery({
-    queryKey: [...keys.counts, { roots }],
-    queryFn: () => api.taskCounts(roots ? { roots: true } : {}),
+    queryKey: [...keys.counts, { roots, project }],
+    queryFn: () => api.taskCounts({ ...(roots ? { roots: true } : {}), ...(project ? { project } : {}) }),
   });
 }
 
@@ -127,13 +136,12 @@ export function useTaskActivity(id: string, enabled: boolean) {
 }
 
 /** Busca de texto no daemon; vazia não consulta. Mantém o resultado anterior enquanto digita. */
-export function useSearch(q: string) {
+export function useSearch(q: string, project?: string) {
   const text = q.trim();
   return useQuery({
-    queryKey: ["search", text],
-    queryFn: ({ signal }) => api.search(text, 50, signal),
+    queryKey: project ? ["scoped", "search", project, text] : ["search", text],
+    queryFn: ({ signal }) => project ? api.search(text, 50, signal, project) : api.search(text, 50, signal),
     enabled: text.length > 0,
-    placeholderData: (previous) => previous,
     staleTime: 5_000,
   });
 }

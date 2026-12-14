@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 // O Trabalho: a Entrada e as tarefas planejadas pelo estado, com a execução dentro do cartão. O estado é
 // do daemon: arrastar só pede a ação (`dropAction`), e o cartão muda quando o panorama chega.
 import { useEffect, useState, type ReactNode } from "react";
@@ -79,7 +80,8 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
   const [prefs, update] = usePrefs();
   const { grouping, period } = prefs;
   const projectsQuery = useProjects();
-  const all = projectsQuery.data ?? [];
+  const scope = useScope();
+  const all = (projectsQuery.data ?? []).filter(p => scope.includes(p.id) || p.id === projectId);
   const projects = projectId ? all.filter((project) => project.id === projectId) : all;
   const index = useWorkIndex(true);
   // O período só precisa da hora de vez em quando; os relógios das execuções ficam nelas.
@@ -101,7 +103,7 @@ export function WorkView({ projectId, q, itemId, onItem }: BoardScreenProps) {
   const [kinds, setKinds] = useState<string[]>([]);
   const flip = useFlip<HTMLDivElement>({ enter: false });
 
-  const cards = workCards(index, { projectId, q, period, now });
+  const cards = workCards(index, { projectId, q, period, now }).filter(item => !!projectId || scope.includes(item.project_id));
   const lanes = workLanes(index, cards, grouping, { projects, projectId, q });
   const byKey = new Map(lanes.map((lane) => [lane.key, lane]));
   const visible = inbox.entries.filter((entry) =>

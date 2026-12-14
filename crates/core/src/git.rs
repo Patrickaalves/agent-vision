@@ -334,6 +334,7 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         return Err(e.into());
     }
 
+    let dest = crate::paths::canonicalize(dest)?;
     let dir = match cwd.strip_prefix(&root) {
         Ok(rel) if !rel.as_os_str().is_empty() => dest.join(rel),
         _ => dest.to_owned(),

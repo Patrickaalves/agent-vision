@@ -1028,6 +1028,7 @@ mod tests {
         }))
         .unwrap();
         Task {
+            origin_dir: None,
             id: Uuid::from_u128(n),
             spec,
             status,

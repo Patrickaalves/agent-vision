@@ -95,7 +95,7 @@ export function filterTable(tasks: Task[], f: TableFilters, projects: Project[],
       if (f.bot === ANY_BOT ? !bot : bot !== f.bot) return false;
     }
     if (f.project) {
-      const project = projectOf(t.cwd, projects);
+      const project = projectOf(t.origin_dir ?? t.cwd, projects);
       if (f.project === NO_PROJECT ? project : project?.id !== f.project) return false;
     }
     return true;

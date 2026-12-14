@@ -77,7 +77,11 @@ impl Manager {
 
     /// O projeto mais específico que contém a pasta.
     pub(super) fn project_for(&self, cwd: &str) -> Result<Option<Project>> {
-        Ok(project_of(&self.projects()?, cwd).cloned())
+        let origin = self.origin_dir(cwd)?;
+        project_of(&self.projects()?, origin.as_deref().unwrap_or(cwd))
+            .cloned()
+            .map(|p| self.effective_project(p))
+            .transpose()
     }
 
     /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.
@@ -375,7 +379,7 @@ impl Manager {
 
     /// O projeto da tarefa (o mais específico) está pausado. Subtarefas não param: o pai as espera.
     pub(super) fn paused_for(&self, task: &Task) -> bool {
-        task.parent_id.is_none() && self.project_for(&task.spec.cwd).ok().flatten().is_some_and(|p| p.paused)
+        task.parent_id.is_none() && self.project_for(task.origin()).map_or(true, |p| p.is_some_and(|p| p.paused))
     }
 
     /// Cadastra um diretório existente. O nome padrão é o da pasta.

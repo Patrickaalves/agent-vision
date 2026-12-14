@@ -6,6 +6,11 @@ import { AtSignIcon, FileIcon, FolderIcon } from "lucide-react";
 import type { Bot } from "@/api";
 import { useContextSources } from "@/hooks/use-context-sources";
 import type { ContextOption } from "@/lib/context/registry";
+import { useProjects, useProjectFileIndex } from "@/lib/daemon";
+import { useWorkspaces } from "@/lib/workspaces";
+import { rankFiles } from "@/lib/file-match";
+import { contextGroups } from "@/lib/context/registry";
+import { Button } from "@ui-sdk/react/button";
 import { contextIcon } from "./ContextChips";
 import { EntityAvatar } from "./EntityAvatar";
 
@@ -33,8 +38,29 @@ export function ContextPicker({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const { groups, truncated, empty } = useContextSources(projectId, open, query, onPickBot ? bots : undefined, conversation);
+  const [sourceId, setSourceId] = useState<string>();
+  const projects = useProjects().data ?? [];
+  const spaces = useWorkspaces().data ?? [];
+  const siblings = conversation && projectId ? projects.filter(p => p.id !== projectId &&
+    spaces.some(w => w.projects.includes(projectId) && w.projects.includes(p.id))) : [];
+  const source = siblings.find(p => p.id === sourceId);
+  const index = useProjectFileIndex(source?.id, open && !!source);
+  const local = useContextSources(projectId, open && !sourceId, query, onPickBot ? bots : undefined, conversation);
+  const paths = rankFiles(index.data?.files ?? [], query, 50);
+  const groups = sourceId ? contextGroups({ files: [], folders: [], options: source ? paths.map(path => ({
+    ref: { kind: "project_file", projectId: source.id, path }, label: `${source.name} · ${path}`,
+  })) : [] }, query) : local.groups;
+  const matches = sourceId ? [] : siblings.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const truncated = sourceId ? index.data?.truncated : local.truncated;
+  const empty = !sourceId ? local.empty : !source || index.isError ? t("context.failed")
+    : index.isPending ? t("delegate.filesLoading") : t("delegate.noReferences");
   const pick = (value: string) => {
+    const project = matches.find(p => value === "project:" + p.id);
+    if (project) {
+      setSourceId(project.id);
+      setQuery("");
+      return;
+    }
     for (const group of groups) {
       const choice = group.items.find(item => item.value === value)?.choice;
       if (!choice) continue;
@@ -47,7 +73,7 @@ export function ContextPicker({
 
   return (
     <Popover open={open} onOpenChange={(next) => {
-      if (next) setQuery("");
+      if (next) { setQuery(""); setSourceId(undefined); }
       onOpenChange(next);
     }}>
       <PopoverTrigger
@@ -61,6 +87,9 @@ export function ContextPicker({
       </PopoverTrigger>
       <PopoverContent className="flex w-[min(28rem,90vw)] flex-col gap-2">
         <PopoverTitle className="sr-only">{t("delegate.insertReference")}</PopoverTitle>
+        {sourceId && <Button className="self-start text-xs" onClick={() => { setSourceId(undefined); setQuery(""); }}>
+          {t("ws.back")} · {source?.name}
+        </Button>}
         <Command filter={false} onAction={pick} query={query} onQueryChange={setQuery}
           className="flex min-h-0 flex-col gap-2">
           <CommandInput aria-label={t("delegate.searchReferences")} placeholder={t("delegate.searchReferencesPlaceholder")} />
@@ -68,6 +97,16 @@ export function ContextPicker({
             {empty}
           </CommandEmpty>
           <CommandList className="max-h-72 overflow-y-auto">
+            {matches.length > 0 && (
+              <CommandGroup>
+                <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t("ws.context")}</CommandGroupLabel>
+                {matches.map(p => <CommandItem key={p.id} value={"project:" + p.id} label={p.name}>
+                  <FolderIcon aria-hidden className="size-4" />
+                  <span className="truncate text-sm">{p.name}</span>
+                  <span className="text-muted-fg truncate text-xs">{p.path}</span>
+                </CommandItem>)}
+              </CommandGroup>
+            )}
             {groups.map(({ id, label, items }) => (
               <CommandGroup key={id}>
                 <CommandGroupLabel className="text-muted-fg px-2 py-1 text-xs">{t(label)}</CommandGroupLabel>

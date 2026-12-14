@@ -69,7 +69,7 @@ function RunRow({ task, projects, now }: { task: Task; projects: Project[]; now:
   const mode = useCostDisplay();
   const branch = task.worktree?.branch;
   const meta = [
-    projectOf(task.cwd, projects)?.name ?? basename(task.cwd),
+    projectOf(task.origin_dir ?? task.cwd, projects)?.name ?? basename(task.cwd),
     t("workItems.turns", { count: task.turns }),
     // O daemon guarda o início e o fim do último turno, não os de todos.
     task.started_at && (task.turns > 1 ? t("workItems.lastTurn", { time: duration(task, now) }) : duration(task, now)),

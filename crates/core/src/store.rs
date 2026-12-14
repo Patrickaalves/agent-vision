@@ -20,6 +20,7 @@ pub(crate) mod docbot;
 pub(crate) mod notes;
 pub(crate) mod schedules;
 mod usage;
+mod workspaces;
 pub(crate) mod work;
 
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
@@ -36,6 +37,7 @@ const SUCCEEDED: &str = "('review', 'completed')";
 pub struct StoreFilter {
     /// Só tarefas com `cwd` nesta pasta ou abaixo dela.
     pub within: Option<String>,
+    pub members: Option<Vec<(String, Vec<String>)>>,
     /// Sem as tarefas destas pastas (projetos aninhados, ou todos para "fora de projetos").
     pub exclude: Vec<String>,
     pub agent: Option<AgentKind>,
@@ -88,7 +90,7 @@ impl StoreFilter {
     fn push_where(&self, sql: &mut String, args: &mut Vec<Value>, columns: bool) {
         // `cwd` igual à pasta ou dentro dela, sem LIKE (caminhos podem ter `%` e `_`). O intervalo
         // [`pasta/`, `pasta0`) é tudo que começa com `pasta/` ('0' vem logo depois de '/'; no Windows,
-        // [`pasta\`, `pasta]`)), e deixa o SQLite usar o índice `tasks_cwd`. É texto exato: no Windows
+        // [`pasta\`, `pasta]`)), e deixa o SQLite usar o índice `tasks_cwd_origin`. É texto exato: no Windows
         // vale porque o daemon grava o `cwd` e a pasta do projeto pelo mesmo caminho canônico.
         let mut path_clause = |sql: &mut String, path: &str| {
             let path = crate::paths::trim_end(path);
@@ -97,13 +99,26 @@ impl StoreFilter {
                 return;
             }
             sql.push_str(
-                "(json_extract(data, '$.cwd') = ? OR (json_extract(data, '$.cwd') >= ? AND json_extract(data, '$.cwd') < ?))",
+                "(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')) = ? OR (COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')) >= ? AND COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')) < ?))",
             );
             let (start, end) = separator_range(path);
             args.push(path.to_owned().into());
             args.push(start.into());
             args.push(end.into());
         };
+        if let Some(members) = &self.members {
+            sql.push_str(" AND (0");
+            for (path, nested) in members {
+                sql.push_str(" OR (");
+                path_clause(sql, path);
+                for child in nested {
+                    sql.push_str(" AND NOT ");
+                    path_clause(sql, child);
+                }
+                sql.push(')');
+            }
+            sql.push(')');
+        }
         if let Some(path) = &self.within {
             sql.push_str(" AND ");
             path_clause(sql, path);
@@ -649,7 +664,7 @@ impl Store {
                  status, coalesce(json_extract(data, '$.finished_at'), created_at) DESC, id DESC
              ) WHERE status = 'completed' AND ifnull(json_extract(data, '$.chat'), 0) = 0
                  AND ifnull(json_extract(data, '$.asking'), 0) = 0;
-             CREATE INDEX IF NOT EXISTS tasks_cwd ON tasks(json_extract(data, '$.cwd'));
+             CREATE INDEX IF NOT EXISTS tasks_cwd_origin ON tasks(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')));
              CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(json_extract(data, '$.parent_id'));
              CREATE INDEX IF NOT EXISTS tasks_source ON tasks(json_extract(data, '$.source.id'));
              CREATE INDEX IF NOT EXISTS tasks_related ON tasks(json_array_length(data, '$.related'));
@@ -849,6 +864,7 @@ impl Store {
         docbot::init(&conn)?;
         schedules::init(&conn)?;
         migrate_review(&conn)?;
+        workspaces::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
@@ -1188,7 +1204,7 @@ impl Store {
             &format!(
                 "SELECT (SELECT TOTAL(json_extract(data, '$.cost_usd')) + TOTAL(json_extract(data, '$.api_equivalent_usd')) FROM tasks
                          WHERE created_at >= ?1
-                           AND (json_extract(data, '$.cwd') = ?2 OR substr(json_extract(data, '$.cwd'), 1, length(?3)) = ?3))
+                           AND (COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')) = ?2 OR substr(COALESCE(json_extract(data, '$.origin_dir'), json_extract(data, '$.cwd')), 1, length(?3)) = ?3))
                       + (SELECT TOTAL(json_extract(data, '$.cost_usd')) FROM journal
                          WHERE {JOURNAL_SPEND} AND created_at >= ?1
                            AND (project = ?2 OR substr(project, 1, length(?3)) = ?3))"
@@ -1774,6 +1790,7 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM services WHERE project_id = ?1", [id.to_string()])?;
+        workspaces::unlink_project(&tx, id)?;
         let removed = tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
         tx.commit()?;
         Ok(removed > 0)
@@ -1879,19 +1896,24 @@ impl Store {
     /// Busca de texto em tarefas e eventos. Devolve as tarefas na ordem de relevância, cada uma
     /// com até 3 trechos.
     pub fn search(&self, text: &str, limit: usize) -> anyhow::Result<Vec<SearchResult>> {
+        self.search_in(text, limit, &StoreFilter::default())
+    }
+
+    pub(crate) fn search_in(&self, text: &str, limit: usize, scope: &StoreFilter) -> anyhow::Result<Vec<SearchResult>> {
         let Some(query) = fts_query(text) else {
             return Ok(Vec::new());
         };
         let conn = self.read();
-        let mut stmt = conn.prepare(
+        let mut sql = String::from(
             "SELECT s.task_id, s.seq, s.kind, snippet(search, 3, ?2, ?3, '…', 16), t.data
-             FROM search s JOIN tasks t ON t.id = s.task_id
-             WHERE search MATCH ?1
-             ORDER BY rank
-             LIMIT 500",
-        )?;
+             FROM search s JOIN tasks t ON t.id = s.task_id WHERE search MATCH ?1",
+        );
+        let mut args = vec![Value::from(query), MARK_START.to_string().into(), MARK_END.to_string().into()];
+        scope.push_where(&mut sql, &mut args, false);
+        sql.push_str(" ORDER BY rank LIMIT 500");
+        let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(
-            params![query, MARK_START.to_string(), MARK_END.to_string()],
+            params_from_iter(args),
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -3438,7 +3460,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert!(plan.iter().any(|step| step.contains("tasks_cwd")), "{plan:?}");
+        assert!(plan.iter().any(|step| step.contains("tasks_cwd_origin")), "{plan:?}");
     }
 
     #[test]

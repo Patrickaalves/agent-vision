@@ -387,7 +387,7 @@ fn attempt_context(conn: &Connection, task: &Task, reconstructed: bool) -> anyho
     } else { task.id };
     Ok(UsageAttempt {
         task_id: task.id, retry_of: task.retry_of, parent_id: task.parent_id, logical_id: logical,
-        project: project_at(conn, Some(&task.spec.cwd), reconstructed)?, agent: task.spec.agent,
+        project: project_at(conn, Some(task.origin()), reconstructed)?, agent: task.spec.agent,
         preset_id: task.spec.preset_id, preset_label: task.spec.preset_id.and(task.spec.role.clone()),
         result: usage_result(task.status), started_at: task.started_at, finished_at: task.finished_at, partial: task.interrupted,
     })

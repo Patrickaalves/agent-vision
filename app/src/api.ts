@@ -108,6 +108,7 @@ import type {
   Project,
   ProjectCommit,
   ProjectDefaults,
+  Workspace,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -372,6 +373,7 @@ export type {
   Project,
   ProjectCommit,
   ProjectDefaults,
+  Workspace,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -1431,7 +1433,7 @@ export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
 }
 
-export type ContextRef = { kind: "git" } | { kind: "task"; id: string };
+export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
 
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
@@ -1500,8 +1502,8 @@ export const api = {
     request<Job>("/stats/usage/recalculate", {
       method: "POST", body: JSON.stringify({ confirm: true }),
     }),
-  search: (q: string, limit = 50, signal?: AbortSignal) =>
-    request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
+  search: (q: string, limit = 50, signal?: AbortSignal, project?: string) =>
+    request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
   templates: () => request<TaskTemplate[]>("/templates"),
   createTemplate: (input: TemplateInput) =>
     request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
@@ -1707,6 +1709,13 @@ export const api = {
     return request<TaskEstimate>(`/stats/estimate?${params}`);
   },
   deleteTask: (id: string) => request<void>(`/tasks/${id}`, { method: "DELETE" }),
+  workspaces: () => request<Workspace[]>("/workspaces"),
+  saveWorkspace: (space: Partial<Workspace>) => request<Workspace>(space.id ? `/workspaces/${space.id}` : "/workspaces", {
+    method: space.id ? "PUT" : "POST", body: JSON.stringify(space),
+  }),
+  deleteWorkspace: (id: string) => request<void>(`/workspaces/${id}`, { method: "DELETE" }),
+  workspaceSource: (id: string, source: string | null) =>
+    request<void>(`/projects/${id}/workspace-source`, { method: "PUT", body: JSON.stringify(source) }),
   projects: () => request<Project[]>("/projects"),
   addProject: (path: string) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),

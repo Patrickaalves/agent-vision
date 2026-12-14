@@ -12,6 +12,7 @@ type Source = {
 };
 
 export function contextKey(ref: ContextRef) {
+  if (ref.kind === "project_file") return JSON.stringify([ref.kind, ref.projectId, ref.path]);
   return ref.kind === "task" ? ref.id : ref.kind;
 }
 
@@ -41,6 +42,7 @@ const sources: Source[] = [
     label: "bots.mention.files",
     search: ({ files, options }, query) => rankFiles(files, query, options && !query.trim() ? 4 : 50).map(reference),
   },
+  contextSource("projectFiles", option => option.ref.kind === "project_file"),
   contextSource("git", option => option.ref.kind === "git"),
   {
     id: "folders",

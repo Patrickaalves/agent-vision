@@ -1,3 +1,4 @@
+import { effectiveProject, useWorkspaces } from "@/lib/workspaces";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -15,7 +16,8 @@ import { StatusBadge } from "./StatusBadge";
 export function QuickAsk({ project }: { project: Project }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
-  const agent = project.defaults?.agent ?? settings.agent;
+  const effective = effectiveProject(project, useWorkspaces().data ?? []);
+  const agent = effective.defaults?.agent ?? settings.agent;
   const [question, setQuestion] = useState("");
   const [taskId, setTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 // A árvore épico › feature › tarefa. As linhas têm botões próprios, então são listas aninhadas com
 // disclosure (um `treeitem` não pode ter controles dentro); as setas andam entre os títulos.
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
@@ -40,6 +41,7 @@ export function PlanView({ projectId, q, itemId, onItem }: BoardScreenProps) {
   const overview = useWorkOverview();
   const index = useWorkIndex();
   const projects = useProjects();
+  const scope = useScope();
   const [stored, setStored] = usePersistentState<unknown>("av.boardPlan", null);
   const prefs = useMemo(() => readPrefs(stored), [stored]);
   const [creating, setCreating] = useState(false);
@@ -58,8 +60,8 @@ export function PlanView({ projectId, q, itemId, onItem }: BoardScreenProps) {
     if (revealed) workRow(revealed)?.scrollIntoView({ block: "nearest" });
   }, [revealed]);
   const tree = useMemo(
-    () => workTree(index.items, projectId, { accepted: prefs.accepted, q, keep: itemId }),
-    [index.items, projectId, prefs.accepted, q, itemId],
+    () => workTree(index.items.filter(item => !!projectId || scope.includes(item.project_id)), projectId, { accepted: prefs.accepted, q, keep: itemId }),
+    [index.items, projectId, prefs.accepted, q, itemId, scope.scope, scope.spaces],
   );
   const names = useMemo(() => new Map((projects.data ?? []).map(({ id, name }) => [id, name])), [projects.data]);
   const missing = projectId && projects.isSuccess && !names.has(projectId);
@@ -124,7 +126,7 @@ export function PlanView({ projectId, q, itemId, onItem }: BoardScreenProps) {
             <Button data-variant="solid" onClick={() => setCreating(true)} disabled={!projects.data?.length}>
               <PlusIcon aria-hidden /> {t("plannedWork.create")}
             </Button>
-            <CreatePlannedWorkDialog open={creating} onOpenChange={setCreating} projects={projects.data ?? []} onSaved={saved} />
+            <CreatePlannedWorkDialog open={creating} onOpenChange={setCreating} projects={(projects.data ?? []).filter(p => scope.includes(p.id))} onSaved={saved} />
           </>
         )}
       </div>

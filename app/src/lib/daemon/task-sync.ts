@@ -10,6 +10,7 @@ import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
 export function upsertTask(qc: QueryClient, task: Task) {
+  refreshSoon(qc, ["scoped"]);
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
   const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
@@ -174,6 +175,10 @@ function syncBoard(qc: QueryClient, task: Task, moved: boolean) {
     const data = query.state.data as TaskPages | undefined;
     if (!data) continue;
     const [, filter, column] = query.queryKey as ReturnType<typeof keys.board>;
+    if (filter.project?.startsWith("workspace:") || filter.project === "unassigned") {
+      refreshSoon(qc, query.queryKey);
+      continue;
+    }
     const fits = column === target && matchesBoard(task, filter, projects);
     const has = data.pages.some((page) => page.tasks.some((t) => t.id === task.id));
     if (has && fits) {

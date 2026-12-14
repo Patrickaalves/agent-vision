@@ -176,6 +176,27 @@ export function projectDefaultsPatch(
   return patch;
 }
 
+/** Desfaz os valores automáticos da pasta anterior sem limpar o que o usuário personalizou. */
+export function switchProjectPatch(
+  fields: DelegateFields, previous: Project | undefined, next: Project | undefined, presets: Preset[], defaults: DelegateDefaults,
+): Partial<DelegateFields> {
+  const old = projectDefaultsPatch(previous, presets, defaults.defaultModels);
+  const reset: Partial<DelegateFields> = {};
+  const base = openFields(defaults, next?.id ?? null);
+  const sameRole = !old.role || fields.role === old.role;
+  if (sameRole) {
+    if (old.role) reset.role = base.role;
+    if (old.agent === fields.agent && old.model === fields.model && (old.effort ?? null) === fields.effort) {
+      reset.agent = base.agent;
+      reset.model = base.model;
+      reset.effort = base.effort;
+    }
+    if (old.autonomy === fields.autonomy) reset.autonomy = base.autonomy;
+    if (old.presetIsolate === fields.presetIsolate) reset.presetIsolate = null;
+  }
+  return { ...reset, ...projectDefaultsPatch(next, presets, defaults.defaultModels) };
+}
+
 /** Usar um modelo: o prompt vai à parte (é o rascunho guardado). */
 export function templatePatch(template: TaskTemplate, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
   const templatePreset = presets.find((p) => p.id === template.preset_id);
@@ -193,7 +214,7 @@ export function templatePatch(template: TaskTemplate, presets: Preset[], project
 /** Editar e reenviar: o formulário começa com a tarefa de origem (o prompt vai à parte). */
 export function taskPatch(task: Task, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
   const taskPreset = presets.find((p) => p.id === task.preset_id);
-  const origin = projectOf(task.cwd, projects);
+  const origin = projectOf(task.origin_dir ?? task.cwd, projects);
   return {
     role: taskPreset?.name ?? task.role ?? "",
     agent: task.agent,
@@ -246,7 +267,7 @@ export function defaultProject(projects: Project[], taskCwd: string | null, last
 /** Tarefas principais ativas do projeto, que a nova pode esperar terminar. */
 export function waitableTasks(tasks: Task[], project: Project | undefined, projects: Project[]): Task[] {
   return project
-    ? tasks.filter((task) => !task.parent_id && !isSettled(task.status) && projectOf(task.cwd, projects)?.id === project.id)
+    ? tasks.filter((task) => !task.parent_id && !isSettled(task.status) && projectOf(task.origin_dir ?? task.cwd, projects)?.id === project.id)
     : [];
 }
 

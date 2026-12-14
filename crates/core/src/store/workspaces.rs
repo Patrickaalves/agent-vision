@@ -1,0 +1,283 @@
+//! Vínculos muitos-para-muitos. O cadastro do projeto não regrava os vínculos.
+use super::{Connection, Store, has_setting, json_rows, upsert_task};
+use crate::{Project, Task, Workspace};
+use rusqlite::{OptionalExtension, params};
+use std::path::Path;
+use uuid::Uuid;
+
+pub(super) fn init(c: &Connection) -> anyhow::Result<()> {
+    c.execute_batch("CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_projects(workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, inherited INTEGER NOT NULL,
+        PRIMARY KEY(workspace_id, project_id));
+    CREATE INDEX IF NOT EXISTS workspace_members ON workspace_projects(project_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS workspace_source ON workspace_projects(project_id) WHERE inherited=1;
+    CREATE INDEX IF NOT EXISTS tasks_worktree_root ON tasks(json_extract(data,'$.worktree.path')) WHERE json_extract(data,'$.worktree.path') IS NOT NULL;")?;
+    if !has_setting(c, "task_origins_v1")? {
+        let tx = c.unchecked_transaction()?;
+        let mut paths = tx.prepare("SELECT json_extract(data,'$.worktree.path') FROM tasks WHERE json_extract(data,'$.worktree.path') IS NOT NULL")?;
+        let roots = paths
+            .query_map([], |r| r.get::<_, String>(0).map(std::path::PathBuf::from))?
+            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        drop(paths);
+        if !roots.is_empty() {
+            let mut stmt=tx.prepare("SELECT id,json_extract(data,'$.cwd') FROM tasks WHERE json_extract(data,'$.origin_dir') IS NULL")?;
+            let mut candidates = Vec::new();
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let cwd: String = row.get(1)?;
+                if Path::new(&cwd).ancestors().any(|dir| roots.contains(dir)) {
+                    candidates.push((row.get::<_, String>(0)?, cwd));
+                }
+            }
+            drop(rows);
+            drop(stmt);
+            for (id, cwd) in candidates {
+                if let Some(path) = origin(&tx, &cwd)? {
+                    let data: String =
+                        tx.query_row("SELECT data FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+                    let mut task: Task = serde_json::from_str(&data)?;
+                    task.origin_dir = Some(path);
+                    upsert_task(&tx, &task)?;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT INTO settings(key,data) VALUES('task_origins_v1','true')",
+            [],
+        )?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+fn origin(c: &Connection, cwd: &str) -> anyhow::Result<Option<String>> {
+    let mut path = Path::new(cwd).to_owned();
+    let mut visited = std::collections::HashSet::new();
+    let mut q=c.prepare_cached("SELECT json_extract(data,'$.worktree.repo') FROM tasks WHERE json_extract(data,'$.worktree.path')=? LIMIT 2")?;
+    for _ in 0..16 {
+        let mut next = None;
+        for root in path.ancestors() {
+            let mut rows = q.query([root.to_string_lossy().as_ref()])?;
+            if let Some(row) = rows.next()? {
+                let repo: String = row.get(0)?;
+                if rows.next()?.is_some() || !visited.insert(root.to_owned()) {
+                    return Ok(None);
+                }
+                next = Some(Path::new(&repo).join(path.strip_prefix(root)?));
+                break;
+            }
+        }
+        match next {
+            Some(p) => path = p,
+            None => return Ok((path != Path::new(cwd)).then(|| path.display().to_string())),
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn unlink_project(c: &Connection, id: Uuid) -> anyhow::Result<()> {
+    c.execute(
+        "UPDATE workspaces SET data=json_set(data,'$.revision',json_extract(data,'$.revision')+1)
+        WHERE id IN (SELECT workspace_id FROM workspace_projects WHERE project_id=?1)",
+        [id.to_string()],
+    )?;
+    c.execute(
+        "DELETE FROM workspace_projects WHERE project_id=?",
+        [id.to_string()],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    pub(crate) fn task_origin(&self, cwd: &str) -> anyhow::Result<Option<String>> {
+        origin(&self.read(), cwd)
+    }
+
+    pub(crate) fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
+        json_rows(&self.read(),"SELECT json_set(w.data,
+        '$.projects',json((SELECT json_group_array(project_id) FROM workspace_projects WHERE workspace_id=w.id)),
+        '$.primary_for',json((SELECT json_group_array(project_id) FROM workspace_projects WHERE workspace_id=w.id AND inherited=1)))
+        FROM workspaces w ORDER BY w.name",[])
+    }
+
+    pub(crate) fn save_workspace(&self, w: &Workspace, create: bool) -> anyhow::Result<bool> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        let id = w.id.to_string();
+        let mut data = w.clone();
+        data.projects.clear();
+        data.primary_for.clear();
+        data.revision += 1;
+        let name = w.name.to_lowercase();
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE name=? AND id<>?)",
+            params![name, id],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(false);
+        }
+        if create {
+            tx.execute(
+                "INSERT INTO workspaces VALUES(?,?,?)",
+                params![id, name, serde_json::to_string(&data)?],
+            )?;
+        } else if tx.execute(
+            "UPDATE workspaces SET name=?,data=? WHERE id=? AND json_extract(data,'$.revision')=?",
+            params![name, serde_json::to_string(&data)?, id, w.revision],
+        )? == 0
+        {
+            return Ok(false);
+        }
+        let members = serde_json::to_string(&w.projects)?;
+        tx.execute("DELETE FROM workspace_projects WHERE workspace_id=? AND project_id NOT IN (SELECT value FROM json_each(?))",params![id,members])?;
+        for project in &w.projects {
+            let pid = project.to_string();
+            let inserted=tx.execute("INSERT OR IGNORE INTO workspace_projects SELECT ?1,id,
+             NOT EXISTS(SELECT 1 FROM workspace_projects WHERE project_id=?2) FROM projects WHERE id=?2",params![id,pid])?;
+            if inserted == 0
+                && !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)",
+                    [pid],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Ok(false);
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub(crate) fn workspace_source(
+        &self,
+        project: Uuid,
+        source: Option<Uuid>,
+    ) -> anyhow::Result<bool> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        let p = project.to_string();
+        let s = source.map(|x| x.to_string());
+        if s.is_some()
+            && tx
+                .query_row(
+                    "SELECT 1 FROM workspace_projects WHERE workspace_id=? AND project_id=?",
+                    params![s, p],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?
+                .is_none()
+        {
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE workspace_projects SET inherited=0 WHERE project_id=?",
+            [&p],
+        )?;
+        tx.execute(
+            "UPDATE workspace_projects SET inherited=1 WHERE workspace_id=? AND project_id=?",
+            params![s, p],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub(crate) fn delete_workspace(&self, id: Uuid) -> anyhow::Result<()> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        tx.execute(
+            "DELETE FROM workspace_projects WHERE workspace_id=?",
+            [id.to_string()],
+        )?;
+        tx.execute("DELETE FROM workspaces WHERE id=?", [id.to_string()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn workspace_cost(
+        &self,
+        w: &Workspace,
+        projects: &[Project],
+    ) -> anyhow::Result<f64> {
+        let c = self.read();
+        let mut q=c.prepare("SELECT COALESCE(json_extract(data,'$.origin_dir'),json_extract(data,'$.cwd')),
+        coalesce(json_extract(data,'$.cost_usd'),0)+coalesce(json_extract(data,'$.api_equivalent_usd'),0)
+        FROM tasks WHERE created_at>=?1 UNION ALL SELECT project,coalesce(json_extract(data,'$.cost_usd'),0) FROM journal WHERE level!='chunk' AND created_at>=?1 AND project IS NOT NULL")?;
+        let mut rows =
+            q.query([(chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339()])?;
+        let mut total = 0.;
+        while let Some(r) = rows.next()? {
+            let path: String = r.get(0)?;
+            if projects
+                .iter()
+                .filter(|p| crate::paths::is_within(&path, &p.path))
+                .max_by_key(|p| p.path.len())
+                .is_some_and(|p| w.projects.contains(&p.id))
+            {
+                total += r.get::<_, f64>(1)?;
+            }
+        }
+        Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{TaskWorktree, WorktreeState};
+
+    #[test]
+    fn workspace_recupera_subpasta_de_worktree_apagada_e_nao_duplica_gasto() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test.db");
+        let root = tmp.path().join("loja");
+        let work = tmp.path().join("av-aaaaaaaa");
+        let make = |cwd: &Path, cost: f64| {
+            serde_json::from_value::<Task>(serde_json::json!({
+                "id":Uuid::new_v4(),"created_at":chrono::Utc::now(),"cwd":cwd,"status":"completed",
+                "agent":"claude_code","prompt":"teste","cost_usd":cost
+            }))
+            .unwrap()
+        };
+        let mut owner = make(&root, 1.);
+        owner.worktree = Some(TaskWorktree {
+            path: work.display().to_string(),
+            repo: root.display().to_string(),
+            dir: work.join("api").display().to_string(),
+            name: "av-aaaaaaaa".into(),
+            branch: "av/teste".into(),
+            base: "abc".into(),
+            commit: None,
+            state: WorktreeState::Discarded,
+        });
+        let child = make(&work.join("api"), 2.);
+        {
+            let store = Store::open(&path).unwrap();
+            store.save_task(&owner).unwrap();
+            store.save_task(&child).unwrap();
+            store
+                .conn()
+                .execute("DELETE FROM settings WHERE key='task_origins_v1'", [])
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let expected = root.join("api").display().to_string();
+        assert_eq!(
+            store.get_task(child.id).unwrap().unwrap().origin(),
+            expected
+        );
+        let project = |path: &Path| {
+            serde_json::from_value::<Project>(serde_json::json!({
+                "id":Uuid::new_v4(),"created_at":chrono::Utc::now(),"name":"teste","path":path
+            }))
+            .unwrap()
+        };
+        let projects = [project(&root), project(&root.join("api"))];
+        let mut space = Workspace {
+            projects: projects.iter().map(|p| p.id).collect(),
+            ..Default::default()
+        };
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 3.);
+        space.projects.pop();
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 1.);
+    }
+}

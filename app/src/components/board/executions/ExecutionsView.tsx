@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 // O que as CLIs estão fazendo, em lista por estado. O estado é do daemon: aqui só se pede a ação.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,7 +27,8 @@ const ALL = "all";
 export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
   const { t } = useTranslation();
   const settings = useUserSettings();
-  const projects = useProjects().data ?? [];
+  const scope = useScope();
+  const projects = (useProjects().data ?? []).filter(p => scope.includes(p.id) || p.id === projectId);
   const [stored, setStored] = usePersistentState<unknown>("av.board", null);
   const prefs = useMemo(() => readPrefs(stored), [stored]);
   const update = (patch: Partial<ExecutionPrefs>) => setStored({ ...prefs, ...patch });
@@ -41,8 +43,8 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
   // Sem `boardSubtasks`, os grupos trazem só as tarefas principais e a mãe resume as subtarefas.
   const roots = settings.boardSubtasks ? undefined : true;
   const filter: BoardFilter = useMemo(
-    () => ({ project: projectId, agent: prefs.agent, q, label, period: prefs.period, roots }),
-    [projectId, prefs.agent, prefs.period, q, label, roots],
+    () => ({ project: projectId ?? scope.param, agent: prefs.agent, q, label, period: prefs.period, roots }),
+    [projectId, scope.param, prefs.agent, prefs.period, q, label, roots],
   );
   // Num projeto só não há o que separar por projeto.
   const groupBy: Grouping = projectId && prefs.groupBy === "project" ? "none" : prefs.groupBy;
@@ -121,7 +123,7 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
       <div ref={area} className="@container min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-8">
         {groupBy === "project" ? (
           <div className="flex flex-col gap-3">
-            {[...projects.map((p) => ({ id: p.id, name: p.name })), { id: "none", name: t("board.noProject") }].map((project) => (
+            {[...projects.map((p) => ({ id: p.id, name: p.name })), ...(scope.includes(undefined) ? [{ id: "none", name: t("board.noProject") }] : [])].map((project) => (
               <ProjectLane
                 key={project.id}
                 name={project.name}

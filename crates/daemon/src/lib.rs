@@ -1338,6 +1338,47 @@ JSON
     }
 
     #[tokio::test]
+    async fn workspace_so_mestre_muda_vinculos_origem_e_ferramentas() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let (_, token) = scoped_token(&app, &["projects:read", "projects:write"]).await;
+        let (_, project) = call(
+            &app,
+            Method::POST,
+            "/api/projects",
+            Some(json!({ "path": std::env::temp_dir() })),
+        )
+        .await;
+        let id = project["id"].as_str().unwrap();
+        let body = json!({"name":"Loja", "projects":[id]});
+        let path = "/api/workspaces";
+        let (status, _) = call_with(&app, Method::POST, path, Some(body.clone()), Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, mut space) = call(&app, Method::POST, path, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{space}");
+        assert_eq!(space["primary_for"], json!([id]));
+        let uri = format!("{path}/{}", space["id"].as_str().unwrap());
+        space["name"] = json!("Loja nova");
+        let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        for (field, value) in [("projects", json!([])), ("skills", json!(["x"])),
+            ("connections", json!(["x"])), ("local_summaries", json!(true))] {
+            let mut update = saved.clone();
+            update[field] = value;
+            let (status, _) = call_with(&app, Method::PUT, &uri, Some(update), Some(&token)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{field}");
+        }
+        let source = format!("/api/projects/{id}/workspace-source");
+        let (status, _) = call_with(&app, Method::PUT, &source, Some(json!(null)), Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call_with(&app, Method::DELETE, &uri, None, Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::OK);
+        let (_, projects) = call(&app, Method::GET, "/api/projects", None).await;
+        assert_eq!(projects[0]["id"], id);
+    }
+
+    #[tokio::test]
     async fn projects_and_task_routes() {
         let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
         let config = Config::for_tests();

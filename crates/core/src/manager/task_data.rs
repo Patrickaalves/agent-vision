@@ -1,7 +1,6 @@
 //! Consulta e manutenção das tarefas gravadas: leitura, anotações, exclusão e esperas.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -74,14 +73,43 @@ impl Manager {
         Ok(self.inner.store.tail_events(id, n)?)
     }
 
+    /// Mesmo recorte de pastas das tarefas para fontes locais sem consulta SQL.
+    pub fn scope_matcher(&self, scope: ProjectScope) -> Result<impl Fn(&str) -> bool + Send + use<>> {
+        let filter = self.store_filter(&TaskFilter { project: Some(scope), ..Default::default() })?;
+        Ok(move |dir: &str| {
+            let below = |root: &String| crate::paths::is_within(dir, root);
+            filter.within.as_ref().is_none_or(below)
+                && !filter.exclude.iter().any(below)
+                && filter.members.as_ref().is_none_or(|members| {
+                    members.iter().any(|(root, nested)| below(root) && !nested.iter().any(below))
+                })
+        })
+    }
+
     /// Traduz o projeto do filtro em pastas, do mesmo jeito que o app atribui uma tarefa
     /// ao projeto mais específico que contém o `cwd`.
     pub(super) fn store_filter(&self, filter: &TaskFilter) -> Result<StoreFilter> {
+        let mut members = None;
         let (within, exclude) = match filter.project {
             None => (None, Vec::new()),
             Some(scope) => {
                 let projects = self.projects()?;
                 match scope {
+                    ProjectScope::Workspace(_) | ProjectScope::Unassigned => {
+                        let spaces = self.workspaces()?;
+                        let roots = projects.iter().filter(|p| match scope {
+                            ProjectScope::Workspace(id) => spaces.iter().any(|w| w.id == id && w.projects.contains(&p.id)),
+                            _ => !spaces.iter().any(|w| w.projects.contains(&p.id)),
+                        });
+                        members = Some(roots.map(|root| {
+                            let nested = projects.iter()
+                                .filter(|child| child.id != root.id && crate::paths::is_within(&child.path, &root.path))
+                                .map(|p| p.path.clone())
+                                .collect();
+                            (root.path.clone(), nested)
+                        }).collect());
+                        (None, Vec::new())
+                    }
                     ProjectScope::Outside => (None, projects.into_iter().map(|p| p.path).collect()),
                     ProjectScope::Project(id) => {
                         let root = projects
@@ -93,7 +121,7 @@ impl Manager {
                         let nested = projects
                             .into_iter()
                             .map(|p| p.path)
-                            .filter(|path| path != &root && Path::new(path).starts_with(&root))
+                            .filter(|path| path != &root && crate::paths::is_within(path, &root))
                             .collect();
                         (Some(root), nested)
                     }
@@ -102,6 +130,7 @@ impl Manager {
         };
         Ok(StoreFilter {
             within,
+            members,
             exclude,
             agent: filter.agent,
             status: filter.status,

@@ -62,6 +62,26 @@ seletor de pasta nativo).
   como projeto.
 - Remover um projeto só para a leitura das sessões; tarefas e arquivos continuam onde estão.
 
+## Espaços de trabalho
+
+Na lateral, clique em **Criar espaço de trabalho**, dê um nome e marque os projetos.
+Por exemplo, inclua Front e API em Loja. Você pode incluir o mesmo Front em Admin.
+O seletor filtra a lateral, a busca, o quadro, a atividade e o uso. **Todos os projetos**
+mostra Front uma vez. **Sem espaço de trabalho** mostra os projetos sem vínculo.
+Selecione o espaço e use o lápis para editar ou excluir. Os projetos e o histórico ficam intactos.
+
+O primeiro espaço fornece os padrões. No projeto, use **Usar padrões de** para trocar a
+origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a usar só
+suas configurações. As instruções do espaço vêm antes das do projeto. As escolhas locais
+de agent, preset, autonomia e isolamento têm prioridade. Pausas, limites de gasto e a
+exigência de resumos locais continuam valendo em todos os espaços vinculados.
+
+Para consultar a API numa conversa de Front, digite `@`, escolha API em **Projetos do espaço**
+e selecione um arquivo de texto. Confira a prévia antes de enviar. Se o trecho mudar,
+revise a nova versão. Se perder acesso, remova a referência ou refaça a seleção.
+O trecho acompanha só aquela mensagem. A execução continua em Front. Dois projetos
+precisam compartilhar diretamente pelo menos um espaço para usar essa referência.
+
 ## Lateral
 
 A lateral de projetos é a janela de ferramentas **Projetos**. Ela também abre e fecha pelo botão no

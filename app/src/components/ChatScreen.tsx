@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 // O chat como tela principal: começar uma conversa (`#/chat`) e continuar uma (`#/chat/<id>`). É o mesmo chat do
 // painel inferior, com a largura toda; o painel continua servindo às conversas laterais.
 import { useRef, useState } from "react";
@@ -38,12 +39,12 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
-  const chats = useChats().data ?? [];
+  const chats = useChats(true, useScope().param).data ?? [];
   const projects = useProjects().data ?? [];
   const now = useNow(60_000);
 
   const focusedProject = projectId ? projects.find((p) => p.id === projectId) : undefined;
-  const projectChats = focusedProject ? chats.filter((c) => projectOf(c.cwd, projects)?.id === focusedProject.id) : [];
+  const projectChats = focusedProject ? chats.filter((c) => projectOf(c.origin_dir ?? c.cwd, projects)?.id === focusedProject.id) : [];
   const recentChats = (projectChats.length > 0 ? projectChats : chats).slice(0, RECENT_LIMIT);
 
   const pickSuggestion = (text: string) => {
@@ -121,7 +122,7 @@ export function NewChatScreen({ projectId }: { projectId?: string }) {
             </h2>
             <ul className="grid gap-2 sm:grid-cols-2">
               {recentChats.map((chat) => {
-                const project = projectOf(chat.cwd, projects);
+                const project = projectOf(chat.origin_dir ?? chat.cwd, projects);
                 const when = relative(chat.finished_at ?? chat.started_at ?? chat.created_at, now);
                 return (
                   <li key={chat.id} className="min-w-0">
