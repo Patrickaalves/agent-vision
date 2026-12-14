@@ -251,14 +251,31 @@ impl Store {
         projects: &[Project],
     ) -> anyhow::Result<f64> {
         let c = self.read();
-        let mut q=c.prepare("SELECT COALESCE(json_extract(data,'$.origin_dir'),json_extract(data,'$.cwd')),
-        coalesce(json_extract(data,'$.cost_usd'),0)+coalesce(json_extract(data,'$.api_equivalent_usd'),0)
-        FROM tasks WHERE created_at>=?1 UNION ALL SELECT project,coalesce(json_extract(data,'$.cost_usd'),0) FROM journal WHERE level!='chunk' AND created_at>=?1 AND project IS NOT NULL")?;
-        let mut rows =
-            q.query([(chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339()])?;
+        // Para tarefas novas o total inteiro pertence à janela, inclusive uso legado.
+        // Nas antigas, conte só os lançamentos recentes. O histórico sobrevive à tarefa.
+        let since = chrono::Utc::now() - chrono::Duration::hours(24);
+        let mut q = c.prepare(
+            "SELECT COALESCE(json_extract(data,'$.origin_dir'),json_extract(data,'$.cwd')),
+                    COALESCE(json_extract(data,'$.cost_usd'),0) + COALESCE(json_extract(data,'$.api_equivalent_usd'),0)
+             FROM tasks WHERE created_at >= ?1
+             UNION ALL
+             SELECT COALESCE(json_extract(t.data,'$.origin_dir'),json_extract(t.data,'$.cwd'),json_extract(u.data,'$.project.path')),
+                    COALESCE(json_extract(u.data,'$.money.spent_reported_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.spent_estimated_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.legacy_spent_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.api_equivalent_usd'),0)
+             FROM usage_observations u LEFT JOIN tasks t ON t.id = u.subject
+             WHERE u.source = 'tasks' AND u.at >= ?2 AND (t.created_at < ?1 OR t.id IS NULL)
+             UNION ALL
+             SELECT project, COALESCE(json_extract(data,'$.cost_usd'),0)
+             FROM journal WHERE level != 'chunk' AND created_at >= ?1 AND project IS NOT NULL",
+        )?;
+        let mut rows = q.query(params![since.to_rfc3339(), since.timestamp_micros()])?;
         let mut total = 0.;
         while let Some(r) = rows.next()? {
-            let path: String = r.get(0)?;
+            let Some(path) = r.get::<_, Option<String>>(0)? else {
+                continue;
+            };
             if projects
                 .iter()
                 .filter(|p| crate::paths::is_within(&path, &p.path))
@@ -345,5 +362,37 @@ mod tests {
         assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 3.);
         space.projects.pop();
         assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 1.);
+
+        // Um turno recente de um chat antigo entra, mas não o saldo anterior.
+        let now = chrono::Utc::now();
+        let mut chat = make(&root, 40.);
+        chat.created_at = now - chrono::Duration::days(3);
+        chat.spec.chat = true;
+        store.save_task(&chat).unwrap();
+        let launch = |at, cost| crate::store::usage::TurnUsage {
+            at,
+            first_at: None,
+            last_at: at,
+            active_seconds: None,
+            model: None,
+            provider: None,
+            plan: None,
+            tokens: None,
+            money: crate::store::usage::UsageMoney {
+                api_equivalent_usd: Some(cost),
+                ..Default::default()
+            },
+            attribution: Default::default(),
+            partial: false,
+        };
+        crate::store::usage::record_turn(
+            &store.conn(),
+            &chat,
+            0,
+            &[launch(chat.created_at, 37.), launch(now, 3.)],
+        )
+        .unwrap();
+        crate::store::usage::record_turn(&store.conn(), &owner, 0, &[launch(now, 1.)]).unwrap();
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 4.);
     }
 }

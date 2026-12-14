@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setProjectScope } from "@/lib/workspaces";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -83,6 +84,14 @@ test("tela de uso mostra totais, gráfico e tabela e troca o agrupamento", async
   // Uma consulta do ano para a tela (a de hoje é do gasto do cabeçalho).
   expect(usage.mock.calls.filter(([days]) => days === 365)).toHaveLength(1);
   expect(JSON.parse(localStorage.getItem("av.usage")!)).toMatchObject({ period: 7, group: "agent" });
+  try {
+    act(() => setProjectScope("none"));
+    await waitFor(() => expect(totals.getByText("US$ 0,50")).toBeTruthy());
+    expect(screen.queryByRole("complementary", { name: "Orçamento e limites" })).toBeNull();
+    expect(screen.getByText(/Dados da seleção na lateral/)).toBeTruthy();
+  } finally {
+    act(() => setProjectScope("all"));
+  }
 });
 
 test("limpar histórico exige confirmação e usa a origem e o intervalo selecionados", async () => {

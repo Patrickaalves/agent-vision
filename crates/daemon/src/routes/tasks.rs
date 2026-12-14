@@ -272,13 +272,12 @@ struct SearchQuery {
     project: Option<String>,
 }
 
+pub(super) fn project_scope(project: Option<String>) -> Result<Option<ProjectScope>, ManagerError> {
+    Ok(FilterQuery { project, ..Default::default() }.parse()?.project)
+}
+
 async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> ApiResult {
-    let scope = FilterQuery {
-        project: q.project,
-        ..Default::default()
-    }
-    .parse()?
-    .project;
+    let scope = project_scope(q.project)?;
     Ok(respond(
         blocking(&s.manager, move |m| m.search_scope(&q.q, q.limit.unwrap_or(50), scope)).await,
     ))

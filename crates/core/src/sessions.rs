@@ -1585,6 +1585,11 @@ impl SessionReader {
     /// Sessões (as [`SEARCH_MAX_SESSIONS`] mais recentes) cujo título ou conversa têm todas as
     /// palavras de `query`, sem diferenciar maiúsculas nem acentos. Mais recentes primeiro.
     pub fn search(&self, projects: Vec<String>, query: &str, limit: usize) -> Vec<SessionHit> {
+        self.search_in(projects, query, limit, |_| true)
+    }
+
+    /// Restringe as sessões antes do limite de leitura e do limite de resultados.
+    pub fn search_in(&self, projects: Vec<String>, query: &str, limit: usize, includes: impl Fn(&str) -> bool) -> Vec<SessionHit> {
         let terms = search_terms(query);
         let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
@@ -1594,7 +1599,7 @@ impl SessionReader {
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
-        for session in list.sessions.into_iter().take(SEARCH_MAX_SESSIONS) {
+        for session in list.sessions.into_iter().filter(|s| s.cwd().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
             if hits.len() >= limit || Instant::now() > deadline {
                 break;
             }
@@ -2281,6 +2286,12 @@ mod tests {
         let none = search("migração login", 10);
         let empty = search("  ...  ", 10);
         let limited = search("a", 1);
+        let roots = vec!["/projeto".to_owned(), "/outro".to_owned()];
+        for dir in ["/projeto", "/outro"] {
+            let hits = reader.search_in(roots.clone(), "migração", 1, |cwd| cwd == dir);
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].session.cwd(), Some(dir));
+        }
         let opened = reader.conversation(vec!["/projeto".into()], Agent::Codex, "codex-id").unwrap();
         fs::remove_dir_all(&root).unwrap();
 

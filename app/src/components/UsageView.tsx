@@ -109,6 +109,7 @@ export function UsageView() {
   const spent = system?.spent_last_day ?? 0;
   const projects = useProjects().data ?? [];
   const scope = useScope();
+  const global = !scope.param;
   const all = scope.param ? (usage.data ?? EMPTY).filter(row => scope.includes(projectOf(row.cwd, projects)?.id)) : usage.data ?? EMPTY;
   const costMode = useCostDisplay();
   const { current, previous, summary, calendar } = useMemo(() => {
@@ -147,7 +148,7 @@ export function UsageView() {
           <h1 className="flex items-center gap-2 text-xl font-semibold">
             <ChartColumnIcon aria-hidden className="text-muted-fg size-5" /> {t("usage.title")}
           </h1>
-          <p className="text-muted-fg text-sm">{t("usage.subtitle")}</p>
+          <p className="text-muted-fg text-sm">{t(global ? "usage.subtitle" : "usage.scoped")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Segmented label={t("usage.source")} value={prefs.source}
@@ -213,9 +214,9 @@ export function UsageView() {
       </dl>
 
       {/* Em telas largas o gráfico estica até a altura da coluna ao lado (limites de várias contas). */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={cx("grid gap-6", global && "xl:grid-cols-[minmax(0,1fr)_22rem]")}>
       <UsageChart summary={summary} metric={prefs.metric} hidden={hidden} focus={focus} onFocus={setFocus} onToggle={toggle}
-        label={label} dayLabel={dayLabel} cap={dailyMax}
+        label={label} dayLabel={dayLabel} cap={global ? dailyMax : null}
         title={t(`usage.chart.${prefs.metric}`, { unit: countLabel })}
         controls={(
           <>
@@ -237,7 +238,7 @@ export function UsageView() {
         )} />
 
       {/* Ao lado do gráfico em telas largas; embaixo dele nas estreitas. */}
-      <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
+      {global && <aside aria-label={t("usage.budget")} className="flex min-w-0 flex-col gap-4">
         <UsageForecastPanel source={prefs.source} dayLabel={dayLabel} />
         {dailyMax != null && (
           <div className="flex min-w-0 flex-col">
@@ -257,7 +258,7 @@ export function UsageView() {
           </div>
         )}
         <UsageLimitsPanel />
-      </aside>
+      </aside>}
       </div>
 
       {summary.groups.length > 0 && (
@@ -267,29 +268,32 @@ export function UsageView() {
       )}
 
       {all.length > 0 && (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
+        <div className={cx("grid items-start gap-6", global && "xl:grid-cols-[minmax(0,1fr)_auto]")}>
           <UsageCalendar days={calendar} format={metricText} dayLabel={dayLabel} />
-          <HourHeatmap days={prefs.period} source={prefs.source} />
+          {global && <HourHeatmap days={prefs.period} source={prefs.source} />}
         </div>
       )}
 
-      {/* O Diário mede resumos e falas: não tem tarefas, sessões nem ferramentas para listar. */}
-      {prefs.source !== "journal" && (
-        <div className="grid items-start gap-6 xl:grid-cols-2">
-          <CostliestTasks days={prefs.period} source={prefs.source} />
-          <ToolUsagePanel days={prefs.period} source={prefs.source} />
-        </div>
-      )}
+      {/* Os relatórios abaixo e a limpeza do histórico abrangem todos os projetos. */}
+      {global && <>
+        {/* O Diário mede resumos e falas: não tem tarefas, sessões nem ferramentas para listar. */}
+        {prefs.source !== "journal" && (
+          <div className="grid items-start gap-6 xl:grid-cols-2">
+            <CostliestTasks days={prefs.period} source={prefs.source} />
+            <ToolUsagePanel days={prefs.period} source={prefs.source} />
+          </div>
+        )}
 
-      {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
-      {settings.workInUsage && prefs.source !== "journal" && prefs.source !== "sessions" && (
-        <UsageWorkPanel source={prefs.source} days={prefs.period} />
-      )}
+        {/* O planejamento só recebe gasto das tarefas; as sessões locais não têm item. */}
+        {settings.workInUsage && prefs.source !== "journal" && prefs.source !== "sessions" && (
+          <UsageWorkPanel source={prefs.source} days={prefs.period} />
+        )}
 
-      {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
-      {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
-      {prefs.source !== "journal" && prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
-      {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
+        {/* Cobertura, entregas e exportar/limpar o histórico: detalhe e manutenção, no fim da página. */}
+        {/* As tentativas são só das tarefas; as sessões locais não têm tentativa. */}
+        {prefs.source !== "journal" && prefs.source !== "sessions" && <UsageAttemptsPanel source={prefs.source} days={prefs.period} />}
+        {prefs.source !== "journal" && <UsageHistoryActions source={prefs.source} days={prefs.period} />}
+      </>}
     </section>
   );
 }

@@ -161,6 +161,7 @@ export function useSaveIntegrationSettings() {
 export function invalidateProjects(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ["workspaces"] });
   void qc.invalidateQueries({ queryKey: ["scoped"] });
+  void qc.invalidateQueries({ queryKey: ["local-session-search"] });
   void qc.invalidateQueries({ queryKey: ["board"] });
   void qc.invalidateQueries({ queryKey: ["board-counts"] });
   void qc.invalidateQueries({ queryKey: keys.counts });

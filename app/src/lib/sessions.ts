@@ -71,14 +71,14 @@ export function useProjectSessions() {
 }
 
 // Busca nas sessões locais; como a lista, só faz sentido com projetos cadastrados.
-export function useSessionSearch(q: string) {
+export function useSessionSearch(q: string, project?: string) {
   const text = q.trim();
   const { data: projects = [] } = useProjects();
   return useQuery({
-    queryKey: ["local-session-search", text, projects.map((p) => p.path).sort()],
-    queryFn: ({ signal }) => api.searchSessions(text, 30, signal),
+    queryKey: ["local-session-search", project, text, projects.map((p) => p.path).sort()],
+    queryFn: ({ signal }) => project ? api.searchSessions(text, 30, signal, project) : api.searchSessions(text, 30, signal),
     enabled: text.length > 0 && projects.length > 0,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => query?.queryKey[1] === project ? previous : undefined,
     staleTime: 15_000,
   });
 }

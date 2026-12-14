@@ -77,6 +77,7 @@ origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a u
 suas configurações. As instruções do espaço vêm antes das do projeto. As escolhas locais
 de agent, preset, autonomia e isolamento têm prioridade. Pausas, limites de gasto e a
 exigência de resumos locais continuam valendo em todos os espaços vinculados.
+O teto do espaço considera as últimas 24 horas, inclusive turnos recentes de conversas antigas.
 
 Para consultar a API numa conversa de Front, digite `@`, escolha API em **Projetos do espaço**
 e selecione um arquivo de texto. Confira a prévia antes de enviar. Se o trecho mudar,

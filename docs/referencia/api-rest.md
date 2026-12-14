@@ -317,7 +317,7 @@ lidas, e sempre só leitura.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/sessions` | Sessões locais das CLIs dentro dos projetos cadastrados: `{sessions, unreadable}`. `task_id` é a tarefa do av dona da sessão (a sessão da tarefa ou uma descendente dela), ou `null`. |
-| GET | `/api/sessions/search?q=&limit=` | Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
+| GET | `/api/sessions/search?q=&limit=&project=` | O escopo de `project` é o mesmo das tarefas e se aplica antes do limite. Busca de texto nas sessões locais (títulos, mensagens e nomes de ferramentas; sem diferenciar maiúsculas e acentos, todas as palavras): `[{session, snippets}]`, mais recentes primeiro, com até 3 trechos e o que casou entre `\u0002` e `\u0003`. `limit` padrão 30, máximo 200. |
 | GET | `/api/sessions/stats` | Estatísticas das sessões já indexadas: modelos, tokens, custo (informado ou estimado), equivalente em API, plano, mensagens, ferramentas e erros. |
 | GET | `/api/sessions/active?minutes=` | Sessões observadas pelos hooks ou cujo arquivo mudou nos últimos N minutos (padrão 5). Detalhes [abaixo](#apisessionsactive). |
 | POST | `/api/sessions/hook` | Só token mestre. Recebe `{agent, event, session_id, cwd, background_subagents?}` do hook local. `event` é `start`, `prompt`, `stop` ou `end`. Responde 204 após tratar o evento. |

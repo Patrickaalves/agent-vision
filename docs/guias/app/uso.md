@@ -4,6 +4,10 @@ A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e tra
 tokens, tempo, gráficos por dia, a tabela por grupo, o calendário do ano e as ferramentas mais usadas.
 No fim, um resumo de como o custo é contado.
 
+A seleção da lateral filtra os totais, o gráfico diário, a tabela, o calendário e os CSVs.
+Em **Todos os projetos** também aparecem previsão e limites, atividade por hora, tarefas mais caras,
+ferramentas, planejamento, tentativas e manutenção do histórico. Esses dados e ações têm alcance global.
+
 ## Origem dos dados
 
 O seletor de origem escolhe o que a tela conta: as tarefas do daemon, as sessões locais das CLIs, o
