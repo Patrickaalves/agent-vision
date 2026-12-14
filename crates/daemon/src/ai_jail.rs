@@ -12,8 +12,9 @@
 //!   bloqueio do AppArmor num motivo com o que fazer. Nunca usa `sudo` nem altera o sistema.
 //! - **Estados** ([`JailState`]): `unsupported`, `not_installed`, `no_bwrap`, `blocked` e `ready`. O motivo
 //!   fica em `problem`, em português e acionável; em `ready` fica vazio.
-//! - A montagem do argv do isolamento fica noutra etapa: aqui só se diz se dá para isolar e com quais
-//!   opções (`flags`).
+//! - A montagem do argv do isolamento fica no core (`av_core::process::jail_command`): aqui só se diz se dá para
+//!   isolar e com quais opções (`flags`). [`install`] liga a sonda ao `Manager`, que a consulta a cada turno de
+//!   tarefa isolada ([`JailStatus::into_jail`]); fora de `ready`, a tarefa não começa e o motivo é o `problem`.
 
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
@@ -73,6 +74,25 @@ impl JailStatus {
     fn failed(state: JailState, problem: String) -> Self {
         Self { state, path: None, exe: None, version: String::new(), flags: Vec::new(), problem: Some(problem) }
     }
+
+    /// O ai-jail para o embrulho do core (`av_core::process::jail_command`): só `ready`, com o executável resolvido;
+    /// qualquer outro estado vira o motivo.
+    pub(crate) fn into_jail(self) -> Result<av_core::process::Jail, String> {
+        if self.state != JailState::Ready {
+            return Err(self.problem.unwrap_or_else(|| "o ai-jail não está pronto".into()));
+        }
+        let Some(exe) = self.exe.or(self.path) else { return Err("o ai-jail não foi achado".into()) };
+        Ok(av_core::process::Jail { exe: PathBuf::from(exe), version: self.version, flags: self.flags })
+    }
+}
+
+/// Dá a sonda ao `Manager`: cada turno de tarefa isolada pergunta o estado de agora, sem o teste real (que leva
+/// segundos); se o sandbox não abrir de fato, a CLI falha dentro do ai-jail, nunca fora dele.
+pub(crate) fn install(manager: &av_core::Manager, probe: std::sync::Arc<Probe>) {
+    manager.set_jail_probe(std::sync::Arc::new(move || {
+        let probe = probe.clone();
+        Box::pin(async move { probe.check(false).await.into_jail() })
+    }));
 }
 
 /// O que a sonda precisa do ambiente, para os testes trocarem sem mexer em variável global.
@@ -507,6 +527,25 @@ mod tests {
         assert_eq!(status.state, JailState::Unsupported);
         assert_eq!(serde_json::to_value(&status).unwrap()["state"], json!("unsupported"));
         assert!(status.problem.unwrap().contains("use o WSL"));
+    }
+
+    #[test]
+    fn so_o_estado_ready_vira_ai_jail_para_o_embrulho() {
+        let ready = JailStatus {
+            state: JailState::Ready,
+            path: Some("/usr/local/bin/ai-jail".into()),
+            exe: Some("/opt/ai-jail/bin/ai-jail".into()),
+            version: "2.8.1".into(),
+            flags: vec!["--exec".into()],
+            problem: None,
+        };
+        let jail = ready.clone().into_jail().unwrap();
+        assert_eq!(jail.exe, PathBuf::from("/opt/ai-jail/bin/ai-jail"));
+        assert_eq!((jail.version.as_str(), jail.flags.as_slice()), ("2.8.1", ["--exec".to_owned()].as_slice()));
+        let blocked = JailStatus { state: JailState::Blocked, problem: Some("AppArmor".into()), ..ready };
+        assert_eq!(blocked.into_jail().unwrap_err(), "AppArmor");
+        let windows = JailStatus::failed(JailState::Unsupported, unsupported_problem().into());
+        assert!(windows.into_jail().unwrap_err().contains("WSL"));
     }
 
     #[cfg(not(target_os = "linux"))]

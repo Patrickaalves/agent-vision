@@ -60,6 +60,7 @@ fn spec() -> TaskSpec {
         connections: None,
         skills: None,
         account: None,
+        isolation: Default::default(),
     }
 }
 
@@ -1369,6 +1370,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
+        isolation: Default::default(),
     }
 }
 
@@ -5098,4 +5100,109 @@ async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
     assert!(!effective().paused);
     assert!(m.project(front.id).is_ok());
     assert!(m.get_task(first.id).is_ok());
+}
+
+/// Uma CLI falsa que marca o arquivo `ran` quando roda e responde um `result`.
+fn fake_claude_marking(ran: &std::path::Path) -> PathBuf {
+    fake_claude(&format!(
+        r#"touch {}
+cat >/dev/null
+echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
+        av_fake_cli::sh_path(ran)
+    ))
+}
+
+#[tokio::test]
+async fn preset_isolado_sem_ai_jail_disponivel_nao_abre_a_cli() {
+    let root = std::env::temp_dir().join(format!("av-jail-indisponivel-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ran = root.join("rodou");
+    let mgr = manager(fake_claude_marking(&ran));
+    let preset = mgr
+        .create_preset(av_core::PresetInput { isolation: av_core::Isolation::AiJail, ..preset_input("Isolado") })
+        .unwrap();
+    assert_eq!(preset.isolation, av_core::Isolation::AiJail);
+    // O preset liga o isolamento, e o envio não o desliga.
+    let spec_off = mgr
+        .prepare_spec_for_tests(TaskSpec { preset_id: Some(preset.id), isolation: av_core::Isolation::None, ..spec() })
+        .unwrap();
+    assert_eq!(spec_off.isolation, av_core::Isolation::AiJail);
+
+    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
+    assert_eq!(task.spec.isolation, av_core::Isolation::AiJail);
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    let why = done.summary.clone().unwrap_or_default();
+    assert!(why.contains("indisponível") && why.contains("A CLI não foi aberta"), "{why}");
+    if cfg!(windows) {
+        // No Windows o campo existe e a tarefa recusa: o ai-jail só roda no Linux.
+        assert!(why.contains("só roda no Linux") && why.contains("WSL"), "{why}");
+    } else {
+        // Sem a sonda do daemon, também não abre.
+        assert!(why.contains("o daemon não procurou o ai-jail"), "{why}");
+    }
+    assert!(!ran.exists(), "a CLI rodou fora do isolamento");
+    // O terminal abriria a CLI fora do ai-jail: recusa.
+    let Err(err) = mgr.begin_terminal_turn(task.id) else { panic!("o terminal abriu a tarefa isolada") };
+    let err = err.to_string();
+    assert!(err.contains("isolada com ai-jail"), "{err}");
+    cleanup(root);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ai_jail_que_a_sonda_recusa_nao_abre_a_cli() {
+    let root = std::env::temp_dir().join(format!("av-jail-recusa-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ran = root.join("rodou");
+    let mgr = manager(fake_claude_marking(&ran));
+    mgr.set_jail_probe(std::sync::Arc::new(|| Box::pin(async { Err("falta o bubblewrap".to_owned()) })));
+    let task = mgr.submit(TaskSpec { isolation: av_core::Isolation::AiJail, ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Failed);
+    let why = done.summary.clone().unwrap_or_default();
+    assert!(why.contains("falta o bubblewrap"), "{why}");
+    assert!(!ran.exists(), "a CLI rodou fora do isolamento");
+    cleanup(root);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn tarefa_isolada_abre_a_cli_pelo_ai_jail_com_as_mascaras() {
+    let root = std::env::temp_dir().join(format!("av-jail-embrulho-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ran = root.join("rodou");
+    let log = root.join("argv");
+    let jail = av_fake_cli::sh(
+        &root.join("ai-jail"),
+        &format!(
+            r#"printf '%s\n' "$@" > {}
+while [ "$1" != "--" ]; do shift; done
+shift
+exec "$@""#,
+            av_fake_cli::sh_path(&log)
+        ),
+    );
+    let mgr = manager(fake_claude_marking(&ran));
+    let flags: Vec<String> = ["--no-save-config", "--private-home", "--agent-state", "--exec", "--mask", "--env"]
+        .map(String::from)
+        .into();
+    let exe = jail.clone();
+    mgr.set_jail_probe(std::sync::Arc::new(move || {
+        let jail = av_core::process::Jail { exe: exe.clone(), version: "2.8.1".into(), flags: flags.clone() };
+        Box::pin(async move { Ok(jail) })
+    }));
+    let task = mgr.submit(TaskSpec { isolation: av_core::Isolation::AiJail, ..spec() }).unwrap();
+    let done = wait_terminal(&mgr, task.id).await;
+    assert_eq!(done.status, TaskStatus::Completed, "{:?}", done.summary);
+    assert!(ran.exists(), "a CLI não rodou dentro do ai-jail");
+    let argv = std::fs::read_to_string(&log).unwrap();
+    let argv: Vec<&str> = argv.lines().collect();
+    assert_eq!(argv[..4], ["--no-save-config", "--private-home", "--agent-state", "--exec"]);
+    for mask in [".env", ".env.*", "*.pem", "*.key"] {
+        assert!(argv.windows(2).any(|w| w == ["--mask", mask]), "{argv:?}");
+    }
+    assert!(argv.windows(2).any(|w| w == ["--env", "AV_TASK"]), "{argv:?}");
+    assert!(!argv.iter().any(|a| a.contains("network")), "{argv:?}");
+    cleanup(root);
 }

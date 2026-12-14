@@ -1078,6 +1078,7 @@ impl Manager {
             connections: None,
             skills: None,
             account: None,
+            isolation: Default::default(),
         };
         let meta = BTreeMap::from([
             ("bot.id".to_owned(), bot.id.to_string()),

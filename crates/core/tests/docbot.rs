@@ -102,6 +102,7 @@ fn preset(mgr: &Manager, name: &str, autonomy: Autonomy) -> av_core::Preset {
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
+        isolation: Default::default(),
     })
     .unwrap()
 }

@@ -72,6 +72,7 @@ pub(crate) mod tests {
             connections: None,
             skills: None,
             account: None,
+            isolation: Default::default(),
         }
     }
 

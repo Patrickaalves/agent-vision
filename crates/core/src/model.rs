@@ -106,6 +106,32 @@ impl std::str::FromStr for Autonomy {
     }
 }
 
+/// Isolamento da CLI da tarefa no sistema (seção 5.8 do roteiro do agents-hub). Desligado por padrão; com
+/// [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
+/// começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "kebab-case")]
+pub enum Isolation {
+    /// Sem isolamento: a CLI roda como o usuário, como sempre rodou.
+    #[default]
+    None,
+    /// Dentro do ai-jail: pasta pessoal privada, rede só para a API, segredos do projeto escondidos.
+    AiJail,
+}
+
+impl Isolation {
+    /// Desligado (o padrão, que não vai no JSON).
+    pub fn is_none(&self) -> bool {
+        *self == Isolation::None
+    }
+
+    /// Pede o ai-jail.
+    pub fn is_ai_jail(&self) -> bool {
+        *self == Isolation::AiJail
+    }
+}
+
 /// Um nível de esforço é uma palavra curta (`low`, `xhigh`); qualquer outra coisa é recusada.
 pub fn valid_effort(effort: &str) -> bool {
     !effort.is_empty()
@@ -224,6 +250,10 @@ pub struct TaskSpec {
     /// `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
+    /// agent isolado não abre outro fora do isolamento.
+    #[serde(default, skip_serializing_if = "Isolation::is_none")]
+    pub isolation: Isolation,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -322,6 +352,9 @@ pub struct Preset {
     /// Rosto do preset nas listas. Vazio: o app sorteia uma arte pelo nome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
+    /// Isolamento das tarefas do preset (ver [`TaskSpec::isolation`]). Desligado por padrão.
+    #[serde(default, skip_serializing_if = "Isolation::is_none")]
+    pub isolation: Isolation,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -364,6 +397,8 @@ pub struct PresetInput {
     pub skills: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
+    #[serde(default, skip_serializing_if = "Isolation::is_none")]
+    pub isolation: Isolation,
 }
 
 /// Quantos plugins um preset pode listar em `plugin_tools`.

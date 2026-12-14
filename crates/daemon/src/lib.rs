@@ -583,6 +583,8 @@ pub(crate) fn router_parts(
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
     };
+    // A tarefa isolada pergunta à sonda a cada turno; sem esta ligação, ela não começa.
+    ai_jail::install(&state.manager, state.ai_jail.clone());
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()

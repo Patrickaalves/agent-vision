@@ -69,6 +69,9 @@ projeto no disco do Windows (`C:\...`).
   conversa nova aberta dentro da CLI.
 - **Ligar as CLIs** e as integrações com o GitHub e o Azure DevOps podem abrir uma janela de console por um
   instante.
+- **Isolar com ai-jail** não funciona: o ai-jail usa o bubblewrap, só do Linux. O campo do preset existe, mas
+  uma tarefa isolada não começa e diz que o isolamento está indisponível; para isolar, rode o agent-vision
+  dentro do WSL. A seção **Isolamento** das Configurações mostra o estado.
 
 ## Quem usava o modo WSL
 
