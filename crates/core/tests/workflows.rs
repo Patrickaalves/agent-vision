@@ -351,3 +351,21 @@ async fn reinicio_do_daemon_nao_duplica_a_tarefa() {
     let a = tasks.iter().find(|t| t.meta["workflow.step"] == "a").unwrap();
     assert_eq!(a.id, Scene::step(&detail, "a").task.unwrap(), "o passo a continuou a mesma tarefa");
 }
+
+#[tokio::test]
+async fn laco_reduce_when_e_on_error_com_a_cli_falsa() {
+    let s = Scene::new();
+    s.global(
+        "fluxo",
+        "inputs:\n  - {id: lista, default: \"[\\\"um\\\", \\\"dois\\\", \\\"FALHE\\\"]\"}\nsteps:\n  - id: doc\n    agent: claude\n    prompt: \"item {{ item }}\"\n    for_each: \"{{ inputs.lista }}\"\n    max_items: 5\n    parallel: 2\n    on_item_error: drop\n  - {id: juntar, type: reduce, needs: [doc], op: concat, separator: \" | \", from: \"{{ steps.doc.outputs.result }}\"}\n  - {id: falha, agent: claude, prompt: FALHE, needs: [], on_error: continue}\n  - {id: socorro, agent: claude, prompt: socorro, needs: [falha], when: \"failed('falha')\"}\n  - {id: pulado, agent: claude, prompt: nunca, needs: [falha]}\n",
+    );
+    let run = s.start("fluxo");
+    let detail = s.finished(run).await;
+    assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
+    let joined = Scene::step(&detail, "juntar").output.clone().unwrap();
+    assert!(joined.contains("um") && joined.contains("dois") && !joined.contains("FALHE"), "{joined}");
+    assert_eq!(Scene::step(&detail, "falha").status, WorkflowStepStatus::Failed);
+    assert_eq!(Scene::step(&detail, "socorro").status, WorkflowStepStatus::Succeeded);
+    assert_eq!(Scene::step(&detail, "pulado").status, WorkflowStepStatus::Skipped);
+    assert_eq!(s.tasks_of(run).len(), 5, "três itens, falha e socorro; o reduce não abre tarefa");
+}

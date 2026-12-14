@@ -121,6 +121,13 @@ pub struct WorkflowStepRun {
     pub finished_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Tentativas repetidas pelo `retry` até agora (0: a primeira).
+    #[serde(default)]
+    pub attempt: u32,
+    /// As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+    #[serde(default)]
+    #[ts(type = "unknown")]
+    pub outputs: Option<serde_json::Value>,
 }
 
 impl WorkflowStepRun {
@@ -138,6 +145,8 @@ impl WorkflowStepRun {
             started_at: None,
             finished_at: None,
             error: None,
+            attempt: 0,
+            outputs: None,
         }
     }
 

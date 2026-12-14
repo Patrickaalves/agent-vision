@@ -3540,7 +3540,15 @@ output_hash: string | null,
 /**
  * A saída passou do teto e foi cortada.
  */
-truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, };
+truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
+/**
+ * Tentativas repetidas pelo `retry` até agora (0: a primeira).
+ */
+attempt: number, 
+/**
+ * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+ */
+outputs: unknown, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 

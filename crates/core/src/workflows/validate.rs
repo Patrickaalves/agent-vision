@@ -4,13 +4,17 @@
 //! - `needs` só com passos que existem, sem o próprio passo e sem ciclo ([`Graph`]);
 //! - os textos (`prompt`, `message`) escritos certo, citando só entradas declaradas e só passos que rodam **antes**
 //!   no grafo (dependência direta ou indireta); `steps.x.json` só de passo com `output.format: json`;
-//! - entradas coerentes (`choice` com opções, padrão entre elas) e `limits.max_parallel` de 1 a [`MAX_PARALLEL`].
+//! - entradas coerentes (`choice` com opções, padrão entre elas) e `limits.max_parallel` de 1 a [`MAX_PARALLEL`];
+//! - o controle de fluxo (etapa 4b): `when` legível e citando só passos anteriores, `retry` nos tetos, `on_error:
+//!   default` com `defaults`, `outputs` com nomes e tipos coerentes, `for_each` com `max_items` e uma referência só, e
+//!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`).
 //!
 //! Cada problema sai com código estável, gravidade, conserto, linha e coluna. [`check_inputs`] confere as entradas
 //! de uma execução contra o que o workflow declara e aplica os padrões.
 
 use std::collections::{HashMap, HashSet};
 
+use super::flow::{Condition, single_ref};
 use super::interp::{Expr, Ref, Template};
 use super::parse::suggest;
 use super::spec::*;
@@ -55,6 +59,22 @@ const CHOICES_UNUSED: Rule = Rule::warning("choices_unused", "Use `type: choice`
 const INVALID_DEFAULT: Rule = Rule::error("invalid_default", "Use como padrão um valor que a entrada aceita.");
 const REQUIRED_WITH_DEFAULT: Rule =
     Rule::warning("required_with_default", "Com padrão, a entrada nunca falta: tire `required` ou o `default`.");
+const WHEN_INVALID: Rule = Rule::error("when_invalid", "Confira a condição: comparações, and/or/not, aspas e funções.");
+const RETRY_RANGE: Rule = Rule::error(
+    "retry_range",
+    "Use `max` de 1 a 10, `factor` de 1 a 10, esperas até 10m e a soma das esperas até 30m.",
+);
+const RETRY_NOT_AGENT: Rule = Rule::error("retry_not_agent", "Tire `retry`: só o passo de agent tenta de novo.");
+const DEFAULTS_MISSING: Rule = Rule::error("defaults_missing", "Escreva `defaults:` com as saídas fixas.");
+const DEFAULTS_UNUSED: Rule = Rule::warning("defaults_unused", "Use `on_error: default` ou tire `defaults`.");
+const DEFAULT_UNKNOWN: Rule = Rule::error("default_unknown", "Dê padrão só às saídas declaradas em `outputs`.");
+const OUTPUT_INVALID: Rule = Rule::error("output_invalid", "Corrija a saída: nome, tipo e de onde ela sai.");
+const OUTPUT_HINT: Rule = Rule::warning("output_hint", "Tire o campo que não vale para este tipo de saída.");
+const FOR_EACH_INVALID: Rule =
+    Rule::error("for_each_invalid", "Use `for_each` num passo de agent, com uma referência só e `max_items` de 1 a 200.");
+const ITEM_WITHOUT_LOOP: Rule = Rule::error("item_without_loop", "Use `item` só num passo com `for_each`.");
+const REDUCE_INVALID: Rule = Rule::error("reduce_invalid", "Dê ao `reduce` os campos que a operação pede.");
+const NO_OUTPUTS: Rule = Rule::error("no_outputs", "Declare a saída em `outputs` do passo citado ou corrija o nome.");
 const INPUT_MISSING: Rule = Rule::error("input_missing", "Preencha a entrada obrigatória.");
 const INPUT_UNKNOWN: Rule = Rule::error("input_unknown", "Envie só as entradas que o workflow declara.");
 const INPUT_INVALID: Rule = Rule::error("input_invalid", "Envie um valor que a entrada aceita.");
@@ -233,6 +253,7 @@ impl Validator<'_> {
                     }
                     self.template(graph, i, &format!("{path}.prompt"), &agent.prompt);
                 }
+                StepKind::Reduce(reduce) => self.reduce(graph, i, &path, reduce),
                 StepKind::Confirm(confirm) => {
                     if let Some(reviews) = &confirm.reviews {
                         let ok = w.step_index(reviews).is_some_and(|j| graph.depends_on(i, j) && w.steps[j].agent().is_some());
@@ -244,6 +265,7 @@ impl Validator<'_> {
                     self.template(graph, i, &format!("{path}.message"), &confirm.message);
                 }
             }
+            self.flow(graph, i, &path, step);
         }
         if let Some(first) = graph.cycle().first() {
             let mut ids: Vec<&str> = graph.cycle().iter().map(|j| w.steps[*j].id.as_str()).collect();
@@ -273,6 +295,178 @@ impl Validator<'_> {
         }
     }
 
+    /// O controle de fluxo do passo `i`.
+    fn flow(&mut self, graph: &Graph, i: usize, path: &str, step: &Step) {
+        if let Some(when) = &step.when {
+            self.condition(graph, i, &format!("{path}.when"), when, step.for_each.is_some());
+        }
+        if let Some(retry) = &step.retry {
+            let at = format!("{path}.retry");
+            if step.agent().is_none() {
+                self.push(RETRY_NOT_AGENT, &at, format!("o passo `{}` não é de agent e não tenta de novo", step.id));
+            } else if !(1..=MAX_RETRY_ATTEMPTS).contains(&retry.max)
+                || !(1.0..=MAX_RETRY_FACTOR).contains(&retry.factor)
+                || retry.wait_secs > MAX_RETRY_WAIT_SECS
+                || retry.max_wait_secs.is_some_and(|m| m > MAX_RETRY_WAIT_SECS)
+            {
+                self.push(RETRY_RANGE, &at, "`retry` fora dos limites");
+            } else if retry.total() > MAX_RETRY_TOTAL_SECS {
+                self.push(RETRY_RANGE, &at, format!("as esperas somam {}s; o limite é {MAX_RETRY_TOTAL_SECS}s", retry.total()));
+            }
+        }
+        match (step.on_error, &step.defaults) {
+            (OnError::Default, None) => {
+                self.push(DEFAULTS_MISSING, &format!("{path}.on_error"), "`on_error: default` sem `defaults`");
+            }
+            (OnError::Default, Some(defaults)) if !step.outputs.is_empty() => {
+                for key in defaults.keys().filter(|k| !step.outputs.iter().any(|o| &o.name == *k)) {
+                    self.push(DEFAULT_UNKNOWN, &format!("{path}.defaults"), format!("`{key}` não está em `outputs`"));
+                }
+            }
+            (OnError::Fail | OnError::Continue, Some(_)) => {
+                self.push(DEFAULTS_UNUSED, &format!("{path}.defaults"), "`defaults` só vale com `on_error: default`");
+            }
+            _ => {}
+        }
+        self.outputs(path, step);
+        if let Some(each) = &step.for_each {
+            let at = format!("{path}.for_each");
+            if step.agent().is_none() {
+                self.push(FOR_EACH_INVALID, &at, "`for_each` só vale num passo de agent");
+            }
+            match each.max_items {
+                None => self.push(FOR_EACH_INVALID, &at, "falta `max_items` (o teto de itens, até 200)"),
+                Some(n) if !(1..=MAX_FOR_EACH_ITEMS as i64).contains(&n) => {
+                    self.push(FOR_EACH_INVALID, &format!("{path}.max_items"), format!("`max_items` é {n}; use de 1 a 200"));
+                }
+                _ => {}
+            }
+            if let Some(n) = each.parallel.filter(|n| !(1..=MAX_PARALLEL as i64).contains(n)) {
+                self.push(FOR_EACH_INVALID, &format!("{path}.parallel"), format!("`parallel` é {n}; use de 1 a {MAX_PARALLEL}"));
+            }
+            self.list_ref(graph, i, &at, &each.from);
+        }
+
+    }
+
+    /// Uma referência única a uma lista (`for_each`, `from` do `reduce`).
+    fn list_ref(&mut self, graph: &Graph, i: usize, path: &str, text: &str) {
+        let w = self.w;
+        let base = w.pos(path);
+        match single_ref(text) {
+            Err(message) => self.ds.push(FOR_EACH_INVALID.at(base, path, message)),
+            Ok(Ref::Input(id)) if w.input(&id).is_none() => {
+                self.ds.push(UNKNOWN_INPUT.at(base, path, format!("a entrada `{id}` não está em `inputs`")));
+            }
+            Ok(reference) => {
+                if let Some(id) = reference.step() {
+                    let expr = Expr { reference: reference.clone(), filters: Vec::new(), raw: text.trim().to_owned(), offset: 0 };
+                    if let Some(d) = self.step_ref(graph, i, id, &expr, base, path) {
+                        self.ds.push(d);
+                    }
+                } else if matches!(reference, Ref::Item(_) | Ref::ItemIndex) {
+                    self.ds.push(ITEM_WITHOUT_LOOP.at(base, path, "a lista não pode vir do próprio item"));
+                }
+            }
+        }
+    }
+
+    /// Uma condição do passo `i` (`when`, `where`): legível, citando só entradas que existem e passos anteriores.
+    fn condition(&mut self, graph: &Graph, i: usize, path: &str, text: &str, item: bool) {
+        let w = self.w;
+        let base = w.pos(path);
+        let condition = match Condition::parse(text) {
+            Ok(c) => c,
+            Err(e) => {
+                let at = e.offset.map_or(base, |o| offset_pos(base, text, o));
+                self.ds.push(WHEN_INVALID.at(at, path, e.message));
+                return;
+            }
+        };
+        for (offset, reference) in condition.refs() {
+            let at = offset_pos(base, text, offset);
+            match &reference {
+                Ref::Input(id) if w.input(id).is_none() => {
+                    self.ds.push(UNKNOWN_INPUT.at(at, path, format!("a entrada `{id}` não está em `inputs`")));
+                }
+                Ref::Item(_) | Ref::ItemIndex if !item => {
+                    self.ds.push(ITEM_WITHOUT_LOOP.at(at, path, "`item` só vale num passo com `for_each`"));
+                }
+                _ => {}
+            }
+        }
+        for (offset, id) in condition.steps() {
+            let at = offset_pos(base, text, offset);
+            match w.step_index(&id) {
+                None => self.ds.push(UNKNOWN_STEP.at(at, path, format!("o passo `{id}` não existe"))),
+                Some(j) if !graph.depends_on(i, j) => {
+                    self.ds.push(STEP_NOT_BEFORE.at(at, path, format!("a condição cita `{id}`, que não roda antes deste")));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    fn outputs(&mut self, path: &str, step: &Step) {
+        if step.outputs.len() > MAX_OUTPUTS {
+            self.push(OUTPUT_INVALID, &format!("{path}.outputs"), format!("mais de {MAX_OUTPUTS} saídas"));
+        }
+        if step.confirm().is_some() && !step.outputs.is_empty() {
+            self.push(OUTPUT_INVALID, &format!("{path}.outputs"), "a confirmação não tem saídas");
+        }
+        let json = step.agent().is_some_and(|a| a.output.format == OutputFormat::Json);
+        let mut seen = HashSet::new();
+        for decl in &step.outputs {
+            let at = format!("{path}.outputs.{}", decl.name);
+            if !valid_id(&decl.name) {
+                self.push(OUTPUT_INVALID, &at, format!("nome de saída inválido `{}`", decl.name));
+            } else if !seen.insert(decl.name.as_str()) {
+                self.push(OUTPUT_INVALID, &at, format!("a saída `{}` aparece duas vezes", decl.name));
+            }
+            if decl.from.is_some() && step.agent().is_some() && !json {
+                self.push(OUTPUT_INVALID, &format!("{at}.from"), "`from` só vale com `output.format: json`");
+            }
+            if decl.of.is_some() && decl.kind != ValueType::List {
+                self.push(OUTPUT_HINT, &format!("{at}.of"), "`of` só vale em `type: list`");
+            }
+            if decl.schema.is_some() && decl.kind != ValueType::Json {
+                self.push(OUTPUT_HINT, &format!("{at}.schema"), "`schema` só vale em `type: json`");
+            }
+        }
+    }
+
+    /// O passo `reduce`: os campos que a operação pede e as referências de `from`.
+    fn reduce(&mut self, graph: &Graph, i: usize, path: &str, reduce: &ReduceStep) {
+        let needs_from = reduce.op != ReduceOp::Template;
+        if needs_from && reduce.from.is_empty() {
+            self.push(REDUCE_INVALID, path, "falta `from` (as saídas a juntar)");
+        }
+        for (k, text) in reduce.from.iter().enumerate() {
+            let at = if reduce.from.len() == 1 { format!("{path}.from") } else { format!("{path}.from[{k}]") };
+            self.list_ref(graph, i, &at, text);
+        }
+        let mut need = |field: &str, ok: bool, op: &str| {
+            if !ok {
+                self.push(REDUCE_INVALID, path, format!("`op: {op}` pede `{field}`"));
+            }
+        };
+        match reduce.op {
+            ReduceOp::Pick => need("path", reduce.path.is_some(), "pick"),
+            ReduceOp::Template => need("template", reduce.template.is_some(), "template"),
+            ReduceOp::Filter => need("where", reduce.filter.is_some(), "filter"),
+            _ => {}
+        }
+        if reduce.separator.is_some() && reduce.op != ReduceOp::Concat {
+            self.push(OUTPUT_HINT, &format!("{path}.separator"), "`separator` só vale em `op: concat`");
+        }
+        if let Some(template) = &reduce.template {
+            self.template(graph, i, &format!("{path}.template"), template);
+        }
+        if let Some(filter) = &reduce.filter {
+            self.condition(graph, i, &format!("{path}.where"), filter, true);
+        }
+    }
+
     /// Confere um texto com referências do passo `i`.
     fn template(&mut self, graph: &Graph, i: usize, path: &str, text: &str) {
         let w = self.w;
@@ -296,6 +490,9 @@ impl Validator<'_> {
                         None => d,
                     })
                 }
+                Ref::Item(_) | Ref::ItemIndex if w.steps[i].for_each.is_none() => {
+                    Some(ITEM_WITHOUT_LOOP.at(at, path, format!("`{{{{ {} }}}}`: `item` só vale num passo com `for_each`", expr.raw)))
+                }
                 reference => reference.step().and_then(|id| self.step_ref(graph, i, id, expr, at, path)),
             };
             self.ds.extend(problem);
@@ -313,13 +510,19 @@ impl Validator<'_> {
             let why = if j >= i { "vem depois deste" } else { "não é dependência deste" };
             return Some(STEP_NOT_BEFORE.at(at, path, format!("{shown}: o passo `{id}` {why}")));
         }
-        let Some(agent) = w.steps[j].agent() else {
+        let target = &w.steps[j];
+        if !target.has_output() {
             return Some(NO_OUTPUT.at(at, path, format!("{shown}: o passo `{id}` é uma confirmação e não tem saída")));
-        };
-        if matches!(expr.reference, Ref::StepJson { .. }) && agent.output.format != OutputFormat::Json {
-            return Some(NO_JSON.at(at, path, format!("{shown}: o passo `{id}` não tem `output.format: json`")));
         }
-        None
+        match &expr.reference {
+            Ref::StepJson { .. } if target.agent().is_some_and(|a| a.output.format != OutputFormat::Json) => {
+                Some(NO_JSON.at(at, path, format!("{shown}: o passo `{id}` não tem `output.format: json`")))
+            }
+            Ref::StepOutputs { name, .. } if !target.output_names().contains(&name.as_str()) => {
+                Some(NO_OUTPUTS.at(at, path, format!("{shown}: o passo `{id}` não tem a saída `{name}`")))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -561,5 +764,35 @@ mod tests {
         let err = check_inputs(&w, &given(&[("modo", "medio"), ("seco", "sim"), ("extra", "1")])).unwrap_err();
         let got: Vec<_> = err.iter().map(|d| d.code).collect();
         assert_eq!(got, ["input_missing", "input_invalid", "input_invalid", "input_unknown"]);
+    }
+
+    #[test]
+    fn controle_de_fluxo_certo_nao_tem_problemas() {
+        let src = format!(
+            "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: liste\n    output: {{format: json}}\n    outputs:\n      itens: {{type: list}}\n    on_error: continue\n  - id: b\n    agent: claude\n    needs: [a]\n    when: \"failed('a') or steps.a.outputs.itens != []\"\n    for_each: \"{{{{ steps.a.outputs.itens }}}}\"\n    max_items: 10\n    retry: {{max: 2, wait: 5s}}\n    prompt: \"item {{{{ item_index }}}}: {{{{ item }}}}\"\n  - id: c\n    type: reduce\n    needs: [b]\n    op: filter\n    from: \"{{{{ steps.b.outputs.result }}}}\"\n    where: \"item != null\"\n  - {{id: d, type: reduce, needs: [c], op: template, template: \"{{{{ steps.c.outputs.result }}}}\"}}\n"
+        );
+        assert_eq!(codes(&src), []);
+    }
+
+    #[test]
+    fn controle_de_fluxo_com_problemas() {
+        let src = format!(
+            "{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: \"{{{{ item }}}}\"\n    when: \"steps.b.output == 'x'\"\n    on_error: default\n  - id: b\n    agent: codex\n    prompt: \"{{{{ steps.a.outputs.nada }}}}\"\n    for_each: \"{{{{ steps.a.output }}}}\"\n    retry: {{max: 11}}\n  - id: c\n    type: reduce\n    op: pick\n    retry: {{max: 1}}\n    from: \"lista {{{{ steps.a.output }}}}\"\n"
+        );
+        let got: Vec<&str> = validate(&parse(&src).unwrap()).iter().map(|d| d.code).collect();
+        for code in [
+            "item_without_loop",
+            "step_not_before",
+            "defaults_missing",
+            "no_outputs",
+            "for_each_invalid",
+            "retry_range",
+            "retry_not_agent",
+            "reduce_invalid",
+        ] {
+            assert!(got.contains(&code), "falta {code} em {got:?}");
+        }
+        let src = format!("{BASE}steps:\n  - id: a\n    agent: codex\n    prompt: oi\n    when: \"steps.a.output ==\"\n");
+        assert_eq!(codes(&src), [("when_invalid", 7)]);
     }
 }
