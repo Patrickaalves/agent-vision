@@ -192,6 +192,81 @@ rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null
 export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
 
 /**
+ * Uma aprovação (ou um pedido dela), como fica gravada e como a API devolve.
+ */
+export type Approval = { id: string, kind: ApprovalKind, 
+/**
+ * Caminho relativo (com `/`) ou id.
+ */
+subject: string, scope: ApprovalScope, 
+/**
+ * A pasta onde vale ([`repo_key`]); vazia no escopo global.
+ */
+repo_key: string, 
+/**
+ * O projeto de onde veio o pedido; `None` no escopo global.
+ */
+project?: string | null, 
+/**
+ * `sha256:<64 hex>` ([`content_hash`]).
+ */
+sha256: string, summary: ApprovalSummary, state: ApprovalState, requested_at: string, approved_at?: string | null, revoked_at?: string | null, };
+
+/**
+ * O que pede aprovação.
+ */
+export type ApprovalKind = "workflow" | "app" | "source";
+
+/**
+ * A política de aprovação de um projeto.
+ */
+export type ApprovalPolicy = "ask" | "never" | "always";
+
+/**
+ * Onde a aprovação vale ([`repo_key`]).
+ */
+export type ApprovalScope = "repo" | "folder" | "global";
+
+/**
+ * O estado de uma aprovação.
+ */
+export type ApprovalState = "pending" | "approved" | "revoked";
+
+/**
+ * Um passo como foi mostrado na aprovação.
+ */
+export type ApprovalStep = { name: string, 
+/**
+ * A CLI do passo (`claude`, `codex`...), quando ele roda em uma.
+ */
+cli?: string | null, 
+/**
+ * O teto de autonomia que o passo declara.
+ */
+autonomy?: Autonomy | null, };
+
+/**
+ * O que o usuário viu ao aprovar. `clis` e `max_autonomy` saem dos passos ([`ApprovalSummary::normalized`]).
+ */
+export type ApprovalSummary = { 
+/**
+ * Nome para mostrar (o título do workflow ou do app).
+ */
+title: string, steps: Array<ApprovalStep>, clis: Array<string>, 
+/**
+ * A maior autonomia entre os passos (`ask` conta como `full`, como no teto por projeto).
+ */
+max_autonomy?: Autonomy | null, 
+/**
+ * Escritas declaradas (pastas, arquivos, destinos).
+ */
+writes: Array<string>, 
+/**
+ * Segredos pedidos, só pelo nome.
+ */
+secrets: Array<string>, };
+
+/**
  * Arquivo anexado a uma mensagem (imagem, PDF ou texto), guardado na pasta de anexos do daemon.
  */
 export type Attachment = { 

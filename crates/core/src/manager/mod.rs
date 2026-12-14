@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -85,6 +85,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod approvals;
 mod avatars;
 mod bots;
 mod browse;
@@ -176,6 +177,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Aprovação por conteúdo que não existe (`crate::approvals`).
+    #[error("aprovação não encontrada: {0}")]
+    ApprovalNotFound(Uuid),
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
@@ -218,6 +222,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::ApprovalNotFound(_) => "approval_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",

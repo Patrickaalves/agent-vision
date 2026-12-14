@@ -745,6 +745,25 @@ ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depoi
 (daemon desligado ou computador suspenso) só roda com `catch_up`; sem ele, ganha a próxima data e `last_error` diz que
 foi perdida.
 
+## Aprovações
+
+A aprovação por conteúdo: workflows, apps e fontes de loja só agem depois de o usuário aprovar **aquele conteúdo
+exato** (o SHA-256 dos bytes, com o fim de linha normalizado). Arquivo: `crates/daemon/src/routes/approvals.rs`; as
+regras ficam em `crates/core/src/approvals.rs`. Tudo só com o token mestre (sem linha em `scopes.rs`): token com
+escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalSummary`, `ApprovalPolicy`...) estão em
+`app/src/bindings/core.ts`. Aprovação que não existe responde `404` com `code: "approval_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/approvals` | Pendentes e aprovadas, as mais recentes primeiro (as revogadas saem): `[{id, kind, subject, scope, repo_key, project?, sha256, summary, state, requested_at, approved_at?, revoked_at?}]`. `kind` é `workflow`, `app` ou `source`; `state`, `pending` ou `approved`; `scope`, `repo` (vale na pasta do repositório principal e nas worktrees dele), `folder` (fora de git) ou `global` (sem projeto). |
+| GET | `/api/approvals/{id}/summary` | O resumo mostrado: `{title, steps: [{name, cli?, autonomy?}], clis, max_autonomy?, writes, secrets}` (segredos só pelo nome). Vale também para uma revogada. |
+| POST | `/api/approvals/approve` | `{kind, subject, project?, hash, confirm}`: aprova o conteúdo que a tela mostrou (`hash`, `sha256:<64 hex>`). Sem `confirm: true`, `400`. Se o pendente é de outro conteúdo (o arquivo mudou entre a tela e o clique), `409` com `code: "conflict"`; sem nada pedindo aprovação com esse conteúdo, `400`. Devolve a aprovação. |
+| POST | `/api/approvals/{id}/revoke` | Revoga (ou descarta o pedido pendente): o mesmo conteúdo volta a pedir aprovação. Devolve a aprovação, com `state: "revoked"`. |
+| GET, PUT | `/api/projects/{id}/approval-policy` | `{policy}`: `ask` (padrão: pede aprovação de cada conteúdo novo), `never` (recusa tudo, mesmo o já aprovado) ou `always` (aprova sem perguntar). `404` com projeto inexistente. |
+
+O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
+novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
+
 ## Jobs
 
 Operações longas pedidas pelo usuário rodam em segundo plano ([decisão 0017](../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)):

@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod approvals;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
@@ -128,7 +129,8 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_)
         | ManagerError::DocbotNotFound(_)
-        | ManagerError::ScheduleNotFound(_) => {
+        | ManagerError::ScheduleNotFound(_)
+        | ManagerError::ApprovalNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,

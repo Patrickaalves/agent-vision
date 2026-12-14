@@ -172,6 +172,8 @@ import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core"
 export type { HealthGroup, HealthNumbers, ProjectHealth };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
+import type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary } from "@/bindings/core";
+export type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
@@ -1282,6 +1284,7 @@ const ERROR_CODES = new Set([
   "plugin_already_installed",
   "docbot_not_found",
   "schedule_not_found",
+  "approval_not_found",
   "link_in_use",
   "model_blocked",
 ]);
@@ -2049,6 +2052,19 @@ export const api = {
   createLink: (input: BotLinkInput) => request<BotLink>("/links", { method: "POST", body: JSON.stringify(input) }),
   updateLink: (id: string, input: BotLinkInput) => request<BotLink>(`/links/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteLink: (id: string) => request<void>(`/links/${id}`, { method: "DELETE" }),
+  // Aprovação por conteúdo (workflows, apps e fontes): só o token mestre decide.
+  approvals: () => request<Approval[]>("/approvals"),
+  approvalSummary: (id: string) => request<ApprovalSummary>(`/approvals/${id}/summary`),
+  /** Aprova o conteúdo mostrado (`sha256` da tela); `409` `conflict` se ele mudou desde então. */
+  approve: (approval: Approval) =>
+    request<Approval>("/approvals/approve", {
+      method: "POST",
+      body: JSON.stringify({ kind: approval.kind, subject: approval.subject, project: approval.project ?? null, hash: approval.sha256, confirm: true }),
+    }),
+  revokeApproval: (id: string) => request<Approval>(`/approvals/${id}/revoke`, { method: "POST" }),
+  approvalPolicy: (project: string) => request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`),
+  setApprovalPolicy: (project: string, policy: ApprovalPolicy) =>
+    request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`, { method: "PUT", body: JSON.stringify({ policy }) }),
   // Agendamentos do app (bot ou tarefa comum).
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),

@@ -625,6 +625,7 @@ pub(crate) fn router_parts(
         .merge(routes::connections::routes())
         .merge(routes::docbot::routes())
         .merge(routes::schedules::routes())
+        .merge(routes::approvals::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))
