@@ -142,8 +142,8 @@ atributos de aparência) são postos por `app/public/appearance.js` antes da pri
 - **Indigo**, **Ardósia** (azul), **Areia** (âmbar), **Papel**, **Névoa**, **Crepúsculo**: paletas
   sóbrias. Ardósia e Areia têm bordas mais fortes, para telas LCD.
 - **Oliva**, **Orquídea**, **Argila**: criados pelos próprios agents (Codex, Oh My Pi e Claude).
-- **Vidro** e **Vidro 3D**: papel de parede em gradiente, superfícies translúcidas com desfoque; o 3D
-  acrescenta relevo nos botões, campos rebaixados e cartões que sobem no hover.
+- **Vidro** e **Vidro 3D**: laterais translúcidas, sobreposições quase opacas e área de leitura com
+  fundo estável. O 3D usa curvas de luz, reflexos nas bordas e sombras suaves nas superfícies flutuantes.
 - **Anime**: rosa e índigo, retícula de mangá no cabeçalho e sombra sólida deslocada.
 - **Gruvbox**, **Catppuccin**, **Nord**, **Rosé Pine**, **Everforest**, **Kanagawa**, **Tokyo Night**: as paletas
   conhecidas de editor e terminal. O escuro segue a paleta (a mesma do Hyprland/Quickshell do autor); o claro, a
@@ -252,8 +252,7 @@ O app é plano. Separação vem do tom, da borda e de uma sombra mínima:
 - No modo claro a sombra marca a borda de baixo; no escuro quase some e quem separa é o tom do bloco.
 - Popovers, menus e diálogos vêm do ui-sdk com a elevação dele. No Vidro eles ficam quase opacos e com
   desfoque, para o texto de baixo não atravessar.
-- O cartão arrastado do quadro gira 2° e ganha sombra maior. É o único movimento de "levantar" fora do
-  Vidro 3D.
+- O cartão arrastado do quadro gira 2° e ganha sombra maior.
 
 ## Formas
 
@@ -344,7 +343,7 @@ altura máxima de `100dvh - 2rem` e rolagem. O modal só escolhe a largura, com 
   seletores por `data-slot` e os estados `data-starting-style`/`data-ending-style` que o ui-sdk põe:
   diálogos e popups entram com opacidade e `scale` (popups a partir de `--transform-origin`), toasts
   deslizam, collapsibles animam a altura, o indicador do controle segmentado e a bolinha do switch
-  deslizam, e o botão encolhe a 0,97 no clique (no Vidro 3D ele afunda). Entrada de 150 a 220 ms com
+  deslizam, e o botão encolhe a 0,97 no clique. Entrada de 150 a 220 ms com
   `--av-ease-out`, saída mais curta. Só `opacity`, `scale` e `translate`: `transform` fica para o layout.
   Não repita essas transições com classes no componente; ajuste o bloco.
 - Classes do app para o resto (no `index.css`): `av-enter` (item que entra numa lista: tarefa da lateral,

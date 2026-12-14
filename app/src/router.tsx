@@ -70,6 +70,7 @@ import { useNow } from "@/hooks/use-now";
 import i18n, { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
+import { useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
@@ -137,6 +138,7 @@ function AppShell() {
       return next;
     });
   }, []);
+  useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useLayoutEffect(() => {
     const update = () => applyLanguage(settings.language);

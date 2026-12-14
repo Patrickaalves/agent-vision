@@ -1238,3 +1238,22 @@ test("o painel de detalhes guarda o layout, a ordem, a largura e as preferência
   fireEvent.blur(width);
   expect(loadUserSettings().detailWidth).toBe(419);
 });
+
+test("os temas de vidro compartilham ajustes locais de fundo, transparência, desfoque, reflexos e sombras", async () => {
+  await openSettings();
+  openTab("Aparência");
+  const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
+  const themes = within(dialog.getByRole("radiogroup", { name: "Tema" }));
+  fireEvent.click(themes.getByRole("radio", { name: "Vidro" }));
+  await run(option("Desfoque do vidro", "Suave"));
+  await run(option("Transparência do vidro", "Intenso"));
+  await run(option("Reflexos do vidro", "Desligado"));
+  await run(option("Sombras do vidro", "Suave"));
+  const background = within(dialog.getByRole("radiogroup", { name: "Fundo do vidro" }));
+  fireEvent.click(background.getByRole("radio", { name: "Sólido" }));
+  fireEvent.click(themes.getByRole("radio", { name: "Vidro 3D" }));
+  expect(loadUserSettings()).toMatchObject({
+    preset: "glass3d", glassBlur: "low", glassTransparency: "high", glassShine: "off", glassDepth: "low", glassBackdrop: "solid",
+  });
+  expect(document.documentElement.getAttribute("data-av-glass-backdrop")).toBe("solid");
+});

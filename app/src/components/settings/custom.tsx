@@ -1,3 +1,4 @@
+import { GlassBackdrop } from "./GlassBackdrop";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -657,6 +658,7 @@ function Keymap({ settings, update }: CustomProps) {
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
   detailLayout: DetailOptions,
   preset: Preset,
+  glassBackdrop: GlassBackdrop,
   accent: Accent,
   accentPlaces: AccentPlaces,
   mainSurface: MainSurface,

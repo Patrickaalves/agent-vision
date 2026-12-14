@@ -5,6 +5,8 @@ import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/termi
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 
+export const GLASS_LEVELS = ["off", "low", "theme", "high"] as const;
+export const GLASS_BACKDROPS = ["gradient", "solid", "image"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
 export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
 /**
@@ -161,6 +163,11 @@ export type UserSettings = {
   detailRemember: boolean;
   detailMotion: boolean;
 
+  glassTransparency: (typeof GLASS_LEVELS)[number];
+  glassBlur: (typeof GLASS_LEVELS)[number];
+  glassShine: (typeof GLASS_LEVELS)[number];
+  glassDepth: (typeof GLASS_LEVELS)[number];
+  glassBackdrop: (typeof GLASS_BACKDROPS)[number];
   theme: Theme;
   preset: Preset;
   titleFont: TitleFont;
@@ -337,6 +344,11 @@ export type UserSettings = {
 const KEY = "av.settings";
 
 export const DEFAULT_SETTINGS: UserSettings = {
+  glassTransparency: "theme",
+  glassBlur: "theme",
+  glassShine: "theme",
+  glassDepth: "theme",
+  glassBackdrop: "gradient",
   theme: "system",
   preset: "graphite",
   titleFont: "theme",
@@ -499,6 +511,11 @@ export function loadUserSettings(): UserSettings {
 
   return {
     language: oneOf(LANGUAGES, values.language, d.language),
+    glassTransparency: oneOf(GLASS_LEVELS, values.glassTransparency, d.glassTransparency),
+    glassBlur: oneOf(GLASS_LEVELS, values.glassBlur, d.glassBlur),
+    glassShine: oneOf(GLASS_LEVELS, values.glassShine, d.glassShine),
+    glassDepth: oneOf(GLASS_LEVELS, values.glassDepth, d.glassDepth),
+    glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
     preset: oneOf(PRESETS, values.preset, d.preset),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
@@ -663,6 +680,11 @@ export function saveUserSettings(settings: UserSettings) {
 
 /** Atributo do `<html>` de cada preferência de aparência; `public/appearance.js` repete a lista. */
 export const APPEARANCE = {
+  "data-av-glass-transparency": "glassTransparency",
+  "data-av-glass-blur": "glassBlur",
+  "data-av-glass-shine": "glassShine",
+  "data-av-glass-depth": "glassDepth",
+  "data-av-glass-backdrop": "glassBackdrop",
   "data-av-theme": "theme",
   "data-av-preset": "preset",
   "data-av-title-font": "titleFont",

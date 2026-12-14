@@ -22,6 +22,7 @@ test("o script de abertura põe os mesmos atributos que o app", () => {
   const settings = {
     ...DEFAULT_SETTINGS,
     theme: "dark", preset: PRESETS[3], titleFont: "overpass", figureFont: "dseg", accent: ACCENTS[4], accentPlaces: ["chrome", "blocks"],
+    glassBackdrop: "solid", glassBlur: "low", glassDepth: "high", glassShine: "off", glassTransparency: "high",
     mainSurface: "custom", mainSurfaceColor: "#1b263b",
     shape: "relief", fontSize: "lg", density: "compact",
     radius: "md", reduceMotion: "always", codeFontSize: "15", textAnimation: "blur",
