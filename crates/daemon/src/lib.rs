@@ -9,6 +9,9 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
+// As rotas e as ferramentas MCP que usam o cliente entram no passo seguinte (DI-3).
+#[allow(dead_code, reason = "o cliente do Dify ganha quem o use nas rotas e ferramentas do DI-3")]
+mod dify;
 mod docbot;
 mod editor;
 mod files;
