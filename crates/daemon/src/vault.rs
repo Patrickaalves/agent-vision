@@ -14,12 +14,19 @@
 //! - O chaveiro é uma interface de bloqueio (D-Bus no Linux): quem chama de código assíncrono usa
 //!   `spawn_blocking`. O acesso fica atrás de [`SecretStore`] para os testes usarem um chaveiro falso: **nenhum
 //!   teste fala com o chaveiro de verdade**.
+//! - **Onde cada nome é usado** sai de [`uses`], que hoje varre as conexões; recurso novo que aceita um segredo
+//!   do cofre acrescenta ali a própria varredura. O panorama ([`Vault::overview`]) junta os nomes registrados e
+//!   os citados e diz quais faltam; as rotas ficam em `routes/vault.rs`, só do token mestre.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use av_core::connections::valid_vault_name;
+use av_core::connections::{Credential, CredentialSource, valid_vault_name};
 use av_core::store::VaultName;
+use av_core::{Manager, ManagerError};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 
 /// O serviço sob o qual os segredos ficam no chaveiro; o nome do segredo é o usuário da entrada.
 pub(crate) const SERVICE: &str = "agent-vision";
@@ -75,6 +82,10 @@ pub(crate) trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Secret>, VaultError>;
     /// Apaga o segredo; um nome que não existe não é erro.
     fn delete(&self, name: &str) -> Result<(), VaultError>;
+    /// Se o sistema tem o chaveiro. Sem ele, gravar falha e os valores vêm das variáveis.
+    fn available(&self) -> bool {
+        true
+    }
 }
 
 /// O chaveiro do sistema, pelo crate `keyring`. A conexão com ele é aberta no primeiro uso, não na subida.
@@ -106,6 +117,10 @@ impl SecretStore for KeyringStore {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(error) => Err(backend_error(error)),
         }
+    }
+
+    fn available(&self) -> bool {
+        keyring::Entry::store_status().is_ok()
     }
 }
 
@@ -172,7 +187,6 @@ impl Vault {
     }
 
     /// Com o registro dos nomes: [`Vault::set`] e [`Vault::delete`] o mantêm e [`Vault::list_names`] o lê.
-    #[allow(dead_code, reason = "quem grava e lista os nomes são as rotas do cofre")]
     pub(crate) fn with_names(mut self, names: Arc<dyn Names>) -> Self {
         self.names = Some(names);
         self
@@ -193,7 +207,6 @@ impl Vault {
     }
 
     /// Define ou troca o valor e registra o nome. Sem chaveiro, o erro diz qual variável definir.
-    #[allow(dead_code, reason = "usado pelas rotas do cofre")]
     pub(crate) fn set(&self, name: &str, value: &str) -> Result<(), VaultError> {
         check_name(name)?;
         if value.trim().is_empty() {
@@ -210,7 +223,6 @@ impl Vault {
     }
 
     /// Apaga o valor e tira o nome do registro. Um nome que não existe não é erro.
-    #[allow(dead_code, reason = "usado pelas rotas do cofre")]
     pub(crate) fn delete(&self, name: &str) -> Result<(), VaultError> {
         check_name(name)?;
         self.secrets.delete(name).map_err(|error| match error {
@@ -226,7 +238,6 @@ impl Vault {
     }
 
     /// Se o segredo tem valor (no chaveiro, ou, sem ele, na variável). Só pergunta: o valor é descartado.
-    #[allow(dead_code, reason = "usado pelas rotas do cofre")]
     pub(crate) fn exists(&self, name: &str) -> Result<bool, VaultError> {
         match self.get(name) {
             Ok(_) => Ok(true),
@@ -236,13 +247,97 @@ impl Vault {
     }
 
     /// Os nomes registrados, sem valor (o tipo nem tem onde levá-lo).
-    #[allow(dead_code, reason = "usado pelas rotas do cofre")]
     pub(crate) fn list_names(&self) -> Result<Vec<VaultName>, VaultError> {
         match &self.names {
             Some(names) => names.list().map_err(|e| VaultError::Names(format!("{e:#}"))),
             None => Ok(Vec::new()),
         }
     }
+
+    /// Se há chaveiro neste sistema.
+    pub(crate) fn has_keyring(&self) -> bool {
+        self.secrets.available()
+    }
+
+    /// O panorama do cofre (`GET /api/vault`): os nomes registrados e os citados em `uses`, cada um com os usos
+    /// e se tem valor, e os citados que faltam. Pergunta ao chaveiro por nome, mas nunca guarda um valor.
+    pub(crate) fn overview(&self, uses: &Uses) -> Result<VaultOverview, VaultError> {
+        let mut names: BTreeMap<String, Option<DateTime<Utc>>> =
+            self.list_names()?.into_iter().map(|n| (n.name, Some(n.created_at))).collect();
+        for name in uses.keys() {
+            names.entry(name.clone()).or_insert(None);
+        }
+        let secrets: Vec<VaultEntry> = names.into_iter().map(|(name, created_at)| self.describe(name, created_at, uses)).collect();
+        let missing = secrets.iter().filter(|e| !e.defined && !e.used_by.is_empty()).map(|e| e.name.clone()).collect();
+        Ok(VaultOverview { keyring: self.has_keyring(), secrets, missing })
+    }
+
+    /// A entrada de um nome, como no panorama.
+    pub(crate) fn entry(&self, name: &str, uses: &Uses) -> Result<VaultEntry, VaultError> {
+        check_name(name)?;
+        let created_at = self.list_names()?.into_iter().find(|n| n.name == name).map(|n| n.created_at);
+        Ok(self.describe(name.to_owned(), created_at, uses))
+    }
+
+    /// Um erro do chaveiro ao perguntar por um nome conta como "sem valor": a lista não cai por um nome.
+    fn describe(&self, name: String, created_at: Option<DateTime<Utc>>, uses: &Uses) -> VaultEntry {
+        VaultEntry {
+            defined: self.exists(&name).unwrap_or(false),
+            used_by: uses.get(&name).cloned().unwrap_or_default(),
+            env_var: env_var(&name),
+            name,
+            created_at,
+        }
+    }
+}
+
+/// Quem cita um nome do cofre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct VaultUse {
+    /// O tipo de quem cita ([`USE_CONNECTION`]...).
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
+}
+
+/// Uma conexão cuja credencial é o segredo.
+pub(crate) const USE_CONNECTION: &str = "connection";
+
+/// Os usos de cada nome citado.
+pub(crate) type Uses = BTreeMap<String, Vec<VaultUse>>;
+
+/// Um nome do cofre, sem o valor.
+#[derive(Debug, Serialize)]
+pub(crate) struct VaultEntry {
+    pub(crate) name: String,
+    /// Quando o nome foi registrado; `None` para um nome só citado.
+    pub(crate) created_at: Option<DateTime<Utc>>,
+    /// Se há valor (no chaveiro ou, sem ele, na variável).
+    pub(crate) defined: bool,
+    pub(crate) used_by: Vec<VaultUse>,
+    /// A variável que faz as vezes do chaveiro (só o nome dela).
+    pub(crate) env_var: String,
+}
+
+/// O panorama do cofre.
+#[derive(Debug, Serialize)]
+pub(crate) struct VaultOverview {
+    /// Se há chaveiro; sem ele, definir pelo app não funciona.
+    pub(crate) keyring: bool,
+    pub(crate) secrets: Vec<VaultEntry>,
+    /// Os nomes citados sem valor.
+    pub(crate) missing: Vec<String>,
+}
+
+/// Onde cada nome do cofre é citado. Hoje, as conexões; recurso novo que aceita um segredo do cofre (fontes
+/// da loja, workflows, Dify) acrescenta aqui a própria varredura, com o seu `kind`.
+pub(crate) fn uses(manager: &Manager) -> Result<Uses, ManagerError> {
+    let mut uses = Uses::new();
+    for connection in manager.connections()? {
+        if let Some(Credential { source: CredentialSource::Vault { name }, .. }) = connection.credential {
+            uses.entry(name).or_default().push(VaultUse { kind: USE_CONNECTION, name: connection.name });
+        }
+    }
+    Ok(uses)
 }
 
 fn check_name(name: &str) -> Result<(), VaultError> {
@@ -315,6 +410,10 @@ pub(crate) mod fake {
             self.gate()?;
             self.values.lock().unwrap().remove(name);
             Ok(())
+        }
+
+        fn available(&self) -> bool {
+            !self.missing_keyring
         }
     }
 }
@@ -431,6 +530,33 @@ mod tests {
         assert!(!format!("{names:?}").contains(VALUE));
         // Sem o registro dos nomes, a lista é vazia: o cofre não sai perguntando ao chaveiro.
         assert!(Vault::new(Arc::new(FakeSecrets::with("jira", VALUE)), env_with(&[])).list_names().unwrap().is_empty());
+    }
+
+    #[test]
+    fn panorama_junta_registrados_e_citados() {
+        let env = env_with(&[("AV_VAULT_JIRA", VALUE)]);
+        let names = Arc::new(manager());
+        let uses: Uses = [("jira".to_owned(), vec![VaultUse { kind: USE_CONNECTION, name: "jira".into() }]), ("falta".to_owned(), vec![VaultUse { kind: USE_CONNECTION, name: "outra".into() }])].into();
+
+        // Sem chaveiro: o nome citado com a variável definida tem valor; o outro falta.
+        let vault = Vault::new(Arc::new(FakeSecrets::without_keyring()), env.clone()).with_names(names.clone());
+        let overview = vault.overview(&uses).unwrap();
+        assert!(!overview.keyring);
+        assert_eq!(overview.missing, ["falta"]);
+        let jira = overview.secrets.iter().find(|e| e.name == "jira").unwrap();
+        assert!(jira.defined && jira.created_at.is_none());
+        assert_eq!(jira.env_var, "AV_VAULT_JIRA");
+        assert!(!serde_json::to_string(&overview).unwrap().contains(VALUE));
+
+        // Com chaveiro: um nome registrado sem uso não falta.
+        let vault = Vault::new(Arc::new(FakeSecrets::default()), env).with_names(names);
+        vault.set("solto", VALUE).unwrap();
+        let overview = vault.overview(&uses).unwrap();
+        assert!(overview.keyring);
+        assert_eq!(overview.secrets.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["falta", "jira", "solto"]);
+        assert_eq!(overview.missing, ["falta", "jira"], "com chaveiro, a variável não conta");
+        let solto = vault.entry("solto", &uses).unwrap();
+        assert!(solto.defined && solto.created_at.is_some() && solto.used_by.is_empty());
     }
 
     #[test]

@@ -497,7 +497,7 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
+| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}`, `{from: "command", command}` ou `{from: "vault", name}` (um segredo do [cofre](#cofre)) e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
 | POST | `/api/connections` | Cria a conexão com esse corpo (sem as datas) → 201. 400 se inválida, 409 se o nome já existe; até 64 conexões. |
 | PUT | `/api/connections/{name}` | Substitui a conexão; mudar o nome atualiza os presets e projetos que a citam. Fecha o processo stdio e esquece catálogo e credencial guardados. |
 | DELETE | `/api/connections/{name}` | Apaga a conexão (204) e a tira dos presets e projetos. |
@@ -525,6 +525,20 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 | DELETE | `/api/hub/clis/{agent}/hooks` | Remove os hooks de sessão da CLI e descarta as observações ativas dela. Responde como o GET. |
 | DELETE | `/api/hub/clis/{agent}` | Tira o servidor `agent-vision` da CLI. |
 | GET | `/api/tasks/{id}/tools` | As ferramentas que a tarefa recebe agora pelo MCP do daemon e o que ficou de fora, com o motivo: `{tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. Monta o catálogo de verdade (pode subir um servidor stdio). |
+
+### Cofre
+
+Os segredos que as credenciais citam pelo nome (`{from: "vault", name}`). O valor fica no chaveiro do sistema
+(Credential Manager no Windows, Secret Service no Linux) e o daemon guarda só o nome; sem chaveiro, o valor vem
+da variável `AV_VAULT_<NOME>` ([Ambiente](ambiente.md)). **Só o token mestre, e nenhuma resposta traz o
+valor.** O nome segue `^[A-Za-z][A-Za-z0-9_-]{0,63}$` ou é escopado, `<fonte>/<app>/<nome>`; no caminho, as
+barras do nome escopado vão codificadas (`loja%2Fdify%2Fapi_key`).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/vault` | `{keyring, secrets: [{name, created_at, defined, used_by: [{kind, name}], env_var}], missing}`. `secrets` junta os nomes registrados e os citados (`created_at` é `null` para um nome que só é citado); `defined` diz se há valor (no chaveiro ou, sem ele, na variável `env_var`); `used_by` diz quem cita o nome (`kind` `connection`); `missing` são os nomes citados sem valor. `keyring` é falso quando o sistema não tem chaveiro: aí definir pelo app não funciona e o valor vem da variável. |
+| PUT | `/api/vault/{name}` | Define ou troca o valor: `{value, confirm_name}`, com `confirm_name` igual ao nome (senão 422, `code: "confirm_name"`); valor vazio, acima de 8192 caracteres ou nome inválido → 400. Responde a entrada do segredo, como no GET. Esquece a credencial guardada e fecha o processo stdio das conexões que usam o nome. Sem chaveiro → 503 (`vault_unavailable`), com a variável a definir na mensagem. |
+| DELETE | `/api/vault/{name}` | Apaga o valor e o nome: `{name, used_by}`, com os usos que o segredo tinha (que ficam sem credencial). Apagar um nome que não existe não é erro. |
 
 ## Terminais
 

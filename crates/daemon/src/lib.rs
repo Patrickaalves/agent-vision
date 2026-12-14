@@ -458,6 +458,8 @@ struct AppState {
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Vigia dos work items (`work_watch.rs`).
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
+    /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
+    vault: std::sync::Arc<vault::Vault>,
 }
 
 struct SystemStatic {
@@ -528,6 +530,9 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         &config.db_path,
     ));
+    let vault = std::sync::Arc::new(
+        vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
+    );
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -579,6 +584,7 @@ pub(crate) fn router_parts(
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
+        vault,
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -624,6 +630,7 @@ pub(crate) fn router_parts(
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
+        .merge(routes::vault::routes())
         .merge(routes::docbot::routes())
         .merge(routes::schedules::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
