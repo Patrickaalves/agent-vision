@@ -1,6 +1,6 @@
 # SPEC: ai-jail (opcional, só Linux)
 
-> Destino: master
+> Destino: frente/av-jail
 
 Desenho: seção 5.8 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0045 (`av-fundacao#FU-7`). Referência no agents-hub:
 `internal/trust/internal/jail/` (`probe.go`, `wrap.go`, `profile.go`, `catalog.go`, `risk.go`) e
