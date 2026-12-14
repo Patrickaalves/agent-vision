@@ -15,6 +15,7 @@ use crate::connections::{Connection as McpConnection, ToolCallRecord, Connection
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
+pub(crate) mod approvals;
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
@@ -874,6 +875,7 @@ impl Store {
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
         workflows::init(&conn)?;
+        approvals::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
