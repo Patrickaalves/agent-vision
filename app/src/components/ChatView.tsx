@@ -63,7 +63,7 @@ export function ChatView({ task, compact = false, details }: {
   const cancelAll = running && activeBelow;
 
   const view = (
-    <div className="grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
+    <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(0,1fr)_max-content]">
       <ConversationHeader
         dense
         lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
@@ -149,7 +149,7 @@ export function ChatView({ task, compact = false, details }: {
   );
   if (!details) return view;
   return (
-    <div className="relative flex h-full min-h-0 min-w-0">
+    <div className="av-chat-layout relative flex h-full min-h-0 min-w-0">
       {view}
       {details.open && details.render(chat.messages)}
     </div>

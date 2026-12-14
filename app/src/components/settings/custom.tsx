@@ -1,3 +1,4 @@
+import { GlassBackdrop } from "./GlassBackdrop";
 import { DetailOptions } from "../DetailOptions";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,6 +74,8 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   tokyonight: "settings.tokyonight",
   glass: "settings.glass",
   glass3d: "settings.glass3d",
+  glassobsidian: "settings.glassobsidian",
+  glassaurora: "settings.glassaurora",
   contrast: "settings.highContrast",
 };
 
@@ -657,6 +660,7 @@ function Keymap({ settings, update }: CustomProps) {
 export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> = {
   detailLayout: DetailOptions,
   preset: Preset,
+  glassBackdrop: GlassBackdrop,
   accent: Accent,
   accentPlaces: AccentPlaces,
   mainSurface: MainSurface,

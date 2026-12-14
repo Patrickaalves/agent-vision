@@ -7,6 +7,11 @@
   try {
     var saved = JSON.parse(localStorage.getItem("av.settings") || "null") || {};
     var fields = {
+      "data-av-glass-transparency": "glassTransparency",
+      "data-av-glass-blur": "glassBlur",
+      "data-av-glass-shine": "glassShine",
+      "data-av-glass-depth": "glassDepth",
+      "data-av-glass-backdrop": "glassBackdrop",
       "data-av-theme": "theme",
       "data-av-preset": "preset",
       "data-av-title-font": "titleFont",

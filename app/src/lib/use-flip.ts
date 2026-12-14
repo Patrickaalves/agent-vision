@@ -13,8 +13,8 @@ import { useCallback, useRef } from "react";
  *   outro: cada item é de um contêiner só, o mais próximo.
  * - A posição de um item é relativa ao item com `data-flip-id` que o contém, ou ao contêiner. Assim o filho
  *   não anima de novo quando o pai já se moveu.
- * - A animação usa `transform` (via Web Animations), não `translate`: o `translate` fica para o `av-enter`
- *   e para o hover do Vidro 3D. Se chega outra mudança no meio, o item parte de onde está na tela.
+ * - A animação usa `transform` (via Web Animations), não `translate`: o `translate` fica para o `av-enter`.
+ *   Se chega outra mudança no meio, o item parte de onde está na tela.
  * - Rolagem e mudança de tamanho do contêiner só remedem, sem animar.
  * - "Reduzir animações" (`data-av-motion` na raiz, ou o sistema) desliga tudo.
  * - Item que está sendo arrastado ou é a prévia do arrasto fica de fora.

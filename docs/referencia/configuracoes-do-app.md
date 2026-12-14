@@ -45,10 +45,10 @@ projeto, padrões de delegação, ligações e primeira tarefa; ver [App desktop
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Modo** | Sistema, Claro, Escuro | Sistema | claro, escuro ou seguir o sistema |
-| **Tema** | Grafite, Indigo, Vidro, Vidro 3D, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
+| **Tema** | Grafite, Indigo, Vidro, Liquid Glass, Obsidian Glass, Aurora Glass, Ardósia, Areia, Papel, Névoa, Crepúsculo, Oliva, Orquídea, Argila, Anime, Pixel, Estúdio, Metrô, Gruvbox, Catppuccin, Nord, Rosé Pine, Everforest, Kanagawa, Tokyo Night, Alto contraste | Grafite | paleta do app; cada tema acompanha o **Modo** e tem uma miniatura na escolha |
 | **Cor de destaque** | Do tema, Neutro, Indigo, Azul, Ciano, Verde, Âmbar, Rosa, Violeta | Do tema | cor dos botões principais e destaques |
 | **Onde entra o destaque** | Cabeçalho e lateral, Seleção, Blocos (qualquer combinação) | nenhum | além dos botões principais e do foco, onde a cor de destaque aparece: no fundo do cabeçalho e da lateral de projetos, no que está selecionado (link da tela, linha, cartão, aba) e no fundo dos blocos (só os de fora: o cartão dentro de outro fica no tom normal, e as bordas não mudam). O tom é sempre leve, para o texto continuar legível |
-| **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio e no Vidro 3D, e a sombra leve nos outros |
+| **Forma das peças** | Do tema, Plana, Relevo, Pixel | Do tema | como botões, campos e blocos são desenhados, em qualquer tema: sem sombra, em relevo como teclas, ou com o contorno em degrau do Pixel. Do tema usa a do Pixel no Pixel, o relevo no Estúdio, e a sombra leve nos outros |
 | **Fonte dos títulos** | Do tema, Geist, Geist Mono, Jersey 10, Barlow Semi Condensed, Overpass | Do tema | fonte dos títulos e botões, em qualquer tema; cada opção aparece escrita nela. Do tema é a Geist, menos no Pixel (Jersey 10), no Estúdio (Barlow) e no Metrô (Overpass) |
 | **Fonte dos números** | as mesmas, mais 7 segmentos | Do tema | fonte dos números grandes do Início, do Uso e da página do projeto. Do tema é a Geist, menos no Estúdio (7 segmentos) e no Metrô (Overpass) |
 | **Fonte da interface** | Geist, Inter, Roboto, IBM Plex Sans, Atkinson Hyperlegible, Do sistema, Instalada | Geist | menus, rótulos, listas, lateral e quadro. **Instalada** pede o nome de uma fonte instalada no computador (só letras, números, espaço, ponto, hífen e sublinhado); sem ela, vale a Geist |
@@ -86,6 +86,24 @@ O tema **Metrô** segue a sinalização de transporte: letra de placa nos títul
 no cabeçalho, amarelo no que está escolhido e um selo redondo com a inicial de cada projeto. Quando uma
 tarefa muda de estado, o nome do estado vira como a palheta de um painel de partidas (a preferência
 **Reduzir animações** desliga).
+
+### Efeitos de vidro
+
+Em **Aparência**, escolha **Vidro** para laterais foscas em tons de azul acinzentado e painéis contínuos.
+Os outros três temas de vidro separam o cabeçalho, a conversa e as laterais com pequenos espaços.
+
+- **Liquid Glass** combina reflexos claros e tons de água. Substitui o antigo Vidro 3D nas preferências salvas.
+- **Obsidian Glass** usa vidro fumê no escuro e cinza perolado no claro, com destaque neutro.
+- **Aurora Glass** distribui luz violeta, rosa e verde nas laterais.
+
+Os quatro temas compartilham as preferências de **Efeitos de vidro**.
+Transparência, desfoque, reflexos e sombras têm quatro níveis cada, com **Do tema** como padrão.
+A área de leitura do chat tem menos transparência que as laterais. A cor própria da área central tem prioridade.
+
+O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. Para usar uma foto, clique em
+**Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
+no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
+**Excluir imagem** remove a cópia local e preserva o arquivo original.
 
 ### Painel de detalhes
 

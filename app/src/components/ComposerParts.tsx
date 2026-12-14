@@ -248,7 +248,7 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
       <FieldLabel className="sr-only">{label}</FieldLabel>
       <div
         className={cx(
-          "border-line flex flex-col border transition-colors",
+          "av-message-box border-line flex flex-col border transition-colors",
           prominent
             ? "focus-within:border-primary/60 rounded-xl"
             : "bg-bg focus-within:border-muted-fg rounded-lg",

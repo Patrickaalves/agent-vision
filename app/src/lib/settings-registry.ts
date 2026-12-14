@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
 import { timeoutLabel } from "@/lib/timeout";
 import {
+  GLASS_LEVELS,
   SHAPES,
   ACTIVITY_INDICATORS,
   CLI_IDENTITIES,
@@ -176,6 +177,12 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "figureFont", kind: "custom", keys: ["figureFont"], layout: "stacked",
     section: "appearance", block: "theme", label: "settings.figureFont", description: "settings.figureFontDescription",
   },
+  { id: "glassBackdrop", kind: "custom", keys: ["glassBackdrop"], layout: "stacked",
+    section: "appearance", block: "glass", label: "glass.backdrop", description: "glass.hint" },
+  ...(["glassTransparency", "glassBlur", "glassShine", "glassDepth"] as const).map(key =>
+    choice(key, GLASS_LEVELS, (v, t) => t(`glass.${v}`), {
+      section: "appearance", block: "glass", label: "glass." + key,
+    }, "select")),
   {
     id: "uiFont", kind: "custom", keys: ["uiFont", "uiFontName"], layout: "stacked",
     section: "appearance", block: "text", label: "settings.uiFont", description: "settings.uiFontDescription",

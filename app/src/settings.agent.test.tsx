@@ -6,6 +6,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
+import * as glassWallpaper from "@/lib/glass-wallpaper";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
@@ -395,8 +396,8 @@ test("a aparência vale e é gravada na hora, e continua ao fechar", async () =>
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("sand"));
   fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name: "Dusk" }));
   await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe("dusk"));
-  // Vidro e Vidro 3D: superfícies translúcidas sobre um papel de parede de gradientes.
-  for (const [name, id] of [["Glass", "glass"], ["Glass 3D", "glass3d"]]) {
+  // Temas de vidro: superfícies translúcidas sobre um papel de parede de gradientes.
+  for (const [name, id] of [["Glass", "glass"], ["Liquid Glass", "glass3d"], ["Obsidian Glass", "glassobsidian"], ["Aurora Glass", "glassaurora"]]) {
     fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Theme" })).getByRole("radio", { name }));
     await waitFor(() => expect(root.getAttribute("data-av-preset")).toBe(id));
   }
@@ -1237,4 +1238,80 @@ test("o painel de detalhes guarda o layout, a ordem, a largura e as preferência
   fireEvent.change(width, { target: { value: "419" } });
   fireEvent.blur(width);
   expect(loadUserSettings().detailWidth).toBe(419);
+});
+
+test("os temas de vidro compartilham ajustes locais de fundo, transparência, desfoque, reflexos e sombras", async () => {
+  await openSettings();
+  openTab("Aparência");
+  const dialog = within(screen.getByRole("dialog", { name: "Configurações" }));
+  const themes = within(dialog.getByRole("radiogroup", { name: "Tema" }));
+  fireEvent.click(themes.getByRole("radio", { name: "Vidro" }));
+  await run(option("Desfoque do vidro", "Suave"));
+  await run(option("Transparência do vidro", "Intenso"));
+  await run(option("Reflexos do vidro", "Desligado"));
+  await run(option("Sombras do vidro", "Suave"));
+  const background = within(dialog.getByRole("radiogroup", { name: "Fundo do vidro" }));
+  fireEvent.click(background.getByRole("radio", { name: "Sólido" }));
+  fireEvent.click(themes.getByRole("radio", { name: "Aurora Glass" }));
+  expect(loadUserSettings()).toMatchObject({
+    preset: "glassaurora", glassBlur: "low", glassTransparency: "high", glassShine: "off", glassDepth: "low", glassBackdrop: "solid",
+  });
+  expect(document.documentElement.getAttribute("data-av-glass-backdrop")).toBe("solid");
+});
+
+test("a foto que termina de salvar com as configurações reabertas pode ser excluída sem reabrir a tela", async () => {
+  const photo = new File(["foto"], "fundo.png", { type: "image/png" });
+  let stored: Blob | undefined;
+  vi.stubGlobal("indexedDB", {
+    open() {
+      const request = {
+        onsuccess: () => {},
+        result: {
+          close() {},
+          transaction() {
+            const tx = {
+              oncomplete: () => {},
+              objectStore: () => ({
+                get: () => ({ result: stored }),
+                put: (blob: Blob) => { stored = blob; },
+                delete: () => { stored = undefined; },
+              }),
+            };
+            queueMicrotask(() => tx.oncomplete());
+            return tx;
+          },
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(glassWallpaper, "storeWallpaper").mockImplementation(async () => {
+    await pending;
+    await glassWallpaper.wallpaper(photo);
+  });
+
+  await openSettings();
+  openTab("Aparência");
+  fireEvent.click(screen.getByRole("radio", { name: "Aurora Glass" }));
+  fireEvent.change(screen.getByLabelText("Escolher imagem"), { target: { files: [photo] } });
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Configurações" }), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  await run({ ref: "Configurações", action: "press" });
+  await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Aparência");
+  expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
+
+  finish();
+  await screen.findByRole("button", { name: "Excluir imagem" });
+  await waitFor(() => expect(document.documentElement.style.getPropertyValue("--av-photo")).toContain("blob:"));
+  expect(screen.getByRole("radio", { name: "Imagem", checked: true })).toBeTruthy();
+
+  await run({ ref: "Excluir imagem", action: "press" });
+  await waitFor(() => expect(loadUserSettings().glassBackdrop).toBe("gradient"));
+  expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
+  expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
+  expect(stored).toBeUndefined();
 });
