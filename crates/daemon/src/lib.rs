@@ -280,6 +280,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
+    // Depois das interrompidas: o passo que `resume_interrupted` já continuou não é continuado de novo.
+    match manager.reconcile_workflows() {
+        0 => {}
+        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
+    }
     match manager.docbot_interrupt_running() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
@@ -3586,12 +3591,12 @@ esac"#
         let body = |client_ref: &str| {
             json!({
                 "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only",
-                "meta": { "ci.run": "42", "workflow.step": "revisar" }, "client_ref": client_ref
+                "meta": { "ci.run": "42", "pipeline.step": "revisar" }, "client_ref": client_ref
             })
         };
         let (status, first) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
         assert_eq!(status, StatusCode::CREATED, "{first}");
-        assert_eq!(first["meta"], json!({ "ci.run": "42", "workflow.step": "revisar" }));
+        assert_eq!(first["meta"], json!({ "ci.run": "42", "pipeline.step": "revisar" }));
         assert_eq!(first["client_ref"], "ci:42");
         let (status, again) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
         assert_eq!((status, &again["id"]), (StatusCode::OK, &first["id"]));
@@ -3616,10 +3621,10 @@ esac"#
             }
         };
         let id = first["id"].clone();
-        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar".into()).await, vec![id.clone()]);
-        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=42&agent=claude_code".into()).await, vec![id.clone()]);
-        assert!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=43".into()).await.is_empty());
-        assert!(ids("/api/tasks?meta.workflow.step=revisar&agent=codex".into()).await.is_empty());
+        assert_eq!(ids("/api/tasks?meta.pipeline.step=revisar".into()).await, vec![id.clone()]);
+        assert_eq!(ids("/api/tasks?meta.pipeline.step=revisar&meta.ci.run=42&agent=claude_code".into()).await, vec![id.clone()]);
+        assert!(ids("/api/tasks?meta.pipeline.step=revisar&meta.ci.run=43".into()).await.is_empty());
+        assert!(ids("/api/tasks?meta.pipeline.step=revisar&agent=codex".into()).await.is_empty());
         assert_eq!(ids("/api/tasks?client_ref=ci:42".into()).await, vec![id.clone()]);
         assert!(ids("/api/tasks?client_ref=ci:43".into()).await.is_empty());
         assert_eq!(ids("/api/tasks".into()).await.len(), 2);
@@ -3627,10 +3632,10 @@ esac"#
 
         // PUT meta: grava e apaga numa operação; chave em set e unset é erro; tarefa desconhecida 404.
         let uri = format!("/api/tasks/{}/meta", id.as_str().unwrap());
-        let change = json!({ "set": { "workflow.step": "mesclar", "ci.status": "ok" }, "unset": ["ci.run"] });
+        let change = json!({ "set": { "pipeline.step": "mesclar", "ci.status": "ok" }, "unset": ["ci.run"] });
         let (status, task) = call_with(&app, Method::PUT, &uri, Some(change), Some(&writer)).await;
         assert_eq!(status, StatusCode::OK, "{task}");
-        assert_eq!(task["meta"], json!({ "ci.status": "ok", "workflow.step": "mesclar" }));
+        assert_eq!(task["meta"], json!({ "ci.status": "ok", "pipeline.step": "mesclar" }));
         let both = json!({ "set": { "ci.status": "x" }, "unset": ["ci.status"] });
         assert_eq!(call(&app, Method::PUT, &uri, Some(both)).await.0, StatusCode::BAD_REQUEST);
         let missing = format!("/api/tasks/{}/meta", Uuid::new_v4());
@@ -3650,17 +3655,17 @@ esac"#
                 .body(axum::body::Body::from(body.to_string()))
                 .unwrap();
             req.extensions_mut().insert(scopes::Caller::Plugin {
-                id: "workflow".into(),
+                id: "pipeline".into(),
                 scopes: vec!["tasks:write".into()],
                 max_autonomy: av_core::Autonomy::ReadOnly,
             });
             app.clone().oneshot(req)
         };
-        let own = plugin_put(json!({ "set": { "workflow.step": "feito" } })).await.unwrap();
+        let own = plugin_put(json!({ "set": { "pipeline.step": "feito" } })).await.unwrap();
         assert_eq!(own.status(), StatusCode::OK);
         let other = plugin_put(json!({ "set": { "ci.status": "x" } })).await.unwrap();
         assert_eq!(other.status(), StatusCode::FORBIDDEN);
-        assert_eq!(manager.get_task(id.as_str().unwrap().parse().unwrap()).unwrap().meta["workflow.step"], "feito");
+        assert_eq!(manager.get_task(id.as_str().unwrap().parse().unwrap()).unwrap().meta["pipeline.step"], "feito");
     }
 
     #[tokio::test]
