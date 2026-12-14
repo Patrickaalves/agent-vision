@@ -45,6 +45,7 @@ import { EntityAvatar } from "./EntityAvatar";
 import { PresetCommands } from "./PresetCommands";
 import { ActionButton } from "./ActionButton";
 import { usePresetHandlers } from "./PresetActionHost";
+import { IsolationField } from "./settings/IsolationPanel";
 
 
 const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
@@ -325,6 +326,8 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             </Switch>
           </div>
         </Field>
+
+        <IsolationField value={draft.isolation} onChange={(value) => set("isolation", value)} enabled={active} />
 
         <Field>
           <div className="flex items-start justify-between gap-4">
