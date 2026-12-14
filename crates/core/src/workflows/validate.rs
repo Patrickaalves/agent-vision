@@ -77,6 +77,14 @@ const FOR_EACH_INVALID: Rule =
 const ITEM_WITHOUT_LOOP: Rule = Rule::error("item_without_loop", "Use `item` só num passo com `for_each`.");
 const REDUCE_INVALID: Rule = Rule::error("reduce_invalid", "Dê ao `reduce` os campos que a operação pede.");
 const NO_OUTPUTS: Rule = Rule::error("no_outputs", "Declare a saída em `outputs` do passo citado ou corrija o nome.");
+const TRIGGER_INVALID: Rule = Rule::error(
+    "trigger_invalid",
+    "Dê ao gatilho um id único (minúsculas, dígitos e hífen), `wait` até 5m e mapeie só entradas declaradas com `{{ event.campo }}`.",
+);
+const TRIGGER_PERMISSION: Rule =
+    Rule::warning("trigger_permission", "Suba o `max_permission` do gatilho ou baixe o `permission` do passo.");
+const TRIGGER_MISSING_INPUT: Rule =
+    Rule::warning("trigger_missing_input", "Mapeie a entrada obrigatória no gatilho ou dê a ela um `default`.");
 const DIFY_INVALID: Rule = Rule::error(
     "dify_invalid",
     "Dê ao passo `dify` o id do app (letras, dígitos, `_` e `-`), entradas com nome de variável e `timeout` até 1h.",
@@ -90,6 +98,7 @@ pub fn validate(w: &Workflow) -> Vec<Diagnostic> {
     let mut v = Validator { w, ds: Vec::new() };
     v.top();
     v.inputs();
+    v.triggers();
     let graph = Graph::build(w);
     v.steps(&graph);
     super::sort(&mut v.ds);
@@ -238,6 +247,57 @@ impl Validator<'_> {
                 }
                 if input.required {
                     self.push(REQUIRED_WITH_DEFAULT, &format!("{path}.required"), "entrada obrigatória com padrão");
+                }
+            }
+        }
+    }
+
+    /// Os gatilhos `on: dify`: ids, o mapa (só entradas declaradas, sem caminho, com `{{ event.campo }}`), a espera e
+    /// o teto de autonomia contra os passos.
+    fn triggers(&mut self) {
+        let w = self.w;
+        if w.triggers.len() > MAX_TRIGGERS {
+            self.push(TRIGGER_INVALID, "on", format!("{} gatilhos; o limite é {MAX_TRIGGERS}", w.triggers.len()));
+        }
+        let mut seen = HashSet::new();
+        for (i, trigger) in w.triggers.iter().enumerate() {
+            let path = if w.pos(&format!("on[{i}]")).line != 0 { format!("on[{i}].dify") } else { "on.dify".to_owned() };
+            if !valid_name(&trigger.id) {
+                self.push(TRIGGER_INVALID, &format!("{path}.id"), format!("id de gatilho inválido `{}`", trigger.id));
+            } else if !seen.insert(trigger.id.as_str()) {
+                self.push(TRIGGER_INVALID, &format!("{path}.id"), format!("o gatilho `{}` aparece duas vezes", trigger.id));
+            }
+            if trigger.wait_secs.is_some_and(|w| w > MAX_TRIGGER_WAIT_SECS) {
+                self.push(TRIGGER_INVALID, &format!("{path}.wait"), format!("`wait` vai até {MAX_TRIGGER_WAIT_SECS}s"));
+            }
+            for (target, expr) in &trigger.inputs {
+                let at = format!("{path}.inputs.{target}");
+                match w.input(target) {
+                    None => self.push(UNKNOWN_INPUT, &at, format!("a entrada `{target}` não está em `inputs`")),
+                    Some(input) if input.kind == InputKind::Path => {
+                        self.push(TRIGGER_INVALID, &at, format!("a entrada `{target}` é um caminho e não pode vir do evento"));
+                    }
+                    Some(_) => {}
+                }
+                if let Err(message) = DifyTrigger::event_path(expr) {
+                    self.push(TRIGGER_INVALID, &at, message);
+                }
+            }
+            for input in w.inputs.iter().filter(|i| i.required && i.default.is_none()) {
+                if !trigger.inputs.iter().any(|(t, _)| *t == input.id) {
+                    let message = format!("a entrada obrigatória `{}` não vem do evento do gatilho `{}`", input.id, trigger.id);
+                    self.push(TRIGGER_MISSING_INPUT, &path, message);
+                }
+            }
+            for (j, step) in w.steps.iter().enumerate() {
+                if let Some(agent) = step.agent().filter(|a| a.permission > trigger.max_permission) {
+                    let message = format!(
+                        "o passo `{}` pede `{}`, acima do `max_permission` do gatilho `{}`: o disparo será recusado",
+                        step.id,
+                        agent.permission.as_str(),
+                        trigger.id
+                    );
+                    self.push(TRIGGER_PERMISSION, &format!("steps[{j}].permission"), message);
                 }
             }
         }
@@ -813,6 +873,38 @@ mod tests {
         let err = check_inputs(&w, &given(&[("modo", "medio"), ("seco", "sim"), ("extra", "1")])).unwrap_err();
         let got: Vec<_> = err.iter().map(|d| d.code).collect();
         assert_eq!(got, ["input_missing", "input_invalid", "input_invalid", "input_unknown"]);
+    }
+
+    #[test]
+    fn gatilho_confere_mapa_espera_e_teto() {
+        let ok = format!(
+            "{BASE}inputs:\n  - {{id: pr, required: true}}\non:\n  dify: {{id: pr-aberto, inputs: {{pr: \"{{{{ event.pr.number }}}}\"}}}}\nsteps:\n  - {{id: a, agent: codex, prompt: oi}}\n"
+        );
+        assert_eq!(codes(&ok), []);
+        let bad = format!(
+            "{BASE}inputs:\n  - {{id: pr, required: true}}\n  - {{id: dir, type: path}}\non:\n  - dify: {{id: Errado, wait: 10m, inputs: {{dir: \"{{{{ event.d }}}}\", nada: \"{{{{ event.x }}}}\", pr: \"event.pr\"}}}}\n  - dify: {{id: b}}\nsteps:\n  - {{id: a, agent: codex, prompt: oi, permission: edit}}\n"
+        );
+        let got: Vec<&str> = validate(&parse(&bad).unwrap()).iter().map(|d| d.code).collect();
+        assert_eq!(got.iter().filter(|c| **c == "trigger_invalid").count(), 4, "{got:?}");
+        for code in ["unknown_input", "trigger_missing_input", "trigger_permission"] {
+            assert!(got.contains(&code), "falta {code} em {got:?}");
+        }
+    }
+
+    #[test]
+    fn evento_vira_entradas_pelo_mapa() {
+        let w = parse(&format!(
+            "{BASE}inputs:\n  - id: pr\n  - id: titulo\n  - {{id: dir, type: path}}\non:\n  dify: {{id: g, inputs: {{pr: \"{{{{ event.pr.number }}}}\", titulo: \"{{{{ event.itens.0 }}}}\"}}}}\nsteps:\n  - {{id: a, agent: codex, prompt: oi}}\n"
+        ))
+        .unwrap();
+        let trigger = w.trigger("g").unwrap();
+        let event = serde_json::json!({ "pr": { "number": 42 }, "itens": ["oi", "x"] });
+        let inputs = trigger.map(&w, &event).unwrap();
+        assert_eq!((inputs["pr"].as_str(), inputs["titulo"].as_str()), ("42", "oi"));
+        assert!(trigger.map(&w, &serde_json::json!({ "pr": null })).unwrap_err().contains("event.pr.number"));
+        let mut path = trigger.clone();
+        path.inputs = vec![("dir".into(), "{{ event.d }}".into())];
+        assert!(path.map(&w, &serde_json::json!({ "d": "/etc" })).unwrap_err().contains("caminho"));
     }
 
     #[test]

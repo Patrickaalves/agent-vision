@@ -50,6 +50,14 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 
 Não afrouxe essas checagens.
 
+**A exceção: os gatilhos do Dify** (decisão 0044). Para o Dify em contêiner
+chamar um workflow (`on: dify`), o daemon pode ouvir num endereço da rede local, mas **num servidor separado**
+(`crates/daemon/src/dify/hooks.rs`), nunca na porta da API: desligado por padrão, só loopback ou IP privado
+(`AV_DIFY_HOOKS_ADDR`), uma rota só (`POST /hooks/v1/<id>`), um token por gatilho guardado no cofre (o token mestre
+não vale ali), sem `Origin` de navegador, com teto de corpo (1 MiB) e de disparos por hora (30 por IP, 300 no
+total), e o workflow passa pela aprovação e pelo `max_permission` do gatilho. Expor a entrada não expõe a API.
+Detalhes em [Ambiente](../referencia/ambiente.md#listener-dos-gatilhos-do-dify).
+
 ### Token da API
 
 Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).

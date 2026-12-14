@@ -1,9 +1,11 @@
 //! Os tipos de um workflow, no subconjunto aceito hoje: `version` 2 ou 3, `name`, `title`, `description`, `inputs`,
-//! `limits`, os passos `agent`, `confirm`, `reduce` e `dify` (ADR 0044) e o controle de fluxo da etapa 4b, comum a
-//! todo passo (`when`, `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
+//! `limits`, os gatilhos de entrada `on: dify`, os passos `agent`, `confirm`, `reduce` e `dify` (ADR 0044) e o
+//! controle de fluxo da etapa 4b, comum a todo passo (`when`, `retry`, `on_error` com `defaults`, `outputs` tipadas e
+//! `for_each`).
 //!
-//! O passo `dify` só é **descrito** aqui: o core não tem rede. Quem chama o Dify é o daemon
-//! (`crates/daemon/src/dify/`), pela porta [`crate::manager::WorkflowSteps`].
+//! O passo `dify` e o gatilho `on: dify` só são **descritos** aqui: o core não tem rede. Quem chama o Dify é o daemon
+//! (`crates/daemon/src/dify/`), pela porta [`crate::manager::WorkflowSteps`], e quem ouve os gatilhos também
+//! (`crates/daemon/src/dify/hooks.rs`), que usa [`DifyTrigger::map`] para montar as entradas.
 //!
 //! Os valores já vêm com os padrões aplicados pelo parser (`permission` só leitura, `output.format` texto,
 //! `on_reject` falha). Durações ficam em segundos. A posição de cada valor no arquivo fica em [`Workflow::pos`],
@@ -43,6 +45,12 @@ pub const MAX_DIFY_TIMEOUT_SECS: u64 = 3600;
 pub const MAX_DIFY_INPUTS: usize = 50;
 /// O maior id de app do Dify (o mesmo teto da configuração do daemon).
 pub const MAX_DIFY_APP_ID: usize = 60;
+/// Gatilhos de entrada num workflow.
+pub const MAX_TRIGGERS: usize = 8;
+/// A maior espera (`wait`) de um gatilho, em segundos.
+pub const MAX_TRIGGER_WAIT_SECS: u64 = 300;
+/// O maior texto que um campo do evento vira numa entrada, em bytes.
+pub const MAX_EVENT_VALUE_BYTES: usize = 64 * 1024;
 
 /// Posição no arquivo, a partir de 1. Linha 0 = desconhecida.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -66,6 +74,9 @@ pub struct Workflow {
     pub description: Option<String>,
     pub inputs: Vec<Input>,
     pub limits: Limits,
+    /// Os gatilhos de entrada (`on: dify`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<DifyTrigger>,
     pub steps: Vec<Step>,
     /// Onde está cada valor, pelo caminho do campo.
     #[serde(skip)]
@@ -100,6 +111,74 @@ impl Workflow {
         self.inputs.iter().find(|i| i.id == id)
     }
 
+    pub fn trigger(&self, id: &str) -> Option<&DifyTrigger> {
+        self.triggers.iter().find(|t| t.id == id)
+    }
+
+    /// O maior teto de autonomia que os passos de agent pedem.
+    pub fn max_permission(&self) -> Permission {
+        self.steps.iter().filter_map(Step::agent).map(|a| a.permission).max().unwrap_or_default()
+    }
+}
+
+/// Um gatilho de entrada `on: dify` (ADR 0044): o Dify chama `POST /hooks/v1/<id>` no listener do daemon com um
+/// evento JSON, que vira as `inputs` pelo mapa.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DifyTrigger {
+    /// O id do gatilho, que vai na URL: minúsculas, dígitos e hífen, até 64.
+    pub id: String,
+    /// O mapa: a entrada do workflow e a referência ao evento (`{{ event.<caminho> }}`), na ordem do arquivo.
+    pub inputs: Vec<(String, String)>,
+    /// Quanto o disparo espera a execução terminar antes de responder, em segundos. Sem ele, responde logo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<u64>,
+    /// O teto de autonomia: um passo acima dele faz o disparo ser recusado.
+    pub max_permission: Permission,
+}
+
+impl DifyTrigger {
+    /// O caminho no evento de uma referência `{{ event.a.b }}` (`["a", "b"]`), ou o motivo da recusa. Cada pedaço tem
+    /// só letras, dígitos, `_` e `-` (um número anda numa lista).
+    pub fn event_path(expr: &str) -> Result<Vec<String>, String> {
+        let inner = expr
+            .trim()
+            .strip_prefix("{{")
+            .and_then(|rest| rest.strip_suffix("}}"))
+            .map(str::trim)
+            .ok_or_else(|| format!("escreva uma referência só, como `{{{{ event.campo }}}}` (veio `{}`)", expr.trim()))?;
+        let path = inner.strip_prefix("event.").ok_or_else(|| format!("`{inner}` não começa com `event.`"))?;
+        let segs: Vec<String> = path.split('.').map(str::to_owned).collect();
+        let valid = |s: &String| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if segs.len() > 16 || !segs.iter().all(valid) {
+            return Err(format!("`{inner}` não é um caminho simples do evento (letras, dígitos, `_` e `-`, separados por `.`)"));
+        }
+        Ok(segs)
+    }
+
+    /// As entradas da execução a partir do evento (dado de fora, não confiável): só as entradas declaradas que não
+    /// são caminho; texto entra como está, número e booleano como texto, lista e objeto em JSON; `null`, campo que
+    /// falta ou valor acima de [`MAX_EVENT_VALUE_BYTES`] é recusado com o motivo.
+    pub fn map(&self, workflow: &Workflow, event: &serde_json::Value) -> Result<HashMap<String, String>, String> {
+        let mut out = HashMap::new();
+        for (target, expr) in &self.inputs {
+            let input = workflow.input(target).ok_or_else(|| format!("a entrada `{target}` não existe no workflow"))?;
+            if input.kind == InputKind::Path {
+                return Err(format!("a entrada `{target}` é um caminho e não vem de evento"));
+            }
+            let path = Self::event_path(expr)?;
+            let value = super::interp::walk(event, &path).map_err(|_| format!("o evento não tem `event.{}`", path.join(".")))?;
+            let text = match value {
+                serde_json::Value::Null => return Err(format!("`event.{}` é nulo", path.join("."))),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            if text.len() > MAX_EVENT_VALUE_BYTES {
+                return Err(format!("`event.{}` passa de {} KiB", path.join("."), MAX_EVENT_VALUE_BYTES / 1024));
+            }
+            out.insert(target.clone(), text);
+        }
+        Ok(out)
+    }
 }
 
 /// Um campo do formulário de execução.
@@ -495,6 +574,15 @@ pub enum Permission {
 }
 
 impl Permission {
+    /// Como o arquivo escreve.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Permission::ReadOnly => "read-only",
+            Permission::Edit => "edit",
+            Permission::Unattended => "unattended",
+        }
+    }
+
     pub fn autonomy(self) -> Autonomy {
         match self {
             Permission::ReadOnly => Autonomy::ReadOnly,

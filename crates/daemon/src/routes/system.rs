@@ -114,6 +114,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "task_pr_watch_secs": s.system.task_pr_watch_secs,
         // Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
         "schedules_enabled": s.system.schedules,
+        // Listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`): só sobe com um gatilho ligado.
+        "dify_hooks_addr": s.system.dify_hooks_addr.to_string(),
         "live_narration": s.narrator.system_settings(&s.manager).await,
         "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,

@@ -115,6 +115,9 @@ pub struct Config {
     /// Validade em horas do cache local de benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`,
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
+    /// Endereço do listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`, padrão `127.0.0.1:7318`): só loopback ou IP
+    /// privado, e só sobe com um gatilho ligado (ADR 0044, `dify/hooks.rs`).
+    pub dify_hooks_addr: SocketAddr,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -193,6 +196,11 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
+            dify_hooks_addr: std::env::var("AV_DIFY_HOOKS_ADDR")
+                .unwrap_or_else(|_| dify::hooks::DEFAULT_ADDR.into())
+                .trim()
+                .parse()
+                .map_err(|e| anyhow::anyhow!("AV_DIFY_HOOKS_ADDR inválido (use IP:porta, como 127.0.0.1:7318): {e}"))?,
         })
     }
 
@@ -221,6 +229,7 @@ impl Config {
             schedules: false,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
+            dify_hooks_addr: "127.0.0.1:0".parse().expect("endereço de teste"),
         }
     }
 }
@@ -302,6 +311,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         0 => {}
         n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
     }
+    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0044).
+    let hooks = state.hooks.clone();
+    hooks.sync().await;
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
     let follow_tasks = services.follow_tasks();
     // Pastas de dados de serviços de tarefas que acabaram com o daemon parado.
@@ -339,7 +351,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
             watch.abort();
             let _ = watch.await;
         }
-        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
+        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown(), hooks.shutdown());
         let _ = cleaned.send(());
     };
     tokio::select! {
@@ -472,6 +484,8 @@ struct AppState {
     vault: std::sync::Arc<vault::Vault>,
     /// O Dify: configuração, cliente e sessão do console (`dify/`, rotas em `routes/dify.rs`).
     dify: std::sync::Arc<dify::Dify>,
+    /// Os gatilhos de entrada do Dify e o listener separado deles (`dify/hooks.rs`).
+    hooks: std::sync::Arc<dify::hooks::Hooks>,
 }
 
 struct SystemStatic {
@@ -487,6 +501,7 @@ struct SystemStatic {
     task_pr_watch_secs: u64,
     schedules: bool,
     addr: SocketAddr,
+    dify_hooks_addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
 }
@@ -550,8 +565,10 @@ pub(crate) fn router_parts(
     let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
     // O passo `dify` dos workflows roda aqui: o core não tem rede (ADR 0044).
     manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone())));
+    let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let state = AppState {
         dify,
+        hooks,
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
@@ -584,6 +601,7 @@ pub(crate) fn router_parts(
             task_pr_watch_secs: config.task_pr_watch_secs,
             schedules: config.schedules,
             addr: config.addr,
+            dify_hooks_addr: config.dify_hooks_addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
