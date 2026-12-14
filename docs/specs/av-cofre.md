@@ -1,6 +1,6 @@
 # SPEC: cofre de segredos no chaveiro do sistema
 
-> Destino: master
+> Destino: frente/av-cofre
 
 Desenho: seção 5.1 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0039 (`av-fundacao#FU-1`). Referência de leitura no
 agents-hub: `internal/platform/vault/vault.go` e `internal/surfaces/web/trust/vault.go`.
