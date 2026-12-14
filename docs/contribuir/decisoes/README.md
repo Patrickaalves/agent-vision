@@ -76,3 +76,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0033](0033-bot-de-documentacao.md) | Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
 | [0034](0034-bots-genericos-vinculos-e-agendamentos.md) | Bots genéricos, vínculos reutilizáveis e agendamentos | 2026-12-06 |
 | [0035](0035-seletor-de-contexto.md) | Fontes do seletor de contexto da conversa | 2026-12-12 |
+| [0036](0036-projetos-em-varios-workspaces.md) | Um projeto pode participar de vários espaços de trabalho | 2026-12-14 |
