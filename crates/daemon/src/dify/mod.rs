@@ -6,8 +6,9 @@
 //! - `client.rs`: o cliente HTTP, com a regra de endereço, sem proxy e sem redirecionamento.
 //! - `tools.rs`: as ferramentas MCP; `proposal.rs`: a proposta de importação de DSL, que só a resposta A da pessoa
 //!   numa pendência importa.
+//! - `run.rs`: o passo `dify` dos workflows, que `crate::workflow_steps` abre pela porta do core.
 //! - [`Dify`]: junta a configuração, o cofre e a sessão do console; é o que as rotas (`routes/dify.rs`), as
-//!   ferramentas MCP e, depois, o passo `dify` dos workflows usam.
+//!   ferramentas MCP e o passo `dify` dos workflows usam.
 //!
 //! # Regras
 //!
@@ -21,6 +22,7 @@
 pub(crate) mod client;
 pub(crate) mod config;
 pub(crate) mod proposal;
+pub(crate) mod run;
 pub(crate) mod tools;
 
 use std::path::PathBuf;

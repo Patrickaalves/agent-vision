@@ -1,6 +1,9 @@
 //! Os tipos de um workflow, no subconjunto aceito hoje: `version` 2 ou 3, `name`, `title`, `description`, `inputs`,
-//! `limits`, os passos `agent`, `confirm` e `reduce` e o controle de fluxo da etapa 4b, comum a todo passo (`when`,
-//! `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
+//! `limits`, os passos `agent`, `confirm`, `reduce` e `dify` (ADR 0044) e o controle de fluxo da etapa 4b, comum a
+//! todo passo (`when`, `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
+//!
+//! O passo `dify` só é **descrito** aqui: o core não tem rede. Quem chama o Dify é o daemon
+//! (`crates/daemon/src/dify/`), pela porta [`crate::manager::WorkflowSteps`].
 //!
 //! Os valores já vêm com os padrões aplicados pelo parser (`permission` só leitura, `output.format` texto,
 //! `on_reject` falha). Durações ficam em segundos. A posição de cada valor no arquivo fica em [`Workflow::pos`],
@@ -32,6 +35,14 @@ pub const MAX_RETRY_TOTAL_SECS: u64 = 1800;
 pub const MAX_CONDITION_CHARS: usize = 500;
 /// Saídas tipadas de um passo.
 pub const MAX_OUTPUTS: usize = 32;
+/// O prazo de um passo `dify` sem `timeout`, em segundos.
+pub const DEFAULT_DIFY_TIMEOUT_SECS: u64 = 120;
+/// O maior `timeout` de um passo `dify`, em segundos.
+pub const MAX_DIFY_TIMEOUT_SECS: u64 = 3600;
+/// Entradas de um passo `dify`.
+pub const MAX_DIFY_INPUTS: usize = 50;
+/// O maior id de app do Dify (o mesmo teto da configuração do daemon).
+pub const MAX_DIFY_APP_ID: usize = 60;
 
 /// Posição no arquivo, a partir de 1. Linha 0 = desconhecida.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -88,6 +99,7 @@ impl Workflow {
     pub fn input(&self, id: &str) -> Option<&Input> {
         self.inputs.iter().find(|i| i.id == id)
     }
+
 }
 
 /// Um campo do formulário de execução.
@@ -336,6 +348,13 @@ impl Step {
         }
     }
 
+    pub fn dify(&self) -> Option<&DifyStep> {
+        match &self.kind {
+            StepKind::Dify(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// Se o passo tem saída que outro pode citar (agent e reduce; a confirmação não tem).
     pub fn has_output(&self) -> bool {
         !matches!(self.kind, StepKind::Confirm(_))
@@ -360,6 +379,44 @@ pub enum StepKind {
     Confirm(ConfirmStep),
     /// Junta saídas de outros passos sem modelo.
     Reduce(ReduceStep),
+    /// Roda um app do Dify (no daemon, que tem rede).
+    Dify(DifyStep),
+}
+
+/// O passo `type: dify`: roda o app publicado `app` pela Service API, com as `inputs`, e entrega as saídas do app em
+/// `outputs` (`from: outputs.<campo>`). A saída guardada é o JSON `{ "outputs": {...}, "app_version": ... }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DifyStep {
+    /// O id do app no Dify.
+    pub app: String,
+    /// A versão publicada exigida (o id do workflow publicado do app): outra versão falha o passo. Sem ela, o passo só
+    /// avisa quando o app foi republicado desde a última execução.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
+    /// As entradas do app, pelo nome da variável no Dify. Um texto é montado com as referências `{{ ... }}`; uma
+    /// referência sozinha (`"{{ steps.x.outputs.y }}"`) entra com o tipo do valor; número e booleano entram como estão.
+    pub inputs: Vec<(String, serde_json::Value)>,
+    /// O prazo da chamada, em segundos; sem ele, [`DEFAULT_DIFY_TIMEOUT_SECS`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+impl DifyStep {
+    /// O prazo da chamada, dentro do teto.
+    pub fn timeout(&self) -> u64 {
+        self.timeout_secs.unwrap_or(DEFAULT_DIFY_TIMEOUT_SECS).clamp(1, MAX_DIFY_TIMEOUT_SECS)
+    }
+}
+
+/// O caminho de uma saída do passo `dify` no JSON guardado: o `from` escrito (`outputs.<campo>`) ou, sem ele,
+/// `outputs.<nome>`.
+pub fn dify_output_path(decl: &OutputDecl) -> String {
+    decl.from.clone().unwrap_or_else(|| format!("outputs.{}", decl.name))
+}
+
+/// Id de app do Dify: `[A-Za-z0-9_-]`, de 1 a [`MAX_DIFY_APP_ID`].
+pub fn valid_dify_app(app: &str) -> bool {
+    (1..=MAX_DIFY_APP_ID).contains(&app.len()) && app.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 /// O passo `type: reduce`.

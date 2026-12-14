@@ -58,7 +58,7 @@ const INVALID_DURATION: Rule = Rule::error("invalid_duration", "Escreva um prazo
 const INVALID_NUMBER: Rule = Rule::error("invalid_number", "Use um número inteiro maior que zero.");
 const STEP_WITHOUT_KIND: Rule = Rule::error(
     "step_without_kind",
-    "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:` ou `type: reduce` com `op:`.",
+    "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:`, `type: reduce` com `op:` ou `type: dify` com `app:`.",
 );
 
 const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
@@ -86,16 +86,22 @@ const REDUCE_FIELDS: &[&str] = &[
     "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
 ];
 const REDUCE_ONLY: &[&str] = &["op", "from", "separator", "path", "template", "where"];
+const DIFY_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "app", "app_version", "inputs", "timeout", "when", "retry", "on_error", "defaults",
+    "outputs", "for_each", "max_items", "parallel", "on_item_error",
+];
+const DIFY_ONLY: &[&str] = &["app", "app_version", "inputs"];
+/// Os campos só de agent que o passo `dify` também não aceita (o `timeout` ele aceita).
+const AGENT_NOT_DIFY: &[&str] = &["agent", "preset", "model", "effort", "permission", "prompt", "worktree", "output"];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
 /// Campos de passo do formato completo (controle de fluxo, isolamento, revisão, contas, os corpos dos passos
-/// `http`, `command`, `mcp-tool`, `reduce` e `dify`...) que ainda não rodam aqui.
+/// `http`, `command` e `mcp-tool`, a `key` do `dify`...) que ainda não rodam aqui.
 const STEP_UNSUPPORTED: &[&str] = &[
     "account", "reserva", "isolation", "retries", "on_denied", "kiro", "baseline", "escalate_to", "role", "dir", "read",
     "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "review", "candidates",
     "mcp_tools", "mcp", "perfil", "on_timeout", "effects", "cache", "cache_ttl", "method", "url", "headers", "body",
-    "expect", "allow_private", "max_response", "run", "env", "server", "tool", "args", "access", "app", "app_version",
-    "key", "inputs",
+    "expect", "allow_private", "max_response", "run", "env", "server", "tool", "args", "access", "key",
 ];
 /// O que um `confirm` ainda não aceita, além dos campos de passo do formato completo.
 const CONFIRM_UNSUPPORTED: &[&str] = &["timeout"];
@@ -148,9 +154,11 @@ enum Kind {
     Agent,
     Confirm,
     Reduce,
+    Dify,
 }
-const STEP_TYPES: &[(&str, Kind)] = &[("agent", Kind::Agent), ("confirm", Kind::Confirm), ("reduce", Kind::Reduce)];
-const STEP_TYPES_UNSUPPORTED: &[&str] = &["http", "command", "mcp-tool", "dify"];
+const STEP_TYPES: &[(&str, Kind)] =
+    &[("agent", Kind::Agent), ("confirm", Kind::Confirm), ("reduce", Kind::Reduce), ("dify", Kind::Dify)];
+const STEP_TYPES_UNSUPPORTED: &[&str] = &["http", "command", "mcp-tool"];
 
 /// Lê um workflow. Devolve o workflow com os padrões aplicados, ou todos os problemas achados (sempre erros), na
 /// ordem do arquivo.
@@ -610,17 +618,22 @@ impl Parser {
             Kind::Agent => Shape {
                 accepted: AGENT_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: &[(CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce")],
+                foreign: &[(CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce"), (DIFY_ONLY, "dify")],
             },
             Kind::Confirm => Shape {
                 accepted: CONFIRM_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED, CONFIRM_UNSUPPORTED],
-                foreign: &[(AGENT_ONLY, "agent"), (REDUCE_ONLY, "reduce")],
+                foreign: &[(AGENT_ONLY, "agent"), (REDUCE_ONLY, "reduce"), (DIFY_ONLY, "dify")],
             },
             Kind::Reduce => Shape {
                 accepted: REDUCE_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: &[(AGENT_ONLY, "agent"), (CONFIRM_ONLY, "confirm")],
+                foreign: &[(AGENT_ONLY, "agent"), (CONFIRM_ONLY, "confirm"), (DIFY_ONLY, "dify")],
+            },
+            Kind::Dify => Shape {
+                accepted: DIFY_FIELDS,
+                unsupported: &[STEP_UNSUPPORTED],
+                foreign: &[(AGENT_NOT_DIFY, "agent"), (CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce")],
             },
         };
         let f = self.fields(item, path, &shape)?;
@@ -632,6 +645,7 @@ impl Parser {
             Kind::Agent => StepKind::Agent(self.agent_step(&f, path)),
             Kind::Confirm => StepKind::Confirm(self.confirm_step(&f, path)),
             Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
+            Kind::Dify => StepKind::Dify(self.dify_step(&f, path)),
         };
         let mut step = Step { id: id.unwrap_or_default(), name, needs, kind, ..Step::default() };
         self.flow(&f, path, &mut step);
@@ -775,7 +789,7 @@ impl Parser {
     }
 
     /// O tipo do passo: o `type` escrito ou, sem ele, o que os campos dizem (`agent`, `preset` ou `prompt` é passo de
-    /// agent; `message`, confirmação).
+    /// agent; `message`, confirmação; `op`, redutor; `app`, Dify).
     fn step_kind(&mut self, item: &Item, path: &str) -> Option<Kind> {
         let Node::Map(entries) = &item.value else {
             let message = format!("precisa ser um mapa (chave: valor), e é {}", describe(&item.value));
@@ -795,6 +809,9 @@ impl Parser {
         }
         if value("op").is_some() {
             return Some(Kind::Reduce);
+        }
+        if value("app").is_some() {
+            return Some(Kind::Dify);
         }
         self.err(STEP_WITHOUT_KIND, pos(item), path, "não dá para saber o tipo do passo");
         None
@@ -856,6 +873,48 @@ impl Parser {
             }
         }
         output
+    }
+
+    /// O passo `dify`: `app`, `app_version`, `inputs` (nome: texto com referências, número ou booleano) e `timeout`.
+    fn dify_step(&mut self, f: &Fields, path: &str) -> DifyStep {
+        self.require(f, path, &["app"]);
+        let mut step = DifyStep {
+            app: self.field_text(f, path, "app").unwrap_or_default(),
+            app_version: self.field_text(f, path, "app_version"),
+            ..DifyStep::default()
+        };
+        if let Some(v) = f.get("timeout") {
+            step.timeout_secs = self.duration(v, &join(path, "timeout"));
+        }
+        if let Some(v) = f.get("inputs") {
+            let at = join(path, "inputs");
+            let Node::Map(entries) = &v.value else {
+                let message = format!("`inputs` precisa ser um mapa (variável do app: valor), e é {}", describe(&v.value));
+                self.err(NOT_A_MAP, pos(v), &at, message);
+                return step;
+            };
+            self.positions.insert(at.clone(), pos(v));
+            let mut seen = HashSet::new();
+            for (key, value) in entries {
+                let field = join(&at, &key.value);
+                if !seen.insert(key.value.as_str()) {
+                    self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &field, format!("entrada `{}` repetida", key.value));
+                    continue;
+                }
+                self.positions.insert(field.clone(), pos(value));
+                let json = match &value.value {
+                    Node::Text(s) => serde_json::Value::String(s.clone()),
+                    Node::Int(_) | Node::Float(_) | Node::Bool(_) => to_json(&value.value),
+                    other => {
+                        let message = format!("a entrada precisa ser texto, número ou booleano, e é {}", describe(other));
+                        self.err(WRONG_TYPE, pos(value), &field, message);
+                        continue;
+                    }
+                };
+                step.inputs.push((key.value.clone(), json));
+            }
+        }
+        step
     }
 
     fn confirm_step(&mut self, f: &Fields, path: &str) -> ConfirmStep {
@@ -1204,6 +1263,26 @@ steps:
         assert!(doc.when.is_some() && doc.defaults.is_some());
         let reduce = w.steps[2].reduce().unwrap();
         assert_eq!((reduce.op, reduce.from.len(), reduce.separator.as_deref()), (ReduceOp::Concat, 1, Some("\n\n")));
+    }
+
+    #[test]
+    fn passo_dify_e_lido() {
+        let src = "version: 3\nname: x\nsteps:\n  - id: r\n    type: dify\n    app: app-1\n    app_version: wf-1\n    timeout: 5m\n    inputs:\n      texto: \"{{ inputs.t }}\"\n      n: 3\n    outputs:\n      resumo: {type: text, from: outputs.resumo}\n";
+        let w = parse(src).unwrap();
+        let d = w.steps[0].dify().unwrap();
+        assert_eq!((d.app.as_str(), d.app_version.as_deref(), d.timeout()), ("app-1", Some("wf-1"), 300));
+        assert_eq!(d.inputs, vec![("texto".to_owned(), serde_json::json!("{{ inputs.t }}")), ("n".to_owned(), serde_json::json!(3))]);
+        assert_eq!(w.pos("steps[0].inputs.n"), Pos { line: 11, col: 10 });
+        let w = parse("version: 3\nname: x\nsteps:\n  - {id: r, app: a}\n").unwrap();
+        assert_eq!(w.steps[0].dify().map(|d| d.timeout()), Some(DEFAULT_DIFY_TIMEOUT_SECS), "`app` diz que é dify");
+
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: r\n    type: dify\n    app: a\n    prompt: oi\n");
+        assert_eq!(d.code, "wrong_step_field");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    app_version: x\n");
+        assert!(d.code == "wrong_step_field" && d.message.contains("passo `dify`"), "{d:?}");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify, app: a, inputs: [x]}\n").code, "not_a_map");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify, app: a, key: k}\n").code, "unsupported_field");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify}\n").code, "missing_field");
     }
 
     #[test]
