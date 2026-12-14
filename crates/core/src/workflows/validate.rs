@@ -7,7 +7,9 @@
 //! - entradas coerentes (`choice` com opções, padrão entre elas) e `limits.max_parallel` de 1 a [`MAX_PARALLEL`];
 //! - o controle de fluxo (etapa 4b): `when` legível e citando só passos anteriores, `retry` nos tetos, `on_error:
 //!   default` com `defaults`, `outputs` com nomes e tipos coerentes, `for_each` com `max_items` e uma referência só, e
-//!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`).
+//!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`);
+//! - o passo `dify`: id de app no formato, entradas com nome de variável e textos escritos certo, `timeout` no teto e
+//!   cada saída tirada de `outputs.<campo>` do app.
 //!
 //! Cada problema sai com código estável, gravidade, conserto, linha e coluna. [`check_inputs`] confere as entradas
 //! de uma execução contra o que o workflow declara e aplica os padrões.
@@ -75,6 +77,10 @@ const FOR_EACH_INVALID: Rule =
 const ITEM_WITHOUT_LOOP: Rule = Rule::error("item_without_loop", "Use `item` só num passo com `for_each`.");
 const REDUCE_INVALID: Rule = Rule::error("reduce_invalid", "Dê ao `reduce` os campos que a operação pede.");
 const NO_OUTPUTS: Rule = Rule::error("no_outputs", "Declare a saída em `outputs` do passo citado ou corrija o nome.");
+const DIFY_INVALID: Rule = Rule::error(
+    "dify_invalid",
+    "Dê ao passo `dify` o id do app (letras, dígitos, `_` e `-`), entradas com nome de variável e `timeout` até 1h.",
+);
 const INPUT_MISSING: Rule = Rule::error("input_missing", "Preencha a entrada obrigatória.");
 const INPUT_UNKNOWN: Rule = Rule::error("input_unknown", "Envie só as entradas que o workflow declara.");
 const INPUT_INVALID: Rule = Rule::error("input_invalid", "Envie um valor que a entrada aceita.");
@@ -134,6 +140,17 @@ fn valid_name(name: &str) -> bool {
         && b.len() <= 64
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// Nome de variável de um app do Dify: letra ou `_` no começo, depois letras, dígitos e `_`, até 64.
+fn valid_variable(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty() && b.len() <= 64 && (b[0].is_ascii_alphabetic() || b[0] == b'_') && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+/// `outputs.<campo>[.<caminho>]`, com cada pedaço não vazio.
+fn dify_from(from: &str) -> bool {
+    from.strip_prefix("outputs.").is_some_and(|rest| rest.split('.').all(|s| !s.is_empty()))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -254,6 +271,7 @@ impl Validator<'_> {
                     self.template(graph, i, &format!("{path}.prompt"), &agent.prompt);
                 }
                 StepKind::Reduce(reduce) => self.reduce(graph, i, &path, reduce),
+                StepKind::Dify(dify) => self.dify(graph, i, &path, dify),
                 StepKind::Confirm(confirm) => {
                     if let Some(reviews) = &confirm.reviews {
                         let ok = w.step_index(reviews).is_some_and(|j| graph.depends_on(i, j) && w.steps[j].agent().is_some());
@@ -426,6 +444,10 @@ impl Validator<'_> {
             if decl.from.is_some() && step.agent().is_some() && !json {
                 self.push(OUTPUT_INVALID, &format!("{at}.from"), "`from` só vale com `output.format: json`");
             }
+            if step.dify().is_some() && !dify_from(&dify_output_path(decl)) {
+                let message = "no passo `dify`, `from` é `outputs.<campo>` (a saída do app)";
+                self.push(OUTPUT_INVALID, &format!("{at}.from"), message);
+            }
             if decl.of.is_some() && decl.kind != ValueType::List {
                 self.push(OUTPUT_HINT, &format!("{at}.of"), "`of` só vale em `type: list`");
             }
@@ -464,6 +486,33 @@ impl Validator<'_> {
         }
         if let Some(filter) = &reduce.filter {
             self.condition(graph, i, &format!("{path}.where"), filter, true);
+        }
+    }
+
+    /// O passo `dify`: o app, as entradas (os textos com referências) e o prazo.
+    fn dify(&mut self, graph: &Graph, i: usize, path: &str, dify: &DifyStep) {
+        if !valid_dify_app(&dify.app) {
+            self.push(DIFY_INVALID, &format!("{path}.app"), format!("id de app do Dify inválido `{}`", dify.app));
+        }
+        if let Some(version) = &dify.app_version
+            && (version.trim().is_empty() || version.chars().count() > 128)
+        {
+            self.push(DIFY_INVALID, &format!("{path}.app_version"), "`app_version` vazio ou longo demais (até 128)");
+        }
+        if dify.timeout_secs.is_some_and(|t| t > MAX_DIFY_TIMEOUT_SECS) {
+            self.push(DIFY_INVALID, &format!("{path}.timeout"), "o prazo de um passo `dify` vai até 1h");
+        }
+        if dify.inputs.len() > MAX_DIFY_INPUTS {
+            self.push(DIFY_INVALID, &format!("{path}.inputs"), format!("mais de {MAX_DIFY_INPUTS} entradas"));
+        }
+        for (name, value) in &dify.inputs {
+            let at = format!("{path}.inputs.{name}");
+            if !valid_variable(name) {
+                self.push(DIFY_INVALID, &at, format!("nome de variável do Dify inválido `{name}`"));
+            }
+            if let Some(text) = value.as_str() {
+                self.template(graph, i, &at, text);
+            }
         }
     }
 
@@ -764,6 +813,22 @@ mod tests {
         let err = check_inputs(&w, &given(&[("modo", "medio"), ("seco", "sim"), ("extra", "1")])).unwrap_err();
         let got: Vec<_> = err.iter().map(|d| d.code).collect();
         assert_eq!(got, ["input_missing", "input_invalid", "input_invalid", "input_unknown"]);
+    }
+
+    #[test]
+    fn passo_dify_confere_app_entradas_e_saidas() {
+        let ok = format!(
+            "{BASE}inputs:\n  - id: t\nsteps:\n  - {{id: r, type: dify, app: app-1, inputs: {{texto: \"{{{{ inputs.t }}}}\", n: 2}}, outputs: {{resumo: {{type: text}}}}}}\n  - {{id: b, agent: codex, prompt: \"{{{{ steps.r.outputs.resumo }}}} {{{{ steps.r.json.outputs.resumo }}}}\"}}\n"
+        );
+        assert_eq!(codes(&ok), []);
+        let bad = format!(
+            "{BASE}steps:\n  - id: r\n    type: dify\n    app: \"app/1\"\n    timeout: 2h\n    inputs:\n      \"1x\": oi\n      texto: \"{{{{ inputs.nada }}}} {{{{ item }}}}\"\n    outputs:\n      resumo: {{type: text, from: resumo}}\n"
+        );
+        let got: Vec<&str> = validate(&parse(&bad).unwrap()).iter().map(|d| d.code).collect();
+        assert_eq!(got.iter().filter(|c| **c == "dify_invalid").count(), 3, "{got:?}");
+        for code in ["unknown_input", "item_without_loop", "output_invalid"] {
+            assert!(got.contains(&code), "falta {code} em {got:?}");
+        }
     }
 
     #[test]

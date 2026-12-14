@@ -39,6 +39,7 @@ mod usage;
 mod vault;
 mod webhook;
 mod work_watch;
+mod workflow_steps;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -282,11 +283,6 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
-    // Depois das interrompidas: o passo que `resume_interrupted` já continuou não é continuado de novo.
-    match manager.reconcile_workflows() {
-        0 => {}
-        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
-    }
     match manager.docbot_interrupt_running() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
@@ -300,6 +296,12 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let services = services_for(&manager, &config);
     let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // Depois das interrompidas (o passo que `resume_interrupted` já continuou não é continuado de novo) e do roteador,
+    // que liga ao `Manager` quem roda os passos `dify` (`workflow_steps.rs`).
+    match manager.reconcile_workflows() {
+        0 => {}
+        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
+    }
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
     let follow_tasks = services.follow_tasks();
     // Pastas de dados de serviços de tarefas que acabaram com o daemon parado.
@@ -546,6 +548,8 @@ pub(crate) fn router_parts(
     // As propostas de importação do Dify ficam ao lado do banco; sem banco em arquivo (testes), sem pasta.
     let dify_dir = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("dify"));
     let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
+    // O passo `dify` dos workflows roda aqui: o core não tem rede (ADR 0044).
+    manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone())));
     let state = AppState {
         dify,
         integrations: manager.integrations(),
