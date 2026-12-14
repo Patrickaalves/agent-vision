@@ -9,6 +9,7 @@ import { en as botsEn, pt as botsPt } from "@/locales/bots";
 import { en as vaultEn, pt as vaultPt } from "@/locales/vault";
 import { en as approvalsEn, pt as approvalsPt } from "@/locales/approvals";
 import { en as pendingEn, pt as pendingPt } from "@/locales/pending";
+import { en as difyEn, pt as difyPt } from "@/locales/dify";
 import { loadUserSettings, type LanguagePreference } from "@/lib/user-settings";
 
 function resolveLanguage(preference: LanguagePreference): Exclude<LanguagePreference, "system"> {
@@ -28,8 +29,8 @@ i18n.on("languageChanged", (language) => {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...docbotEn, ...botsEn, ...vaultEn, ...approvalsEn, ...pendingEn } },
-    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...docbotPt, ...botsPt, ...vaultPt, ...approvalsPt, ...pendingPt } },
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...docbotEn, ...botsEn, ...vaultEn, ...approvalsEn, ...pendingEn, ...difyEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...docbotPt, ...botsPt, ...vaultPt, ...approvalsPt, ...pendingPt, ...difyPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",
@@ -41,7 +42,7 @@ void i18n.use(initReactI18next).init({
 
 // No Vite, a árvore React pode atualizar sem reinicializar o catálogo usado pelo i18next.
 if (import.meta.hot) {
-  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/docbot", "@/locales/bots", "@/locales/vault", "@/locales/approvals", "@/locales/pending"], () => {
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/docbot", "@/locales/bots", "@/locales/vault", "@/locales/approvals", "@/locales/pending", "@/locales/dify"], () => {
     window.location.reload();
   });
 }
