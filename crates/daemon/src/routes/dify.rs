@@ -1,4 +1,6 @@
-//! As rotas do Dify (`/api/dify/*`, ADR 0044): a ligação, o teste, os apps e «Usar no agent-vision».
+//! As rotas do Dify (`/api/dify/*`, ADR 0044): a ligação, o teste, os apps, «Usar no agent-vision» e a gestão dos
+//! gatilhos de entrada (`/api/dify/triggers*`: listar, ligar, trocar o token e desligar; o listener que recebe os
+//! disparos é outro servidor, `dify/hooks.rs`). O token de um gatilho só aparece na resposta de ligar ou trocar.
 //!
 //! **Tudo aqui é só do token mestre** (nenhuma linha na tabela de escopos): a configuração decide para onde o daemon
 //! manda a chave dos apps, e «usar» grava uma chave nova no cofre. **Nenhuma resposta traz valor de segredo**: a
@@ -17,6 +19,7 @@ use serde_json::json;
 use super::{ApiError, ApiResult, off_runtime};
 use crate::AppState;
 use crate::dify::config::{self, DifyConfig};
+use crate::dify::hooks::HookError;
 use crate::dify::{Dify, DifyError};
 use crate::vault::VaultError;
 
@@ -28,6 +31,45 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/dify/apps", get(apps))
         .route("/api/dify/apps/{id}", get(app))
         .route("/api/dify/apps/{id}/use", post(use_app))
+        .route("/api/dify/triggers", get(triggers))
+        .route("/api/dify/triggers/{id}/enable", post(enable_trigger))
+        .route("/api/dify/triggers/{id}/rotate", post(rotate_trigger))
+        .route("/api/dify/triggers/{id}/disable", post(disable_trigger))
+}
+
+async fn triggers(State(s): State<AppState>) -> ApiResult {
+    Ok(Json(s.hooks.overview().await.map_err(hook_error)?).into_response())
+}
+
+/// Liga o gatilho declarado num workflow do projeto do corpo (`{project}`) e devolve o token, uma vez.
+async fn enable_trigger(State(s): State<AppState>, Path(id): Path<String>, body: Bytes) -> ApiResult {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        project: uuid::Uuid,
+    }
+    let body: Body = serde_json::from_slice(&body).map_err(|_| coded(StatusCode::BAD_REQUEST, "invalid", "corpo inválido: envie {project}"))?;
+    Ok(Json(s.hooks.enable(&id, body.project).await.map_err(hook_error)?).into_response())
+}
+
+async fn rotate_trigger(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(s.hooks.rotate(&id).await.map_err(hook_error)?).into_response())
+}
+
+async fn disable_trigger(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    s.hooks.disable(&id).await.map_err(hook_error)?;
+    Ok(Json(json!({ "id": id, "enabled": false })).into_response())
+}
+
+fn hook_error(error: HookError) -> ApiError {
+    match error {
+        HookError::NotFound(message) => coded(StatusCode::NOT_FOUND, "not_found", &message).into(),
+        HookError::Conflict(code, message) => coded(StatusCode::CONFLICT, code, &message).into(),
+        HookError::Vault { error: VaultError::NoKeyring(reason), what } => {
+            coded(StatusCode::SERVICE_UNAVAILABLE, "vault_unavailable", &format!("{what}: o chaveiro do sistema não está disponível ({reason})")).into()
+        }
+        HookError::Vault { what, error } => coded(StatusCode::BAD_GATEWAY, "vault_failed", &format!("{what}: {error}")).into(),
+        HookError::Manager(error) => error.into(),
+    }
 }
 
 /// Um nome do cofre citado pela ligação, com quem cita e se tem valor.
@@ -230,6 +272,54 @@ mod tests {
         let (_, vault) = call(&app, Method::GET, "/api/vault", None).await;
         let uses = vault["secrets"].as_array().unwrap().iter().find(|s| s["name"] == "dify/app-app-2/api-key").unwrap()["used_by"].clone();
         assert_eq!(uses, json!([{ "kind": "dify", "name": "app:app-2" }]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dify_rotas_dos_gatilhos_ligam_trocam_e_desligam() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Manager::new(Store::in_memory().unwrap()).unwrap();
+        manager.set_workflows_dir(dir.path().join("global"));
+        let folder = dir.path().join("projeto");
+        let workflows = folder.join(".agent-vision").join("workflows");
+        std::fs::create_dir_all(&workflows).unwrap();
+        std::fs::write(
+            workflows.join("ao-receber.yaml"),
+            "version: 3\nname: ao-receber\ninputs:\n  - id: pr\non:\n  dify: {id: pr-aberto, inputs: {pr: \"{{ event.pr }}\"}, wait: 30s}\nsteps:\n  - {id: a, type: reduce, op: template, template: \"{{ inputs.pr }}\"}\n",
+        )
+        .unwrap();
+        let project = manager.add_project(folder.to_str().unwrap(), Some("projeto".into())).unwrap().id;
+        let app = router(manager, &Config::for_tests());
+
+        let (status, body) = call(&app, Method::GET, "/api/dify/triggers", None).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["listener"]["running"], false, "sem gatilho ligado, o listener não sobe");
+        let trigger = &body["triggers"][0];
+        assert_eq!((trigger["id"].as_str(), trigger["enabled"].as_bool(), trigger["wait_secs"].as_u64()), (Some("pr-aberto"), Some(false), Some(30)));
+        assert_eq!(trigger["inputs"], json!([{ "input": "pr", "event": "{{ event.pr }}" }]));
+
+        let (status, body) = call(&app, Method::POST, "/api/dify/triggers/pr-aberto/enable", Some(json!({ "project": project }))).await;
+        assert_eq!(status, 200, "{body}");
+        let token = body["token"].as_str().unwrap().to_owned();
+        assert!(body["url"].as_str().unwrap().ends_with("/hooks/v1/pr-aberto"));
+        let (status, body) = call(&app, Method::POST, "/api/dify/triggers/pr-aberto/enable", Some(json!({ "project": project }))).await;
+        assert_eq!((status, body["code"].as_str()), (409, Some("already_enabled")));
+
+        let (_, body) = call(&app, Method::GET, "/api/dify/triggers", None).await;
+        assert!(!body.to_string().contains(&token), "o token aparece só uma vez");
+        assert_eq!((body["listener"]["running"].as_bool(), body["triggers"][0]["enabled"].as_bool()), (Some(true), Some(true)));
+        let (_, vault) = call(&app, Method::GET, "/api/vault", None).await;
+        let hook = vault["secrets"].as_array().unwrap().iter().find(|s| s["name"].as_str().unwrap().starts_with("dify/hook-")).unwrap().clone();
+        assert_eq!((hook["defined"].clone(), hook["used_by"].clone()), (json!(true), json!([{ "kind": "dify", "name": "gatilho:pr-aberto" }])));
+
+        let (status, body) = call(&app, Method::POST, "/api/dify/triggers/pr-aberto/rotate", None).await;
+        assert_eq!(status, 200, "{body}");
+        assert_ne!(body["token"].as_str().unwrap(), token);
+        let (status, body) = call(&app, Method::POST, "/api/dify/triggers/pr-aberto/disable", None).await;
+        assert_eq!((status, body), (200, json!({ "id": "pr-aberto", "enabled": false })));
+        let (_, body) = call(&app, Method::GET, "/api/dify/triggers", None).await;
+        assert_eq!((body["listener"]["running"].as_bool(), body["triggers"][0]["enabled"].as_bool()), (Some(false), Some(false)));
+        let (status, body) = call(&app, Method::POST, "/api/dify/triggers/nada/rotate", None).await;
+        assert_eq!((status, body["code"].as_str()), (404, Some("not_found")));
     }
 
     #[tokio::test]

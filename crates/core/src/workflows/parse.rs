@@ -61,8 +61,12 @@ const STEP_WITHOUT_KIND: Rule = Rule::error(
     "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:`, `type: reduce` com `op:` ou `type: dify` com `app:`.",
 );
 
-const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
-const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "on", "workspaces", "roles", "mcp_servers"];
+const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "on", "steps"];
+const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "workspaces", "roles", "mcp_servers"];
+/// Os gatilhos de `on:`; os outros tipos do formato completo ainda não rodam aqui.
+const TRIGGER_KINDS: &[&str] = &["dify"];
+const TRIGGER_KINDS_UNSUPPORTED: &[&str] = &["poll", "schedule", "cron", "webhook", "github", "type"];
+const TRIGGER_FIELDS: &[&str] = &["id", "inputs", "wait", "max_permission"];
 const INPUT_FIELDS: &[&str] = &["id", "prompt", "type", "required", "default", "choices"];
 const INPUT_UNSUPPORTED: &[&str] = &["secret"];
 const LIMIT_FIELDS: &[&str] = &["max_duration", "max_parallel"];
@@ -396,6 +400,9 @@ impl Parser {
         if let Some(v) = f.get("limits") {
             w.limits = self.limits(v);
         }
+        if let Some(v) = f.get("on") {
+            w.triggers = self.triggers(v);
+        }
         if let Some(v) = f.get("steps") {
             w.steps = self.list(v, "steps", |p, item, path| p.step(item, path));
         }
@@ -596,6 +603,53 @@ impl Parser {
             input.choices = self.text_list(v, &join(path, "choices")).unwrap_or_default();
         }
         Some(input)
+    }
+
+    /// `on:`, um mapa (`on: { dify: {...} }`) ou uma lista deles (`on: [ { dify: {...} } ]`).
+    fn triggers(&mut self, item: &Item) -> Vec<DifyTrigger> {
+        match &item.value {
+            Node::List(_) => self.list(item, "on", |p, it, path| p.trigger_entry(it, path)),
+            _ => self.trigger_entry(item, "on").into_iter().collect(),
+        }
+    }
+
+    fn trigger_entry(&mut self, item: &Item, path: &str) -> Option<DifyTrigger> {
+        let shape = Shape { accepted: TRIGGER_KINDS, unsupported: &[TRIGGER_KINDS_UNSUPPORTED], foreign: &[] };
+        let f = self.fields(item, path, &shape)?;
+        let at = join(path, "dify");
+        let v = f.get("dify")?;
+        let shape = Shape { accepted: TRIGGER_FIELDS, unsupported: &[], foreign: &[] };
+        let f = self.fields(v, &at, &shape)?;
+        self.require(&f, &at, &["id"]);
+        let mut trigger = DifyTrigger { id: self.field_text(&f, &at, "id").unwrap_or_default(), ..DifyTrigger::default() };
+        if let Some(v) = f.get("inputs") {
+            let path = join(&at, "inputs");
+            let Node::Map(entries) = &v.value else {
+                let message = format!("`inputs` precisa ser um mapa (entrada: \"{{{{ event.campo }}}}\"), e é {}", describe(&v.value));
+                self.err(NOT_A_MAP, pos(v), &path, message);
+                return Some(trigger);
+            };
+            self.positions.insert(path.clone(), pos(v));
+            for (key, value) in entries {
+                let field = join(&path, &key.value);
+                if trigger.inputs.iter().any(|(k, _)| *k == key.value) {
+                    self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &field, format!("entrada `{}` repetida", key.value));
+                    continue;
+                }
+                self.positions.insert(field.clone(), pos(value));
+                if let Some(text) = self.text(value, &field) {
+                    trigger.inputs.push((key.value.clone(), text));
+                }
+            }
+        }
+        if let Some(v) = f.get("wait") {
+            trigger.wait_secs = self.duration(v, &join(&at, "wait"));
+        }
+        if let Some(v) = f.get("max_permission") {
+            let field = join(&at, "max_permission");
+            trigger.max_permission = self.word(v, &field, PERMISSIONS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        Some(trigger)
     }
 
     fn limits(&mut self, item: &Item) -> Limits {
@@ -1263,6 +1317,25 @@ steps:
         assert!(doc.when.is_some() && doc.defaults.is_some());
         let reduce = w.steps[2].reduce().unwrap();
         assert_eq!((reduce.op, reduce.from.len(), reduce.separator.as_deref()), (ReduceOp::Concat, 1, Some("\n\n")));
+    }
+
+    #[test]
+    fn gatilho_dify_e_lido_em_mapa_ou_lista() {
+        let src = "version: 3\nname: x\ninputs:\n  - id: pr\non:\n  dify:\n    id: pr-aberto\n    inputs:\n      pr: \"{{ event.pull_request.number }}\"\n    wait: 30s\n    max_permission: edit\nsteps:\n  - {id: a, agent: codex, prompt: oi}\n";
+        let w = parse(src).unwrap();
+        assert_eq!(w.triggers.len(), 1);
+        let t = &w.triggers[0];
+        assert_eq!((t.id.as_str(), t.wait_secs, t.max_permission), ("pr-aberto", Some(30), Permission::Edit));
+        assert_eq!(t.inputs, vec![("pr".to_owned(), "{{ event.pull_request.number }}".to_owned())]);
+        assert_eq!(w.pos("on.dify.inputs.pr"), Pos { line: 9, col: 11 });
+
+        let w = parse("version: 3\nname: x\non:\n  - dify: {id: a}\n  - dify: {id: b}\nsteps: []\n").unwrap();
+        assert_eq!(w.triggers.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(w.triggers[0].max_permission, Permission::ReadOnly, "o padrão é só leitura");
+
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  poll: {id: a}\nsteps: []\n").code, "unsupported_field");
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  dify: {id: a, max_permission: tudo}\nsteps: []\n").code, "unknown_value");
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  dify: {inputs: {}}\nsteps: []\n").code, "missing_field");
     }
 
     #[test]

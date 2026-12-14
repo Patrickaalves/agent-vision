@@ -302,7 +302,8 @@ pub(crate) struct VaultUse {
 /// Uma conexão cuja credencial é o segredo.
 pub(crate) const USE_CONNECTION: &str = "connection";
 
-/// A ligação com o Dify (`crate::dify`): a chave de um app (`app:<id>`) ou o login do console (`console`).
+/// A ligação com o Dify (`crate::dify`): a chave de um app (`app:<id>`), o login do console (`console`) ou o token de
+/// um gatilho de entrada (`gatilho:<id>`).
 pub(crate) const USE_DIFY: &str = "dify";
 
 /// Os usos de cada nome citado.
@@ -342,6 +343,9 @@ pub(crate) fn uses(manager: &Manager) -> Result<Uses, ManagerError> {
     }
     for (name, user) in crate::dify::Dify::load(manager)?.vault_names() {
         uses.entry(name).or_default().push(VaultUse { kind: USE_DIFY, name: user });
+    }
+    for hook in crate::dify::hooks::Registry::load(manager)?.triggers {
+        uses.entry(hook.secret).or_default().push(VaultUse { kind: USE_DIFY, name: format!("gatilho:{}", hook.id) });
     }
     Ok(uses)
 }

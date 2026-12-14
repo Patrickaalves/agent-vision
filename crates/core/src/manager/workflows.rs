@@ -218,6 +218,8 @@ pub enum WorkflowOrigin {
     Task(Uuid),
     /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
     Terminal(Autonomy),
+    /// Um gatilho de entrada `on: dify` (ADR 0044), com o teto `max_permission` dele: passo acima recusa o disparo.
+    Trigger(Autonomy),
 }
 
 /// O pedido de execução.
@@ -925,6 +927,7 @@ impl Manager {
                 Some(self.get_task(task)?.spec.autonomy.unattended())
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
+            WorkflowOrigin::Trigger(ceiling) => Some(ceiling),
         };
         let project = self.project(request.project)?;
         let file = self.workflow_file(project.id, &request.name)?;
@@ -947,6 +950,13 @@ impl Manager {
         if let Some(ceiling) = ceiling
             && wanted > ceiling
         {
+            if matches!(request.origin, WorkflowOrigin::Trigger(_)) {
+                return Err(invalid(format!(
+                    "o workflow pede autonomia {}, acima do `max_permission` do gatilho ({})",
+                    autonomy_name(wanted),
+                    autonomy_name(ceiling)
+                )));
+            }
             return Err(invalid(format!(
                 "o workflow pede autonomia {}, acima da de quem pediu ({}); rode pelo app",
                 autonomy_name(wanted),
@@ -2896,6 +2906,19 @@ mod engine_tests {
         s.mgr.workflow_step_finished(again, "r", 0, dify_result("OI", "wf-2"));
         assert_eq!(s.status(again), WorkflowRunStatus::Succeeded);
         assert!(s.row(again, "r").error.unwrap().contains("republicado"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gatilho_recusa_passo_acima_do_teto() {
+        let s = Scene::new();
+        s.global("acima", "steps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
+        let mut request = s.request("acima");
+        request.origin = WorkflowOrigin::Trigger(Autonomy::ReadOnly);
+        let error = s.mgr.run_workflow(request).unwrap_err().to_string();
+        assert!(error.contains("`max_permission` do gatilho"), "{error}");
+        let mut request = s.request("acima");
+        request.origin = WorkflowOrigin::Trigger(Autonomy::Edit);
+        assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::Started { .. }));
     }
 
     #[tokio::test(flavor = "multi_thread")]
