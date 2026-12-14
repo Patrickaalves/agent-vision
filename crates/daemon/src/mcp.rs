@@ -547,7 +547,9 @@ mod tests {
         };
 
         // As dos bots (ADR 0034) vêm junto.
-        let terminal_count = TOOLS.len() + av_core::orchestration::BOT_TOOLS.len();
+        // As das pendências são só das tarefas (quem pede é a tarefa, pelo token dela).
+        let terminal_count =
+            TOOLS.iter().filter(|t| !av_core::orchestration::is_pending_tool(t.name)).count() + av_core::orchestration::BOT_TOOLS.len();
         assert_eq!(tools(send("POST", format!("{hub}&session=sessao-um"), master.clone(), list.clone()).await.1).len(), terminal_count);
         let uri = format!("/api/hub/delegation/{}", project.id);
         // Nem um token com todos os escopos muda a delegação, e um corpo vazio não a desliga.
@@ -571,6 +573,62 @@ mod tests {
         assert!(tools(send("POST", hub.clone(), master.clone(), list.clone()).await.1).is_empty());
         assert!(send("PUT", uri, master.clone(), json!({ "autonomy": null })).await.0.is_success());
         assert!(tools(send("POST", format!("{hub}&session=sessao-um"), master, list).await.1).is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pendencias_pelo_mcp_tarefa_cria_espera_e_nenhuma_ferramenta_responde() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        // Agendada para amanhã: nenhuma CLI roda, e a tarefa pode delegar (recebe a tabela `TOOLS`).
+        let spec = serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "decida comigo", "cwd": std::env::temp_dir(), "autonomy": "edit",
+            "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap();
+        let task = manager.submit(spec).unwrap();
+        let uri = format!("/mcp/{}", task.id);
+        let token = manager.issue_task_token_for_tests(task.id);
+
+        let list = rpc(&app, &uri, &token, "tools/list", json!({})).await;
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        for name in ["pending_create", "pending_recommend", "pending_status", "pending_wait", "pending_cancel"] {
+            assert!(names.contains(&name), "{name}: {names:?}");
+        }
+        assert_eq!(names.iter().filter(|n| n.starts_with("pending_")).count(), 5);
+        assert!(!names.iter().any(|n| ["answer", "respond", "correct", "follow", "approve"].iter().any(|w| n.contains(w))), "{names:?}");
+
+        let call = |name: &'static str, arguments: Value| {
+            let (app, uri, token) = (app.clone(), uri.clone(), token.clone());
+            async move {
+                let out = rpc(&app, &uri, &token, "tools/call", json!({ "name": name, "arguments": arguments })).await;
+                assert_ne!(out["result"]["isError"], true, "{out}");
+                serde_json::from_str::<Value>(out["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+            }
+        };
+        let created = call("pending_create", json!({
+            "title": "Qual banco?", "context": "O cache precisa de um banco.",
+            "options": ["SQLite | sem servidor", "Postgres"], "recommended": "A", "reason": "Já é o do daemon."
+        })).await;
+        assert_eq!(created["number"], "#1");
+        assert!(created["next"].as_str().unwrap().contains("só o número"));
+        let id: uuid::Uuid = created["id"].as_str().unwrap().parse().unwrap();
+        let pending = manager.pending_get(id).unwrap();
+        assert_eq!(pending.task_id, task.id);
+        assert_eq!(pending.options[0].detail.as_deref(), Some("sem servidor"));
+
+        let waiter = tokio::spawn(call("pending_wait", json!({ "id": "#1", "timeout_seconds": 20 })));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let answer = manager.clone();
+        tokio::task::spawn_blocking(move || {
+            let input = av_core::pending::PendingAnswerInput {
+                form: av_core::pending::PendingAnswerForm::Option, option: Some("A".into()), text: None,
+            };
+            answer.pending_answer(id, &input).unwrap()
+        }).await.unwrap();
+        let waited = waiter.await.unwrap();
+        assert_eq!(waited["outcome"], "answered", "{waited}");
+        assert_eq!(waited["pending"][0]["answer"]["followed_recommendation"], true);
+        let _ = manager.cancel(task.id);
     }
 
     #[tokio::test]

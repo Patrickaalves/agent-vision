@@ -38,6 +38,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
+    ("pending:read", "Ler as decisões pedidas à pessoa: lista, contagem, detalhe, imagens e séries (responder é só do token mestre)"),
 ];
 
 /// Se `scope` está em [`ALL`].
@@ -163,6 +164,12 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/sessions/{agent}/{id}/info", "stats:read"),
     ("GET", "/api/comms/tree", "stats:read"),
     ("GET", "/api/comms/pending", "stats:read"),
+    // pending:read; responder, corrigir, cancelar e seguir as recomendações são da pessoa: só o mestre.
+    ("GET", "/api/pending", "pending:read"),
+    ("GET", "/api/pending/count", "pending:read"),
+    ("GET", "/api/pending/series/{key}", "pending:read"),
+    ("GET", "/api/pending/{id}", "pending:read"),
+    ("GET", "/api/pending/{id}/attachments/{n}", "pending:read"),
 ];
 
 /// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
