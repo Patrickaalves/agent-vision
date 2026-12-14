@@ -20,12 +20,14 @@ pub(crate) mod docbot;
 pub(crate) mod notes;
 pub(crate) mod schedules;
 mod usage;
+mod workflows;
 mod workspaces;
 pub(crate) mod work;
 
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
+pub use workflows::{MAX_WORKFLOW_RUNS, WorkflowRunFilter};
 
 /// Os estados em que o trabalho não acabou (o contrário de [`TaskStatus::is_settled`]), para um `IN` no SQL.
 pub(crate) const UNSETTLED: &str = "('queued', 'running', 'waiting', 'blocked')";
@@ -871,6 +873,7 @@ impl Store {
         schedules::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
+        workflows::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
