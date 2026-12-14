@@ -55,6 +55,14 @@ fn wanted(caller: &Caller, watching: Option<&HashSet<Uuid>>, msg: &BusMessage) -
         (_, BusMessage::ServiceSuggestionsChanged { .. }) => caller.is_master(),
         // Títulos e endereços dos work items: só a quem lê work items, como `GET /api/work-watch`.
         (_, BusMessage::WorkWatchChanged { .. }) => caller.has_scope("work_items:read"),
+        // Os números das decisões: só a quem as lê, como `GET /api/pending`.
+        (
+            _,
+            BusMessage::PendingCreated(_)
+            | BusMessage::PendingAnswered(_)
+            | BusMessage::PendingCancelled(_)
+            | BusMessage::PendingUpdated(_),
+        ) => caller.has_scope("pending:read"),
         (Some(tasks), BusMessage::TaskEvent(event)) => tasks.contains(&event.task_id),
         (Some(tasks), BusMessage::TaskPartial(partial)) => tasks.contains(&partial.task_id),
         (None, BusMessage::TaskPartial(_)) => false,

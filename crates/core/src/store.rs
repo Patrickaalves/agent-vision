@@ -18,6 +18,7 @@ use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, T
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
+pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;
 mod vault;
@@ -872,6 +873,7 @@ impl Store {
         docbot::init(&conn)?;
         schedules::init(&conn)?;
         vault::init(&conn)?;
+        pending::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.

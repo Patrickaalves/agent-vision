@@ -197,6 +197,32 @@ export function notifyApproval(task: Task) {
   deliver(delivery, i18next.t("notify.approval", { agent: AGENT_LABEL[task.agent] }), task.role || task.prompt.split("\n", 1)[0].slice(0, 120));
 }
 
+/**
+ * Decide se e como avisar de uma decisão nova pedida por um agent. Desligado por padrão (`notifyPending`); com a
+ * tela das decisões à vista, não avisa. Pura: não lê o DOM nem as configurações salvas.
+ */
+export function planPendingNotification(settings: UserSettings, view: ViewState): Delivery | null {
+  if (!settings.notifications || !settings.notifyPending) return null;
+  if (view.focused && view.viewing) return null;
+  const channel = settings.notifyChannel;
+  return {
+    event: "approval",
+    system: channel === "system" || (channel === "both" && !view.focused),
+    toast: channel === "app" || (channel === "both" && view.focused),
+    sound: settings.notifySound,
+  };
+}
+
+/** Avisa que chegou uma decisão nova. O texto é fixo: nada do que o agent escreveu vai para a notificação. */
+export function notifyPending() {
+  if (dndUntil()) return;
+  const delivery = planPendingNotification(loadUserSettings(), {
+    focused: document.hasFocus(),
+    viewing: location.hash.includes("/decisions"),
+  });
+  if (delivery) deliver(delivery, i18next.t("notify.pending"), i18next.t("notify.pendingBody"));
+}
+
 /** Dispara um aviso de exemplo com as escolhas do rascunho, ainda não salvas. */
 export function notifyTest(settings: UserSettings) {
   deliver(planTestNotification(settings), i18next.t("notify.test.title"), i18next.t("notify.test.body"));
