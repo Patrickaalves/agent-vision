@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -101,6 +101,7 @@ mod journal;
 mod limits;
 mod live;
 mod login;
+mod pending;
 mod presets;
 mod projects;
 mod workspaces;
@@ -118,6 +119,7 @@ mod terminal;
 mod work;
 
 pub use deliveries::Reader;
+pub use pending::{PendingCreated, PendingWaitOutcome};
 pub use docbot::{PreparedAnalysis, RefreshOutcome};
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
@@ -176,6 +178,9 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    /// Pendência que não existe (`crate::pending`); o texto é o número ou o id pedido.
+    #[error("pendência não encontrada: {0}")]
+    PendingNotFound(String),
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
@@ -218,6 +223,7 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::PendingNotFound(_) => "pending_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",

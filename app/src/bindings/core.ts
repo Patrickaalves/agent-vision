@@ -501,7 +501,7 @@ export type BuiltinProvider = "github" | "azure_devops";
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "pending_created", "data": PendingRef } | { "kind": "pending_answered", "data": PendingRef } | { "kind": "pending_cancelled", "data": PendingRef } | { "kind": "pending_updated", "data": PendingRef };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1637,6 +1637,12 @@ by: string, at: string, };
 export type PendingAnswerForm = "option" | "other" | "adjust";
 
 /**
+ * A resposta como a pessoa manda (`POST /api/pending/{id}/answer` e `/correct`). Quem responde e se seguiu a
+ * recomendação o daemon calcula.
+ */
+export type PendingAnswerInput = { form: PendingAnswerForm, option: string | null, text: string | null, };
+
+/**
  * A cópia de uma imagem anexada, guardada pelo daemon como `<n>.png` na pasta da pendência.
  */
 export type PendingAttachment = { 
@@ -1668,6 +1674,15 @@ export type PendingDelivery = { outcome: PendingDeliveryOutcome, reason: string 
 export type PendingDeliveryOutcome = "sent" | "queued" | "failed";
 
 /**
+ * Um item de «Seguir todas as recomendações»: a letra que a tela mostrou, para o daemon conferir.
+ */
+export type PendingFollowItem = { id: string, option: string, };
+
+export type PendingFollowOutcome = "answered" | "already_closed" | "no_recommendation" | "recommendation_changed";
+
+export type PendingFollowResult = { id: string, outcome: PendingFollowOutcome, };
+
+/**
  * O rótulo que junta várias pendências do mesmo assunto, para a pessoa responder em série.
  */
 export type PendingGroup = { 
@@ -1697,6 +1712,11 @@ export type PendingOption = { label: string,
  * O efeito da opção, para a pessoa decidir.
  */
 detail: string | null, recommended: boolean, };
+
+/**
+ * A pendência citada num aviso do barramento: só os números, o cliente relê.
+ */
+export type PendingRef = { id: string, seq: number, task_id: string, };
 
 export type PendingState = "open" | "answered" | "cancelled" | "expired";
 

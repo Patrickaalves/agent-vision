@@ -18,8 +18,6 @@ use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, T
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
-// O `Manager` passa a usar no passo das regras das pendências.
-#[allow(dead_code)]
 pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;

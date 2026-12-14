@@ -128,7 +128,8 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_)
         | ManagerError::DocbotNotFound(_)
-        | ManagerError::ScheduleNotFound(_) => {
+        | ManagerError::ScheduleNotFound(_)
+        | ManagerError::PendingNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,
