@@ -117,6 +117,10 @@ impl FilterQuery {
         let invalid = |what: &str, value: &str| ManagerError::Invalid(format!("{what} inválido: {value}"));
         let project = match self.project.as_deref().filter(|p| !p.is_empty()) {
             None => None,
+            Some("unassigned") => Some(ProjectScope::Unassigned),
+            Some(value) if value.starts_with("workspace:") => Some(ProjectScope::Workspace(
+                value["workspace:".len()..].parse().map_err(|_| invalid("espaço", value))?,
+            )),
             Some("none") => Some(ProjectScope::Outside),
             Some(id) => Some(ProjectScope::Project(id.parse().map_err(|_| invalid("projeto", id))?)),
         };
@@ -265,11 +269,19 @@ async fn task_counts(State(s): State<AppState>, Query(q): Query<FilterQuery>) ->
 struct SearchQuery {
     q: String,
     limit: Option<usize>,
-    project: Option<Uuid>,
+    project: Option<String>,
 }
 
-async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> Response {
-    respond(blocking(&s.manager, move |m| m.search(&q.q, q.limit.unwrap_or(50), q.project)).await)
+async fn search(State(s): State<AppState>, Query(q): Query<SearchQuery>) -> ApiResult {
+    let scope = FilterQuery {
+        project: q.project,
+        ..Default::default()
+    }
+    .parse()?
+    .project;
+    Ok(respond(
+        blocking(&s.manager, move |m| m.search_scope(&q.q, q.limit.unwrap_or(50), scope)).await,
+    ))
 }
 
 #[derive(Deserialize, Default)]

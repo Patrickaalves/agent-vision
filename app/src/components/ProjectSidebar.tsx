@@ -1,3 +1,5 @@
+import { WorkspacePicker } from "./WorkspacePicker";
+import { useScope } from "@/lib/workspaces";
 import { useProjectWorkspace } from "@/lib/task-workspace";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
@@ -115,7 +117,7 @@ function groups(
   const outside = new Map<string, Group>();
   const shown = new Set(applyFilter(tasks, filter, extra));
   for (const task of tasks) {
-    const project = projectOf(task.cwd, projects);
+    const project = projectOf(task.origin_dir ?? task.cwd, projects);
     let target = project && registered.get(project.id);
     if (!target) {
       const cwd = trimPath(task.cwd);
@@ -154,8 +156,9 @@ export function ProjectSidebar({
   sessionActivity?: SessionActivity;
 }) {
   const { t, i18n } = useTranslation();
-  const tasks = useTasks();
-  const counts = useTaskCounts();
+  const scope = useScope();
+  const tasks = useTasks(true, scope.param);
+  const counts = useTaskCounts(undefined, scope.param);
   const projects = useProjects();
   const filter = useSearch({ from: "__root__" }).filter ?? "all";
   const params = useParams({ strict: false });
@@ -195,7 +198,8 @@ export function ProjectSidebar({
   const isSessionActive = (s: LocalSession) =>
     live.has(`${s.agent}:${s.id}`) ||
     (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage);
+  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage)
+    .filter(group => scope.includes(group.project?.id));
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
     group.sessions.some((session) => session.id === params.sessionId && session.agent === params.agent),
@@ -223,6 +227,7 @@ export function ProjectSidebar({
             <ToolWindowMenu id="projects" />
           </div>
         </div>
+        <WorkspacePicker disabled={disabled} />
         <p className="text-muted-fg text-xs">{t("sidebar.tasks")}</p>
         <SegmentedControl
           aria-label={t("sidebar.filterTasks")}

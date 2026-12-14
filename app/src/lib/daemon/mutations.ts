@@ -81,8 +81,9 @@ export function useProjectConversations(projectId: string) {
 }
 
 /** Os chats do usuário (`lib/chats.ts`), dos mais recentes, de todos os projetos. */
-export function useChats(enabled = true) {
-  return useQuery({ queryKey: keys.chats, queryFn: () => api.tasks(30, undefined, { ...USER_CHATS }), enabled });
+export function useChats(enabled = true, project?: string) {
+  return useQuery({ queryKey: project ? ["scoped", "chats", project] : keys.chats,
+    queryFn: () => api.tasks(30, undefined, { ...USER_CHATS, ...(project ? { project } : {}) }), enabled });
 }
 
 /** Quantos chats a lista de um projeto traz de uma vez. */

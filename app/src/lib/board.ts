@@ -55,7 +55,7 @@ export function matchesBoard(task: Task, filter: BoardFilter, projects: Project[
   if (filter.roots && task.parent_id) return false;
   if (filter.agent && task.agent !== filter.agent) return false;
   if (filter.project) {
-    const project = projectOf(task.cwd, projects);
+    const project = projectOf(task.origin_dir ?? task.cwd, projects);
     if (filter.project === "none" ? project : project?.id !== filter.project) return false;
   }
   const q = filter.q?.trim().toLowerCase();

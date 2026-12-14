@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { DesktopBadge } from "./DesktopBadge";
@@ -27,12 +28,13 @@ export function SearchView({ q }: { q: string }) {
     const timer = setTimeout(() => void navigate({ to: "/search", search: text.trim() ? { q: text } : {}, replace: true }), 250);
     return () => clearTimeout(timer);
   }, [text, q, navigate]);
-  const search = useSearch(q);
+  const scope = useScope();
+  const search = useSearch(q, scope.param);
   const results = search.data ?? [];
   const now = Date.now();
   const { data: projects = [] } = useProjects();
   const sessionSearch = useSessionSearch(q);
-  const sessionHits = sessionSearch.data ?? [];
+  const sessionHits = (sessionSearch.data ?? []).filter(({ session }) => scope.includes(projectOf(session.cwd, projects)?.id));
 
   return (
     <section className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">

@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 // O Quadro (ADR 0024): Plano, Trabalho e Execuções, com busca e projeto comuns e o detalhe do item ao
 // lado. Cada visão cuida dos próprios filtros; a visão e o item abertos ficam na URL.
 import { useActionHandler } from "@/lib/actions";
@@ -34,7 +35,8 @@ function useDebounced<T>(value: T, ms: number): T {
 export function Board({ projectId }: { projectId?: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const projects = useProjects().data ?? [];
+  const scope = useScope();
+  const projects = (useProjects().data ?? []).filter(p => scope.includes(p.id) || p.id === projectId);
   const search = validateBoardSearch(useSearch({ strict: false }) as Record<string, unknown>);
   // A última visão usada vale quando a URL não diz qual abrir.
   const [stored, setStored] = usePersistentState<BoardViewId | null>("av.boardView", null);

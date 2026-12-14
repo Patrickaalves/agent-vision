@@ -668,6 +668,11 @@ impl Manager {
                 )));
             }
         }
+        if parent.is_none()
+            && let Some(project) = self.project_for(&spec.cwd)?
+        {
+            self.check_workspace_cost(project.id)?;
+        }
         // Teto diário do projeto (o mais específico que contém a pasta), também só para o usuário.
         if parent.is_none()
             && let Some(project) = self.project_for(&spec.cwd)?
@@ -740,6 +745,7 @@ impl Manager {
             .unwrap_or_default();
         let labels = if parent.is_none() { self.apply_label_rules(&spec, inherited) } else { inherited };
         let task = Task {
+            origin_dir: self.origin_dir(&spec.cwd)?,
             id,
             spec,
             status: TaskStatus::Queued,

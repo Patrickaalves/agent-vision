@@ -103,6 +103,7 @@ mod live;
 mod login;
 mod presets;
 mod projects;
+mod workspaces;
 mod runner;
 mod schedules;
 mod services;

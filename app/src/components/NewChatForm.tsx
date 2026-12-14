@@ -1,3 +1,4 @@
+import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 // O começo de um chat: o campo, o agent, a pasta e a autonomia. O painel inferior, a tela de chat e a Home usam o
 // mesmo formulário; quem chama decide para onde a conversa vai depois do primeiro envio.
 import { useState, type ReactNode } from "react";
@@ -25,11 +26,12 @@ export interface Folder {
 }
 
 /** Onde abrir um terminal: a pasta da tarefa aberta (ou a worktree dela) e as dos projetos. */
-export function useFolders(): Folder[] {
+export function useFolders(keep?: { id?: string; path?: string | null }): Folder[] {
   const { t } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const taskId = /^\/tasks\/([^/]+)/.exec(pathname)?.[1] ?? "";
   const task = useTask(taskId).data;
+  const scope = useScope();
   const projects = useProjects().data ?? [];
   const folders: Folder[] = [];
   if (task) {
@@ -37,6 +39,7 @@ export function useFolders(): Folder[] {
     folders.push({ key: "task", label: t("panel.taskFolder", { name: basename(dir) }), path: dir });
   }
   for (const project of projects) {
+    if (!scope.includes(project.id) && project.id !== keep?.id && project.path !== keep?.path) continue;
     if (!folders.some((f) => f.path === project.path)) {
       folders.push({ key: project.id, label: project.name, path: project.path });
     }
@@ -65,13 +68,13 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
 }) {
   const { t } = useTranslation();
   const settings = useUserSettings();
-  const folders = useFolders();
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
   const submit = useSubmitTask();
   const prefetchModels = usePrefetchModels();
   const [agent, setAgent] = usePersistentState<AgentKind>("av.chatAgent", settings.agent);
   const [remembered, remember] = usePersistentState<string | null>("av.chatFolder", null);
   const [picked, setPicked] = useState<string | null>(null);
+  const folders = useFolders({ id: projectId, path: picked });
   const focused = projectId ? folders.find((f) => f.key === projectId)?.path : undefined;
   const chosen = picked ?? focused ?? remembered;
   const setChosen = (path: string) => {
@@ -86,11 +89,13 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const [options, setOptions] = useState<TurnOptions>({});
   const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   // O ↑ traz os pedidos dos chats recentes.
-  const recent = useChats().data ?? [];
+  const recent = useChats(true, useScope().param).data ?? [];
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
   const keys = useHistoryKeys(history, prompt, setPrompt);
   const folder = folders.find((f) => f.path === chosen) ?? folders[0];
-  const projects = useProjects().data ?? [];
+  // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
+  if (prompt && folder && !picked) setPicked(folder.path);
+  const projects = useEffectiveProjects();
   const project = folder ? projectOf(folder.path, projects) : null;
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   // O teto das sessões vivas e os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao

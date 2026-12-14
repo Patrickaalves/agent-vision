@@ -193,7 +193,7 @@ export function templatePatch(template: TaskTemplate, presets: Preset[], project
 /** Editar e reenviar: o formulário começa com a tarefa de origem (o prompt vai à parte). */
 export function taskPatch(task: Task, presets: Preset[], projects: Project[]): Partial<DelegateFields> {
   const taskPreset = presets.find((p) => p.id === task.preset_id);
-  const origin = projectOf(task.cwd, projects);
+  const origin = projectOf(task.origin_dir ?? task.cwd, projects);
   return {
     role: taskPreset?.name ?? task.role ?? "",
     agent: task.agent,
@@ -246,7 +246,7 @@ export function defaultProject(projects: Project[], taskCwd: string | null, last
 /** Tarefas principais ativas do projeto, que a nova pode esperar terminar. */
 export function waitableTasks(tasks: Task[], project: Project | undefined, projects: Project[]): Task[] {
   return project
-    ? tasks.filter((task) => !task.parent_id && !isSettled(task.status) && projectOf(task.cwd, projects)?.id === project.id)
+    ? tasks.filter((task) => !task.parent_id && !isSettled(task.status) && projectOf(task.origin_dir ?? task.cwd, projects)?.id === project.id)
     : [];
 }
 

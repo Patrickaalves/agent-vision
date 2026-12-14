@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
  * Só preferências de interface: nada de tarefas ou histórico.
  */
 export type SidebarState = {
+  scope?: import("./workspaces").ProjectScope;
   /** Projeto (chave do grupo) → expandido. Sem entrada, vale o padrão da lateral. */
   open: Record<string, boolean>;
   /** `<grupo>:tasks` ou `<grupo>:sessions` → recolhida. */
@@ -34,6 +35,7 @@ function load(): SidebarState {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (!saved || typeof saved !== "object") return DEFAULT;
     return {
+      scope: typeof saved.scope === "string" && /^(all|none|unassigned|(workspace|project):[a-f0-9-]{36})$/.test(saved.scope) ? saved.scope : undefined,
       open: record(saved.open),
       collapsed: record(saved.collapsed),
       agent: typeof saved.agent === "string" ? saved.agent : DEFAULT.agent,

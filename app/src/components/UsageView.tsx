@@ -1,3 +1,5 @@
+import { useScope } from "@/lib/workspaces";
+import { projectOf } from "@/lib/projects";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
@@ -106,7 +108,8 @@ export function UsageView() {
   const dailyMax = system?.limits.max_daily_cost ?? null;
   const spent = system?.spent_last_day ?? 0;
   const projects = useProjects().data ?? [];
-  const all = usage.data ?? EMPTY;
+  const scope = useScope();
+  const all = scope.param ? (usage.data ?? EMPTY).filter(row => scope.includes(projectOf(row.cwd, projects)?.id)) : usage.data ?? EMPTY;
   const costMode = useCostDisplay();
   const { current, previous, summary, calendar } = useMemo(() => {
     const today = new Date();

@@ -356,3 +356,38 @@ test("combina tarefa e Git na ordem de seleção sem repetir referências", asyn
   expect(resolve).toHaveBeenCalledWith(project.id, [{ kind: "task", id: task.id }, { kind: "git" }], base.id);
   expect(sent.mock.calls[0][1]).toMatch(/^compare.*Resposta anterior.*Branch atual/s);
 });
+
+test.each([true, false])("workspace oferece só vizinhos diretos e revisa o trecho se mudou (mudou: %s)", async (changed) => {
+  vi.spyOn(api, "taskTree").mockResolvedValue([base]);
+  vi.mocked(api.projects).mockResolvedValue([project, { ...project, id: "api", name: "API Loja", path: "/api" },
+    { ...project, id: "other", name: "Sem vínculo", path: "/other" }]);
+  vi.spyOn(api, "workspaces").mockResolvedValue([{
+    id: "loja", name: "Loja", instructions: "", defaults: {}, connections: [], skills: [], paused: false,
+    local_summaries: false, projects: [project.id, "api"], primary_for: [], revision: 1,
+  }]);
+  const resolve = vi.spyOn(api, "resolveContext")
+    .mockResolvedValueOnce({ items: [{ text: changed ? "versão original" : "contrato novo" }] })
+    .mockResolvedValue({ items: [{ text: "contrato novo" }] });
+  const sent = vi.spyOn(api, "sendMessage").mockResolvedValue(base);
+  renderTask();
+  await screen.findByText("Há um arquivo.", { selector: "p" });
+  fireEvent.click(screen.getByRole("button", { name: "Inserir referência" }));
+  expect(screen.queryByRole("option", { name: /Sem vínculo/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("option", { name: /API Loja/ }));
+  fireEvent.click(await screen.findByRole("option", { name: /API Loja · README.md/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ver prévia de API Loja · README.md" }));
+  await screen.findByText(changed ? "versão original" : "contrato novo");
+  fireEvent.click(screen.getByRole("button", { name: "Ver prévia de API Loja · README.md" }));
+  await agent.act({ steps: [
+    { ref: "Continuar a conversa", action: "setValue", args: ["compare"] },
+    { ref: "Enviar ao agent", action: "press" },
+  ] });
+  if (changed) {
+    await screen.findByText("contrato novo");
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar ao agent" }));
+  }
+  expect(resolve).toHaveBeenLastCalledWith(project.id, [{ kind: "project_file", projectId: "api", path: "README.md" }], base.id);
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+  expect(sent.mock.calls[0][1]).toContain("contrato novo");
+});

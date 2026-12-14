@@ -159,6 +159,11 @@ export function useSaveIntegrationSettings() {
 }
 
 export function invalidateProjects(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: ["workspaces"] });
+  void qc.invalidateQueries({ queryKey: ["scoped"] });
+  void qc.invalidateQueries({ queryKey: ["board"] });
+  void qc.invalidateQueries({ queryKey: ["board-counts"] });
+  void qc.invalidateQueries({ queryKey: keys.counts });
   void qc.cancelQueries({ queryKey: keys.githubStatus }).then(() => qc.invalidateQueries({ queryKey: keys.githubStatus }));
   // A pasta que virou projeto sai das sugestões do assistente.
   void qc.invalidateQueries({ queryKey: keys.sessionFolders });

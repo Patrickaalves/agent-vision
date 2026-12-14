@@ -41,7 +41,7 @@ function useScreenProject(projects: Project[]): Project | null {
   const params = useParams({ strict: false }) as { projectId?: string; taskId?: string };
   const task = useTask(params.taskId ?? "").data;
   if (params.projectId) return projects.find((p) => p.id === params.projectId) ?? null;
-  if (task) return projectOf(task.cwd, projects) ?? null;
+  if (task) return projectOf(task.origin_dir ?? task.cwd, projects) ?? null;
   return null;
 }
 

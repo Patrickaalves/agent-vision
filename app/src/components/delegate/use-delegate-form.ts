@@ -1,3 +1,4 @@
+import { useEffectiveProjects } from "@/lib/workspaces";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from "react";
 import type { ToolsChoice } from "@/components/delegate/ToolsSection";
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type AgentKind, type Autonomy, type Task, type TaskSpecInput, type TaskTemplate, type WorkItem, type WorkItemRef } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useProjects, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
+import { projectIntegrationsQuery, workItemQuery, useAgents, usePresets, useProjectGit, useSubmitTask, useTask, useTasks } from "@/lib/daemon";
 import { recentPrompts } from "@/lib/prompt-history";
 import { findDuplicate } from "@/lib/duplicate-prompt";
 import { projectOf } from "@/lib/projects";
@@ -68,7 +69,7 @@ export function useDelegateForm(defaults: UserSettings) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { data: agents = [] } = useAgents();
-  const { data: projects = [] } = useProjects();
+  const projects = useEffectiveProjects();
   const { data: presets = [] } = usePresets();
   const { data: allTasks = [] } = useTasks();
   const params = useParams({ strict: false });

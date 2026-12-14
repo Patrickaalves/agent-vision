@@ -2422,6 +2422,10 @@ closed_at?: string,
  */
 commented_at?: string, 
 /**
+ * Origem quando o diretório de execução pertence a outra worktree.
+ */
+origin_dir?: string, 
+/**
  * Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
  */
 terminal?: TerminalOrigin, agent: AgentKind, prompt: string, cwd: string, 
@@ -3377,6 +3381,11 @@ changes: Array<WorkItemChange>,
  * Menções dos últimos dias, da mais recente à mais antiga.
  */
 mentions: Array<WorkItemMention>, };
+
+/**
+ * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
+ */
+export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, local_summaries: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

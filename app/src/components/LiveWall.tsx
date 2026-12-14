@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 import { ActionButton } from "./ActionButton";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
@@ -101,8 +102,10 @@ export function LiveWall() {
   // Cartões que entram, saem e mudam de lugar conforme tarefas, sessões e serviços começam e terminam.
   const flipServices = useFlip<HTMLUListElement>();
   const flipAgents = useFlip<HTMLUListElement>();
-  const boardTasks = useTasks().data;
-  const chats = useChats().data;
+  const scope = useScope();
+  const projects = useProjects().data ?? [];
+  const boardTasks = useTasks(true, scope.param).data;
+  const chats = useChats(true, scope.param).data;
   // Chats do usuário ficam fora de `useTasks` e fora das sessões locais (`skipped`); entram aqui junto
   // com as tarefas para aparecerem enquanto trabalham e nas recém-terminadas.
   const tasks = useMemo(() => {
@@ -115,7 +118,7 @@ export function LiveWall() {
   const sessionsQuery = useActiveSessions(minutes);
   // A sessão de uma tarefa do av já está no mural como a própria tarefa. O daemon manda da mais ativa para
   // a menos. Dentro de cada grupo, a ordem de início evita mover o cartão a cada linha de log.
-  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id).sort(byStart);
+  const sessions = (sessionsQuery.data ?? []).filter((session) => !session.task_id && scope.includes(projectOf(session.cwd, projects)?.id)).sort(byStart);
   // As subtarefas aparecem na faixa da tarefa mãe; ligado, ganham também um cartão próprio.
   const [subtaskCards, setSubtaskCards] = usePersistentState("av.live.subtaskCards", false);
   const { running, active, hasSubtasks, activeIds, children } = useMemo(() => {
@@ -133,9 +136,9 @@ export function LiveWall() {
     }
     return { running, active, hasSubtasks: running.some(nested), activeIds: new Set(active.map((task) => task.id)), children };
   }, [tasks, subtaskCards]);
-  const projects = useProjects().data ?? [];
+
   const services = (useServices().data ?? [])
-    .filter((service) => hasProcess(service.status))
+    .filter((service) => scope.includes(service.project_id) && hasProcess(service.status))
     .sort((a, b) => (a.started_at ?? "").localeCompare(b.started_at ?? ""));
   const { serviceUsage: showUsage, liveJobs } = useUserSettings();
   const jobs = (useJobs().data ?? []).filter(isRunning);
@@ -201,7 +204,7 @@ export function LiveWall() {
       key: `task:${task.id}`,
       kind: "agent" as const,
       task,
-      projectId: projectOf(task.cwd, projects)?.id,
+      projectId: projectOf(task.origin_dir ?? task.cwd, projects)?.id,
       state: task.status === "running" && !waitsForYou(task) ? "running" as const : "waitingFilter" as const,
       alert: task.status === "blocked" || task.asking || waitsForYou(task) || stalledFor(task, activity, threshold, now) != null,
       narration: narrationKeys(task),

@@ -100,6 +100,9 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // worktrees:write
     ("POST", "/api/tasks/{id}/worktree/merge", "worktrees:write"),
     ("POST", "/api/tasks/{id}/worktree/discard", "worktrees:write"),
+    ("GET", "/api/workspaces", "projects:read"),
+    ("POST", "/api/workspaces", "projects:write"),
+    ("PUT", "/api/workspaces/{id}", "projects:write"),
     // projects:read
     ("GET", "/api/projects", "projects:read"),
     ("GET", "/api/projects/{id}/git", "projects:read"),

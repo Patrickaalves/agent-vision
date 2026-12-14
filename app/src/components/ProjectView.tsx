@@ -1,3 +1,4 @@
+import { WorkspaceSource } from "./WorkspacePicker";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import { useMemo, useRef } from "react";
@@ -56,7 +57,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const costMode = useCostDisplay();
 
   const mine = useMemo(
-    () => tasks.filter((task) => projectOf(task.cwd, projects)?.id === projectId),
+    () => tasks.filter((task) => projectOf(task.origin_dir ?? task.cwd, projects)?.id === projectId),
     [tasks, projects, projectId],
   );
   const active = mine.filter((task) => !isSettled(task.status));
@@ -139,6 +140,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <div id="project-settings"><ProjectInstructions project={project} /></div>
       <ProjectTools project={project} />
 
+      <WorkspaceSource project={project} />
       <ProjectDefaultsForm project={project} />
 
       <ProjectCommits projectId={projectId} />

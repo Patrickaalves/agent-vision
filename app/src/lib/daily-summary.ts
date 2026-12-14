@@ -21,7 +21,7 @@ function groupByProject(tasks: Task[], projects: Project[], t: TFunction): [stri
   const groups = new Map<string, Task[]>();
   const outside = t("summary.outside");
   for (const task of tasks) {
-    const name = projectOf(task.cwd, projects)?.name ?? outside;
+    const name = projectOf(task.origin_dir ?? task.cwd, projects)?.name ?? outside;
     const list = groups.get(name);
     if (list) list.push(task);
     else groups.set(name, [task]);

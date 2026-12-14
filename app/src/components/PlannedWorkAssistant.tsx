@@ -1,3 +1,4 @@
+import { useEffectiveProjects } from "@/lib/workspaces";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -7,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectVa
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, isIdle, type AgentKind, type Attachment, type PlannedWorkChildInput, type PlannedWorkItem } from "@/api";
 import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
-import { eventsQuery, useAgents, useModels, useProjects, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
+import { eventsQuery, useAgents, useModels, useSendMessage, useSubmitTask, useTask, useTaskPartial } from "@/lib/daemon";
 import {
   ASSISTANT_INSTRUCTIONS, assistantPrompt, assistantReplies, liveReplyText, parseAssistantReply,
   sameDraftValue, validProposal, type WorkDraft, type WorkProposal,
@@ -37,7 +38,7 @@ export function PlannedWorkAssistant({ open, projectId, itemId, items, draft, ap
   const { t } = useTranslation();
   const heading = useId();
   const settings = useUserSettings();
-  const project = useProjects().data?.find((candidate) => candidate.id === projectId);
+  const project = useEffectiveProjects().find((candidate) => candidate.id === projectId);
   const agentsQuery = useAgents();
   const agents = (agentsQuery.data ?? []).filter((agent) => agent.available);
   const preferred = project?.defaults?.agent ?? settings.agent;

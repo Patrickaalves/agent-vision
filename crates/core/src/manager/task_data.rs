@@ -77,11 +77,27 @@ impl Manager {
     /// Traduz o projeto do filtro em pastas, do mesmo jeito que o app atribui uma tarefa
     /// ao projeto mais específico que contém o `cwd`.
     pub(super) fn store_filter(&self, filter: &TaskFilter) -> Result<StoreFilter> {
+        let mut members = None;
         let (within, exclude) = match filter.project {
             None => (None, Vec::new()),
             Some(scope) => {
                 let projects = self.projects()?;
                 match scope {
+                    ProjectScope::Workspace(_) | ProjectScope::Unassigned => {
+                        let spaces = self.workspaces()?;
+                        let roots = projects.iter().filter(|p| match scope {
+                            ProjectScope::Workspace(id) => spaces.iter().any(|w| w.id == id && w.projects.contains(&p.id)),
+                            _ => !spaces.iter().any(|w| w.projects.contains(&p.id)),
+                        });
+                        members = Some(roots.map(|root| {
+                            let nested = projects.iter()
+                                .filter(|child| child.id != root.id && crate::paths::is_within(&child.path, &root.path))
+                                .map(|p| p.path.clone())
+                                .collect();
+                            (root.path.clone(), nested)
+                        }).collect());
+                        (None, Vec::new())
+                    }
                     ProjectScope::Outside => (None, projects.into_iter().map(|p| p.path).collect()),
                     ProjectScope::Project(id) => {
                         let root = projects
@@ -102,6 +118,7 @@ impl Manager {
         };
         Ok(StoreFilter {
             within,
+            members,
             exclude,
             agent: filter.agent,
             status: filter.status,

@@ -1,3 +1,5 @@
+import { useScope } from "@/lib/workspaces";
+import { projectOf } from "@/lib/projects";
 import { TaskMenu } from "@/components/menus/TaskMenu";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,14 +42,17 @@ const ALL_TASKS: BoardFilter = { period: "all" };
 export function ActivityPanel() {
   const { t } = useTranslation();
   const jobs = useJobs().data ?? [];
-  const running = useBoardColumn(ALL_TASKS, "running", 50).data ?? [];
-  const queued = useBoardColumn(ALL_TASKS, "queued", 50).data ?? [];
-  const services = (useServices().data ?? []).filter((service) => hasProcess(service.status));
-  const terminals = (useQuery(terminalsQuery).data ?? []).filter((terminal) => terminal.exit_code === null);
+  const scope = useScope();
+  const projects = useProjects().data ?? [];
+  const filter = { ...ALL_TASKS, project: scope.param };
+  const running = useBoardColumn(filter, "running", 50).data ?? [];
+  const queued = useBoardColumn(filter, "queued", 50).data ?? [];
+  const services = (useServices().data ?? []).filter((service) => scope.includes(service.project_id) && hasProcess(service.status));
+  const terminals = (useQuery(terminalsQuery).data ?? []).filter((terminal) => scope.includes(projectOf(terminal.cwd, projects)?.id) && terminal.exit_code === null);
   const active = jobs.filter(isRunning);
   const recent = jobs.filter((job) => !isRunning(job)).slice(0, RECENT);
   const watch = useWorkWatch().data;
-  const mentions = watch?.mentions ?? [];
+  const mentions = (watch?.mentions ?? []).filter(m => !scope.param || m.projects.some(id => scope.includes(id)));
   const now = useNow(60_000);
   // Os agendamentos também aparecem aqui: sem eles na conta, "nada rodando" vinha junto com a lista deles.
   const schedules = upcomingSchedules(useSchedules().data ?? [], Number.POSITIVE_INFINITY).length;

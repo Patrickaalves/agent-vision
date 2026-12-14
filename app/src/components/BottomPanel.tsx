@@ -1,3 +1,4 @@
+import { useScope } from "@/lib/workspaces";
 import { targetAction } from "@/lib/context-menus/registry";
 import { runAction } from "@/lib/actions";
 import { TaskByIdMenu } from "@/components/menus/TaskMenu";
@@ -162,7 +163,7 @@ function NewMenu() {
   const { t } = useTranslation();
   const folders = useFolders();
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
-  const chats = useChats().data ?? [];
+  const chats = useChats(true, useScope().param).data ?? [];
   const openTerminal = useOpenPanelTerminal();
   const folderItems = (agent: AgentKind | null) =>
     folders.length === 0 ? (

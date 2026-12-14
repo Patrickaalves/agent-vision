@@ -1,10 +1,11 @@
+import { useEffectiveProjects } from "@/lib/workspaces";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { api, type AgentKind, type ServiceDraft, type ServiceInput } from "@/api";
-import { useAgents, useProjects } from "@/lib/daemon";
+import { useAgents } from "@/lib/daemon";
 import { cost } from "@/lib/format";
 import { isRunning, useCancelJob, useJobs, useStartJob } from "@/lib/jobs";
 import { useUserSettings } from "@/lib/settings-context";
@@ -33,7 +34,7 @@ export function ServiceAssistant({ projectId, current, onApply, className }: {
 }) {
   const { t, i18n } = useTranslation();
   const settings = useUserSettings();
-  const project = useProjects().data?.find((candidate) => candidate.id === projectId);
+  const project = useEffectiveProjects().find((candidate) => candidate.id === projectId);
   const agents = (useAgents().data ?? []).filter((agent) => agent.available);
   const preferred = project?.defaults?.agent ?? settings.agent;
   const [selection, setSelection] = useState<{ agent: AgentKind; model?: string | null; effort?: string | null }>();

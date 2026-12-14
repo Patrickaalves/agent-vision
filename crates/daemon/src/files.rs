@@ -158,6 +158,11 @@ pub(crate) fn regular_file_inside(root: &Path, path: &str) -> bool {
     parent(root, path).and_then(|(dir, name)| open_file(&dir, name)).is_ok()
 }
 
+/// Mesmas restrições de leitura do editor, inclusive tamanho, links e arquivos binários.
+pub(crate) fn context_text(root: &Path, path: &str) -> Option<String> {
+    read_path(root, path).ok().map(|doc| doc.text)
+}
+
 fn read_path(root: &Path, path: &str) -> Result<Document, FileError> {
     let (dir, name) = parent(root, path)?;
     read_text(&dir, name)

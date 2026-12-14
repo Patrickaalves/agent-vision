@@ -1,19 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
-import { GitBranchIcon, ListTodoIcon, MessagesSquareIcon, XIcon } from "lucide-react";
+import { FileIcon, GitBranchIcon, ListTodoIcon, MessagesSquareIcon, XIcon } from "lucide-react";
 import { api } from "@/api";
 import { contextKey, type ContextOption } from "@/lib/context/registry";
 
 const MAX_REFS = 5;
 
 export function contextIcon(option: ContextOption) {
+  if (option.ref.kind === "project_file") return FileIcon;
   return option.ref.kind === "git" ? GitBranchIcon : option.chat ? MessagesSquareIcon : ListTodoIcon;
 }
 
-function ContextChip({ option, projectId, taskId, remove, busy }: {
+function ContextChip({ option, projectId, taskId, remove, busy, previews }: {
+  previews: WeakMap<ContextOption, string>;
   option: ContextOption; projectId: string; taskId?: string; remove: () => void; busy: boolean;
 }) {
   const { t } = useTranslation();
@@ -25,6 +27,10 @@ function ContextChip({ option, projectId, taskId, remove, busy }: {
     retry: false,
     gcTime: 0,
   });
+  const shown = preview.data?.items[0]?.text;
+  useEffect(() => {
+    if (open && shown && !preview.isFetching && !preview.isError) previews.set(option, shown);
+  }, [open, shown, preview.isFetching, preview.isError, previews, option]);
   const Icon = contextIcon(option);
   return (
     <span className="border-line bg-muted inline-flex max-w-full items-center rounded-md border text-xs">
@@ -51,6 +57,7 @@ function ContextChip({ option, projectId, taskId, remove, busy }: {
 export function useContextDraft(projectId?: string, taskId?: string) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<{ projectId?: string; taskId?: string; items: ContextOption[] }>({ projectId, taskId, items: [] });
+  const [previews] = useState(() => new WeakMap<ContextOption, string>());
   const [busy, setBusy] = useState(false);
   // Nunca reaproveite referências ao trocar de projeto ou de conversa.
   if (draft.projectId !== projectId || draft.taskId !== taskId) setDraft({ projectId, taskId, items: [] });
@@ -60,6 +67,10 @@ export function useContextDraft(projectId?: string, taskId?: string) {
     if (busy || items.length >= MAX_REFS || items.some(item => contextKey(item.ref) === contextKey(option.ref))) return;
     setDraft({ ...draft, items: [...items, option] });
   };
+  const [review, setReview] = useState<{ draft: typeof draft; text: string[] }>();
+  useEffect(() => {
+    if (review && review.draft !== draft) setReview(undefined);
+  }, [draft, review]);
   const resolve = async (prompt: string) => {
     if (!items.length) return prompt;
     setBusy(true);
@@ -67,8 +78,15 @@ export function useContextDraft(projectId?: string, taskId?: string) {
       if (!projectId) throw new Error();
       const result = await api.resolveContext(projectId, items.map(item => item.ref), taskId);
       if (result.items.length !== items.length || result.items.some(item => !item.text?.trim())) throw new Error();
+      const files = items.flatMap((item, i) => item.ref.kind === "project_file" ? [{ item, text: result.items[i].text }] : []);
+      if (files.some(({ item, text }) => previews.get(item) !== text)) {
+        for (const { item, text } of files) previews.set(item, text);
+        setReview({ draft, text: files.map(file => file.text) });
+        throw new Error(t("ws.review"));
+      }
       return prompt + "\n\n" + t("context.data") + "\n" + JSON.stringify(result.items);
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === t("ws.review")) throw error;
       throw new Error(t("context.failed"));
     } finally {
       setBusy(false);
@@ -79,9 +97,13 @@ export function useContextDraft(projectId?: string, taskId?: string) {
     chips: projectId && items.length > 0 && (
       <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
         {items.map(option => (
-          <ContextChip key={contextKey(option.ref)} option={option} projectId={projectId} taskId={taskId} busy={busy}
+          <ContextChip previews={previews} key={contextKey(option.ref)} option={option} projectId={projectId} taskId={taskId} busy={busy}
             remove={() => setDraft({ ...draft, items: items.filter(item => item !== option) })} />
         ))}
+        {review?.draft === draft && <div className="bg-muted w-full rounded-md p-2 text-xs">
+          <p>{t("ws.review")}</p>
+          {review.text.map((value, i) => <pre key={i} className="max-h-40 overflow-auto whitespace-pre-wrap break-words">{value}</pre>)}
+        </div>}
         {items.length >= MAX_REFS && <span className="text-muted-fg text-xs">{t("context.limit")}</span>}
       </div>
     ),

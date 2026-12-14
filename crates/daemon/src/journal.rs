@@ -856,7 +856,7 @@ async fn overview_project(s: &AppState, request: &OverviewRequest) -> Result<Pro
     if request.to - request.from > chrono::Duration::days(366) {
         return Err(invalid("O período do panorama vai até um ano."));
     }
-    s.manager.project(request.project_id)
+    s.manager.effective_project(s.manager.project(request.project_id)?)
 }
 
 async fn estimate_overview(s: &AppState, settings: &SummarySettings, request: &OverviewRequest) -> Result<OverviewEstimate, ManagerError> {

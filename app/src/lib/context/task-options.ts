@@ -29,7 +29,7 @@ export function taskOptions(
     if (task.parent_id || task.id === currentId || options.has(task.id)) continue;
     if (task.chat && !isUserChat(task)) continue;
     const kind = task.chat ? "chat" : "task";
-    if (counts[kind] >= MAX_PER_KIND || projectOf(task.cwd, projectList)?.id !== projectId) continue;
+    if (counts[kind] >= MAX_PER_KIND || projectOf(task.origin_dir ?? task.cwd, projectList)?.id !== projectId) continue;
     const label = taskName(task).split("\n", 1)[0].trim() || task.id.slice(0, 8);
     if (q && !label.toLowerCase().includes(q) && !task.prompt.toLowerCase().includes(q) && !task.id.toLowerCase().startsWith(q)) continue;
     options.set(task.id, { id: task.id, label: label.slice(0, 120), chat: !!task.chat });

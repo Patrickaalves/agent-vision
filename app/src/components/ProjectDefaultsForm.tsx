@@ -10,7 +10,10 @@ import { usePresets, useUpdateProject } from "@/lib/daemon";
 const ANY = "any";
 
 /** Padrões que o Delegar aplica ao escolher este projeto. "Padrão" deixa valer a preferência do app. */
-export function ProjectDefaultsForm({ project }: { project: Project }) {
+export function ProjectDefaultsForm({ project, onDraft }: {
+  project: Pick<Project, "id" | "defaults">;
+  onDraft?: (defaults: ProjectDefaults, invalid: boolean) => void;
+}) {
   const { t } = useTranslation();
   const presets = usePresets().data ?? [];
   const update = useUpdateProject();
@@ -26,6 +29,9 @@ export function ProjectDefaultsForm({ project }: { project: Project }) {
   const capValue = cap.trim() === "" ? null : Number(cap.replace(",", "."));
   const capInvalid = capValue != null && !(Number.isFinite(capValue) && capValue > 0);
   const withCap = { ...draft, max_daily_cost: capInvalid ? null : capValue };
+  useEffect(() => {
+    onDraft?.(normalize({ ...draft, max_daily_cost: capInvalid ? null : capValue }), capInvalid);
+  }, [draft, capInvalid, capValue, onDraft]);
   const dirty = JSON.stringify(normalize(withCap)) !== JSON.stringify(normalize(saved));
 
   const choose = (label: string, value: string, options: [string, string][], onChange: (v: string) => void) => (
@@ -50,8 +56,8 @@ export function ProjectDefaultsForm({ project }: { project: Project }) {
   };
 
   return (
-    <section aria-labelledby="pv-defaults" className="flex flex-col gap-2">
-      <h2 id="pv-defaults" className="text-sm font-medium">{t("projectDefaults.title")}</h2>
+    <section aria-label={t("projectDefaults.title")} className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">{t("projectDefaults.title")}</h2>
       <p className="text-muted-fg text-xs">{t("projectDefaults.hint")}</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {choose(t("projectDefaults.preset"), draft.preset_id ?? ANY,
@@ -72,12 +78,12 @@ export function ProjectDefaultsForm({ project }: { project: Project }) {
         <Input value={cap} onValueChange={setCap} inputMode="decimal" placeholder={t("projectDefaults.noCap")} className="w-40" />
         <FieldDescription>{t("projectDefaults.dailyCapHint")}</FieldDescription>
       </Field>
-      <div className="flex items-center gap-3">
+      {!onDraft && <div className="flex items-center gap-3">
         <Button onClick={() => void save()} disabled={!dirty || capInvalid || update.isPending} className="bg-primary text-primary-fg border-primary">
           {t("projectDefaults.save")}
         </Button>
         {status && <p role="status" className="text-muted-fg text-sm">{status}</p>}
-      </div>
+      </div>}
     </section>
   );
 }

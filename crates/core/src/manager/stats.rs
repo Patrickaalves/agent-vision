@@ -14,19 +14,16 @@ use super::{Health, Manager, ManagerError, Result, usage_since};
 impl Manager {
     /// Busca de texto em tarefas e conversas; com `project`, só as tarefas daquela pasta.
     pub fn search(&self, text: &str, limit: usize, project: Option<Uuid>) -> Result<Vec<SearchResult>> {
-        let limit = limit.clamp(1, 200);
-        let Some(project) = project else {
-            return Ok(self.inner.store.search(text, limit)?);
-        };
-        let project = self.project(project)?;
-        Ok(self
-            .inner
-            .store
-            .search(text, 200)?
-            .into_iter()
-            .filter(|r| crate::paths::is_within(&r.task.spec.cwd, &project.path))
-            .take(limit)
-            .collect())
+        self.search_scope(text, limit, project.map(ProjectScope::Project))
+    }
+
+    pub fn search_scope(&self, text: &str, limit: usize, project: Option<ProjectScope>) -> Result<Vec<SearchResult>> {
+        let filter = self.store_filter(&TaskFilter {
+            project,
+            chat: None,
+            ..Default::default()
+        })?;
+        Ok(self.inner.store.search_in(text, limit.clamp(1, 200), &filter)?)
     }
 
     /// Ferramentas mais chamadas por agent nos últimos `days` dias.
@@ -90,7 +87,7 @@ impl Manager {
         let mut rows = self.usage(days * 2, tz)?;
         rows.retain(|row| own(&row.cwd));
         let mut tasks = self.inner.store.tasks_created_since(usage_since(days * 2, tz))?;
-        tasks.retain(|task| own(&task.spec.cwd));
+        tasks.retain(|task| own(task.origin()));
         let today = (Utc::now() + chrono::Duration::minutes(tz.into())).date_naive();
         Ok(crate::health::summarize(&rows, tasks, days, today, tz, cost))
     }

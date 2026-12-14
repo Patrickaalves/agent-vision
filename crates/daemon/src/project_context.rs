@@ -31,11 +31,16 @@ const MAX_INPUT: usize = 20_000;
 /// Caminhos alterados listados no item do git.
 const MAX_PATHS: usize = 60;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum ContextRef {
     Task { id: Uuid },
     Git,
+    ProjectFile {
+        #[serde(rename = "projectId")]
+        project_id: Uuid,
+        path: String,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,7 +62,7 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
     check_refs(&req.refs)?;
     let project = m.project(project_id)?;
     let in_project = |task: &Task| -> Result<(), ManagerError> {
-        match m.project_for_dir(&task.spec.cwd)? {
+        match m.project_for_dir(task.origin())? {
             Some(p) if p.id == project.id => Ok(()),
             _ => Err(ManagerError::Invalid(format!("a tarefa {} não é deste projeto", task.id))),
         }
@@ -81,6 +86,28 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
                     let task = m.get_task(id)?;
                     in_project(&task)?;
                     task_text(&task)
+                }
+                ContextRef::ProjectFile {
+                    project_id: source,
+                    ref path,
+                } => {
+                    let denied = || ManagerError::Invalid("arquivo indisponível ou sem espaço em comum".into());
+                    if source == project_id
+                        || !m
+                            .workspaces()?
+                            .iter()
+                            .any(|w| w.projects.contains(&source) && w.projects.contains(&project_id))
+                    {
+                        return Err(denied());
+                    }
+                    let other = m.project(source)?;
+                    let root = Path::new(&other.path);
+                    let full = root.join(path);
+                    if !m.project_for_dir(&full.to_string_lossy())?.is_some_and(|p| p.id == source) {
+                        return Err(denied());
+                    }
+                    let text = crate::files::context_text(root, path).ok_or_else(denied)?;
+                    format!("{} · {}\n{}", other.name, path, text)
                 }
                 ContextRef::Git => git_text(&git_dir(&project, target.as_ref())?)?,
             };
@@ -211,8 +238,8 @@ mod tests {
     fn limites_e_repeticao_das_referencias() {
         let task = ContextRef::Task { id: Uuid::new_v4() };
         assert!(check_refs(&[]).is_err());
-        assert!(check_refs(&[ContextRef::Git; 6]).is_err());
-        assert!(check_refs(&[task, ContextRef::Git, task]).is_err());
+        assert!(check_refs(&vec![ContextRef::Git; 6]).is_err());
+        assert!(check_refs(&[task.clone(), ContextRef::Git, task.clone()]).is_err());
         assert!(check_refs(&[ContextRef::Git, ContextRef::Git]).is_err());
         assert!(check_refs(&[task, ContextRef::Git]).is_ok());
     }
@@ -226,5 +253,46 @@ mod tests {
         assert_eq!(out.chars().count(), MAX_ITEM);
         assert!(out.ends_with('…'));
         assert_eq!(one_line("a\nb\rc"), "a?b?c");
+    }
+}
+
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn workspace_exige_vinculo_direto_e_arquivo_do_projeto_escolhido() {
+        let m = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("README.md"), "contrato").unwrap();
+            m.add_project(path.to_str().unwrap(), None).unwrap().id
+        };
+        let front = project("front");
+        let api = project("api");
+        let other = project("outro");
+        project("api/interno");
+        let add = |name: &str, id| m.save_workspace(None, av_core::Workspace {
+            name: name.into(), projects: vec![front, id], ..Default::default()
+        }).unwrap().id;
+        let a = add("A", api);
+        let b = add("B", other);
+        let read = |target, path: &str| resolve(&m, target, &ContextRequest {
+            refs: vec![ContextRef::ProjectFile { project_id: api, path: path.into() }], task_id: None
+        });
+        assert!(read(front, "README.md").unwrap()[0].text.contains("contrato"));
+        assert!(read(other, "README.md").is_err());
+        assert!(read(front, "interno/README.md").is_err());
+        assert!(read(front, "../front/README.md").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("README.md", dir.path().join("api/link")).unwrap();
+            assert!(read(front, "link").is_err());
+        }
+        m.delete_workspace(a).unwrap();
+        assert!(read(front, "README.md").is_err());
+        assert_eq!(m.workspaces().unwrap()[0].id, b);
     }
 }

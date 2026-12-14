@@ -17,6 +17,9 @@ use crate::scopes::Caller;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/workspaces", get(workspaces).post(create_workspace))
+        .route("/api/workspaces/{id}", put(update_workspace).delete(delete_workspace))
+        .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
@@ -27,6 +30,53 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/pause", post(pause_project))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/projects/{id}/base", get(project_file_base))
+}
+
+async fn workspaces(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.workspaces()).await)
+}
+
+async fn create_workspace(State(s): State<AppState>, caller: Caller, Json(body): Json<av_core::Workspace>) -> Response {
+    save_workspace(s, caller, None, body).await
+}
+
+async fn update_workspace(
+    State(s): State<AppState>,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<av_core::Workspace>,
+) -> Response {
+    save_workspace(s, caller, Some(id), body).await
+}
+
+async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body: av_core::Workspace) -> Response {
+    if !caller.is_master() {
+        let old = match id {
+            Some(id) => match blocking(&s.manager, |m| m.workspaces()).await {
+                Ok(list) => list.into_iter().find(|w| w.id == id).unwrap_or_default(),
+                Err(e) => return super::manager_error(e),
+            },
+            None => av_core::Workspace::default(),
+        };
+        if old.revision != body.revision
+            || old.projects != body.projects
+            || old.connections != body.connections
+            || old.skills != body.skills
+            || old.local_summaries != body.local_summaries
+        {
+            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas e resumos locais");
+        }
+        body.projects = old.projects;
+    }
+    respond(blocking(&s.manager, move |m| m.save_workspace(id, body)).await)
+}
+
+async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
+}
+
+async fn workspace_source(State(s): State<AppState>, Path(id): Path<Uuid>, Json(source): Json<Option<Uuid>>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_workspace_source(id, source)).await)
 }
 
 async fn list_projects(State(s): State<AppState>) -> Response {
@@ -88,7 +138,15 @@ async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) ->
     respond(blocking(&s.manager, move |m| m.browse_dirs(q.path.as_deref())).await)
 }
 
-async fn delete_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> Response {
+    if !caller.is_master() {
+        match blocking(&s.manager, move |m| m.workspaces()).await {
+            Ok(list) if list.iter().any(|w| w.projects.contains(&id)) =>
+                return crate::scopes::forbidden("só o token mestre pode desvincular projetos"),
+            Err(e) => return super::manager_error(e),
+            _ => {}
+        }
+    }
     lifecycle(s, true, move |s| async move {
         let deleted: ApiResult = async {
             let configs = blocking(&s.manager, move |m| m.services(Some(id))).await?;

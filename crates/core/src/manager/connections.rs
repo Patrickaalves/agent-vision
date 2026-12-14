@@ -166,6 +166,15 @@ impl Manager {
                 self.inner.store.save_preset(&preset)?;
             }
         }
+        for mut w in self.workspaces()? {
+            let list = match kind {
+                Kind::Connection => &mut w.connections,
+                Kind::Skill => &mut w.skills,
+            };
+            if swap(list) && !self.inner.store.save_workspace(&w, false)? {
+                return Err(ManagerError::Invalid("espaço alterado durante a atualização".into()));
+            }
+        }
         for mut project in self.inner.store.list_projects()? {
             let list = match kind {
                 Kind::Connection => &mut project.connections,
@@ -594,7 +603,7 @@ impl Manager {
 
     /// O projeto mais específico que contém `dir` (a pasta de uma sessão do terminal).
     pub fn project_for_dir(&self, dir: &str) -> Result<Option<Project>> {
-        Ok(self.projects()?.into_iter().filter(|p| crate::paths::is_within(dir, &p.path)).max_by_key(|p| p.path.len()))
+        self.project_for(dir)
     }
 
     /// O que uma sessão do terminal na pasta `dir` recebe: conexões e skills marcadas para o terminal mais

@@ -925,6 +925,10 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub commented_at: Option<DateTime<Utc>>,
+    /// Origem quando o diretório de execução pertence a outra worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin_dir: Option<String>,
     /// Sessão do terminal que delegou a tarefa (ADR 0020). Só o daemon grava; o reenvio não copia.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -950,6 +954,10 @@ pub fn asks_question(text: &str) -> bool {
 }
 
 impl Task {
+    pub fn origin(&self) -> &str {
+        self.origin_dir.as_deref().unwrap_or(&self.spec.cwd)
+    }
+
     /// Se `closed_at` continua valendo quando o estado vai de `before` a `after`: voltar a trabalhar reabre,
     /// e o pedido feito durante o trabalho só vale se ele acabar em `completed`.
     pub fn keeps_closed(before: TaskStatus, after: TaskStatus) -> bool {
@@ -2275,6 +2283,8 @@ impl std::str::FromStr for ChatKind {
 /// De quais projetos listar tarefas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectScope {
+    Workspace(Uuid),
+    Unassigned,
     /// Tarefas cujo `cwd` está no projeto, sem as de projetos cadastrados dentro dele.
     Project(Uuid),
     /// Tarefas fora de todos os projetos cadastrados.
@@ -2702,4 +2712,22 @@ mod failure_tests {
         assert_eq!(FailureKind::classify("stream error: connect ECONNREFUSED 1.2.3.4:443"), Some(FailureKind::Network));
         assert_eq!(FailureKind::classify("o teste falhou"), None);
     }
+}
+
+/// Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(default)]
+pub struct Workspace {
+    pub id: Uuid,
+    pub name: String,
+    pub instructions: String,
+    pub defaults: ProjectDefaults,
+    pub connections: Vec<String>,
+    pub skills: Vec<String>,
+    pub paused: bool,
+    pub local_summaries: bool,
+    pub projects: Vec<Uuid>,
+    pub primary_for: Vec<Uuid>,
+    pub revision: u32,
 }

@@ -18,7 +18,7 @@ impl Manager {
         match target {
             JournalTarget::Task { task_id } => {
                 let task = self.get_task(*task_id)?;
-                self.project_for(&task.spec.cwd)
+                self.project_for(task.origin())
             }
             JournalTarget::Session { agent, session_id } => match self.indexed_session(*agent, session_id)? {
                 Some(session) => match session.cwd {
@@ -28,7 +28,7 @@ impl Manager {
                 None => Ok(None),
             },
             JournalTarget::Project { project_id, .. } => match self.project(*project_id) {
-                Ok(project) => Ok(Some(project)),
+                Ok(project) => self.effective_project(project).map(Some),
                 Err(ManagerError::ProjectNotFound(_)) => Ok(None),
                 Err(e) => Err(e),
             },

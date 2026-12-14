@@ -1,3 +1,4 @@
+import { effectiveProject, useWorkspaces } from "@/lib/workspaces";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
@@ -103,11 +104,12 @@ function StartConversation({ project, history, onStarted }: {
   const settings = useUserSettings();
   const presets = usePresets().data ?? [];
   const coordinator = modePresets(presets, settings.coordinatorPreset).coordinator;
-  const agent = coordinator?.agent ?? project.defaults?.agent ?? settings.agent;
+  const effective = effectiveProject(project, useWorkspaces().data ?? []);
+  const agent = coordinator?.agent ?? effective.defaults?.agent ?? settings.agent;
   const liveSessions = useLiveLimits(agent === "claude_code").sessions;
   const blocked = askBlock({ agent, liveSessions });
   const [chosenAutonomy, setAutonomy] = useState<Autonomy | null>(null);
-  const preferred = coordinatorAutonomy(coordinator, project.defaults?.autonomy ?? settings.autonomy);
+  const preferred = coordinatorAutonomy(coordinator, effective.defaults?.autonomy ?? settings.autonomy);
   // "Perguntar" do preset onde não vale (outro agent, sessão viva desligada) seria recusado pelo daemon.
   const autonomy = chosenAutonomy ?? (preferred === "ask" && blocked ? "edit" : preferred);
   const [prompt, setPrompt] = useState("");

@@ -117,7 +117,7 @@ export function Composer({
   const blocked = closed || !canContinue;
   const draft = useAttachmentDraft((file) => api.uploadAttachment(task.id, file), blocked);
   const keys = useHistoryKeys(history, text, setText);
-  const project = projectOf(task.cwd, useProjects().data ?? []);
+  const project = projectOf(task.origin_dir ?? task.cwd, useProjects().data ?? []);
   const slash = useSlashCommands(useMemo(() => commandsOf(messages), [messages]), text, setText, inputRef, TOOL_BUTTON);
   // `@bot` (issue #57): a mensagem que começa com a menção vira pedido ao bot, aberto como subtarefa desta conversa.
   const bots = useBots(!blocked).data;

@@ -141,7 +141,7 @@ export function ExecutionsList({
                     <ExecutionRow
                       key={id}
                       task={task}
-                      project={projectOf(task.cwd, projects ?? [])?.name}
+                      project={projectOf(task.origin_dir ?? task.cwd, projects ?? [])?.name}
                       showProject={showProject}
                       showItem={!!work}
                       workReady={!!work?.ready}

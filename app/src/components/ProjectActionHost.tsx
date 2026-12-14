@@ -40,7 +40,7 @@ export function ProjectActionHost() {
   const error = (key: string) => (e: Error) => void toast.error(t(key), { description: e.message });
   // Tarefas de topo ainda ativas no projeto: parar tudo só vale com alguma.
   const active = (project: Project) => (tasks ?? []).filter((task) => !task.parent_id && !isSettled(task.status) &&
-    projectOf(task.cwd, projects)?.id === project.id).length;
+    projectOf(task.origin_dir ?? task.cwd, projects)?.id === project.id).length;
   const free = (op: string) => (ctx: ActionContext) => !busy.has(`${op}:${projectTargetOf(ctx)?.cwd}`);
 
   // As listas abaixo são fixas: os hooks rodam sempre na mesma ordem.
