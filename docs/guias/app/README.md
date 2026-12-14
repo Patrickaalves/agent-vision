@@ -68,7 +68,9 @@ Na lateral, clique em **Criar espaço de trabalho**, dê um nome e marque os pro
 Por exemplo, inclua Front e API em Loja. Você pode incluir o mesmo Front em Admin.
 O seletor filtra a lateral, a busca, o quadro, a atividade e o uso. **Todos os projetos**
 mostra Front uma vez. **Sem espaço de trabalho** mostra os projetos sem vínculo.
-Selecione o espaço e use o lápis para editar ou excluir. Os projetos e o histórico ficam intactos.
+Use a seta para recolher os projetos do espaço e o lápis para editar ou excluir.
+Na aba **Projetos**, busque por nome ou pasta. A busca mantém a seleção.
+As abas **Padrões** e **Ferramentas** reúnem as opções compartilhadas. Os projetos e o histórico ficam intactos.
 
 O primeiro espaço fornece os padrões. No projeto, use **Usar padrões de** para trocar a
 origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a usar só

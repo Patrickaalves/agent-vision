@@ -1,7 +1,8 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
@@ -12,6 +13,7 @@ import { api, type Project, type ProjectDefaults, type Workspace } from "@/api";
 import { invalidateProjects } from "@/lib/daemon/projects";
 import { useProjects } from "@/lib/daemon";
 import { setProjectScope, useScope, useWorkspaces, type ProjectScope } from "@/lib/workspaces";
+import { setSectionCollapsed, useSidebarState } from "@/lib/sidebar-state";
 import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 
@@ -43,15 +45,23 @@ export function WorkspacePicker({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const { spaces, scope } = useScope();
   const [edit, setEdit] = useState<Workspace | "new" | null>(null);
+  const collapsed = useSidebarState(s => !!s.collapsed[scope]);
   const current = spaces.find(w => scope === `workspace:${w.id}`);
   const items = [
     { value: "all", label: t("ws.all") },
     ...spaces.map(w => ({ value: `workspace:${w.id}`, label: w.name })),
     { value: "unassigned", label: t("ws.unassigned") },
+    { value: "none", label: t("ws.outside") },
+    ...(!current && scope.startsWith("workspace:") ? [{ value: scope, label: t("ws.missing") }] : []),
   ];
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <LayersIcon aria-hidden className="text-muted-fg size-4" />
+      {current ? (
+        <Button className="size-6 shrink-0 p-0" aria-expanded={!collapsed}
+          aria-label={t(collapsed ? "ws.expand" : "ws.collapse")} onClick={() => setSectionCollapsed(scope, !collapsed)}>
+          <ChevronRightIcon aria-hidden className={collapsed ? "size-4" : "size-4 rotate-90"} />
+        </Button>
+      ) : <LayersIcon aria-hidden className="text-muted-fg size-4 shrink-0" />}
       <Choice value={scope} label={t("ws.scope")} items={items} change={v => setProjectScope(v as ProjectScope)} />
       {current && <Button className="size-7 p-0" disabled={disabled} aria-label={t("ws.edit")} title={t("ws.edit")} onClick={() => setEdit(current)}>
         <PencilIcon aria-hidden className="size-3.5" />
@@ -68,6 +78,9 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
   const { t } = useTranslation();
   const qc = useQueryClient();
   const projects = useProjects().data ?? [];
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLocaleLowerCase();
+  const visible = projects.filter(p => [p.name, p.path].some(value => value.toLocaleLowerCase().includes(query)));
   const [draft, setDraft] = useState<Partial<Workspace>>(initial ?? { name: "", projects: [] });
   const [confirm, setConfirm] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -91,33 +104,51 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) close(); }}>
       <DialogBackdrop />
-      <DialogContent className="modal-lg flex max-h-[85vh] flex-col gap-4">
+      <DialogContent className="modal-md flex h-[min(40rem,90vh)] flex-col gap-4">
         <DialogTitle className="text-lg font-semibold">{t(initial ? "ws.edit" : "ws.new")}</DialogTitle>
         <DialogDescription className="text-muted-fg text-sm">{t("ws.hint")}</DialogDescription>
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-1">
-          <Field><FieldLabel>{t("ws.name")}</FieldLabel>
-            <Input value={draft.name ?? ""} maxLength={100} onValueChange={name => patch({ name })} />
-          </Field>
-          <fieldset className="border-line flex max-h-52 shrink-0 flex-col gap-2 overflow-y-auto rounded-md border p-3">
-            <legend>{t("sidebar.projects")}</legend>
-            {projects.map(p => (
-              <Toggle key={p.id} checked={selected.includes(p.id)}
-                onChange={on => patch({ projects: on ? [...selected, p.id] : selected.filter(id => id !== p.id) })}>
-                <span className="truncate">{p.name} <span className="text-muted-fg text-xs">{p.path}</span></span>
-              </Toggle>
-            ))}
-          </fieldset>
-          {initial?.primary_for.some(id => !selected.includes(id)) && <p role="status">{t("ws.unlink")}</p>}
-          <label className="flex flex-col gap-1 text-sm">{t("ws.instructions")}
-            <textarea className="border-line bg-bg min-h-24 rounded-md border p-2" maxLength={20000}
-              value={draft.instructions ?? ""} onChange={e => patch({ instructions: e.target.value })} />
-          </label>
-          <Toggle checked={!!draft.paused} onChange={paused => patch({ paused })}>{t("ws.pause")}</Toggle>
-          <Toggle checked={!!draft.local_summaries} onChange={local_summaries => patch({ local_summaries })}>{t("ws.local")}</Toggle>
-          <ProjectDefaultsForm project={{ id: "workspace", defaults: initial?.defaults }} onDraft={updateDefaults} />
-          <ConnectionChoices selected={draft.connections ?? []} onChange={connections => patch({ connections })} hint={t("ws.tools")} />
-          <SkillChoices selected={draft.skills ?? []} onChange={skills => patch({ skills })} hint={t("ws.tools")} />
-        </div>
+        <Tabs defaultValue="projects" className="flex min-h-0 flex-1 flex-col gap-3">
+          <TabsList aria-label={t("ws.scope")}>
+            <TabsTab value="projects">{t("sidebar.projects")}</TabsTab>
+            <TabsTab value="defaults">{t("ws.settings")}</TabsTab>
+            <TabsTab value="tools">{t("ws.resources")}</TabsTab>
+          </TabsList>
+          <TabsPanel value="projects" keepMounted className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-1">
+            <Field><FieldLabel>{t("ws.name")}</FieldLabel>
+              <Input value={draft.name ?? ""} maxLength={100} onValueChange={name => patch({ name })} />
+            </Field>
+            <fieldset className="border-line flex min-h-32 flex-1 flex-col gap-2 overflow-y-auto rounded-md border p-3">
+              <legend>{t("sidebar.projects")}</legend>
+              <div className="bg-bg sticky top-0 z-10 flex items-center gap-2">
+                <Input className="min-w-0 flex-1" type="search" value={search} onValueChange={setSearch}
+                  aria-label={t("ws.search")} placeholder={t("ws.search")} />
+                <span className="text-muted-fg text-xs">{t("ws.selected", { total: selected.length })}</span>
+              </div>
+              {!visible.length && <p className="text-muted-fg text-sm">{t("ws.empty")}</p>}
+              {visible.map(p => (
+                <Toggle key={p.id} checked={selected.includes(p.id)}
+                  onChange={on => patch({ projects: on ? [...selected, p.id] : selected.filter(id => id !== p.id) })}>
+                  <span className="truncate" title={p.path}>{p.name} <span className="text-muted-fg text-xs">{p.path}</span></span>
+                </Toggle>
+              ))}
+            </fieldset>
+            {initial?.primary_for.some(id => !selected.includes(id)) && <p role="status">{t("ws.unlink")}</p>}
+          </TabsPanel>
+          <TabsPanel value="defaults" keepMounted className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
+            <label className="flex flex-col gap-1 text-sm">{t("ws.instructions")}
+              <textarea className="border-line bg-bg min-h-24 rounded-md border p-2" maxLength={20000}
+                value={draft.instructions ?? ""} onChange={e => patch({ instructions: e.target.value })} />
+            </label>
+            <Toggle checked={!!draft.paused} onChange={paused => patch({ paused })}>{t("ws.pause")}</Toggle>
+            <Toggle checked={!!draft.local_summaries} onChange={local_summaries => patch({ local_summaries })}>{t("ws.local")}</Toggle>
+            <ProjectDefaultsForm project={{ id: "workspace", defaults: initial?.defaults }} onDraft={updateDefaults} />
+          </TabsPanel>
+          <TabsPanel value="tools" className="flex min-h-0 flex-col gap-4 overflow-y-auto p-1">
+            <ConnectionChoices selected={draft.connections ?? []} onChange={connections => patch({ connections })} hint={t("ws.tools")} />
+            <SkillChoices selected={draft.skills ?? []} onChange={skills => patch({ skills })} hint={t("ws.tools")} />
+          </TabsPanel>
+        </Tabs>
+        {invalid && <p role="alert" className="text-failed text-sm">{t("ws.invalid")}</p>}
         {save.error && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
         {confirm && <p role="alert" className="text-sm">{t("ws.deleteHint")}</p>}
         <div className="flex items-center gap-2">
