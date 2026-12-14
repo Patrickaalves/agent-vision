@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel, FieldDescription } from "@ui-sdk/react/field";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { GLASS_BACKDROPS, isOneOf } from "@/lib/user-settings";
-import { storeWallpaper, wallpaper } from "@/lib/glass-wallpaper";
+import { observeWallpaper, storeWallpaper, wallpaper } from "@/lib/glass-wallpaper";
 import type { CustomProps } from "./custom";
 
 export function GlassBackdrop({ settings, update, label, description }: CustomProps) {
@@ -13,11 +13,7 @@ export function GlassBackdrop({ settings, update, label, description }: CustomPr
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    void wallpaper().then(blob => { if (mounted) setAvailable(!!blob); }).catch(() => {});
-    return () => { mounted = false; };
-  }, []);
+  useEffect(() => observeWallpaper(photo => setAvailable(!!photo)), []);
 
   async function change(file: File | null) {
     setBusy(true);
@@ -25,7 +21,6 @@ export function GlassBackdrop({ settings, update, label, description }: CustomPr
     try {
       if (file) await storeWallpaper(file);
       else await wallpaper(null);
-      setAvailable(!!file);
       if (file || settings.glassBackdrop === "image") update({ glassBackdrop: file ? "image" : "gradient" });
     } catch {
       setFailed(true);

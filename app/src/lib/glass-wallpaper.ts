@@ -17,13 +17,29 @@ export function wallpaper(file?: Blob | null): Promise<Blob | undefined> {
       if (file === null) images.delete("glass");
       else if (file) images.put(file, "glass");
       tx.oncomplete = () => {
-        if (!read) window.dispatchEvent(new Event(changed));
+        if (!read) window.dispatchEvent(new CustomEvent(changed, { detail: file ?? undefined }));
         resolve(read?.result);
       };
       tx.onabort = () => reject(tx.error);
       db.close();
     };
   });
+}
+
+export function observeWallpaper(onChange: (photo: Blob | undefined) => void) {
+  let waiting = true;
+  const update = (event: Event) => {
+    waiting = false;
+    onChange((event as CustomEvent<Blob | undefined>).detail);
+  };
+  window.addEventListener(changed, update);
+  void wallpaper().catch(() => undefined).then(photo => {
+    if (waiting) onChange(photo);
+  });
+  return () => {
+    waiting = false;
+    window.removeEventListener(changed, update);
+  };
 }
 
 export async function storeWallpaper(file: File) {
@@ -50,28 +66,21 @@ export function useGlassWallpaper({ preset, glassBackdrop }: UserSettings) {
   useEffect(() => {
     if (!active) return;
     let url: string | undefined;
-    let version = 0;
     const style = document.documentElement.style;
     const clear = () => {
       style.removeProperty("--av-photo");
       if (url) URL.revokeObjectURL(url);
       url = undefined;
     };
-    const refresh = async () => {
-      const current = ++version;
-      const photo = await wallpaper().catch(() => undefined);
-      if (current !== version) return;
+    const unsubscribe = observeWallpaper(photo => {
       clear();
       if (photo instanceof Blob) {
         url = URL.createObjectURL(photo);
         style.setProperty("--av-photo", `url("${url}")`);
       }
-    };
-    void refresh();
-    window.addEventListener(changed, refresh);
+    });
     return () => {
-      version++;
-      window.removeEventListener(changed, refresh);
+      unsubscribe();
       clear();
     };
   }, [active]);

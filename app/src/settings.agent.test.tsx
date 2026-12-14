@@ -6,6 +6,7 @@ import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "@/api";
+import * as glassWallpaper from "@/lib/glass-wallpaper";
 import { loadUserSettings } from "@/lib/user-settings";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
@@ -1256,4 +1257,61 @@ test("os temas de vidro compartilham ajustes locais de fundo, transparência, de
     preset: "glassaurora", glassBlur: "low", glassTransparency: "high", glassShine: "off", glassDepth: "low", glassBackdrop: "solid",
   });
   expect(document.documentElement.getAttribute("data-av-glass-backdrop")).toBe("solid");
+});
+
+test("a foto que termina de salvar com as configurações reabertas pode ser excluída sem reabrir a tela", async () => {
+  const photo = new File(["foto"], "fundo.png", { type: "image/png" });
+  let stored: Blob | undefined;
+  vi.stubGlobal("indexedDB", {
+    open() {
+      const request = {
+        onsuccess: () => {},
+        result: {
+          close() {},
+          transaction() {
+            const tx = {
+              oncomplete: () => {},
+              objectStore: () => ({
+                get: () => ({ result: stored }),
+                put: (blob: Blob) => { stored = blob; },
+                delete: () => { stored = undefined; },
+              }),
+            };
+            queueMicrotask(() => tx.oncomplete());
+            return tx;
+          },
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(glassWallpaper, "storeWallpaper").mockImplementation(async () => {
+    await pending;
+    await glassWallpaper.wallpaper(photo);
+  });
+
+  await openSettings();
+  openTab("Aparência");
+  fireEvent.click(screen.getByRole("radio", { name: "Aurora Glass" }));
+  fireEvent.change(screen.getByLabelText("Escolher imagem"), { target: { files: [photo] } });
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Configurações" }), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
+  await run({ ref: "Configurações", action: "press" });
+  await screen.findByRole("dialog", { name: "Configurações" });
+  openTab("Aparência");
+  expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
+
+  finish();
+  await screen.findByRole("button", { name: "Excluir imagem" });
+  await waitFor(() => expect(document.documentElement.style.getPropertyValue("--av-photo")).toContain("blob:"));
+  expect(screen.getByRole("radio", { name: "Imagem", checked: true })).toBeTruthy();
+
+  await run({ ref: "Excluir imagem", action: "press" });
+  await waitFor(() => expect(loadUserSettings().glassBackdrop).toBe("gradient"));
+  expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
+  expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
+  expect(stored).toBeUndefined();
 });

@@ -489,9 +489,9 @@
 :root[data-av-glass-transparency="off"] { --av-opacity: 100%; --av-paper: 100%; --av-control-opacity: 100%; --av-overlay-opacity: 100%; }
 :root[data-av-glass-transparency="low"] { --av-opacity: 80%; --av-paper: 97%; }
 :root[data-av-glass-transparency="high"] { --av-opacity: 35%; --av-paper: 86%; }
-:root[data-av-glass-blur="off"] { --av-blur: 0px; }
-:root[data-av-glass-blur="low"] { --av-blur: 8px; }
-:root[data-av-glass-blur="high"] { --av-blur: 36px; }
+:root[data-av-glass-blur="off"] { --av-blur: none; }
+:root[data-av-glass-blur="low"] { --av-blur: blur(8px); }
+:root[data-av-glass-blur="high"] { --av-blur: blur(36px); }
 :root[data-av-glass-shine="off"] { --av-light: 0%; }
 :root[data-av-glass-shine="low"] { --av-light: 25%; }
 :root[data-av-glass-shine="high"] { --av-light: 100%; }
@@ -507,16 +507,15 @@
 :root[data-av-preset^="glass"] {
   &[data-av-glass-backdrop="solid"] { background: var(--av-base); }
   &[data-av-glass-backdrop="image"] {
-    background: linear-gradient(var(--av-tint), var(--av-tint)), var(--av-photo, var(--av-wallpaper));
-    background-size: cover;
-    background-position: center;
     --av-tint: color-mix(in oklch, var(--av-pane) 60%, transparent);
+    --av-photo-background: linear-gradient(var(--av-tint), var(--av-tint)), var(--av-photo) center / cover;
+    background: var(--av-photo-background, var(--av-wallpaper));
   }
   & body { background: transparent; }
   & :is(.app-header, [data-tool-window], .av-details) {
     background-color: var(--av-frost);
-    -webkit-backdrop-filter: blur(var(--av-blur, 18px));
-    backdrop-filter: blur(var(--av-blur, 18px));
+    -webkit-backdrop-filter: var(--av-blur, blur(18px));
+    backdrop-filter: var(--av-blur, blur(18px));
   }
   @media (width < 64rem) {
     & .av-details { background-color: var(--av-glass-overlay); }
@@ -615,8 +614,8 @@
       [data-slot="command"],
       [data-slot="toast"]
     ) {
-    -webkit-backdrop-filter: blur(var(--av-blur, 18px));
-    backdrop-filter: blur(var(--av-blur, 18px));
+    -webkit-backdrop-filter: var(--av-blur, blur(18px));
+    backdrop-filter: var(--av-blur, blur(18px));
   }
 
   /* O que abre por cima de tudo fica quase opaco: o texto de baixo não pode atravessar. */
