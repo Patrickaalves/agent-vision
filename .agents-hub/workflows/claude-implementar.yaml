@@ -31,7 +31,9 @@ steps:
     context: lean
     allowed_commands:
       - cargo
+      - "C:/Users/patri/.cargo/bin/cargo.exe"
       - pnpm
+      - "C:/nvm4w/nodejs/pnpm.cmd"
       - rtk
       - "git diff"
       - "git status"
@@ -117,7 +119,7 @@ steps:
       quê; decisões; testes escritos; comandos que você realmente rodou e o resultado real; o que ficou pendente.
       Ele vira a nota da frente para a próxima tarefa: escreva para quem continua.
     verify:
-      run: [cargo, check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
+      run: ["C:/Users/patri/.cargo/bin/cargo.exe", check, --target-dir, "C:/Users/patri/.cache/av-target/agents"]
       timeout: 30m
       max_attempts: 3
     output: { format: text, file: ".agents-hub/reports/claude-implementar.md", on_exists: overwrite }

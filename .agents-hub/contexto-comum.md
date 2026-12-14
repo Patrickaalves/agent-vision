@@ -34,6 +34,9 @@ Este texto vai no início de cada tarefa que o hub despacha. O projeto é o agen
 
 ## Verificar
 
+- Se `cargo` ou `pnpm` não estiverem no PATH, use o caminho completo: `C:/Users/patri/.cargo/bin/cargo.exe` e
+  `C:/nvm4w/nodejs/pnpm.cmd`.
+
 - Rode **só** `cargo check -p <crate>` (e `cargo clippy -p <crate> --all-targets -- -D warnings`) nos crates que
   tocou, sempre com `--target-dir C:/Users/patri/.cache/av-target/agents`, para dividir a compilação com os outros
   agentes. Se o cargo disser que espera a trava do diretório, aguarde: é outro agente compilando.
