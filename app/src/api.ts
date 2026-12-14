@@ -599,6 +599,8 @@ export interface SystemInfo {
   };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
+  /** Endereço configurado do listener dos gatilhos do Dify (opcional: um daemon mais antigo não manda). */
+  dify_hooks_addr?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
@@ -733,6 +735,129 @@ export interface VaultOverview {
   keyring: boolean;
   secrets: VaultEntry[];
   missing: string[];
+}
+
+/** Um app do Dify e o nome, no cofre, da chave da Service API dele (nunca o valor). */
+export interface DifyAppKey {
+  app: string;
+  key: string;
+}
+
+/** Os nomes, no cofre, do e-mail e da senha do console do Dify. */
+export interface DifyConsoleLogin {
+  email: string;
+  password: string;
+}
+
+/** A ligação com o Dify, como `PUT /dify/connection` recebe. Só nomes do cofre. */
+export interface DifyConnection {
+  enabled: boolean;
+  base_url: string;
+  apps: DifyAppKey[];
+  console: DifyConsoleLogin | null;
+}
+
+/** `GET /dify/status`: a ligação gravada, se está pronta e quais nomes do cofre têm valor. */
+export interface DifyStatus extends DifyConnection {
+  /** Ligado e com endereço: as ferramentas MCP `dify_*` aparecem. */
+  ready: boolean;
+  /** `used_by`: `app:<id>` ou `console`. */
+  secrets: { name: string; used_by: string; defined: boolean }[];
+}
+
+/** `POST /dify/connection/test`. */
+export interface DifyTestReport {
+  reachable: boolean;
+  error?: string | null;
+  apps: { app: string; ok: boolean; name?: string | null; error?: string | null }[];
+  /** `null`: sem login do console configurado. */
+  console: { ok: boolean; apps?: number | null; error?: string | null } | null;
+}
+
+export interface DifyAppSummary {
+  id: string;
+  name: string;
+  mode: string | null;
+  description: string | null;
+  /** Há chave da Service API: dá para rodar. */
+  has_key: boolean;
+}
+
+/** `GET /dify/apps`. */
+export interface DifyAppList {
+  apps: DifyAppSummary[];
+  /** Todos os apps do console, ou só os que têm chave. */
+  from_console: boolean;
+  notes: string[];
+}
+
+/** `GET /dify/apps/{id}`: entradas (pela chave) e saídas e versão (pelo console). */
+export interface DifyAppDetail {
+  id: string;
+  has_key: boolean;
+  info: { name: string; description: string | null; mode: string | null; tags: string[]; author: string | null } | null;
+  inputs: { variable: string; label: string | null; kind: string; required: boolean; options?: string[]; max_length?: number }[];
+  outputs: { variable: string; kind: string | null }[];
+  /** O id do workflow publicado, que muda a cada publicação. */
+  version: string | null;
+  notes: string[];
+}
+
+export type DifyTriggerPermission = "read-only" | "edit" | "unattended";
+
+/** Um gatilho declarado num workflow, que o Dify chama pelo listener do daemon. */
+export interface DifyTrigger {
+  id: string;
+  project: string;
+  project_name: string;
+  workflow: string;
+  inputs: { input: string; event: string }[];
+  wait_secs: number | null;
+  max_permission: DifyTriggerPermission;
+  enabled: boolean;
+  enabled_at: string | null;
+  url: string | null;
+  docker_url: string | null;
+  /** Por que não dá para ligar (id repetido em outro projeto...). */
+  problem: string | null;
+  /** Ligado, mas o workflow não tem mais o gatilho: só dá para desligar (o que apaga o token). */
+  orphan: boolean;
+}
+
+/** Um disparo recebido pelo listener. */
+export interface DifyTriggerFire {
+  at: string;
+  trigger: string;
+  ip: string;
+  status: number;
+  run: string | null;
+  reason: string | null;
+}
+
+/** `GET /dify/triggers`. */
+export interface DifyTriggers {
+  listener: {
+    /** O endereço configurado. */
+    addr: string;
+    /** O endereço em que está ouvindo de fato. */
+    bound: string | null;
+    running: boolean;
+    error: string | null;
+    docker_host: string | null;
+    docker_hint: string | null;
+  };
+  triggers: DifyTrigger[];
+  fires: DifyTriggerFire[];
+  /** Disparos recusados pelo limite. */
+  refused: number;
+}
+
+/** O token de um gatilho, que o daemon só devolve ao ligar e ao trocar. A tela o mostra uma vez e esquece. */
+export interface DifyTriggerToken {
+  id: string;
+  token: string;
+  url: string | null;
+  docker_url: string | null;
 }
 
 /** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
@@ -1641,7 +1766,24 @@ export const api = {
     request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
   deleteVaultSecret: (name: string) =>
     request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  skills: () => request<Skill[]>("/skills"),
+  // Dify: só o token mestre; nenhuma resposta traz valor de segredo, a não ser o token de um gatilho ao ligar ou trocar.
+  difyStatus: () => request<DifyStatus>("/dify/status"),
+  saveDifyConnection: (connection: DifyConnection) =>
+    request<DifyStatus>("/dify/connection", { method: "PUT", body: JSON.stringify(connection) }),
+  /** Testa a ligação mostrada, sem gravar. */
+  testDifyConnection: (connection: DifyConnection) =>
+    request<DifyTestReport>("/dify/connection/test", { method: "POST", body: JSON.stringify(connection) }),
+  difyApps: () => request<DifyAppList>("/dify/apps"),
+  difyApp: (id: string) => request<DifyAppDetail>(`/dify/apps/${encodeURIComponent(id)}`),
+  /** Cria a chave do app pelo console e a guarda no cofre; responde o nome, nunca o valor. */
+  useDifyApp: (id: string) => request<DifyAppKey>(`/dify/apps/${encodeURIComponent(id)}/use`, { method: "POST" }),
+  difyTriggers: () => request<DifyTriggers>("/dify/triggers"),
+  enableDifyTrigger: (id: string, project: string) =>
+    request<DifyTriggerToken>(`/dify/triggers/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify({ project }) }),
+  rotateDifyTrigger: (id: string) => request<DifyTriggerToken>(`/dify/triggers/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
+  disableDifyTrigger: (id: string) =>
+    request<{ id: string; enabled: false }>(`/dify/triggers/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  skills:() => request<Skill[]>("/skills"),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
     request<Skill>("/skills", { method: "POST", body: JSON.stringify(body) }),

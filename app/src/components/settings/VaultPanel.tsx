@@ -115,7 +115,7 @@ function VaultRow({ entry, keyring, onEdit, onDelete }: { entry: VaultEntry; key
  * Define ou troca o valor. `name` nulo: segredo novo, com o campo do nome. O valor fica só no estado deste
  * diálogo e some ao fechar; o nome tem de ser digitado de novo para confirmar (o daemon confere também).
  */
-function SecretDialog({ name, onClose }: { name: string | null | undefined; onClose: () => void }) {
+export function SecretDialog({ name, onClose }: { name: string | null | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const save = useSetVaultSecret();
   const [newName, setNewName] = useState("");
