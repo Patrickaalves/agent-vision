@@ -16,6 +16,7 @@ pub(super) mod changes;
 pub(super) mod connections;
 pub(super) mod docbot;
 pub(super) mod jobs;
+pub(super) mod pending;
 pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod schedules;
