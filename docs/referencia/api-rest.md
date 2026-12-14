@@ -68,6 +68,7 @@ mestre).
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
+| `pending:read` | Ler as decisões pedidas à pessoa | `GET /api/pending`, `/api/pending/count`, `/api/pending/{id}`, `/api/pending/{id}/attachments/{n}`, `/api/pending/series/{key}` e os avisos `pending_*` do WebSocket. Responder, corrigir, cancelar e seguir as recomendações são só do token mestre |
 
 ## Feed de mudanças
 
@@ -763,6 +764,30 @@ escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalS
 
 O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
 novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
+## Pendências
+
+As decisões que as tarefas pedem à pessoa (tela Decisões do app). Quem cria é só a tarefa, pela ferramenta MCP
+`pending_create` ([MCP](mcp.md)); estas rotas leem e respondem. Arquivo: `crates/daemon/src/routes/pending.rs`; as
+regras ficam em `crates/core/src/manager/pending.rs`. Os tipos (`Pending`, `PendingCount`, `PendingAnswerInput`,
+`PendingFollowItem`, `PendingFollowResult`) estão em `app/src/bindings/core.ts`. A leitura tem o escopo `pending:read`;
+**a escrita é só do token mestre** (decisão da pessoa: token de tarefa e MCP nunca respondem). `{id}` aceita o id ou o
+número (`12`). Pendência que não existe responde `404` com `code: "pending_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/pending` | A lista, vencidas primeiro, depois as abertas da mais antiga para a mais nova e as fechadas da mais nova para a mais antiga. Filtros: `state` (`open`, `expired`, `answered`, `cancelled`), `kind` (`question`, `design`), `project`, `task`, `group` e `limit` (padrão 200, até 500). Vencida é calculada na leitura: aberta e parada há 3 dias, ou com `due_at` no passado. |
+| GET | `/api/pending/count` | `{open, expired, questions, designs}` das abertas (com as vencidas); `?project=` filtra. É o contador da barra e o cartão «Precisa de você». |
+| GET | `/api/pending/{id}` | Uma pendência inteira: contexto, opções (a letra é a posição, A a H), recomendação e motivo, anexos, grupo, resposta, `followed_recommendation`, `answer_history`, `warnings` (o que a criação cortou ou acha que falta), `delivery` (como a resposta chegou à tarefa) e `read_at`. |
+| GET | `/api/pending/{id}/attachments/{n}` | Os bytes da cópia da imagem `n` (a partir de 0) que o daemon guardou na criação: `image/png`, com `X-Content-Type-Options: nosniff` e `Cache-Control: no-store`. Nenhum caminho do cliente ou do agent entra na leitura. |
+| GET | `/api/pending/series/{key}` | As pendências do grupo `key`, em todos os estados, na ordem da série (`group.order`, depois o número); `?project=` filtra. |
+| POST | `/api/pending/{id}/answer` | A pessoa responde com `{form, option?, text?}`: `form` `option` (com a letra), `other` (texto livre, se a pendência aceita) ou `adjust` (só no desenho, com o comentário). O daemon calcula `followed_recommendation` com a recomendação gravada e entrega a resposta à tarefa como mensagem (abre um turno, ou entra na fila da conversa se ela estiver rodando). Fechada: `409` com quem fechou e quando. Corpo até 16 KiB. |
+| POST | `/api/pending/{id}/correct` | Troca a resposta até 2 minutos depois, com o mesmo corpo: a anterior vai para `answer_history`, e a tarefa recebe outra mensagem dizendo que vale a nova. Depois do prazo, `409`. |
+| POST | `/api/pending/{id}/cancel` | A pessoa cancela qualquer uma, com `{reason?}` opcional. Fechada: `409`. |
+| POST | `/api/pending/follow-recommendations` | «Seguir todas as recomendações»: `{items: [{id, option}]}` (até 50), onde `option` é a letra que a tela mostrou. Cada uma é respondida com a recomendada **gravada**, numa transação própria, e volta `[{id, outcome}]` com `answered`, `already_closed`, `no_recommendation` (sem opção recomendada, ou desenho) ou `recommendation_changed` (a letra não é mais a recomendada: nada é gravado). |
+
+O barramento avisa `pending_created`, `pending_answered`, `pending_cancelled` e `pending_updated`, só com
+`{id, seq, task_id}`; o cliente relê. As fechadas há mais de 90 dias saem na próxima criação, com as cópias das
+imagens.
 
 ## Jobs
 
@@ -792,7 +817,7 @@ result?, cancellable, cancel_requested}`:
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança), `pending_created`, `pending_answered`, `pending_cancelled` e `pending_updated` (só com `pending:read`) e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
 | GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
 | PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |

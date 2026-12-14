@@ -17,6 +17,7 @@ pub(super) mod changes;
 pub(super) mod connections;
 pub(super) mod docbot;
 pub(super) mod jobs;
+pub(super) mod pending;
 pub(super) mod plugins;
 pub(super) mod presets;
 pub(super) mod schedules;
@@ -130,7 +131,8 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_)
         | ManagerError::DocbotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
-        | ManagerError::ApprovalNotFound(_) => {
+        | ManagerError::ApprovalNotFound(_)
+        | ManagerError::PendingNotFound(_) => {
             StatusCode::NOT_FOUND
         }
         ManagerError::Invalid(_) | ManagerError::Refused(..) => StatusCode::BAD_REQUEST,
