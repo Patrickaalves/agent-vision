@@ -425,6 +425,20 @@ quebre o fluxo.
 
 ---
 
+### 6.1 Fluxo de branches e PRs (decidido em 14/12/2026)
+
+É o fluxo do próprio agent-vision: um PR por recurso, com o CI do GitHub.
+
+- Cada frente integra os seus passos na branch `frente/av-<nome>`. O hub cria essa branch a partir do `master`, e cada
+  passo nasce dela e volta para ela.
+- O gate local por passo é leve: `clippy --all-targets -D warnings` e o typecheck do app. Os testes completos rodam no
+  CI do PR (`rust`, `rust-windows`, `frontend`, `app`, `tauri`).
+- Com a frente fechada, o coordenador faz push da branch para o fork e abre o PR para o `master` do fork. O dono aprova o
+  merge.
+- Depois do merge, o `master` local é atualizado, e as frentes ainda abertas recebem o `master`. Assim, um passo que
+  depende de outra frente (por exemplo `av-aprovacao#AP-1` para o `WF-3`) enxerga o código dela.
+- Para ir ao projeto original, o PR sai de uma branch nova a partir do `master` dele, sem `.agents-hub/` e sem `docs/specs/`.
+
 ## 7. Riscos
 
 - **Divergir do original.** Cada atualização do Pedro pode conflitar em `model.rs`, `store.rs`, `router.tsx` e

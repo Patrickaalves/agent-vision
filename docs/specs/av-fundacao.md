@@ -1,6 +1,6 @@
 # SPEC: fundação dos recursos vindos do agents-hub (ADRs)
 
-> Destino: master
+> Destino: frente/av-fundacao
 
 Origem: `docs/contribuir/roteiro-agents-hub.md` (decisões D1 a D7 respondidas em 14/12/2026). Cada ADR segue o formato das
 ADRs existentes em `docs/contribuir/decisoes/` (leia a 0005, a 0011, a 0013 e a 0038 como modelo: título, data, estado,
