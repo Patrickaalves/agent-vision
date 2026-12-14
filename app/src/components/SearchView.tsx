@@ -33,7 +33,7 @@ export function SearchView({ q }: { q: string }) {
   const results = search.data ?? [];
   const now = Date.now();
   const { data: projects = [] } = useProjects();
-  const sessionSearch = useSessionSearch(q);
+  const sessionSearch = useSessionSearch(q, scope.param);
   const sessionHits = (sessionSearch.data ?? []).filter(({ session }) => scope.includes(projectOf(session.cwd, projects)?.id));
 
   return (

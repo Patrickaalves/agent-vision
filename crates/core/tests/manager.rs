@@ -5053,6 +5053,14 @@ async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
     }).unwrap();
     let loja = create("Loja");
     let mut admin = create("Admin");
+    let mut invalid = admin.clone();
+    invalid.revision = u32::MAX;
+    assert!(m.save_workspace(Some(admin.id), invalid).is_err());
+    let mut missing = admin.clone();
+    missing.projects = vec![Uuid::new_v4()];
+    assert!(m.save_workspace(Some(admin.id), missing).is_err());
+    assert!(m.share_workspace(front.id, front.id).is_ok_and(|same| !same));
+    assert_eq!(m.workspaces().unwrap().into_iter().find(|w| w.id == admin.id).unwrap().projects, [front.id]);
     let effective = || m.effective_project(front.clone()).unwrap();
     assert_eq!(effective().instructions, "Loja");
     assert!(admin.primary_for.is_empty());

@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Task } from "@/api";
+import { removeTask } from "./daemon/task-sync";
 import { keys, upsertTask } from "./daemon";
 import { taskDefaults } from "@/test/fixtures";
 
@@ -40,5 +41,30 @@ test("dois fins de turno chegam imediatamente e agrupam consultas de totais", ()
   for (const name of [keys.counts[0], "git", "usage", "board-counts"]) {
     expect(calls.filter((key) => key === name)).toHaveLength(1);
   }
+  qc.clear();
+});
+
+test("atualiza e remove a tarefa nos espaços em cache sem repetir a paginação", () => {
+  vi.useFakeTimers();
+  const qc = new QueryClient();
+  const lista = ["scoped", "tasks", "workspace:loja"];
+  const outra = ["scoped", "tasks", "workspace:admin"];
+  const busca = ["scoped", "search", "workspace:loja", "p"];
+  const chats = ["scoped", "chats", "workspace:loja"];
+  qc.setQueryData(keys.task(task.id), task);
+  qc.setQueryData(lista, { pages: [{ tasks: [task] }] });
+  qc.setQueryData(outra, { pages: [{ tasks: [] }] });
+  qc.setQueryData(busca, [{ task, hits: [] }]);
+  qc.setQueryData(chats, [task]);
+  const updated = { ...task, title: "Novo" };
+  upsertTask(qc, updated);
+  vi.advanceTimersByTime(200);
+  expect(qc.getQueryState(lista)?.isInvalidated).toBe(false);
+  expect(qc.getQueryData(lista)).toEqual({ pages: [{ tasks: [updated] }] });
+  expect(qc.getQueryData(outra)).toEqual({ pages: [{ tasks: [] }] });
+  removeTask(qc, task.id);
+  expect(qc.getQueryData(lista)).toEqual({ pages: [{ tasks: [] }] });
+  expect(qc.getQueryData(busca)).toEqual([]);
+  expect(qc.getQueryData(chats)).toEqual([]);
   qc.clear();
 });

@@ -1368,6 +1368,8 @@ JSON
             let (status, _) = call_with(&app, Method::PUT, &uri, Some(update), Some(&token)).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{field}");
         }
+        let (status, _) = call_with(&app, Method::DELETE, &format!("/api/projects/{id}"), None, Some(&token)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
         let source = format!("/api/projects/{id}/workspace-source");
         let (status, _) = call_with(&app, Method::PUT, &source, Some(json!(null)), Some(&token)).await;
         assert_eq!(status, StatusCode::FORBIDDEN);

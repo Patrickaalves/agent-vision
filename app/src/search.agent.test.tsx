@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setProjectScope } from "@/lib/workspaces";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -125,7 +126,13 @@ test("busca mostra as sessões locais das CLIs e leva à sessão", async () => {
   expect(results.getByText("meu app")).toBeTruthy();
   expect(section.getByRole("status").textContent).toBe("1 sessão encontrada");
   expect(searchSessions).toHaveBeenCalledWith("migracao", 30, expect.anything());
+  try {
+    act(() => setProjectScope("workspace:loja"));
+    await waitFor(() => expect(searchSessions).toHaveBeenCalledWith("migracao", 30, expect.anything(), "workspace:loja"));
+  } finally {
+    act(() => setProjectScope("all"));
+  }
 
-  fireEvent.click(results.getByRole("link"));
+  fireEvent.click(await section.findByRole("link"));
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/claude_code/sessao-1"));
 });

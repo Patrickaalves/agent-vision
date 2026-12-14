@@ -96,11 +96,9 @@ impl Manager {
                 let projects = self.projects()?;
                 match scope {
                     ProjectScope::Workspace(_) | ProjectScope::Unassigned => {
-                        let spaces = self.workspaces()?;
-                        let roots = projects.iter().filter(|p| match scope {
-                            ProjectScope::Workspace(id) => spaces.iter().any(|w| w.id == id && w.projects.contains(&p.id)),
-                            _ => !spaces.iter().any(|w| w.projects.contains(&p.id)),
-                        });
+                        let id = if let ProjectScope::Workspace(id) = scope { Some(id) } else { None };
+                        let linked = self.inner.store.workspace_members(id)?;
+                        let roots = projects.iter().filter(|p| linked.contains(&p.id) == id.is_some());
                         members = Some(roots.map(|root| {
                             let nested = projects.iter()
                                 .filter(|child| child.id != root.id && crate::paths::is_within(&child.path, &root.path))

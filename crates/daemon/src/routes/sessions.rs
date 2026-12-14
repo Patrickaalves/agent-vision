@@ -54,6 +54,7 @@ async fn session_folders(State(s): State<AppState>) -> Response {
 
 #[derive(Deserialize)]
 struct SessionSearchQuery {
+    project: Option<String>,
     q: String,
     limit: Option<usize>,
 }
@@ -63,7 +64,13 @@ async fn search_sessions(State(s): State<AppState>, Query(q): Query<SessionSearc
     let projects = project_paths(&s)?;
     let reader = s.sessions.clone();
     let limit = q.limit.unwrap_or(30).min(200);
-    let hits = off_runtime(move || reader.search(projects, &q.q, limit)).await?;
+    let scope = super::tasks::project_scope(q.project)?;
+    let hits = blocking(&s.manager, move |manager| {
+        Ok(match scope {
+            Some(scope) => reader.search_in(projects, &q.q, limit, manager.scope_matcher(scope)?),
+            None => reader.search(projects, &q.q, limit),
+        })
+    }).await?;
     Ok(Json(hits).into_response())
 }
 

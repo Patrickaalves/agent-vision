@@ -7,13 +7,57 @@ use uuid::Uuid;
 
 pub(super) fn init(c: &Connection) -> anyhow::Result<()> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_spend_carry(at INTEGER NOT NULL, task_id TEXT NOT NULL, project TEXT, amount REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS workspace_spend_at ON workspace_spend_carry(at);
     CREATE TABLE IF NOT EXISTS workspace_projects(workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, inherited INTEGER NOT NULL,
         PRIMARY KEY(workspace_id, project_id));
     CREATE INDEX IF NOT EXISTS workspace_members ON workspace_projects(project_id);
     CREATE UNIQUE INDEX IF NOT EXISTS workspace_source ON workspace_projects(project_id) WHERE inherited=1;
     CREATE INDEX IF NOT EXISTS tasks_worktree_root ON tasks(json_extract(data,'$.worktree.path')) WHERE json_extract(data,'$.worktree.path') IS NOT NULL;")?;
-    if !has_setting(c, "task_origins_v1")? {
+    c.execute(
+        "DELETE FROM workspace_spend_carry WHERE at < ?",
+        [(chrono::Utc::now() - chrono::Duration::hours(24)).timestamp_micros()],
+    )?;
+    if !has_setting(c, "task_origins_v2")? {
         let tx = c.unchecked_transaction()?;
+        // Versões antigas guardavam AV_WORKTREES como recebido. Normalize as árvores
+        // ativas que ainda existem sem depender da configuração atual do daemon.
+        let active: Vec<Task> = json_rows(
+            &tx,
+            "SELECT data FROM tasks WHERE json_extract(data,'$.worktree.state')='active'",
+            [],
+        )?;
+        for mut task in active {
+            let Some(wt) = task.worktree.as_mut() else {
+                continue;
+            };
+            let previous = Path::new(&wt.path);
+            // Só a pasta de configuração pode ter sido um alias. Não adote um
+            // destino colocado no lugar da própria worktree.
+            if !std::fs::symlink_metadata(previous)
+                .is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
+            {
+                continue;
+            }
+            let Ok(root) = crate::paths::canonicalize(previous) else {
+                continue;
+            };
+            if root == previous {
+                continue;
+            }
+            let Ok(suffix) = Path::new(&wt.dir).strip_prefix(previous) else {
+                continue;
+            };
+            wt.dir = if suffix.as_os_str().is_empty() {
+                root.clone()
+            } else {
+                root.join(suffix)
+            }
+            .display()
+            .to_string();
+            wt.path = root.display().to_string();
+            upsert_task(&tx, &task)?;
+        }
         let mut paths = tx.prepare("SELECT json_extract(data,'$.worktree.path') FROM tasks WHERE json_extract(data,'$.worktree.path') IS NOT NULL")?;
         let roots = paths
             .query_map([], |r| r.get::<_, String>(0).map(std::path::PathBuf::from))?
@@ -42,7 +86,7 @@ pub(super) fn init(c: &Connection) -> anyhow::Result<()> {
             }
         }
         tx.execute(
-            "INSERT INTO settings(key,data) VALUES('task_origins_v1','true')",
+            "INSERT INTO settings(key,data) VALUES('task_origins_v2','true')",
             [],
         )?;
         tx.commit()?;
@@ -63,7 +107,12 @@ fn origin(c: &Connection, cwd: &str) -> anyhow::Result<Option<String>> {
                 if rows.next()?.is_some() || !visited.insert(root.to_owned()) {
                     return Ok(None);
                 }
-                next = Some(Path::new(&repo).join(path.strip_prefix(root)?));
+                let suffix = path.strip_prefix(root)?;
+                let mut mapped = std::path::PathBuf::from(repo);
+                if !suffix.as_os_str().is_empty() {
+                    mapped.push(suffix);
+                }
+                next = Some(mapped);
                 break;
             }
         }
@@ -93,6 +142,50 @@ impl Store {
         origin(&self.read(), cwd)
     }
 
+    /// Não carregue instruções e ferramentas ao montar filtros ou conferir uma referência.
+    pub(crate) fn workspace_members(
+        &self,
+        id: Option<Uuid>,
+    ) -> anyhow::Result<std::collections::HashSet<Uuid>> {
+        let c = self.read();
+        let mut q = c.prepare_cached(
+            "SELECT project_id FROM workspace_projects WHERE workspace_id=?1
+             UNION ALL SELECT DISTINCT project_id FROM workspace_projects WHERE ?1 IS NULL",
+        )?;
+        let mut ids = std::collections::HashSet::new();
+        let mut rows = q.query([id.map(|id| id.to_string())])?;
+        while let Some(row) = rows.next()? {
+            ids.insert(Uuid::parse_str(&row.get::<_, String>(0)?)?);
+        }
+        Ok(ids)
+    }
+
+    pub(crate) fn share_workspace(&self, a: Uuid, b: Uuid) -> anyhow::Result<bool> {
+        Ok(self.read().query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_projects a JOIN workspace_projects b USING(workspace_id)
+             WHERE a.project_id=? AND b.project_id=?)",
+            params![a.to_string(), b.to_string()], |r| r.get(0),
+        )?)
+    }
+
+    /// Na fila só interessam as políticas dos espaços vinculados ao projeto.
+    pub(crate) fn workspace_policies(&self, id: Uuid) -> anyhow::Result<Vec<(Workspace, bool)>> {
+        let c = self.read();
+        let mut q = c.prepare_cached(
+            "SELECT w.data, p.inherited FROM workspace_projects p JOIN workspaces w ON w.id=p.workspace_id
+             WHERE p.project_id=?"
+        )?;
+        let mut rows = q.query([id.to_string()])?;
+        let mut policies = Vec::new();
+        while let Some(row) = rows.next()? {
+            policies.push((
+                serde_json::from_str(&row.get::<_, String>(0)?)?,
+                row.get(1)?,
+            ));
+        }
+        Ok(policies)
+    }
+
     pub(crate) fn workspaces(&self) -> anyhow::Result<Vec<Workspace>> {
         json_rows(&self.read(),"SELECT json_set(w.data,
         '$.projects',json((SELECT json_group_array(project_id) FROM workspace_projects WHERE workspace_id=w.id)),
@@ -107,7 +200,10 @@ impl Store {
         let mut data = w.clone();
         data.projects.clear();
         data.primary_for.clear();
-        data.revision += 1;
+        let Some(revision) = data.revision.checked_add(1) else {
+            return Ok(false);
+        };
+        data.revision = revision;
         let name = w.name.to_lowercase();
         if tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE name=? AND id<>?)",
@@ -199,14 +295,35 @@ impl Store {
         projects: &[Project],
     ) -> anyhow::Result<f64> {
         let c = self.read();
-        let mut q=c.prepare("SELECT COALESCE(json_extract(data,'$.origin_dir'),json_extract(data,'$.cwd')),
-        coalesce(json_extract(data,'$.cost_usd'),0)+coalesce(json_extract(data,'$.api_equivalent_usd'),0)
-        FROM tasks WHERE created_at>=?1 UNION ALL SELECT project,coalesce(json_extract(data,'$.cost_usd'),0) FROM journal WHERE level!='chunk' AND created_at>=?1 AND project IS NOT NULL")?;
-        let mut rows =
-            q.query([(chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339()])?;
+        // Para tarefas novas o total inteiro pertence à janela, inclusive uso legado.
+        // Nas antigas, conte só os lançamentos recentes. O histórico sobrevive à tarefa.
+        let since = chrono::Utc::now() - chrono::Duration::hours(24);
+        let mut q = c.prepare(
+            "SELECT COALESCE(json_extract(data,'$.origin_dir'),json_extract(data,'$.cwd')),
+                    COALESCE(json_extract(data,'$.cost_usd'),0) + COALESCE(json_extract(data,'$.api_equivalent_usd'),0)
+             FROM tasks WHERE created_at >= ?1
+             UNION ALL
+             SELECT COALESCE(json_extract(t.data,'$.origin_dir'),json_extract(t.data,'$.cwd'),json_extract(u.data,'$.project.path')),
+                    COALESCE(json_extract(u.data,'$.money.spent_reported_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.spent_estimated_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.legacy_spent_usd'),0)
+                  + COALESCE(json_extract(u.data,'$.money.api_equivalent_usd'),0)
+             FROM usage_observations u LEFT JOIN tasks t ON t.id = u.subject
+             WHERE u.source = 'tasks' AND u.at >= ?2 AND (t.created_at < ?1 OR t.id IS NULL)
+             UNION ALL
+             SELECT COALESCE(json_extract(t.data,'$.origin_dir'),json_extract(t.data,'$.cwd'),p.path), b.amount
+             FROM workspace_spend_carry b LEFT JOIN tasks t ON t.id=b.task_id LEFT JOIN projects p ON p.id=b.project
+             WHERE b.at >= ?2 AND (t.created_at < ?1 OR t.id IS NULL)
+             UNION ALL
+             SELECT project, COALESCE(json_extract(data,'$.cost_usd'),0)
+             FROM journal WHERE level != 'chunk' AND created_at >= ?1 AND project IS NOT NULL",
+        )?;
+        let mut rows = q.query(params![since.to_rfc3339(), since.timestamp_micros()])?;
         let mut total = 0.;
         while let Some(r) = rows.next()? {
-            let path: String = r.get(0)?;
+            let Some(path) = r.get::<_, Option<String>>(0)? else {
+                continue;
+            };
             if projects
                 .iter()
                 .filter(|p| crate::paths::is_within(&path, &p.path))
@@ -224,6 +341,38 @@ impl Store {
 mod tests {
     use super::*;
     use crate::{TaskWorktree, WorktreeState};
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_normaliza_raiz_ativa_antiga_com_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let alias = tmp.path().join("alias");
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(real.join("av-teste/api")).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let db = tmp.path().join("link.db");
+        let task: Task = serde_json::from_value(serde_json::json!({
+            "id":Uuid::new_v4(), "cwd":repo, "prompt":"teste", "agent":"codex",
+            "status":"completed", "created_at":chrono::Utc::now(),
+            "worktree":{"path":alias.join("av-teste"), "dir":alias.join("av-teste/api"),
+                "repo":repo, "name":"av-teste", "branch":"av/teste", "base":"abc", "state":"active"}
+        }))
+        .unwrap();
+        let store = Store::open(&db).unwrap();
+        store.save_task(&task).unwrap();
+        store
+            .conn()
+            .execute("DELETE FROM settings WHERE key='task_origins_v2'", [])
+            .unwrap();
+        drop(store);
+        let store = Store::open(&db).unwrap();
+        let cwd = crate::paths::canonicalize(real.join("av-teste/api")).unwrap();
+        assert_eq!(
+            store.task_origin(cwd.to_str().unwrap()).unwrap(),
+            Some(repo.join("api").display().to_string())
+        );
+    }
 
     #[test]
     fn workspace_recupera_subpasta_de_worktree_apagada_e_nao_duplica_gasto() {
@@ -249,16 +398,30 @@ mod tests {
             commit: None,
             state: WorktreeState::Discarded,
         });
-        let child = make(&work.join("api"), 2.);
+        let second = tmp.path().join("av-bbbbbbbb");
+        let mut parent = make(&work, 0.);
+        let mut nested = owner.worktree.clone().unwrap();
+        nested.path = second.display().to_string();
+        nested.repo = work.display().to_string();
+        nested.dir = nested.path.clone();
+        parent.worktree = Some(nested);
+        let child = make(&second.join("api"), 2.);
         {
             let store = Store::open(&path).unwrap();
             store.save_task(&owner).unwrap();
+            store.save_task(&parent).unwrap();
             store.save_task(&child).unwrap();
             store
                 .conn()
-                .execute("DELETE FROM settings WHERE key='task_origins_v1'", [])
+                .execute("DELETE FROM settings WHERE key='task_origins_v2'", [])
                 .unwrap();
         }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.get_task(parent.id).unwrap().unwrap().origin(),
+            root.to_string_lossy()
+        );
+        drop(store);
         let store = Store::open(&path).unwrap();
         let expected = root.join("api").display().to_string();
         assert_eq!(
@@ -278,6 +441,54 @@ mod tests {
         };
         assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 3.);
         space.projects.pop();
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 1.);
+
+        // Um turno recente de um chat antigo entra, mas não o saldo anterior.
+        let now = chrono::Utc::now();
+        let mut chat = make(&root, 40.);
+        chat.created_at = now - chrono::Duration::days(3);
+        chat.spec.chat = true;
+        store.save_task(&chat).unwrap();
+        let launch = |at, cost| crate::store::usage::TurnUsage {
+            at,
+            first_at: None,
+            last_at: at,
+            active_seconds: None,
+            model: None,
+            provider: None,
+            plan: None,
+            tokens: None,
+            money: crate::store::usage::UsageMoney {
+                api_equivalent_usd: Some(cost),
+                ..Default::default()
+            },
+            attribution: Default::default(),
+            partial: false,
+        };
+        crate::store::usage::record_turn(
+            &store.conn(),
+            &chat,
+            0,
+            &[launch(chat.created_at, 37.), launch(now, 3.)],
+        )
+        .unwrap();
+        crate::store::usage::record_turn(&store.conn(), &owner, 0, &[launch(now, 1.)]).unwrap();
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 4.);
+        let purge = crate::store::UsagePurge {
+            source: crate::store::HistorySource::Tasks,
+            from: now - chrono::Duration::hours(1),
+            to: now + chrono::Duration::seconds(1),
+            project: None,
+            include_undated: false,
+            confirm: true,
+        };
+        assert_eq!(store.purge_usage(&purge).unwrap().observations, 2);
+        assert_eq!(store.purge_usage(&purge).unwrap().observations, 0);
+        assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 4.);
+        store
+            .conn()
+            .execute("UPDATE workspace_spend_carry SET at=0", [])
+            .unwrap();
         assert_eq!(store.workspace_cost(&space, &projects).unwrap(), 1.);
     }
 }

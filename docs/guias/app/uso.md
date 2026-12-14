@@ -4,6 +4,10 @@ A tela **Uso** (`#/usage`, no cabeçalho) mostra quanto os agents gastaram e tra
 tokens, tempo, gráficos por dia, a tabela por grupo, o calendário do ano e as ferramentas mais usadas.
 No fim, um resumo de como o custo é contado.
 
+A seleção da lateral filtra os totais, o gráfico diário, a tabela, o calendário e os CSVs.
+Em **Todos os projetos** também aparecem previsão e limites, atividade por hora, tarefas mais caras,
+ferramentas, planejamento, tentativas e manutenção do histórico. Esses dados e ações têm alcance global.
+
 ## Origem dos dados
 
 O seletor de origem escolhe o que a tela conta: as tarefas do daemon, as sessões locais das CLIs, o
@@ -82,7 +86,8 @@ No fim da tela, com origem Tarefas, Sessões ou Tudo, o bloco do histórico pers
 
 Para tarefas e sessões locais, **Exportar histórico de uso** baixa as observações persistentes do
 período. **Limpar histórico de uso** pede confirmação da origem e do período e apaga só as métricas,
-sem apagar as tarefas, as conversas ou o diário.
+sem apagar as tarefas, as conversas ou o diário. Limpar os relatórios não libera o teto do espaço.
+O saldo de cada lançamento continua contando até completar 24 horas.
 
 ## Como o custo é calculado
 

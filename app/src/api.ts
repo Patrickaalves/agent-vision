@@ -1926,8 +1926,8 @@ export const api = {
   sessionInfo: (agent: AgentKind, id: string) =>
     request<LocalSession & { parent: string | null }>(`/sessions/${agent}/${encodeURIComponent(id)}/info`),
   /** Busca de texto nas sessões locais (títulos e mensagens), mais recentes primeiro. */
-  searchSessions: (q: string, limit = 30, signal?: AbortSignal) =>
-    request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit) })}`, { signal }),
+  searchSessions: (q: string, limit = 30, signal?: AbortSignal, project?: string) =>
+    request<SessionSearchHit[]>(`/sessions/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
   mergeWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/merge`, { method: "POST" }),
   discardWorktree: (id: string) => request<Task>(`/tasks/${id}/worktree/discard`, { method: "POST" }),
   terminals: () => request<TerminalInfo[]>("/terminals"),
