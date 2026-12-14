@@ -795,7 +795,7 @@ export type Credential = { source: CredentialSource, target: CredentialTarget, }
 /**
  * De onde vem o segredo.
  */
-export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, };
+export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, } | { "from": "vault", name: string, };
 
 /**
  * Para onde vai o segredo.

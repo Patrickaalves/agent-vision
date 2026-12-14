@@ -35,6 +35,7 @@ mod task_pulls;
 pub mod token;
 mod tool_sources;
 mod usage;
+mod vault;
 mod webhook;
 mod work_watch;
 
