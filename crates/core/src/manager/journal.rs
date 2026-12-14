@@ -7,7 +7,8 @@ use uuid::Uuid;
 use super::{Manager, ManagerError, Result};
 use crate::journal::{Evidence, JournalEntry, JournalFilter, JournalLevel, JournalTarget, TaskContext};
 use crate::model::{BusMessage, Project, Task};
-use crate::store::{StoreFilter, off_runtime};
+use crate::store::off_runtime;
+use crate::{ProjectScope, TaskFilter};
 
 /// Máximo de tarefas de um projeto num panorama.
 const OVERVIEW_MAX_TASKS: usize = 200;
@@ -103,7 +104,13 @@ impl Manager {
     /// As tarefas raiz de um projeto criadas no período, para o panorama (as subtarefas entram na
     /// evidência do pai).
     pub fn project_tasks_between(&self, project: &Project, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<Task>> {
-        let filter = StoreFilter { within: Some(project.path.clone()), roots: Some(true), since: Some(from), ..Default::default() };
+        let filter = self.store_filter(&TaskFilter {
+            project: Some(ProjectScope::Project(project.id)),
+            roots: Some(true),
+            since: Some(from),
+            chat: Some(false),
+            ..Default::default()
+        })?;
         let tasks = off_runtime(|| self.inner.store.list_tasks(OVERVIEW_MAX_TASKS, None, &filter))?;
         Ok(tasks.into_iter().filter(|t| t.created_at < to).collect())
     }

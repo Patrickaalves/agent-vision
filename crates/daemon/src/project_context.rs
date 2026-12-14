@@ -102,6 +102,14 @@ pub(crate) fn resolve(m: &Manager, project_id: Uuid, req: &ContextRequest) -> Re
                     }
                     let other = m.project(source)?;
                     let root = Path::new(&other.path);
+                    // O índice usa / em todas as plataformas. Atribua o arquivo ao projeto
+                    // pelos mesmos componentes que o editor abrirá sem seguir links.
+                    if path.split('/').any(|part| {
+                        matches!(part, "" | "." | "..")
+                            || (cfg!(windows) && (part.contains(['\\', ':']) || part.ends_with(['.', ' '])))
+                    }) {
+                        return Err(denied());
+                    }
                     let full = root.join(path);
                     if !m.project_for_dir(&full.to_string_lossy())?.is_some_and(|p| p.id == source) {
                         return Err(denied());
@@ -274,6 +282,7 @@ mod workspace_tests {
         let api = project("api");
         let other = project("outro");
         project("api/interno");
+        project("api/pasta/privado");
         let add = |name: &str, id| m.save_workspace(None, av_core::Workspace {
             name: name.into(), projects: vec![front, id], ..Default::default()
         }).unwrap().id;
@@ -285,6 +294,9 @@ mod workspace_tests {
         assert!(read(front, "README.md").unwrap()[0].text.contains("contrato"));
         assert!(read(other, "README.md").is_err());
         assert!(read(front, "interno/README.md").is_err());
+        for path in ["pasta/privado/README.md", "pasta//privado/README.md", "pasta/./privado/README.md"] {
+            assert!(read(front, path).is_err(), "{path}");
+        }
         assert!(read(front, "../front/README.md").is_err());
         #[cfg(unix)]
         {

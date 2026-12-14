@@ -13,6 +13,7 @@ import {
   openFields,
   parseCriteria,
   projectDefaultsPatch,
+  switchProjectPatch,
   taskPatch,
   templateInput,
   templatePatch,
@@ -134,6 +135,19 @@ test("padrões do projeto: preset, agent, autonomia (nunca total) e worktree", (
   expect(projectDefaultsPatch(project({ defaults: { preset_id: "p1", agent: "omp" } }), presets, DEFAULTS.defaultModels)).toMatchObject({
     agent: "omp", model: null, effort: null,
   });
+});
+
+test("trocar para um projeto sem padrões remove o preset herdado e preserva ajustes manuais", () => {
+  const from = project({ defaults: { preset_id: "p1" } });
+  const presets = [preset()];
+  const fields = { ...initialFields(DEFAULTS), ...projectDefaultsPatch(from, presets, DEFAULTS.defaultModels) };
+  const patch = switchProjectPatch(fields, from, project(), presets, DEFAULTS);
+  expect({ ...fields, ...patch }).toMatchObject({
+    role: "", agent: "claude_code", model: null, effort: null, autonomy: "edit", presetIsolate: null,
+  });
+  const edited = { ...fields, autonomy: "ask" as const, presetIsolate: false };
+  expect({ ...edited, ...switchProjectPatch(edited, from, project(), presets, DEFAULTS) })
+    .toMatchObject({ role: "", autonomy: "ask", presetIsolate: false });
 });
 
 test("modelo: usa o nome do preset e só troca o projeto se ele existe", () => {

@@ -123,7 +123,7 @@ export function ExecutionsView({ projectId, q, onItem }: BoardScreenProps) {
       <div ref={area} className="@container min-h-0 flex-1 overflow-y-auto px-4 pb-4 md:px-8">
         {groupBy === "project" ? (
           <div className="flex flex-col gap-3">
-            {[...projects.map((p) => ({ id: p.id, name: p.name })), ...(!scope.param ? [{ id: "none", name: t("board.noProject") }] : [])].map((project) => (
+            {[...projects.map((p) => ({ id: p.id, name: p.name })), ...(scope.includes(undefined) ? [{ id: "none", name: t("board.noProject") }] : [])].map((project) => (
               <ProjectLane
                 key={project.id}
                 name={project.name}

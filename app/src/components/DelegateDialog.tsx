@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { cx } from "@/lib/cx";
+import { projectOf } from "@/lib/projects";
 import { isPrefill } from "@/lib/ask-agent";
 import { isTask } from "@/lib/delegate-form";
 import { askBlock } from "@/lib/autonomy";
@@ -77,7 +78,9 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
   useDialogAction("tasks.delegate", (payload) => {
     if (disabled || projects.length === 0) return;
     setDelegatingFromMenu(false);
-    form.onOpenChange(true);
+    const targetId = isPrefill(payload) ? projectOf(payload.cwd, projects)?.id
+      : isDelegateWorkItem(payload) ? payload.projectId : undefined;
+    form.onOpenChange(true, targetId);
     // Editar e reenviar: o formulário começa com a tarefa de origem.
     if (isTask(payload)) form.applyTask(payload);
     // "Pedir ao agent" no editor: só o prompt e o projeto; o resto fica nos padrões.
@@ -112,7 +115,7 @@ export function DelegateDialog({ disabled, defaults }: { disabled: boolean; defa
       </Menu>
       <CreatePlannedWorkDialog open={creating} onOpenChange={setCreating} projects={projects}
         initialProjectId={projectId} finalFocus={() => trigger.current} />
-      <Dialog open={open} onOpenChange={form.onOpenChange}>
+      <Dialog open={open} onOpenChange={open => form.onOpenChange(open)}>
         <DialogBackdrop />
         <DialogContent finalFocus={delegatingFromMenu ? () => trigger.current : undefined}
           className={cx(

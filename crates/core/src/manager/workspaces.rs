@@ -70,9 +70,7 @@ impl Manager {
     }
 
     pub(super) fn origin_dir(&self, dir: &str) -> Result<Option<String>> {
-        if !crate::paths::is_within(dir, &self.inner.worktrees.to_string_lossy()) {
-            return Ok(None);
-        }
+        // AV_WORKTREES pode ter mudado desde a criação da worktree.
         Ok(self.inner.store.task_origin(dir)?)
     }
 

@@ -5074,6 +5074,12 @@ async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].task.id, first.id);
     assert_eq!(ids(ProjectScope::Unassigned), [second.id]);
+    let includes = m.scope_matcher(ProjectScope::Project(front.id)).unwrap();
+    assert!(includes(&front.path));
+    assert!(!includes(&api.path));
+    let now = chrono::Utc::now();
+    let overview = m.project_tasks_between(&front, now - chrono::Duration::days(1), now + chrono::Duration::seconds(1)).unwrap();
+    assert_eq!(overview.iter().map(|task| task.id).collect::<Vec<_>>(), [first.id]);
     assert!(ids(ProjectScope::Workspace(Uuid::new_v4())).is_empty());
     admin.projects.clear();
     m.save_workspace(Some(admin.id), admin.clone()).unwrap();

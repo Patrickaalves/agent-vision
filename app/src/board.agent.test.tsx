@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { toast } from "@ui-sdk/react/toast";
+import { setProjectScope } from "@/lib/workspaces";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, type AgentInfo, type PlannedWorkItem, type Project, type Task, type TaskCounts, type TaskFilter, type TaskWorktree, type UsageRow } from "@/api";
 import { projectOf } from "@/lib/projects";
@@ -529,6 +530,19 @@ test("o menu abre a revisão da worktree pelo quadro", async () => {
   expect(within(dialog).getByText(/av\/12345678/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mudanças desta tarefa" })).toBeNull());
+});
+
+test("o escopo fora dos projetos mantém a faixa avulsa ao agrupar por projeto", async () => {
+  setProjectScope("none");
+  try {
+    localStorage.setItem("av.board", JSON.stringify({ groupBy: "project" }));
+    renderApp("/board?view=executions");
+    await screen.findByRole("button", { name: /Fora de projetos/ });
+    await screen.findByRole("link", { name: "avulsa" });
+    expect(screen.queryByRole("button", { name: /^projeto/ })).toBeNull();
+  } finally {
+    setProjectScope("all");
+  }
 });
 
 test("grupos recolhem e a lista agrupa por projeto", async () => {
