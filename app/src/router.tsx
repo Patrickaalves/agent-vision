@@ -17,7 +17,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SignpostIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SignpostIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -111,6 +111,7 @@ const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").t
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
 const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
+const ApprovalsScreen = lazyScreen(() => import("@/components/approvals/ApprovalsScreen").then((m) => m.ApprovalsScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -317,6 +318,7 @@ const DESTINATIONS = [
   ["/live", "nav.live", RadioIcon],
   ["/bots", "nav.bots", BotMessageSquareIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
+  ["/approvals", "nav.approvals", ShieldCheckIcon],
   ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
@@ -637,6 +639,8 @@ const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links"
 
 const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
 
+const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", component: () => <ApprovalsScreen /> });
+
 const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
 
 const decisionsSeriesRoute = createRoute({
@@ -684,6 +688,7 @@ const routeTree = rootRoute.addChildren([
   schedulesRoute,
   decisionsRoute,
   decisionsSeriesRoute,
+  approvalsRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

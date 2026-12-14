@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::AppState;
 
+pub(super) mod approvals;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
@@ -132,6 +133,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_)
         | ManagerError::DocbotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
+        | ManagerError::ApprovalNotFound(_)
         | ManagerError::PendingNotFound(_) => {
             StatusCode::NOT_FOUND
         }

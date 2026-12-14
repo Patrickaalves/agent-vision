@@ -2,6 +2,7 @@
 //! persistência e o gerenciador de ciclo de vida das tarefas.
 
 pub mod adapters;
+pub mod approvals;
 pub mod benchmarks;
 pub mod bundle;
 mod cache;
@@ -49,6 +50,7 @@ pub mod store;
 pub mod template_vars;
 pub mod work;
 pub mod work_watch;
+pub mod workflows;
 
 pub use git::{FileChange, FileDiff, GitCommit, GitInfo, TaskReview};
 pub use manager::{BOT_RUNS_PER_HOUR, Delegation, Health, Limits, Manager, ManagerError, MessageOptions, PermissionAnswer, PreparedAnalysis, ProjectRepoStatus, RESUME_MESSAGE, RefreshOutcome, SubmitOptions, TaskServices, TerminalTurn};

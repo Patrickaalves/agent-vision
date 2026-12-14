@@ -6,11 +6,12 @@ import * as task from "./task";
 import * as docbot from "./docbot";
 import * as bots from "./bots";
 import * as vault from "./vault";
+import * as approvals from "./approvals";
 import * as pending from "./pending";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { EVENT_KINDS } from "@/lib/docbot";
 
-const files = { foundation, home, projects, task, docbot, bots, vault, pending };
+const files = { foundation, home, projects, task, docbot, bots, vault, approvals, pending };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).

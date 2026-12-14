@@ -173,7 +173,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota, etiqueta e dá nome à tarefa `{pinned?, notes?, labels?, title?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada; `title` (até 120 caracteres) aparece no lugar da primeira linha do pedido, e vazio volta a ela. |
 | POST | `/api/tasks/{id}/close` | Conclui (`{closed: true}`) ou reabre a tarefa, gravando `closed_at`; não muda `status`. Com o trabalho em andamento, vale quando ele acabar em `completed`. 409 com a worktree aberta. |
-| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot` e `schedule` (origem das execuções de bots e agendamentos) só o daemon e o token mestre gravam, também no envio (403). |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot`, `schedule` e `workflow` (origem das execuções de bots, agendamentos e workflows) só o daemon e o token mestre gravam, também no envio (403). |
 | PUT | `/api/tasks/{id}/source` | Vincula a tarefa a um item da fonte do projeto dela: `{provider, id}`. O título e o endereço são lidos na fonte. Vale com ela rodando; 409 numa execução de item planejado. Só o token mestre. |
 | DELETE | `/api/tasks/{id}/source` | Desvincula a tarefa do item, com o mesmo 409. Só o token mestre. |
 | POST | `/api/tasks/{id}/related` | Acrescenta um item de referência `{provider, id}`, lido na fonte (até 10, sem repetir). Vincular uma referência troca as duas de lugar. Só o token mestre. |
@@ -234,7 +234,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
-| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:` e `schedule:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots e dos agendamentos: `400` aqui e em `/api/bots/{id}/run`. |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:` e `workflow:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos e dos passos de workflow: `400` aqui e em `/api/bots/{id}/run`. |
 | `attachments` | Fora do `TaskSpec`, só no envio: nomes de arquivos guardados antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
@@ -781,6 +781,24 @@ ou editar mantendo o alvo apagado é `400` com o motivo. `once` se desliga depoi
 (daemon desligado ou computador suspenso) só roda com `catch_up`; sem ele, ganha a próxima data e `last_error` diz que
 foi perdida.
 
+## Aprovações
+
+A aprovação por conteúdo: workflows, apps e fontes de loja só agem depois de o usuário aprovar **aquele conteúdo
+exato** (o SHA-256 dos bytes, com o fim de linha normalizado). Arquivo: `crates/daemon/src/routes/approvals.rs`; as
+regras ficam em `crates/core/src/approvals.rs`. Tudo só com o token mestre (sem linha em `scopes.rs`): token com
+escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalSummary`, `ApprovalPolicy`...) estão em
+`app/src/bindings/core.ts`. Aprovação que não existe responde `404` com `code: "approval_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/approvals` | Pendentes e aprovadas, as mais recentes primeiro (as revogadas saem): `[{id, kind, subject, scope, repo_key, project?, sha256, summary, state, requested_at, approved_at?, revoked_at?}]`. `kind` é `workflow`, `app` ou `source`; `state`, `pending` ou `approved`; `scope`, `repo` (vale na pasta do repositório principal e nas worktrees dele), `folder` (fora de git) ou `global` (sem projeto). |
+| GET | `/api/approvals/{id}/summary` | O resumo mostrado: `{title, steps: [{name, cli?, autonomy?}], clis, max_autonomy?, writes, secrets}` (segredos só pelo nome). Vale também para uma revogada. |
+| POST | `/api/approvals/approve` | `{kind, subject, project?, hash, confirm}`: aprova o conteúdo que a tela mostrou (`hash`, `sha256:<64 hex>`). Sem `confirm: true`, `400`. Se o pendente é de outro conteúdo (o arquivo mudou entre a tela e o clique), `409` com `code: "conflict"`; sem nada pedindo aprovação com esse conteúdo, `400`. Devolve a aprovação. |
+| POST | `/api/approvals/{id}/revoke` | Revoga (ou descarta o pedido pendente): o mesmo conteúdo volta a pedir aprovação. Devolve a aprovação, com `state: "revoked"`. |
+| GET, PUT | `/api/projects/{id}/approval-policy` | `{policy}`: `ask` (padrão: pede aprovação de cada conteúdo novo), `never` (recusa tudo, mesmo o já aprovado) ou `always` (aprova sem perguntar). `404` com projeto inexistente. |
+
+O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
+novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
 ## Pendências
 
 As decisões que as tarefas pedem à pessoa (tela Decisões do app). Quem cria é só a tarefa, pela ferramenta MCP

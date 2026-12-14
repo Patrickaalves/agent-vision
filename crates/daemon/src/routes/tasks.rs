@@ -405,8 +405,8 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
     plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
-/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots e agendamentos.
-const DAEMON_META_NAMESPACES: [&str; 2] = ["bot", "schedule"];
+/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots, agendamentos e workflows.
+const DAEMON_META_NAMESPACES: [&str; 3] = ["bot", "schedule", "workflow"];
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o

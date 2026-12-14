@@ -15,6 +15,7 @@ use crate::connections::{Connection as McpConnection, ToolCallRecord, Connection
 use crate::estimate::EstimateSample;
 use crate::model::{AgentKind, HourActivity, LabelCount, Preset, Project, Task, TaskCounts, TaskEvent, TaskStatus, UsageRow, SearchHit, SearchResult, ServiceConfig, TaskTemplate, ToolUsage};
 
+pub(crate) mod approvals;
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
@@ -22,6 +23,7 @@ pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;
 mod vault;
+mod workflows;
 mod workspaces;
 pub(crate) mod work;
 
@@ -29,6 +31,7 @@ pub use vault::VaultName;
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
+pub use workflows::{MAX_WORKFLOW_RUNS, WorkflowRunFilter};
 
 /// Os estados em que o trabalho não acabou (o contrário de [`TaskStatus::is_settled`]), para um `IN` no SQL.
 pub(crate) const UNSETTLED: &str = "('queued', 'running', 'waiting', 'blocked')";
@@ -876,6 +879,8 @@ impl Store {
         pending::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
+        workflows::init(&conn)?;
+        approvals::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {
