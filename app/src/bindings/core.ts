@@ -1613,7 +1613,43 @@ warnings: Array<string>, cancelled: PendingCancel | null, delivery: PendingDeliv
 /**
  * A primeira vez que a tarefa leu a resposta (`pending_status`).
  */
-read_at: string | null, created_at: string, updated_at: string, };
+read_at: string | null, 
+/**
+ * O que o daemon faz quando a pessoa responde (importar um app no Dify...). Só o daemon põe, nunca o agent.
+ */
+action?: PendingAction | null, created_at: string, updated_at: string, };
+
+/**
+ * Uma ação do daemon presa à pendência: o que ele faz quando a pessoa escolhe a opção [`PendingAction::on`] (por
+ * exemplo, importar um app no Dify). Nasce só pelo daemon ([`crate::Manager::pending_create_with_action`]); o agent
+ * não a escolhe, e a resposta da pessoa é que a dispara.
+ */
+export type PendingAction = { 
+/**
+ * O tipo, que diz quem a executa (`dify_import`).
+ */
+kind: string, 
+/**
+ * O que o executor precisa para achar o trabalho (o arquivo da proposta...); nunca um segredo.
+ */
+reference: string, 
+/**
+ * A letra que dispara a ação; qualquer outra resposta, ou o cancelamento, não faz nada.
+ */
+on: string, 
+/**
+ * O que aconteceu, gravado uma vez pelo executor.
+ */
+result?: PendingActionResult | null, };
+
+/**
+ * O resultado de uma [`PendingAction`].
+ */
+export type PendingActionResult = { 
+/**
+ * A ação foi feita (`false`: falhou ou não era para fazer, com o motivo em `text`).
+ */
+done: boolean, text: string, at: string, };
 
 export type PendingActor = "agent" | "user";
 

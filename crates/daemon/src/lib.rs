@@ -306,6 +306,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
+    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0044), também a respondida com o daemon parado.
+    let dify_follow = dify::proposal::spawn_follow(state.dify.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -326,7 +328,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures)].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(dify_follow)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }

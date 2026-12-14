@@ -4,6 +4,8 @@
 //!
 //! - `config.rs`: a configuração em `settings` (só nomes do cofre).
 //! - `client.rs`: o cliente HTTP, com a regra de endereço, sem proxy e sem redirecionamento.
+//! - `tools.rs`: as ferramentas MCP; `proposal.rs`: a proposta de importação de DSL, que só a resposta A da pessoa
+//!   numa pendência importa.
 //! - [`Dify`]: junta a configuração, o cofre e a sessão do console; é o que as rotas (`routes/dify.rs`), as
 //!   ferramentas MCP e, depois, o passo `dify` dos workflows usam.
 //!
@@ -18,6 +20,7 @@
 
 pub(crate) mod client;
 pub(crate) mod config;
+pub(crate) mod proposal;
 pub(crate) mod tools;
 
 use std::path::PathBuf;
@@ -156,6 +159,8 @@ pub(crate) struct Dify {
     dir: Option<PathBuf>,
     console: Mutex<Option<(Vec<u8>, Console)>>,
     refusal: std::sync::Mutex<Option<Refusal>>,
+    /// As pendências cuja importação está em curso (`proposal.rs`).
+    settling: proposal::Settling,
 }
 
 impl std::fmt::Debug for Dify {
@@ -166,7 +171,7 @@ impl std::fmt::Debug for Dify {
 
 impl Dify {
     pub(crate) fn new(manager: Manager, vault: Arc<Vault>, dir: Option<PathBuf>) -> Self {
-        Self { manager, vault, dir, console: Mutex::new(None), refusal: std::sync::Mutex::new(None) }
+        Self { manager, vault, dir, console: Mutex::new(None), refusal: std::sync::Mutex::new(None), settling: Default::default() }
     }
 
     /// A configuração gravada (síncrono: chame fora do runtime).

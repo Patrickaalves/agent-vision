@@ -210,7 +210,16 @@ pub(crate) fn config(url: &str) -> super::config::DifyConfig {
 
 /// Um [`super::Dify`] sobre o banco em memória, com a configuração gravada e o chaveiro `secrets`.
 pub(crate) fn dify(config: &super::config::DifyConfig, secrets: crate::vault::fake::FakeSecrets, dir: Option<std::path::PathBuf>) -> Arc<super::Dify> {
-    let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    dify_on(av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap(), config, secrets, dir)
+}
+
+/// Como [`dify`], sobre o `manager` dado.
+pub(crate) fn dify_on(
+    manager: av_core::Manager,
+    config: &super::config::DifyConfig,
+    secrets: crate::vault::fake::FakeSecrets,
+    dir: Option<std::path::PathBuf>,
+) -> Arc<super::Dify> {
     manager.save_setting(super::config::KEY, config).unwrap();
     let vault = Arc::new(crate::vault::Vault::new(Arc::new(secrets), Arc::new(|_: &str| None)));
     Arc::new(super::Dify::new(manager, vault, dir))
