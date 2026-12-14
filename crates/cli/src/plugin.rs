@@ -56,6 +56,10 @@ pub enum PluginAction {
         /// Não pergunta (as permissões continuam sendo mostradas antes).
         #[arg(short, long)]
         yes: bool,
+        /// Liga sem liberar as ações de interface do manifesto (onde o plugin aparece no app); dá para
+        /// liberar depois com `av plugin extensions`.
+        #[arg(long)]
+        no_actions: bool,
     },
     /// Reinicia o processo de um plugin ligado (também tira do estado "caiu"). O que só sobe sob demanda
     /// volta na próxima chamada.
@@ -220,6 +224,16 @@ pub struct ContributesView {
     pub settings: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_items: Option<WorkItemsView>,
+    /// As ações de interface que o manifesto declara (onde o plugin aparece no app).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ActionView>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ActionView {
+    pub id: String,
+    pub label: String,
+    pub location: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -351,7 +365,7 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
                 print!("{}", render::plugins_text(&list, color()));
             }
         }
-        PluginAction::Enable { id, yes } => {
+        PluginAction::Enable { id, yes, no_actions } => {
             client.ensure_daemon().await?;
             let entry = find(client, &id).await?;
             let Some(manifest) = entry.manifest.as_ref().filter(|_| entry.status != "invalid") else {
@@ -365,12 +379,20 @@ pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyho
             if let Some(digest) = &entry.digest {
                 eprintln!("Conteúdo da pasta (SHA-256, sem data/): {digest}");
             }
+            let actions = if no_actions { &[][..] } else { &manifest.contributes.actions[..] };
+            if !actions.is_empty() && entry.digest.is_none() {
+                bail!("o resumo da pasta do plugin está indisponível. Use --no-actions para ligar sem liberar ações de interface");
+            }
+            eprint!("{}", render::plugin_granted_actions(actions, manifest.contributes.actions.len()));
             if !confirm(&format!("Aprovar estas permissões e ligar {}?", manifest.name), yes)? {
                 eprintln!("nada mudou");
                 return Ok(ExitCode::FAILURE);
             }
             let mut approval = manifest.approval();
             approval["digest"] = json!(entry.digest);
+            if !actions.is_empty() {
+                approval["actions"] = json!(actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>());
+            }
             let info = client.enable_plugin(&id, &approval).await.map_err(|e| {
                 e.context("não deu para ligar (se o manifesto mudou enquanto você lia, rode de novo)")
             })?;
@@ -896,15 +918,27 @@ mod tests {
     async fn ligar_configurar_e_desligar_pelo_av_plugin() {
         let tmp = tempfile::tempdir().unwrap();
         instalar(&tmp.path().join("plugins"));
+        let manifest = tmp.path().join("plugins/fluxo/plugin.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let text = text.replace("tools = true", "tools = true\nactions = [{id=\"resumo\",label=\"Resumo\",location=\"screen\"}]");
+        std::fs::write(manifest, text).unwrap();
         let config = av_daemon::Config { db_path: tmp.path().join("agent-vision.db"), ..av_daemon::Config::for_tests() };
         let (client, daemon, stop) = crate::client::tests::test_daemon(config).await;
 
         let list = client.plugins().await.unwrap();
         assert_eq!((list[0].id.as_str(), list[0].status.as_str()), ("fluxo", "disabled"));
-        let enable = PluginAction::Enable { id: "fluxo".into(), yes: true };
+        let enable = PluginAction::Enable { id: "fluxo".into(), yes: true, no_actions: false };
         assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(client.plugins().await.unwrap()[0].status, "enabled");
         assert!(tmp.path().join("plugins/fluxo/data").is_dir());
+        let extensions = client.plugin_extensions("fluxo", None).await.unwrap();
+        assert_eq!(extensions["actions"], json!([{"id":"resumo","label":"Resumo","location":"screen"}]));
+
+        assert_eq!(run(&client, PluginAction::Disable { id: "fluxo".into() }, true).await.unwrap(), ExitCode::SUCCESS);
+        let enable = PluginAction::Enable { id: "fluxo".into(), yes: true, no_actions: true };
+        assert_eq!(run(&client, enable, true).await.unwrap(), ExitCode::SUCCESS);
+        let extensions = client.plugin_extensions("fluxo", None).await.unwrap();
+        assert_eq!(extensions["actions"], json!([]));
 
         let policy = tmp.path().join("policy.json");
         std::fs::write(&policy, r#"{"interval_secs":120}"#).unwrap();
@@ -921,7 +955,7 @@ mod tests {
 
         assert_eq!(run(&client, PluginAction::Disable { id: "fluxo".into() }, true).await.unwrap(), ExitCode::SUCCESS);
         assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
-        let err = run(&client, PluginAction::Enable { id: "nada".into(), yes: true }, true).await.unwrap_err();
+        let err = run(&client, PluginAction::Enable { id: "nada".into(), yes: true, no_actions: false }, true).await.unwrap_err();
         assert!(err.to_string().contains("plugin não encontrado: nada"), "{err}");
         let _ = stop.send(());
         daemon.await.unwrap().unwrap();
@@ -948,7 +982,7 @@ mod tests {
         // Copiou, mas não ligou.
         assert_eq!(client.plugins().await.unwrap()[0].status, "disabled");
 
-        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
+        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true, no_actions: false }, true).await.unwrap(), ExitCode::SUCCESS);
         std::fs::write(source.join("novo.txt"), "x").unwrap();
         dev_cycle(&client, &source, &plugins_dir).await.unwrap();
         assert!(plugins_dir.join("fluxo/novo.txt").is_file());
@@ -979,7 +1013,7 @@ mod tests {
         assert_eq!(client.plugins().await.unwrap()[0].status, "disabled", "instalar nunca liga");
 
         // Ligado, com estado em `data` e configuração: a reinstalação (que pergunta; aqui `--yes`) preserva.
-        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true }, true).await.unwrap(), ExitCode::SUCCESS);
+        assert_eq!(run(&client, PluginAction::Enable { id: "fluxo".into(), yes: true, no_actions: false }, true).await.unwrap(), ExitCode::SUCCESS);
         std::fs::write(installed.join("data/estado"), "meu").unwrap();
         let set = PluginConfigAction::Set { id: "fluxo".into(), values: vec![("limit".into(), "9".into())] };
         assert_eq!(run(&client, PluginAction::Config { action: set }, true).await.unwrap(), ExitCode::SUCCESS);

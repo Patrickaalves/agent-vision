@@ -60,6 +60,13 @@ O diálogo também mostra o **conteúdo (SHA-256)**: um resumo dos arquivos da p
 que fica gravado com a aprovação (o `av plugin ls` mostra o atual). Ele diz se o que está na pasta é o que
 estava quando você aprovou; não é uma assinatura, e não diz quem fez o plugin.
 
+Se o manifesto declara ações de interface (`contributes.actions`: tela própria, cartão na visão geral,
+painel na conversa, itens da paleta e dos menus), o diálogo as lista em **Onde aparece no app**, todas
+marcadas. As que ficarem marcadas são liberadas junto com a aprovação; o resto das extensões (credenciais,
+ganchos, agenda, ferramentas sem preset) começa vazio. No `av plugin enable`, a lista aparece antes da
+pergunta, e `--no-actions` liga sem liberar nenhuma. Quando o resumo da pasta estiver indisponível, as
+ações ficam desmarcadas no diálogo, e a CLI exige `--no-actions` para prosseguir sem elas.
+
 O pedido de ligar leva de volta as permissões que o diálogo mostrou. Se o manifesto mudou entre abrir o
 diálogo e confirmar, o daemon recusa (`409`) e a tela relê. Ligar cria a pasta `data` do plugin com modo
 `0700`; desligar encerra o processo e não apaga nada.
@@ -124,7 +131,7 @@ DevOps, por padrão para todo projeto cadastrado. Veja [Fonte por plugin](integr
 
 ## Extensões
 
-Em **Configurações → Plugins**, abra **Acessos e extensões** no cartão de um plugin ligado. Defina os limites, os domínios HTTPS e os ganchos. Para credenciais, projetos e ações, preencha os campos JSON conforme a [referência](../referencia/extensoes.md). Selecione **Revisar alterações** e confira a política completa antes de **Aplicar e reiniciar**. **Revogar extensões** mostra uma política vazia para confirmar. Desligar ou aprovar de novo também limpa as concessões adicionais.
+Em **Configurações → Plugins**, abra **Acessos e extensões** no cartão de um plugin ligado. Defina os limites, os domínios HTTPS e os ganchos. Para credenciais, projetos e ações, preencha os campos JSON conforme a [referência](../referencia/extensoes.md). Selecione **Revisar alterações** e confira a política completa antes de **Aplicar e reiniciar**. **Revogar extensões** mostra uma política vazia para confirmar. Desligar ou aprovar de novo também limpa as concessões adicionais; aprovar de novo libera só as ações de interface que ficarem marcadas no diálogo.
 
 Na CLI, salve a política em arquivo, edite e aplique. O arquivo pode incluir nomes de variáveis e argumentos de comandos. Não coloque tokens ou senhas nele.
 
@@ -164,7 +171,7 @@ Tudo o que a seção Plugins faz tem um `av plugin` (lista completa na [referên
 | Comando | O quê |
 | ------- | ----- |
 | `av plugin ls` | Os plugins da pasta, com o estado, o estado de execução e o motivo (inválido, bloqueado, caiu). |
-| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. |
+| `av plugin enable <id>` | Mostra o que o plugin pede (rede, cada escopo com a descrição, a autonomia máxima, o comando e o que ele oferece) e pergunta antes de ligar. Liga com exatamente o que mostrou: se o manifesto mudar no meio, o daemon recusa. `--yes` pula a pergunta, não a lista; sem terminal e sem `--yes`, recusa. Libera junto as ações de interface do manifesto; `--no-actions` liga sem elas. |
 | `av plugin disable <id>` | Desliga e encerra o processo. |
 | `av plugin restart <id>` | Reinicia o processo de um plugin ligado (como o botão **Reiniciar**); também o tira de **Caiu**. |
 | `av plugin logs <id> [-f]` | O log do plugin; `-f` segue as linhas novas. |

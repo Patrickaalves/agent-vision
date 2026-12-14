@@ -32,8 +32,13 @@ export function useEnablePlugin() {
   return useMutation({
     // Na chave das operações: ligar com sucesso tira do cartão a recusa de um reiniciar ou desligar anterior.
     mutationKey: [...OP_KEY, "enable"],
-    mutationFn: ({ id, manifest, digest }: { id: string; manifest: PluginManifest; digest?: string }) =>
-      api.enablePlugin(id, { ...approvalOf(manifest.permissions), command: manifest.command, ...(digest ? { digest } : {}) }),
+    mutationFn: ({ id, manifest, digest, actions = [] }: { id: string; manifest: PluginManifest; digest?: string; actions?: string[] }) =>
+      api.enablePlugin(id, {
+        ...approvalOf(manifest.permissions),
+        command: manifest.command,
+        ...(digest ? { digest } : {}),
+        ...(actions.length > 0 ? { actions } : {}),
+      }),
     onSuccess: update,
     // 409: o manifesto mudou entre a tela e o clique; relê para mostrar o atual.
     onError: () => void qc.invalidateQueries({ queryKey: KEY }),

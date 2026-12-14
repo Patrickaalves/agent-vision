@@ -1014,6 +1014,7 @@ av plugin enable [opções] <ID>
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `-y, --yes` | - | Não pergunta (as permissões continuam sendo mostradas antes). |
+| `--no-actions` | - | Liga sem liberar as ações de interface do manifesto (onde o plugin aparece no app); dá para liberar depois com `av plugin extensions`. |
 
 ### `av plugin restart`
 

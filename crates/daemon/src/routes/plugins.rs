@@ -258,7 +258,13 @@ scopes = ["tasks:read"]
     async fn rotas_de_plugins_exigem_o_token_mestre() {
         let tmp = tempfile::tempdir().unwrap();
         let app = app(tmp.path());
-        let aprovado = json!({ "network": true, "scopes": ["tasks:read"], "command": ["bin/plugin"] });
+        let aprovado = json!({ "network": true, "scopes": ["tasks:read"], "command": ["bin/plugin"], "actions": ["resumo"] });
+        let scopes: Vec<_> = crate::scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (status, token) = call(
+            &app, Method::POST, "/api/tokens", Some(json!({"name": "teste", "scopes": scopes})), Some(TEST_TOKEN),
+        ).await;
+        assert_eq!(status, 201);
+        let scoped = token["token"].as_str().unwrap();
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
             (Method::GET, "/api/plugins/catalog", None),
@@ -275,9 +281,9 @@ scopes = ["tasks:read"]
             (Method::PUT, "/api/plugins/fluxo/config", Some(json!({}))),
             (Method::GET, "/api/plugins/fluxo/logs", None),
         ] {
-            for token in [None, Some("errado")] {
+            for (token, expected) in [(None, 401), (Some("errado"), 401), (Some(scoped), 403)] {
                 let (status, _) = call(&app, method.clone(), uri, body.clone(), token).await;
-                assert_eq!(status, 401, "{method} {uri} com {token:?}");
+                assert_eq!(status, expected, "{method} {uri}");
             }
         }
         // Nada mudou sem credencial.

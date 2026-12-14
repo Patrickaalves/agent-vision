@@ -122,6 +122,63 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   expect(await within(card).findByText("Ligado")).toBeTruthy();
 });
 
+test("ligar já libera as ações de interface do manifesto que ficaram marcadas", async () => {
+  setupDaemon();
+  const manifest: PluginManifest = {
+    ...workflow,
+    contributes: {
+      ...workflow.contributes,
+      actions: [
+        { id: "agenda", label: "Agenda", location: "screen", sidebar: true },
+        { id: "rapido", label: "Criar rápido", location: "palette" },
+      ],
+    },
+  };
+  vi.spyOn(api, "plugins").mockResolvedValue([{ ...disabled, manifest }]);
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue({ ...enabled, manifest });
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const approval = await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" });
+  const view = within(approval);
+  const group = view.getByRole("group", { name: "Onde aparece no app" });
+  expect(within(group).getByText("Tela própria")).toBeTruthy();
+  expect(within(group).getByText("Paleta de comandos")).toBeTruthy();
+  // Todas vêm marcadas; desmarca a da paleta.
+  const boxes = within(group).getAllByRole("checkbox");
+  expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(view.getByRole("button", { name: "Aprovar e ligar" }));
+  await waitFor(() => expect(enable).toHaveBeenCalled());
+  expect(enable.mock.calls[0][1].actions).toEqual(["agenda"]);
+});
+
+test("liga sem liberar ações de interface quando o resumo da pasta está indisponível", async () => {
+  setupDaemon();
+  const manifest: PluginManifest = {
+    ...workflow,
+    permissions: { network: false, scopes: [], max_autonomy: null },
+    contributes: {
+      ...workflow.contributes,
+      actions: [{ id: "agenda", label: "Agenda", location: "screen" }],
+    },
+  };
+  const plugin = { ...disabled, manifest, digest: undefined };
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin]);
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue({ ...plugin, status: "enabled", enabled: true });
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const view = within(await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" }));
+  expect(view.getByText(/O resumo da pasta está indisponível/)).toBeTruthy();
+  const checkbox = view.getByRole("checkbox", { name: /Agenda/ });
+  expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  expect(checkbox.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(view.getByRole("button", { name: "Aprovar e ligar" }));
+  await waitFor(() => expect(enable).toHaveBeenCalled());
+  expect(enable.mock.calls[0][1]).not.toHaveProperty("actions");
+});
+
 test("ligar com o manifesto mudado no meio do caminho mostra o erro do daemon", async () => {
   setupDaemon();
   vi.spyOn(api, "plugins").mockResolvedValue([disabled]);
