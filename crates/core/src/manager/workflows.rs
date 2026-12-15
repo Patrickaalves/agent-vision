@@ -89,7 +89,7 @@ const MAX_REVIEW_CHARS: usize = 3_000;
 /// A maior mensagem da confirmação no contexto da pendência, em caracteres.
 const MAX_CONFIRM_MESSAGE: usize = 600;
 /// Extensões aceitas, na ordem de procura.
-const EXTENSIONS: [&str; 2] = ["yaml", "yml"];
+pub(super) const EXTENSIONS: [&str; 2] = ["yaml", "yml"];
 /// O maior prazo de uma tarefa (o mesmo de `prepare_spec`).
 const MAX_TASK_TIMEOUT: u64 = 86_400;
 /// Níveis de pai lidos na trava contra laço.
@@ -128,7 +128,7 @@ impl Active {
 }
 
 /// De onde veio um workflow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkflowScope {
     /// `<projeto>/.agent-vision/workflows`: passa pela aprovação.
@@ -210,7 +210,7 @@ pub enum WorkflowWait {
 }
 
 /// Nome de workflow: minúsculas, dígitos e hífen, até 64, começando por letra ou dígito.
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     let b = name.as_bytes();
     !b.is_empty()
         && b.len() <= 64
@@ -218,7 +218,7 @@ fn valid_name(name: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-fn invalid(message: impl Into<String>) -> ManagerError {
+pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
 }
 
@@ -234,7 +234,7 @@ fn problems(diagnostics: &[Diagnostic]) -> String {
 }
 
 /// Lê um arquivo aberto com o teto de tamanho do parser.
-fn read_capped(mut file: impl Read, name: &str) -> Result<String> {
+pub(super) fn read_capped(mut file: impl Read, name: &str) -> Result<String> {
     let mut bytes = Vec::new();
     file.by_ref().take(workflows::MAX_FILE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(anyhow::Error::from)?;
     if bytes.len() > workflows::MAX_FILE_BYTES {
@@ -244,7 +244,7 @@ fn read_capped(mut file: impl Read, name: &str) -> Result<String> {
 }
 
 /// A pasta de workflows do projeto, sem seguir link. `None` se ela não existe.
-fn project_dir(project: &Path) -> Result<Option<crate::nofollow::Dir>> {
+pub(super) fn project_dir(project: &Path) -> Result<Option<crate::nofollow::Dir>> {
     let open = || -> std::io::Result<crate::nofollow::Dir> {
         let mut dir = crate::nofollow::Dir::open(project)?;
         for name in PROJECT_WORKFLOWS {
@@ -260,7 +260,7 @@ fn project_dir(project: &Path) -> Result<Option<crate::nofollow::Dir>> {
 }
 
 /// O resumo que a pessoa vê ao aprovar: cada passo com a CLI e o teto de autonomia.
-fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSummary {
+pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSummary {
     let steps = w
         .steps
         .iter()
@@ -598,6 +598,11 @@ impl Manager {
     /// Os workflows que o projeto alcança (os dele e os globais; o do projeto esconde o global de mesmo nome), em
     /// ordem de nome. Sem projeto, só os globais.
     pub fn workflows(&self, project: Option<Uuid>) -> Result<Vec<WorkflowInfo>> {
+        Ok(self.workflow_files(project)?.into_iter().map(|file| info_of(file.name, file.scope, &file.source)).collect())
+    }
+
+    /// Os arquivos de [`Manager::workflows`], na mesma ordem; o ilegível fica de fora (com aviso no log).
+    pub(super) fn workflow_files(&self, project: Option<Uuid>) -> Result<Vec<WorkflowFile>> {
         let mut files: BTreeMap<String, WorkflowScope> = BTreeMap::new();
         for name in self.global_names()? {
             files.insert(name, WorkflowScope::Global);
@@ -621,31 +626,7 @@ impl Manager {
                     continue;
                 }
             };
-            let info = match workflows::parse(&file.source) {
-                Ok(w) => {
-                    let mut errors: Vec<Diagnostic> = workflows::validate(&w).into_iter().filter(Diagnostic::is_error).collect();
-                    errors.extend(name_mismatch(&w, &name));
-                    WorkflowInfo {
-                        name,
-                        scope: file.scope,
-                        title: w.title,
-                        description: w.description,
-                        inputs: w.inputs,
-                        steps: w.steps.len(),
-                        errors,
-                    }
-                }
-                Err(errors) => WorkflowInfo {
-                    name,
-                    scope: file.scope,
-                    title: None,
-                    description: None,
-                    inputs: Vec::new(),
-                    steps: 0,
-                    errors,
-                },
-            };
-            out.push(info);
+            out.push(file);
         }
         Ok(out)
     }
@@ -674,7 +655,7 @@ impl Manager {
         self.global_file(name)?.ok_or_else(|| invalid(format!("workflow não encontrado: {name}")))
     }
 
-    fn global_file(&self, name: &str) -> Result<Option<WorkflowFile>> {
+    pub(super) fn global_file(&self, name: &str) -> Result<Option<WorkflowFile>> {
         if !valid_name(name) {
             return Err(invalid(format!("nome de workflow inválido: {name}")));
         }
@@ -1854,7 +1835,7 @@ fn json_instructions(schema: Option<&serde_json::Value>) -> String {
 }
 
 /// O `name` escrito no arquivo diferente do nome do arquivo.
-fn name_mismatch(w: &Workflow, file: &str) -> Option<Diagnostic> {
+pub(super) fn name_mismatch(w: &Workflow, file: &str) -> Option<Diagnostic> {
     (w.name != file).then(|| Diagnostic {
         code: "name_mismatch",
         severity: workflows::Severity::Error,
@@ -1866,8 +1847,20 @@ fn name_mismatch(w: &Workflow, file: &str) -> Option<Diagnostic> {
     })
 }
 
+/// O que a lista mostra de um arquivo: título, entradas, passos e os erros que o impedem de rodar.
+pub(super) fn info_of(name: String, scope: WorkflowScope, source: &str) -> WorkflowInfo {
+    match workflows::parse(source) {
+        Ok(w) => {
+            let mut errors: Vec<Diagnostic> = workflows::validate(&w).into_iter().filter(Diagnostic::is_error).collect();
+            errors.extend(name_mismatch(&w, &name));
+            WorkflowInfo { name, scope, title: w.title, description: w.description, inputs: w.inputs, steps: w.steps.len(), errors }
+        }
+        Err(errors) => WorkflowInfo { name, scope, title: None, description: None, inputs: Vec::new(), steps: 0, errors },
+    }
+}
+
 /// O nome do workflow de um arquivo `.yaml`/`.yml`.
-fn workflow_stem(file: &OsStr) -> Option<String> {
+pub(super) fn workflow_stem(file: &OsStr) -> Option<String> {
     let file = file.to_str()?;
     let (stem, ext) = file.rsplit_once('.')?;
     (EXTENSIONS.contains(&ext) && valid_name(stem)).then(|| stem.to_owned())
