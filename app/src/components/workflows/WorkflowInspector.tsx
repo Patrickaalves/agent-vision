@@ -1,0 +1,214 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { CheckIcon, CodeIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  normalizeText, renameStep, setStepField, setStepNeeds, type WorkflowStepDoc,
+} from "@/lib/workflow-yaml";
+
+/** Uma edição do YAML: recebe o texto de agora e devolve o novo. */
+export type YamlEdit = (source: string) => string;
+
+/** O valor do seletor para «sem o campo» (vale o padrão). */
+const UNSET = "__unset__";
+
+const AGENTS = ["claude", "codex", "antigravity", "omp"];
+const PERMISSIONS = ["read-only", "edit", "unattended"];
+const ON_ERROR = ["fail", "continue", "default"];
+const REDUCE_OPS = ["concat", "merge", "collect", "count", "pick", "template", "filter"];
+
+/**
+ * O inspector do passo escolhido no canvas. Cada mudança vira uma edição do YAML (só as linhas do campo), que continua
+ * sendo a fonte da verdade: o que está aqui é sempre o que o YAML diz. Campo com estrutura (mapa, bloco que o editor não
+ * entende) só se edita no texto.
+ */
+export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
+  step: WorkflowStepDoc | undefined;
+  steps: readonly WorkflowStepDoc[];
+  onEdit: (edit: YamlEdit) => void;
+  /** Leva o editor de YAML à linha. */
+  onReveal: (line: number) => void;
+}) {
+  const { t } = useTranslation();
+  if (!step) {
+    return (
+      <aside aria-label={t("workflows.editor.inspector")} className="border-line rounded-lg border p-3">
+        <p className="text-muted-fg text-sm">{t("workflows.editor.pickStep")}</p>
+      </aside>
+    );
+  }
+  const index = step.index;
+  const set = (key: string) => (value: string | null) => onEdit((source) => setStepField(source, index, key, value));
+  const text = (key: string, multiline = false) => (
+    <TextField key={key} step={step} field={key} multiline={multiline} onChange={set(key)} onReveal={onReveal} />
+  );
+  const choice = (key: string, options: readonly string[], unsetLabel: string) => (
+    <ChoiceField key={key} step={step} field={key} options={options} unsetLabel={unsetLabel} onChange={set(key)} onReveal={onReveal} />
+  );
+  const title = step.name || step.id || t("workflows.editor.unnamedStep", { n: index + 1 });
+  return (
+    <aside aria-label={t("workflows.editor.inspector")} className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border p-3">
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="truncate font-medium">{title}</h2>
+          <p className="text-muted-fg text-xs">{t(`workflows.editor.type.${step.type}`)}</p>
+        </div>
+        <Button aria-label={t("workflows.editor.revealLabel", { name: title })} title={t("workflows.editor.reveal")}
+          onClick={() => onReveal(step.line)}>
+          <CodeIcon aria-hidden className="size-4" />
+        </Button>
+      </header>
+      <TextField step={step} field="id" onChange={(value) => onEdit((source) => renameStep(source, index, value ?? ""))}
+        onReveal={onReveal} hint={t("workflows.editor.field.idHint")} />
+      {text("name")}
+      {step.type === "agent" && (
+        <>
+          {choice("agent", AGENTS, t("workflows.editor.fromPreset"))}
+          {text("preset")}
+          {text("model")}
+          {text("effort")}
+          {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
+          {text("prompt", true)}
+        </>
+      )}
+      {step.type === "confirm" && (
+        <>
+          {text("message", true)}
+          {text("reviews")}
+        </>
+      )}
+      {step.type === "reduce" && choice("op", REDUCE_OPS, t("workflows.editor.default"))}
+      {step.type === "unknown" && <p className="text-waiting text-sm">{t("workflows.editor.unknownType")}</p>}
+      <Needs step={step} steps={steps} onEdit={onEdit} />
+      {text("when")}
+      {choice("on_error", ON_ERROR, t("workflows.editor.default"))}
+    </aside>
+  );
+}
+
+/** O texto em edição: guarda o que a pessoa digitou (a quebra no fim some no YAML) e segue o YAML quando ele muda. */
+function useDraft(value: string) {
+  const [state, setState] = useState({ value, draft: value });
+  if (state.value !== value) setState({ value, draft: normalizeText(state.draft) === value ? state.draft : value });
+  return [state.draft, (draft: string) => setState((s) => ({ ...s, draft }))] as const;
+}
+
+/** O aviso para o campo que só o YAML edita (estrutura). */
+function Structured({ line, onReveal }: { line: number; onReveal: (line: number) => void }) {
+  const { t } = useTranslation();
+  return (
+    <FieldDescription>
+      {t("workflows.editor.structured")}{" "}
+      <button type="button" className="text-primary underline" onClick={() => onReveal(line)}>
+        {t("workflows.editor.openLine", { line })}
+      </button>
+    </FieldDescription>
+  );
+}
+
+function TextField({ step, field, multiline, hint, onChange, onReveal }: {
+  step: WorkflowStepDoc;
+  field: string;
+  multiline?: boolean;
+  hint?: string;
+  onChange: (value: string | null) => void;
+  onReveal: (line: number) => void;
+}) {
+  const { t } = useTranslation();
+  const current = step.fields[field];
+  const structured = current !== undefined && current.text === undefined;
+  const [draft, setDraft] = useDraft(current?.text ?? "");
+  const change = (value: string) => {
+    setDraft(value);
+    onChange(value === "" ? null : value);
+  };
+  const label = t(`workflows.editor.field.${field}`);
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      {multiline ? (
+        <Textarea rows={6} value={draft} disabled={structured} className="font-mono text-xs"
+          onChange={(e) => change(e.currentTarget.value)} />
+      ) : (
+        <Input value={draft} disabled={structured} autoComplete="off" spellCheck={false}
+          onChange={(e) => change(e.currentTarget.value)} />
+      )}
+      {structured ? <Structured line={current.line} onReveal={onReveal} /> : hint && <FieldDescription>{hint}</FieldDescription>}
+    </Field>
+  );
+}
+
+function ChoiceField({ step, field, options, unsetLabel, onChange, onReveal }: {
+  step: WorkflowStepDoc;
+  field: string;
+  options: readonly string[];
+  unsetLabel: string;
+  onChange: (value: string | null) => void;
+  onReveal: (line: number) => void;
+}) {
+  const { t } = useTranslation();
+  const current = step.fields[field];
+  const value = current?.text || UNSET;
+  // Um valor fora da lista (escrito à mão) aparece como está; a validação diz se ele vale.
+  const values = [UNSET, ...options, ...(value !== UNSET && !options.includes(value) ? [value] : [])];
+  const items = values.map((v) => ({ value: v, label: v === UNSET ? unsetLabel : v }));
+  const label = t(`workflows.editor.field.${field}`);
+  if (current && current.text === undefined) {
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <Structured line={current.line} onReveal={onReveal} />
+      </Field>
+    );
+  }
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Select value={value} items={items} onValueChange={(next) => typeof next === "string" && onChange(next === UNSET ? null : next)}>
+        <SelectTrigger aria-label={label} className="w-full justify-between"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
+/** As dependências: sem `needs` em nenhum passo, vale a ordem (cada passo depende do anterior). */
+function Needs({ step, steps, onEdit }: { step: WorkflowStepDoc; steps: readonly WorkflowStepDoc[]; onEdit: (edit: YamlEdit) => void }) {
+  const { t } = useTranslation();
+  const graph = steps.some((s) => s.needs !== undefined);
+  const current = graph ? (step.needs ?? []) : step.index > 0 ? [steps[step.index - 1]!.id] : [];
+  const others = steps.filter((s) => s.index !== step.index && s.id);
+  const toggle = (id: string, on: boolean) => {
+    const next = on ? [...current.filter((n) => n !== id), id] : current.filter((n) => n !== id);
+    onEdit((source) => setStepNeeds(source, step.index, next));
+  };
+  const field = step.fields.needs;
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1 text-sm font-medium">{t("workflows.editor.field.needs")}</legend>
+      {field && field.list === undefined ? (
+        <p className="text-waiting text-xs">{t("workflows.editor.needsNotList")}</p>
+      ) : others.length === 0 ? (
+        <p className="text-muted-fg text-xs">{t("workflows.editor.needsNone")}</p>
+      ) : (
+        others.map((other) => (
+          <label key={other.index} className="flex items-center gap-2 text-sm">
+            <Checkbox aria-label={t("workflows.editor.needsLabel", { name: other.id })} checked={current.includes(other.id)}
+              onCheckedChange={(checked) => toggle(other.id, checked === true)}>
+              <CheckboxIndicator><CheckIcon aria-hidden /></CheckboxIndicator>
+            </Checkbox>
+            <span className="truncate">{other.name || other.id}</span>
+          </label>
+        ))
+      )}
+      {!graph && <p className="text-muted-fg text-xs">{t("workflows.editor.needsImplicit")}</p>}
+    </fieldset>
+  );
+}
