@@ -113,6 +113,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("PUT", "/api/projects/{id}", "projects:write"),
     ("DELETE", "/api/projects/{id}", "projects:write"),
     ("POST", "/api/projects/{id}/pause", "projects:write"),
+    // Aprovações (`/api/approvals*`) e a política de aprovação do projeto (`/api/projects/{id}/approval-policy`) são
+    // decisão do usuário: só o mestre, sem linha (nem leitura, que mostraria o que falta aprovar).
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),
