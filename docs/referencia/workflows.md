@@ -230,6 +230,7 @@ filtro) aceitam `{{ ... }}`:
 | `run.id` | O id da execução. |
 | `project.dir` | A pasta do projeto. |
 | `git.diff`, `git.diff_stat` | O diff do repositório do projeto contra o HEAD (índice, pasta e arquivos novos) e o resumo por arquivo, lidos por `git2`. Cada um tem teto de 256 KiB, cortado com um aviso no fim; fora de um repositório git, é erro. |
+| `memory.brief` | O resumo do projeto no ai-memory, buscado por `memory_briefing` uma vez por execução na pasta do projeto. Sem ai-memory (ou com a integração desligada), fica vazio e a execução ganha um aviso; tem teto de 256 KiB, cortado com um aviso no fim. |
 
 Filtros, depois de `|`: `basename`, `dirname`, `trim` e `json` (o valor como texto JSON entre aspas). Podem ser
 encadeados (`{{ inputs.arquivo | trim | basename }}`). Não existe filtro de shell.
@@ -238,9 +239,10 @@ Regras:
 
 - **Um passe só:** o valor entra como texto literal e nunca é lido de novo; uma saída com `{{ ... }}` não vira
   referência. Para escrever `{{` de verdade, use `\{{`.
-- Referência sem valor é erro na hora de montar o texto, nunca texto vazio em silêncio. `{{` sem `}}`, referência
-  desconhecida e filtro fora da lista dão `template_invalid`.
-- **Dado externo** — saída de outro passo, `item` e o git — vai entre `<data>` e `</data>`. Se o autor já abriu um
+- Referência sem valor é erro na hora de montar o texto, nunca texto vazio em silêncio. A exceção é
+  `{{ memory.brief }}`: sem ai-memory (ou sem o resumo vindo do provedor), ele vira vazio e deixa um aviso no `error`
+  da execução, sem falhar. `{{` sem `}}`, referência desconhecida e filtro fora da lista dão `template_invalid`.
+- **Dado externo** — saída de outro passo, `item`, `memory.brief` e o git — vai entre `<data>` e `</data>`. Se o autor já abriu um
   bloco `<data>` em volta da referência, o valor entra nele; senão a interpolação abre e fecha um para o valor. Em
   qualquer caso, um `</data>` que venha do valor (ou que dois valores vizinhos formem juntos) ganha uma barra
   invertida depois do `<` (`<\/data>`) e não fecha o bloco. As entradas, `run.id` e `project.dir` entram como estão.

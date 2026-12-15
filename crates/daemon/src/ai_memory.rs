@@ -16,6 +16,9 @@
 //!   ai-memory fica de fora até entrar numa das listas.
 //! - **Conteúdo não confiável.** Páginas e observações são histórico, não instrução: a fonte passa pelas
 //!   regras de fonte de fora do `Toolbox` (nome, tamanhos, schema e resultado).
+//! - **Resumo do workflow.** O core pede o `{{ memory.brief }}` por um provedor síncrono
+//!   ([`brief_provider`]), que chama `memory_briefing` pela mesma ponte na pasta do projeto. Sem a
+//!   integração ligada ou sem a CLI, devolve o motivo e o core o transforma em aviso na execução.
 //! - O catálogo não depende do projeto: fica em cache por [`CATALOG_TTL`] (a falha, por
 //!   [`FAILURE_TTL`]), para todas as tarefas.
 
@@ -231,6 +234,49 @@ pub(crate) async fn call_tool(bin: &Path, cwd: &Path, tool: &str, arguments: &Va
     run(bin, cwd, &["call", tool, &arguments], CALL_TIMEOUT).await
 }
 
+/// O provedor do resumo do projeto para o core (`{{ memory.brief }}`): chama `memory_briefing` pela
+/// ponte na pasta do projeto, com o escopo fixo do projeto. O core o chama de uma thread síncrona; a
+/// chamada assíncrona roda no runtime do daemon e volta pelo canal, como o gancho dos plugins.
+pub(crate) fn brief_provider(
+    manager: av_core::Manager,
+    bin: PathBuf,
+) -> impl Fn(&Path) -> Result<String, String> + Send + Sync + 'static {
+    let runtime = tokio::runtime::Handle::try_current().ok();
+    move |project_dir: &Path| -> Result<String, String> {
+        let settings = crate::ai_memory_status::settings(&manager);
+        if !settings.enabled {
+            return Err("o ai-memory está desligado nas Configurações".to_owned());
+        }
+        let Some(bin) = crate::ai_memory_status::resolve_binary(&bin) else {
+            return Err("o ai-memory não foi encontrado em AV_AI_MEMORY_BIN nem no PATH".to_owned());
+        };
+        let Some(handle) = runtime.clone().or_else(|| tokio::runtime::Handle::try_current().ok()) else {
+            return Err("o daemon não tem runtime para chamar o ai-memory".to_owned());
+        };
+        let dir = project_dir.to_path_buf();
+        let (send, recv) = std::sync::mpsc::sync_channel(1);
+        let task = handle.spawn(async move {
+            let result = call_tool(&bin, &dir, "memory_briefing", &Value::Object(Map::new())).await;
+            let _ = send.send(result);
+        });
+        let wait = || recv.recv_timeout(CALL_TIMEOUT + Duration::from_secs(5));
+        let result = if tokio::runtime::Handle::try_current()
+            .is_ok_and(|r| r.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+        {
+            tokio::task::block_in_place(wait)
+        } else {
+            wait()
+        };
+        match result {
+            Ok(result) => result,
+            Err(_) => {
+                task.abort();
+                Err("o ai-memory não respondeu ao resumo no prazo".to_owned())
+            }
+        }
+    }
+}
+
 /// As ferramentas do ai-memory para uma tarefa, sem prefixo (os nomes já são `memory_*`).
 pub(crate) struct AiMemorySource {
     pub service: std::sync::Arc<AiMemory>,
@@ -400,5 +446,31 @@ mod tests {
         assert!(error.contains("não deu para rodar o ai-memory"), "{error}");
         // A falha fica guardada: a próxima tarefa não espera a CLI de novo.
         assert!(service.cache.lock().unwrap().as_ref().unwrap().1.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn o_resumo_do_workflow_chama_memory_briefing_na_pasta_do_projeto() {
+        let dir = temp_dir("resumo-bin");
+        let project = temp_dir("resumo-projeto");
+        let bin = fake_cli(&dir);
+        let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let provider = std::sync::Arc::new(brief_provider(manager, bin));
+        let (provider, project_arg) = (provider.clone(), project.clone());
+        let result = tokio::task::spawn_blocking(move || provider(&project_arg)).await.unwrap();
+        let text = result.unwrap();
+        let mut parts = text.splitn(3, '|');
+        assert_eq!(parts.next().unwrap(), av_fake_cli::sh_path(&project));
+        assert_eq!(parts.next().unwrap(), "memory_briefing");
+        assert_eq!(serde_json::from_str::<Value>(parts.next().unwrap()).unwrap(), json!({}));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sem_o_programa_o_resumo_traz_o_motivo() {
+        let project = temp_dir("resumo-sem");
+        let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let provider = brief_provider(manager, PathBuf::from("/nao/existe/ai-memory"));
+        let result = tokio::task::spawn_blocking(move || provider(&project)).await.unwrap();
+        let error = result.unwrap_err();
+        assert!(error.contains("não foi encontrado"), "{error}");
     }
 }
