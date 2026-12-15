@@ -1,0 +1,20 @@
+version: 3
+name: modelo
+title: "Rodar um comando"
+description: "Roda um programa sem shell (aqui, o git log) e pede a um agente para ler a saída."
+limits: { max_duration: 15m }
+steps:
+  - id: historico
+    name: Ler o histórico do git
+    run: [git, log, --oneline, -n, "30"]   # o programa e os argumentos, sem shell
+    timeout: 1m
+    permission: read-only
+    effects: { files: read }
+  - id: resumir
+    name: Resumir o histórico
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    prompt: |
+      Resuma em até 10 linhas o que mudou neste projeto, pelo histórico abaixo.
+      {{ steps.historico.outputs.stdout }}

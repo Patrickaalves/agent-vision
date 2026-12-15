@@ -1,0 +1,30 @@
+version: 3
+name: modelo
+title: "Propor, confirmar e aplicar"
+description: "Um agente propõe a mudança, você confirma e só então outro passo edita os arquivos."
+inputs:
+  - { id: pedido, prompt: "O que mudar", type: text, required: true }
+limits: { max_duration: 45m }
+steps:
+  - id: propor
+    name: Propor a mudança
+    agent: claude
+    permission: read-only
+    timeout: 15m
+    prompt: |
+      Leia o projeto e proponha como atender o pedido abaixo, sem editar nada.
+      Liste os arquivos que mudam e o que muda em cada um.
+      {{ inputs.pedido }}
+  - id: confirmar
+    name: Você confirma
+    type: confirm
+    message: "Leia a proposta. Aprovar segue para a edição; Refazer pede outra proposta."
+    reviews: propor
+  - id: aplicar
+    name: Aplicar a mudança
+    agent: claude
+    permission: edit             # este passo edita arquivos
+    timeout: 30m
+    prompt: |
+      Faça a mudança proposta e confirmada abaixo. Edite só o que ela cita.
+      {{ steps.propor.output }}

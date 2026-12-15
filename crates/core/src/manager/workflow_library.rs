@@ -11,6 +11,9 @@
 //!   [`Manager::adopt_workflow_draft`] passa o rascunho para a pasta de workflows do mesmo lugar e é decisão da pessoa
 //!   (rota só do token mestre): o rascunho global adotado vira confiável, e o do projeto passa a pedir aprovação.
 //!   Adotar nunca substitui um workflow que já existe.
+//! - **Criar e apagar** ([`Manager::create_workflow`], [`Manager::delete_workflow`]): pedido da pessoa pelo app (rotas
+//!   só do token mestre). Criar parte de um modelo (`workflows::templates`) ou de um texto (duplicar), nunca substitui
+//!   e não aprova nada; apagar um do projeto tira também as aprovações daquele arquivo.
 //! - **Nada segue link**: as pastas abrem por `nofollow` (a que falta é criada nome a nome, já dentro da de cima
 //!   aberta); o arquivo é escrito num nome temporário criado com `create_new` e trocado por `rename` dentro da
 //!   mesma pasta, ou criado direto com `create_new` quando não pode existir.
@@ -365,26 +368,77 @@ impl Manager {
         if exists_named(&target, name)? {
             return Err(ManagerError::Conflict(format!("já existe um workflow {name}; renomeie o rascunho ou apague o workflow antes")));
         }
-        let file_name = format!("{name}.{}", EXTENSIONS[0]);
-        // `create_new`: se outro arquivo aparecer no meio, falha em vez de substituir.
-        let written = (|| -> std::io::Result<()> {
-            let mut file = target.create_new(OsStr::new(&file_name))?;
-            file.write_all(source.as_bytes())?;
-            file.sync_all()
-        })();
-        match written {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(ManagerError::Conflict(format!("já existe um workflow {name}")));
-            }
-            Err(e) => {
-                let _ = target.remove_file(OsStr::new(&file_name));
-                return Err(io(e));
-            }
-        }
+        let file_name = create_named(&target, name, &source)?;
         drafts.remove_file(OsStr::new(&draft_name)).map_err(io)?;
         tracing::info!(workflow = %name, ?scope, "rascunho de workflow adotado");
         Ok(WorkflowFile { name: name.to_owned(), scope, subject: Self::subject_of(scope, &file_name), source })
+    }
+
+    /// Cria o workflow `name` no lugar `scope` com `source` (o `name` de dentro vira o do arquivo). Pedido da pessoa
+    /// (rota só do token mestre); **nunca substitui** um workflow que já existe ali (`conflict`). Criar não aprova: o do
+    /// projeto pede aprovação antes de rodar, como qualquer conteúdo novo.
+    pub fn create_workflow(&self, project: Option<Uuid>, scope: WorkflowScope, name: &str, source: &str) -> Result<WorkflowFile> {
+        let source = workflows::templates::with_name(source, name);
+        check_source(name, &source)?;
+        let target = self.library_dir(project, scope, false, true)?.ok_or_else(|| invalid("pasta de workflows indisponível"))?;
+        if exists_named(&target, name)? {
+            return Err(ManagerError::Conflict(format!("já existe um workflow {name}; escolha outro nome")));
+        }
+        let file_name = create_named(&target, name, &source)?;
+        tracing::info!(workflow = %name, ?scope, "workflow criado pelo app");
+        Ok(WorkflowFile { name: name.to_owned(), scope, subject: Self::subject_of(scope, &file_name), source })
+    }
+
+    /// Apaga o workflow `name` do lugar `scope` (o arquivo com qualquer das extensões). Pedido da pessoa (rota só do
+    /// token mestre). No projeto, as aprovações e os pedidos daquele arquivo também saem: um arquivo novo com o mesmo
+    /// nome pede aprovação de novo, mesmo com o mesmo texto.
+    pub fn delete_workflow(&self, project: Option<Uuid>, scope: WorkflowScope, name: &str) -> Result<()> {
+        if !valid_name(name) {
+            return Err(invalid(format!("nome de workflow inválido: {name}")));
+        }
+        let dir = self.library_dir(project, scope, false, false)?;
+        let found = match &dir {
+            Some(dir) => EXTENSIONS.iter().map(|ext| format!("{name}.{ext}")).find(|f| dir.kind(OsStr::new(f)).is_ok()),
+            None => None,
+        };
+        let (Some(dir), Some(file_name)) = (dir, found) else {
+            return Err(invalid(format!("workflow não encontrado: {name}")));
+        };
+        if dir.kind(OsStr::new(&file_name)).map_err(io)? != Kind::File {
+            return Err(invalid(format!("{file_name} não é um arquivo comum")));
+        }
+        dir.remove_file(OsStr::new(&file_name)).map_err(io)?;
+        tracing::info!(workflow = %name, ?scope, "workflow apagado pelo app");
+        if let (WorkflowScope::Project, Some(id)) = (scope, project) {
+            let path = self.project(id)?.path;
+            let (_, repo_key) = crate::store::off_runtime(|| approvals::repo_key(Path::new(&path)));
+            let subject = approvals::normalize_subject(&Self::subject_of(scope, &file_name)).map_err(ManagerError::Invalid)?;
+            for approval in self.approvals()? {
+                if approval.kind == ApprovalKind::Workflow && approval.repo_key == repo_key && approval.subject == subject {
+                    self.revoke_approval(approval.id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Cria `<name>.yaml` com `source` por `create_new`: se outro arquivo aparecer no meio, falha em vez de substituir.
+/// Devolve o nome do arquivo.
+fn create_named(target: &Dir, name: &str, source: &str) -> Result<String> {
+    let file_name = format!("{name}.{}", EXTENSIONS[0]);
+    let written = (|| -> std::io::Result<()> {
+        let mut file = target.create_new(OsStr::new(&file_name))?;
+        file.write_all(source.as_bytes())?;
+        file.sync_all()
+    })();
+    match written {
+        Ok(()) => Ok(file_name),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(ManagerError::Conflict(format!("já existe um workflow {name}"))),
+        Err(e) => {
+            let _ = target.remove_file(OsStr::new(&file_name));
+            Err(io(e))
+        }
     }
 }
 
@@ -448,6 +502,49 @@ mod tests {
         assert!(matches!(err, ManagerError::Conflict(_)), "{err}");
         assert!(drafts.join("revisar.yml").exists(), "a recusa mantém o rascunho");
         assert!(m.adopt_workflow_draft(Some(p), WorkflowScope::Project, "nenhum").is_err());
+    }
+
+    #[test]
+    fn criar_nunca_substitui_e_nao_aprova() {
+        let (m, p, dir, data) = manager();
+        let source = workflows::templates::template_source(workflows::templates::BLANK_TEMPLATE, "x").unwrap();
+        let file = m.create_workflow(Some(p), WorkflowScope::Project, "novo", &source).unwrap();
+        assert_eq!(file.subject, ".agent-vision/workflows/novo.yaml");
+        assert!(file.source.contains("name: novo"), "o nome de dentro é o do arquivo");
+        assert!(check_workflow(Some("novo"), &file.source).iter().all(|d| !d.is_error()));
+        assert_eq!(m.workflow_library(Some(p)).unwrap()[0].approval.state, WorkflowApprovalState::NeedsApproval);
+        assert!(m.approvals().unwrap().is_empty(), "criar não grava pedido nem aprovação");
+
+        // O mesmo nome, com outra extensão ou não: conflito, e o arquivo fica como estava.
+        let err = m.create_workflow(Some(p), WorkflowScope::Project, "novo", YAML).unwrap_err();
+        assert!(matches!(err, ManagerError::Conflict(_)), "{err}");
+        std::fs::write(dir.path().join(".agent-vision/workflows/outro.yml"), YAML).unwrap();
+        assert!(matches!(m.create_workflow(Some(p), WorkflowScope::Project, "outro", YAML), Err(ManagerError::Conflict(_))));
+        assert_eq!(std::fs::read_to_string(dir.path().join(".agent-vision/workflows/novo.yaml")).unwrap(), file.source);
+
+        // O global vai para a pasta de dados; nome inválido é recusado.
+        m.create_workflow(None, WorkflowScope::Global, "geral", YAML).unwrap();
+        assert!(data.path().join("workflows/geral.yaml").is_file());
+        assert!(m.create_workflow(None, WorkflowScope::Global, "../fora", YAML).is_err());
+        assert!(m.create_workflow(None, WorkflowScope::Project, "sem-projeto", YAML).is_err());
+    }
+
+    #[test]
+    fn apagar_tira_o_arquivo_e_a_aprovacao() {
+        let (m, p, dir, _data) = manager();
+        m.save_workflow(Some(p), WorkflowScope::Project, "revisar", YAML).unwrap();
+        let asked = m.request_workflow_approval(p, "revisar").unwrap();
+        let approval = m.approval(asked.approval.unwrap()).unwrap();
+        m.approve(approvals::ApprovalDecision { kind: approval.kind, subject: approval.subject, project: Some(p), sha256: approval.sha256 })
+            .unwrap();
+        m.delete_workflow(Some(p), WorkflowScope::Project, "revisar").unwrap();
+        assert!(!dir.path().join(".agent-vision/workflows/revisar.yaml").exists());
+        assert!(m.approvals().unwrap().is_empty(), "a aprovação saiu junto");
+        // Recriado com o mesmo texto, pede aprovação de novo.
+        m.save_workflow(Some(p), WorkflowScope::Project, "revisar", YAML).unwrap();
+        assert_eq!(m.workflow_library(Some(p)).unwrap()[0].approval.state, WorkflowApprovalState::NeedsApproval);
+        assert!(m.delete_workflow(Some(p), WorkflowScope::Project, "nenhum").is_err());
+        assert!(m.delete_workflow(Some(p), WorkflowScope::Project, "../x").is_err());
     }
 
     #[test]

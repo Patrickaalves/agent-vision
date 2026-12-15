@@ -2,8 +2,10 @@
 //! (`manager/workflows.rs` executa, `manager/workflow_library.rs` lê, grava e adota).
 //!
 //! - **Escopos** (`scopes.rs`): `workflows:read` lê a lista, as execuções e os rascunhos e valida um texto;
-//!   `workflows:run` roda, cancela e retoma. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho são só do
-//!   token mestre (sem linha): mexem em arquivos e o rascunho global adotado vira confiável.
+//!   `workflows:run` roda, cancela e retoma. Ler, criar, gravar e apagar o YAML, pedir a aprovação e adotar um rascunho
+//!   são só do token mestre (sem linha): mexem em arquivos e o workflow global (criado ou adotado) vira confiável.
+//!   Os modelos (`/api/workflow-templates`) são texto embutido: `workflows:read`.
+//! - **Criar nunca substitui** um workflow que já existe (`409` `conflict`) e não aprova nada.
 //! - **Nada aqui aprova.** Rodar (ou retomar) sem aprovação responde `409` com `code: "needs_approval"`, o id do pedido
 //!   e o resumo, e nada roda; aprovar é na tela de Aprovações.
 //! - Quem roda: o token mestre e o token com escopo rodam como o usuário; o plugin, com o teto de autonomia dele.
@@ -16,6 +18,7 @@ use av_core::manager::{
     WorkflowScope, WorkflowStart, check_workflow,
 };
 use av_core::store::WorkflowRunFilter;
+use av_core::workflows::templates::{self, WorkflowTemplate};
 use av_core::workflows::{Diagnostic, WorkflowRun, WorkflowRunStatus, has_errors};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
@@ -35,9 +38,10 @@ const BODY_LIMIT: usize = 512 << 10;
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/workflows", get(list))
+        .route("/api/workflows", get(list).post(create))
         .route("/api/workflows/validate", post(validate))
-        .route("/api/workflows/{name}/yaml", get(read_yaml).put(save_yaml))
+        .route("/api/workflows/{name}/yaml", get(read_yaml).put(save_yaml).delete(delete_yaml))
+        .route("/api/workflow-templates", get(templates))
         .route("/api/workflows/{name}/run", post(run))
         .route("/api/workflows/{name}/approval", post(request_approval))
         .route("/api/workflow-runs", get(runs))
@@ -153,6 +157,61 @@ async fn save_yaml(
     })
     .await?;
     Ok(Json(view))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateBody {
+    name: String,
+    #[serde(default)]
+    project: Option<Uuid>,
+    /// Onde criar; sem ele, no projeto quando há `project`, senão na pasta global.
+    #[serde(default)]
+    scope: Option<WorkflowScope>,
+    /// O modelo de partida (`GET /api/workflow-templates`); sem ele e sem `source`, o em branco.
+    #[serde(default)]
+    template: Option<String>,
+    /// O texto (duplicar, colar); não vai junto com `template`.
+    #[serde(default)]
+    source: Option<String>,
+}
+
+async fn create(State(s): State<AppState>, Json(body): Json<CreateBody>) -> ApiResult<(StatusCode, Json<YamlView>)> {
+    let scope = body.scope.unwrap_or(if body.project.is_some() { WorkflowScope::Project } else { WorkflowScope::Global });
+    let source = match (body.template, body.source) {
+        (Some(_), Some(_)) => return Err(super::error(StatusCode::BAD_REQUEST, "envie `template` ou `source`, não os dois").into()),
+        (None, Some(source)) => source,
+        (template, None) => {
+            let id = template.unwrap_or_else(|| templates::BLANK_TEMPLATE.to_owned());
+            templates::template_source(&id, &body.name)
+                .ok_or_else(|| super::error(StatusCode::BAD_REQUEST, &format!("modelo de workflow desconhecido: {id}")))?
+        }
+    };
+    let project = body.project;
+    let view = blocking(&s.manager, move |m| {
+        let file = m.create_workflow(project, scope, &body.name, &source)?;
+        yaml_view(m, project, file)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+#[derive(Deserialize)]
+struct DeleteQuery {
+    #[serde(default)]
+    project: Option<Uuid>,
+    #[serde(default)]
+    scope: Option<WorkflowScope>,
+}
+
+async fn delete_yaml(State(s): State<AppState>, Path(name): Path<String>, Query(q): Query<DeleteQuery>) -> ApiResult<StatusCode> {
+    let scope = q.scope.unwrap_or(if q.project.is_some() { WorkflowScope::Project } else { WorkflowScope::Global });
+    blocking(&s.manager, move |m| m.delete_workflow(q.project, scope, &name)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn templates() -> Json<Vec<WorkflowTemplate>> {
+    Json(templates::templates())
 }
 
 #[derive(Deserialize)]
@@ -284,6 +343,49 @@ mod tests {
         let (status, created) = send(app, "POST", "/api/tokens", TEST_TOKEN, Some(json!({ "name": "ci", "scopes": scopes }))).await;
         assert!(status.is_success(), "{created}");
         created["token"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn criar_e_apagar_so_pelo_mestre_e_sem_substituir() {
+        let s = setup();
+        let p = s.project;
+        let reader = scoped(&s.app, &["workflows:read", "workflows:run"]).await;
+        let (status, list) = send(&s.app, "GET", "/api/workflow-templates", &reader, None).await;
+        assert_eq!((status, &list[0]["id"]), (StatusCode::OK, &json!("em-branco")), "{list}");
+        assert!(list.as_array().unwrap().iter().any(|t| t["kinds"].as_array().unwrap().contains(&json!("http"))), "{list}");
+
+        // Token com escopo não cria nem apaga.
+        let body = json!({ "name": "novo-fluxo", "project": p, "template": "com-confirmacao" });
+        let (status, _) = send(&s.app, "POST", "/api/workflows", &reader, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = send(&s.app, "DELETE", &format!("/api/workflows/revisar/yaml?project={p}"), &reader, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(s.dir.path().join(".agent-vision/workflows/revisar.yaml").exists());
+
+        let (status, created) = send(&s.app, "POST", "/api/workflows", TEST_TOKEN, Some(body.clone())).await;
+        assert_eq!((status, &created["scope"], &created["approval"]["state"]), (StatusCode::CREATED, &json!("project"), &json!("needs_approval")), "{created}");
+        assert!(created["source"].as_str().unwrap().contains("name: novo-fluxo"), "{created}");
+        assert_eq!(created["diagnostics"].as_array().map(|d| d.iter().filter(|d| d["severity"] == "error").count()), Some(0), "{created}");
+        let (status, again) = send(&s.app, "POST", "/api/workflows", TEST_TOKEN, Some(body)).await;
+        assert_eq!((status, again["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")), "{again}");
+        let (status, _) = send(&s.app, "POST", "/api/workflows", TEST_TOKEN, Some(json!({ "name": "x", "project": p, "template": "nenhum" }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let both = json!({ "name": "x", "project": p, "template": "em-branco", "source": YAML });
+        assert_eq!(send(&s.app, "POST", "/api/workflows", TEST_TOKEN, Some(both)).await.0, StatusCode::BAD_REQUEST);
+
+        // Duplicar: o texto de outro, com o nome trocado; o global vai para a pasta de dados.
+        let copy = json!({ "name": "copia", "scope": "global", "source": YAML });
+        let (status, copied) = send(&s.app, "POST", "/api/workflows", TEST_TOKEN, Some(copy)).await;
+        assert_eq!((status, &copied["scope"], &copied["approval"]["state"]), (StatusCode::CREATED, &json!("global"), &json!("approved")), "{copied}");
+        assert!(copied["source"].as_str().unwrap().contains("name: copia"));
+
+        let (status, _) = send(&s.app, "DELETE", &format!("/api/workflows/novo-fluxo/yaml?project={p}"), TEST_TOKEN, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert!(!s.dir.path().join(".agent-vision/workflows/novo-fluxo.yaml").exists());
+        let (status, _) = send(&s.app, "DELETE", "/api/workflows/copia/yaml?scope=global", TEST_TOKEN, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = send(&s.app, "DELETE", &format!("/api/workflows/novo-fluxo/yaml?project={p}"), TEST_TOKEN, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "já saiu");
     }
 
     #[tokio::test]

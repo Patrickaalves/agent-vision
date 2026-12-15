@@ -1,0 +1,38 @@
+version: 3
+name: modelo
+title: "Dois agentes em paralelo"
+description: "Claude e Codex leem a mesma mudança ao mesmo tempo; depois um terceiro passo junta as duas leituras."
+inputs:
+  - { id: mudanca, prompt: "A mudança a analisar", type: text, required: true }
+limits: { max_duration: 30m, max_parallel: 2 }
+steps:
+  - id: claude
+    name: Leitura do Claude
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    needs: []                    # sem dependência: roda junto do outro
+    prompt: |
+      Mapeie o impacto da mudança abaixo neste projeto, com `arquivo:linha` e uma frase por item.
+      {{ inputs.mudanca }}
+  - id: codex
+    name: Leitura do Codex
+    agent: codex
+    permission: read-only
+    timeout: 10m
+    needs: []
+    prompt: |
+      Mapeie o impacto da mudança abaixo neste projeto, com `arquivo:linha` e uma frase por item.
+      {{ inputs.mudanca }}
+  - id: juntar
+    name: Juntar as leituras
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    needs: [claude, codex]       # espera as duas leituras
+    prompt: |
+      Una as duas leituras abaixo numa só e aponte onde uma contradiz a outra.
+      Claude:
+      {{ steps.claude.output }}
+      Codex:
+      {{ steps.codex.output }}
