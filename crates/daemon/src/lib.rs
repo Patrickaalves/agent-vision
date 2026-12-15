@@ -600,6 +600,8 @@ pub(crate) fn router_parts(
     // Os passos `dify`, `http` e `command` dos workflows rodam aqui: o core não tem rede (ADR 0044), e os segredos
     // do cofre só existem no daemon (`workflow_steps.rs`).
     manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone(), vault.clone())));
+    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0045).
+    manager.set_workflow_memory(std::sync::Arc::new(ai_memory::brief_provider(manager.clone(), ai_memory::bin())));
     let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let state = AppState {
         dify,
