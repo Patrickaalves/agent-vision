@@ -99,6 +99,7 @@ export function SystemPanel({ active }: { active: boolean }) {
             <AccordionPanel>
               <dl className="border-line grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
                 <Row label={t("settings.system.mcp")} mono>{info.mcp_url ?? t("settings.system.mcpOff")}</Row>
+                {info.dify_hooks_addr && <Row label={t("settings.system.difyHooks")} mono>{info.dify_hooks_addr}</Row>}
                 <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
                 <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
                 <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
