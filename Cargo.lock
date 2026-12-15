@@ -389,6 +389,7 @@ dependencies = [
  "portable-pty",
  "reqwest",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "sha2",
  "tar",

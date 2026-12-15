@@ -17,6 +17,7 @@ pub(super) mod ai_memory;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
+pub(super) mod dify;
 pub(super) mod docbot;
 pub(super) mod jobs;
 pub(super) mod pending;

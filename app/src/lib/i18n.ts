@@ -6,12 +6,13 @@ import { en as projectsEn, pt as projectsPt } from "@/locales/projects";
 import { en as taskEn, pt as taskPt } from "@/locales/task";
 import { en as docbotEn, pt as docbotPt } from "@/locales/docbot";
 import { en as botsEn, pt as botsPt } from "@/locales/bots";
+import { en as vaultEn, pt as vaultPt } from "@/locales/vault";
 import { en as approvalsEn, pt as approvalsPt } from "@/locales/approvals";
 import { en as isolationEn, pt as isolationPt } from "@/locales/isolation";
 import { en as pendingEn, pt as pendingPt } from "@/locales/pending";
 import { en as memoryEn, pt as memoryPt } from "@/locales/memory";
 import { en as workflowsEn, pt as workflowsPt } from "@/locales/workflows";
-import { en as vaultEn, pt as vaultPt } from "@/locales/vault";
+import { en as difyEn, pt as difyPt } from "@/locales/dify";
 import { loadUserSettings, type LanguagePreference } from "@/lib/user-settings";
 
 function resolveLanguage(preference: LanguagePreference): Exclude<LanguagePreference, "system"> {
@@ -34,8 +35,9 @@ void i18n.use(initReactI18next).init({
 
 
 
-    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...docbotEn, ...botsEn, ...approvalsEn, ...isolationEn, ...pendingEn, ...memoryEn, ...workflowsEn, ...vaultEn } },
-    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...docbotPt, ...botsPt, ...approvalsPt, ...isolationPt, ...pendingPt, ...memoryPt, ...workflowsPt, ...vaultPt } },
+
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...docbotEn, ...botsEn, ...vaultEn, ...approvalsEn, ...isolationEn, ...pendingEn, ...memoryEn, ...workflowsEn, ...difyEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...docbotPt, ...botsPt, ...vaultPt, ...approvalsPt, ...isolationPt, ...pendingPt, ...memoryPt, ...workflowsPt, ...difyPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",
@@ -50,7 +52,8 @@ if (import.meta.hot) {
 
 
 
-  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/docbot", "@/locales/bots", "@/locales/approvals", "@/locales/isolation", "@/locales/pending", "@/locales/memory", "@/locales/workflows", "@/locales/vault"], () => {
+
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/docbot", "@/locales/bots", "@/locales/vault", "@/locales/approvals", "@/locales/isolation", "@/locales/pending", "@/locales/memory", "@/locales/workflows", "@/locales/dify"], () => {
     window.location.reload();
   });
 }
