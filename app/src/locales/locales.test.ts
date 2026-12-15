@@ -10,8 +10,9 @@ import * as isolation from "./isolation";
 import * as pending from "./pending";
 import { BOT_TEMPLATES } from "@/lib/bots";
 import { EVENT_KINDS } from "@/lib/docbot";
+import * as memory from "./memory";
 
-const files = { foundation, home, projects, task, docbot, bots, approvals, isolation, pending };
+const files = { foundation, home, projects, task, docbot, bots, approvals, isolation, pending, memory };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).

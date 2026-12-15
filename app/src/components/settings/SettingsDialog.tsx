@@ -8,7 +8,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentType } from "react
 import { useTranslation } from "react-i18next";
 import {
   PanelRightIcon, BotIcon, ShieldCheckIcon, MessagesSquareIcon, CodeXmlIcon, SquareTerminalIcon, BoxesIcon, CalendarDaysIcon, ActivityIcon, NotebookTextIcon, NetworkIcon, FileSearchIcon, ChartColumnIcon, WebhookIcon, WalletIcon,
-  BellIcon, ChevronRightIcon, HistoryIcon, LayersIcon, ListFilterIcon, StarIcon, Undo2Icon,
+  BellIcon, BrainIcon, ChevronRightIcon, HistoryIcon, LayersIcon, ListFilterIcon, StarIcon, Undo2Icon,
   BookCheckIcon,
   BookOpenIcon,
   CableIcon,
@@ -70,6 +70,7 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   journal: NotebookTextIcon,
   comms: NetworkIcon,
   codeIndex: FileSearchIcon,
+  memory: BrainIcon,
   benchmarks: ChartColumnIcon,
   webhook: WebhookIcon,
   cost: WalletIcon,

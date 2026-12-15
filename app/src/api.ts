@@ -1021,6 +1021,83 @@ export interface CodeIndexSettings {
   url: string;
 }
 
+export type AiMemoryState = "off" | "not_installed" | "server_down" | "needs_token" | "ready";
+
+export interface AiMemoryCounts {
+  sessions: number;
+  observations: number;
+  pages_latest: number;
+}
+
+/** Resultado da sonda do ai-memory (`GET /ai-memory/status`). */
+export interface AiMemoryStatus {
+  state: AiMemoryState;
+  path?: string;
+  version?: string;
+  server_version?: string;
+  counts?: AiMemoryCounts;
+  url: string;
+  /** O que fazer quando o estado não é `ready`; vazio em `ready`. */
+  problem: string;
+}
+
+/** Preferências do ai-memory guardadas no daemon (`GET/PUT /ai-memory/settings`). */
+export interface AiMemorySettings {
+  enabled: boolean;
+  handoff: boolean;
+}
+
+export type AiMemoryKind = "hooks" | "mcp";
+
+export interface AiMemoryAgentWiring {
+  agent: AgentKind;
+  label: string;
+  /** Nome do agente para o ai-memory; ausente quando não há suporte. */
+  name?: string;
+  supported: boolean;
+  hooks: boolean;
+  mcp: boolean;
+  problem?: string;
+}
+
+/** Matriz de ligação por CLI (`GET /ai-memory/wiring`). */
+export interface AiMemoryWiring {
+  agents: AiMemoryAgentWiring[];
+  problem?: string;
+}
+
+/** Prévia ou aplicação da ligação (`POST /ai-memory/cli/preview` e `/cli/apply`). */
+export interface AiMemoryInstallOutput {
+  agent: AgentKind;
+  kind: AiMemoryKind;
+  command: string;
+  stdout: string;
+  stderr: string;
+  applied: boolean;
+}
+
+export interface AiMemoryContainer {
+  running: boolean;
+  status: string;
+  restart: string;
+  image: string;
+  /** Se usa exatamente a imagem fixada por digest. */
+  pinned: boolean;
+}
+
+/** Estado do Docker e do contêiner do servidor (`GET /ai-memory/docker`). */
+export interface AiMemoryDockerState {
+  installed: boolean;
+  running: boolean;
+  server_os?: string;
+  version?: string;
+  container?: AiMemoryContainer;
+  /** Por que o Docker ou o contêiner não está pronto; vazio quando está. */
+  problem: string;
+}
+
+export type AiMemoryDockerAction = "start" | "stop";
+
 export interface LiveNarrationSettings {
   base_url: string;
   model: string;
@@ -1678,6 +1755,18 @@ export const api = {
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
   codeIndex: () => request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index"),
+  aiMemoryStatus: () => request<AiMemoryStatus>("/ai-memory/status"),
+  aiMemorySettings: () => request<AiMemorySettings>("/ai-memory/settings"),
+  saveAiMemorySettings: (settings: AiMemorySettings) =>
+    request<AiMemorySettings>("/ai-memory/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  aiMemoryWiring: () => request<AiMemoryWiring>("/ai-memory/wiring"),
+  previewAiMemoryCli: (input: { agent: AgentKind; kind: AiMemoryKind }) =>
+    request<AiMemoryInstallOutput>("/ai-memory/cli/preview", { method: "POST", body: JSON.stringify(input) }),
+  applyAiMemoryCli: (input: { agent: AgentKind; kind: AiMemoryKind; confirm: boolean }) =>
+    request<Job>("/ai-memory/cli/apply", { method: "POST", body: JSON.stringify(input) }),
+  aiMemoryDocker: () => request<AiMemoryDockerState>("/ai-memory/docker"),
+  aiMemoryDockerAction: (action: AiMemoryDockerAction) =>
+    request<Job>("/ai-memory/docker", { method: "POST", body: JSON.stringify({ action }) }),
   liveNarrationSettings: () => request<LiveNarrationConfiguration>("/live/narration/settings"),
   saveLiveNarrationSettings: (settings: LiveNarrationSettings) =>
     request<LiveNarrationConfiguration>("/live/narration/settings", { method: "PUT", body: JSON.stringify(settings) }),

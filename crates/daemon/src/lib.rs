@@ -6,6 +6,9 @@
 mod agent_cli;
 mod ai_jail;
 mod ai_memory;
+mod ai_memory_handoff;
+mod ai_memory_setup;
+mod ai_memory_status;
 mod benchmarks;
 mod code_index;
 mod connections;
@@ -264,6 +267,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    // Handoff do ai-memory no fim da tarefa (ADR 0045): assina o barramento antes de religar as tarefas.
+    let ai_memory_handoff = ai_memory_handoff::spawn(manager.clone(), ai_memory::bin());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = docbot::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
@@ -325,7 +330,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures)].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff)]
+            .into_iter()
+            .flatten()
+        {
             watch.abort();
             let _ = watch.await;
         }
@@ -435,6 +443,10 @@ struct AppState {
     ai_memory: std::sync::Arc<ai_memory::AiMemory>,
     /// Sonda do ai-jail (`ai_jail.rs`): só Linux; no Windows responde `unsupported`.
     ai_jail: std::sync::Arc<ai_jail::Probe>,
+    /// Sonda do estado do ai-memory (`ai_memory_status.rs`), com o binário e a URL do ambiente.
+    ai_memory_probe: ai_memory_status::Probe,
+    /// Ligação nas CLIs, Docker e marcador do ai-memory (`ai_memory_setup.rs`).
+    ai_memory_setup: ai_memory_setup::Setup,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
@@ -535,6 +547,8 @@ pub(crate) fn router_parts(
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
         ai_jail: std::sync::Arc::new(ai_jail::Probe::from_env()),
+        ai_memory_probe: ai_memory_status::Probe::from_env(),
+        ai_memory_setup: ai_memory_setup::Setup::from_env(),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,
@@ -632,6 +646,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::docbot::routes())
+        .merge(routes::ai_memory::routes())
         .merge(routes::schedules::routes())
         .merge(routes::approvals::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
