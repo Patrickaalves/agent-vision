@@ -1,0 +1,133 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
+import { PlayIcon, ShieldCheckIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { toast } from "@ui-sdk/react/toast";
+import type { ApprovalSummary as Summary, WorkflowEntry, WorkflowInput } from "@/api";
+import { ApprovalSummary } from "@/components/approvals/ApprovalSummary";
+import { PRIMARY } from "@/components/bots/BotsArea";
+import { useRunWorkflow } from "@/lib/daemon/workflows";
+
+/** Os valores iniciais: o padrão de cada entrada (o `bool` sem padrão começa desligado). */
+export function initialValues(inputs: readonly WorkflowInput[]): Record<string, string> {
+  return Object.fromEntries(inputs.map((input) => [input.id, input.default ?? (input.type === "bool" ? "false" : "")]));
+}
+
+/** As obrigatórias ainda vazias (a regra completa é do daemon; aqui só evita o envio que com certeza falha). */
+export function missingInputs(inputs: readonly WorkflowInput[], values: Record<string, string>): string[] {
+  return inputs.filter((input) => input.required && !(values[input.id] ?? "").trim()).map((input) => input.id);
+}
+
+/**
+ * O formulário de execução, gerado das `inputs` do workflow: linha de texto (`string` e `path`), texto longo (`text`),
+ * lista (`choice`) e chave (`bool`). Sem aprovação (o conteúdo mudou desde a lista), mostra o resumo e o caminho para a
+ * tela Aprovações; nada roda.
+ */
+export function WorkflowRunForm({ workflow, project, onStarted }: {
+  workflow: WorkflowEntry;
+  project: string;
+  onStarted: (run: string) => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const run = useRunWorkflow();
+  const [values, setValues] = useState(() => initialValues(workflow.inputs));
+  const [needsApproval, setNeedsApproval] = useState<Summary>();
+  const missing = missingInputs(workflow.inputs, values);
+  const set = (id: string, value: string) => setValues((current) => ({ ...current, [id]: value }));
+  const name = workflow.title || workflow.name;
+
+  const submit = () => {
+    if (missing.length > 0 || run.isPending) return;
+    setNeedsApproval(undefined);
+    run.mutate({ name: workflow.name, project, inputs: values }, {
+      onSuccess: (result) => {
+        if (result.status === "needs_approval") {
+          setNeedsApproval(result.summary);
+          return;
+        }
+        toast.success(t("workflows.run.started", { name }));
+        onStarted(result.run.id);
+      },
+    });
+  };
+
+  return (
+    <form aria-label={t("workflows.run.formLabel", { name })} className="border-line flex flex-col gap-3 rounded-lg border p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}>
+      {workflow.inputs.length === 0 && <p className="text-muted-fg text-sm">{t("workflows.run.noInputs")}</p>}
+      {workflow.inputs.map((input) => (
+        <InputField key={input.id} input={input} value={values[input.id] ?? ""} onChange={(value) => set(input.id, value)} />
+      ))}
+      {needsApproval && (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="text-waiting text-sm">{t("workflows.run.needsApproval")}</p>
+          <ApprovalSummary summary={needsApproval} />
+          <Button className="self-start" onClick={() => void navigate({ to: "/approvals" })}>
+            <ShieldCheckIcon aria-hidden className="size-4" /> <span>{t("workflows.openApprovals")}</span>
+          </Button>
+        </div>
+      )}
+      {run.isError && <p role="alert" className="text-failed text-sm break-words">{run.error.message}</p>}
+      <div className="flex items-center justify-end gap-2">
+        {missing.length > 0 && <span className="text-muted-fg text-xs">{t("workflows.run.missing", { count: missing.length })}</span>}
+        <Button type="submit" className={PRIMARY} disabled={missing.length > 0 || run.isPending}>
+          <PlayIcon aria-hidden className="size-4" /> <span>{t("workflows.run.submit")}</span>
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function InputField({ input, value, onChange }: { input: WorkflowInput; value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  const label = input.prompt?.trim() || input.id;
+  const hint = input.required ? t("workflows.input.required") : t("workflows.input.optional");
+  if (input.type === "bool") {
+    return (
+      <Field className="flex-row items-center gap-2">
+        <Switch aria-label={label} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")}>
+          <SwitchThumb />
+        </Switch>
+        <FieldLabel>{label}</FieldLabel>
+      </Field>
+    );
+  }
+  if (input.type === "choice") {
+    const items = (input.choices ?? []).map((choice) => ({ value: choice, label: choice }));
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <Select value={value || null} items={items} placeholder={t("workflows.input.choose")}
+          onValueChange={(next) => typeof next === "string" && onChange(next)}>
+          <SelectTrigger aria-label={label} className="w-full justify-between"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <FieldDescription>{hint}</FieldDescription>
+      </Field>
+    );
+  }
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      {input.type === "text" ? (
+        <Textarea rows={4} value={value} onChange={(e) => onChange(e.currentTarget.value)} />
+      ) : (
+        <Input value={value} onChange={(e) => onChange(e.currentTarget.value)} autoComplete="off" spellCheck={input.type !== "path"}
+          placeholder={input.type === "path" ? t("workflows.input.pathPlaceholder") : undefined} />
+      )}
+      <FieldDescription>{hint}</FieldDescription>
+    </Field>
+  );
+}

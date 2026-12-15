@@ -16,6 +16,9 @@ git2 = { version = "0.21", default-features = false, features = ["vendored-libgi
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# Workflows (`workflows/parse.rs`): YAML lido por serde, com a linha e a coluna de cada valor e os limites de
+# profundidade na própria leitura. Só a leitura: sem as features de gravação e de comentários.
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 # Hash do conteúdo das skills, para saber se a cópia da biblioteca é igual à da CLI (`skills.rs`).
 sha2 = { workspace = true }
 thiserror = "2"
