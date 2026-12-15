@@ -339,6 +339,7 @@ mod tests {
         for method in [Method::GET, Method::PUT, Method::DELETE] {
             assert!(!todos.allows(&method, "/api/vault"), "{method}");
             assert!(!todos.allows(&method, "/api/vault/{name}"), "{method}");
+            assert!(!todos.allows(&method, "/api/vault/{name}/history"), "{method}");
         }
         assert!(Caller::Master.allows(&Method::PUT, "/api/vault/{name}"));
     }
