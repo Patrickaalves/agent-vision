@@ -22,7 +22,7 @@
 //!   Nunca renomeie um código que já saiu; acrescente outro.
 
 pub mod interp;
-mod parse;
+pub(crate) mod parse;
 pub mod run;
 pub mod spec;
 mod validate;

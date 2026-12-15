@@ -127,10 +127,8 @@ pub fn parse(src: &str) -> Result<Workflow, Vec<Diagnostic>> {
         return Err(vec![FILE_TOO_BIG.at(Pos::NONE, "", message)]);
     }
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    let root = match serde_saphyr::from_str_with_options::<Item>(src, options()) {
-        Ok(root) => root,
-        Err(err) => return Err(vec![yaml_error(&err)]),
-    };
+    let limits = TreeLimits { bytes: MAX_FILE_BYTES, depth: MAX_DEPTH, nodes: MAX_NODES };
+    let root = read_tree(src, limits).map_err(|d| vec![d])?;
     let mut p = Parser::default();
     let mut workflow = p.workflow(&root);
     if p.ds.is_empty() {
@@ -142,7 +140,22 @@ pub fn parse(src: &str) -> Result<Workflow, Vec<Diagnostic>> {
     }
 }
 
-fn options() -> serde_saphyr::Options {
+/// Os tetos da leitura de um YAML de fora: bytes, níveis aninhados e valores. A loja de apps (`crate::apps`) lê o
+/// índice e o manifesto pela mesma leitura, com os tetos dela.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TreeLimits {
+    pub bytes: usize,
+    pub depth: usize,
+    pub nodes: usize,
+}
+
+/// Lê o texto como árvore genérica, com a posição de cada valor, dentro de `limits`. Quem chama confere o tamanho
+/// antes, com a mensagem do próprio arquivo.
+pub(crate) fn read_tree(src: &str, limits: TreeLimits) -> Result<Item, Diagnostic> {
+    serde_saphyr::from_str_with_options::<Item>(src, options(limits)).map_err(|err| yaml_error(&err, limits))
+}
+
+fn options(limits: TreeLimits) -> serde_saphyr::Options {
     serde_saphyr::options! {
         // As repetições chegam à árvore, e o parser aponta a segunda com o nome.
         duplicate_keys: serde_saphyr::DuplicateKeyPolicy::PassThrough,
@@ -152,29 +165,29 @@ fn options() -> serde_saphyr::Options {
         reject_unsupported_tags: true,
         with_snippet: false,
         budget: serde_saphyr::budget! {
-            max_depth: MAX_DEPTH,
-            max_nodes: MAX_NODES,
+            max_depth: limits.depth,
+            max_nodes: limits.nodes,
             max_documents: 1,
             max_anchors: 0,
             max_aliases: 0,
-            max_reader_input_bytes: Some(MAX_FILE_BYTES),
+            max_reader_input_bytes: Some(limits.bytes),
         },
     }
 }
 
 /// O erro da leitura do YAML, em português quando é um dos tetos.
-fn yaml_error(err: &serde_saphyr::Error) -> Diagnostic {
+fn yaml_error(err: &serde_saphyr::Error, limits: TreeLimits) -> Diagnostic {
     let pos = err.location().map(|l| pos_of(&l)).unwrap_or_default();
     let (rule, message) = match err.budget_breach() {
-        Some(BudgetBreach::Depth { .. }) => (TOO_DEEP, format!("estrutura funda demais (mais de {MAX_DEPTH} níveis)")),
+        Some(BudgetBreach::Depth { .. }) => (TOO_DEEP, format!("estrutura funda demais (mais de {} níveis)", limits.depth)),
         Some(BudgetBreach::Nodes { .. }) => {
-            (TOO_MANY_NODES, format!("documento grande demais (mais de {MAX_NODES} valores)"))
+            (TOO_MANY_NODES, format!("documento grande demais (mais de {} valores)", limits.nodes))
         }
         Some(BudgetBreach::Documents { .. }) => {
-            (YAML_FEATURE, "o arquivo tem mais de um documento YAML (`---`); use um workflow por arquivo".to_owned())
+            (YAML_FEATURE, "o arquivo tem mais de um documento YAML (`---`); deixe um só por arquivo".to_owned())
         }
         Some(BudgetBreach::Anchors { .. } | BudgetBreach::Aliases { .. }) => {
-            (YAML_FEATURE, "âncora (`&`) e alias (`*`) não são aceitos em workflows; repita o valor".to_owned())
+            (YAML_FEATURE, "âncora (`&`) e alias (`*`) não são aceitos; repita o valor".to_owned())
         }
         _ => {
             let detail = serde_saphyr::DefaultMessageFormatter.format_message(err);
@@ -187,7 +200,7 @@ fn yaml_error(err: &serde_saphyr::Error) -> Diagnostic {
 
 /// Um valor do YAML, com a posição em [`Spanned`].
 #[derive(Debug)]
-enum Node {
+pub(crate) enum Node {
     Null,
     Bool(bool),
     Int(i64),
@@ -197,7 +210,7 @@ enum Node {
     Map(Vec<(Spanned<String>, Item)>),
 }
 
-type Item = Spanned<Node>;
+pub(crate) type Item = Spanned<Node>;
 
 impl<'de> Deserialize<'de> for Node {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -270,21 +283,21 @@ impl<'de> Visitor<'de> for NodeVisitor {
     }
 }
 
-fn pos_of(loc: &serde_saphyr::Location) -> Pos {
+pub(crate) fn pos_of(loc: &serde_saphyr::Location) -> Pos {
     let n = |x: u64| u32::try_from(x).unwrap_or(u32::MAX);
     Pos { line: n(loc.line()), col: n(loc.column()) }
 }
 
-fn pos(item: &Item) -> Pos {
+pub(crate) fn pos(item: &Item) -> Pos {
     pos_of(&item.referenced)
 }
 
-fn join(path: &str, key: &str) -> String {
+pub(crate) fn join(path: &str, key: &str) -> String {
     if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") }
 }
 
 /// Como a mensagem chama o tipo de um valor.
-fn describe(node: &Node) -> &'static str {
+pub(crate) fn describe(node: &Node) -> &'static str {
     match node {
         Node::Null => "vazio",
         Node::Bool(_) => "verdadeiro ou falso",
@@ -298,36 +311,38 @@ fn describe(node: &Node) -> &'static str {
 
 /// O que um mapa aceita: os campos lidos, os do formato completo que ainda não rodam e, num passo, os do outro tipo
 /// de passo (com o nome do tipo).
-struct Shape<'a> {
-    accepted: &'a [&'a str],
-    unsupported: &'a [&'a [&'a str]],
-    foreign: Option<(&'a [&'a str], &'a str)>,
+pub(crate) struct Shape<'a> {
+    pub accepted: &'a [&'a str],
+    pub unsupported: &'a [&'a [&'a str]],
+    pub foreign: Option<(&'a [&'a str], &'a str)>,
+    /// Campos `x-...` são livres (do autor) e ficam de fora sem aviso.
+    pub extensions: bool,
 }
 
 /// Os campos aceitos de um mapa, já conferidos.
-struct Fields<'a> {
-    entries: Vec<(&'a str, &'a Item)>,
-    at: Pos,
+pub(crate) struct Fields<'a> {
+    pub entries: Vec<(&'a str, &'a Item)>,
+    pub at: Pos,
 }
 
 impl<'a> Fields<'a> {
-    fn get(&self, key: &str) -> Option<&'a Item> {
+    pub fn get(&self, key: &str) -> Option<&'a Item> {
         self.entries.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
     }
 
-    fn has(&self, key: &str) -> bool {
+    pub fn has(&self, key: &str) -> bool {
         self.get(key).is_some()
     }
 }
 
 #[derive(Default)]
-struct Parser {
-    ds: Vec<Diagnostic>,
-    positions: HashMap<String, Pos>,
+pub(crate) struct Parser {
+    pub ds: Vec<Diagnostic>,
+    pub positions: HashMap<String, Pos>,
 }
 
 impl Parser {
-    fn err(&mut self, rule: Rule, pos: Pos, path: &str, message: impl Into<String>) {
+    pub fn err(&mut self, rule: Rule, pos: Pos, path: &str, message: impl Into<String>) {
         self.ds.push(rule.at(pos, path, message));
     }
 
@@ -337,7 +352,7 @@ impl Parser {
             self.err(EMPTY_FILE, Pos::NONE, "", "o arquivo está vazio");
             return w;
         }
-        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: None };
+        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: None, extensions: false };
         let Some(f) = self.fields(root, "", &shape) else {
             return w;
         };
@@ -362,7 +377,7 @@ impl Parser {
 
     /// Confere um mapa contra `shape` e devolve os campos aceitos, guardando a posição de cada valor. Campo
     /// repetido, não suportado, de outro tipo de passo ou desconhecido vira erro.
-    fn fields<'a>(&mut self, item: &'a Item, path: &str, shape: &Shape) -> Option<Fields<'a>> {
+    pub fn fields<'a>(&mut self, item: &'a Item, path: &str, shape: &Shape) -> Option<Fields<'a>> {
         let Node::Map(entries) = &item.value else {
             let message = format!("precisa ser um mapa (chave: valor), e é {}", describe(&item.value));
             self.err(NOT_A_MAP, pos(item), path, message);
@@ -375,6 +390,9 @@ impl Parser {
             let name = key.value.as_str();
             let at = pos_of(&key.referenced);
             let field = join(path, name);
+            if shape.extensions && name.starts_with("x-") {
+                continue;
+            }
             if !seen.insert(name) {
                 self.err(DUPLICATE_FIELD, at, &field, format!("campo `{name}` repetido"));
             } else if shape.accepted.contains(&name) {
@@ -400,7 +418,7 @@ impl Parser {
         Some(out)
     }
 
-    fn require(&mut self, f: &Fields, path: &str, names: &[&str]) {
+    pub fn require(&mut self, f: &Fields, path: &str, names: &[&str]) {
         for name in names {
             if !f.has(name) {
                 self.err(MISSING_FIELD, f.at, path, format!("falta o campo obrigatório `{name}`"));
@@ -409,7 +427,7 @@ impl Parser {
     }
 
     /// Lê cada item de uma lista com `read`; os caminhos são `path[i]`.
-    fn list<T>(&mut self, item: &Item, path: &str, mut read: impl FnMut(&mut Self, &Item, &str) -> Option<T>) -> Vec<T> {
+    pub fn list<T>(&mut self, item: &Item, path: &str, mut read: impl FnMut(&mut Self, &Item, &str) -> Option<T>) -> Vec<T> {
         let Node::List(items) = &item.value else {
             self.err(NOT_A_LIST, pos(item), path, format!("precisa ser uma lista, e é {}", describe(&item.value)));
             return Vec::new();
@@ -425,7 +443,7 @@ impl Parser {
         out
     }
 
-    fn text(&mut self, item: &Item, path: &str) -> Option<String> {
+    pub fn text(&mut self, item: &Item, path: &str) -> Option<String> {
         match &item.value {
             Node::Text(s) => Some(s.clone()),
             Node::Int(n) => self.quotes(item, path, &n.to_string()),
@@ -444,12 +462,12 @@ impl Parser {
         None
     }
 
-    fn field_text(&mut self, f: &Fields, path: &str, key: &str) -> Option<String> {
+    pub fn field_text(&mut self, f: &Fields, path: &str, key: &str) -> Option<String> {
         let item = f.get(key)?;
         self.text(item, &join(path, key))
     }
 
-    fn boolean(&mut self, item: &Item, path: &str) -> Option<bool> {
+    pub fn boolean(&mut self, item: &Item, path: &str) -> Option<bool> {
         match item.value {
             Node::Bool(b) => Some(b),
             ref other => {
@@ -460,7 +478,7 @@ impl Parser {
         }
     }
 
-    fn integer(&mut self, item: &Item, path: &str) -> Option<i64> {
+    pub fn integer(&mut self, item: &Item, path: &str) -> Option<i64> {
         match item.value {
             Node::Int(n) => Some(n),
             ref other => {
@@ -471,7 +489,7 @@ impl Parser {
         }
     }
 
-    fn text_list(&mut self, item: &Item, path: &str) -> Option<Vec<String>> {
+    pub fn text_list(&mut self, item: &Item, path: &str) -> Option<Vec<String>> {
         if !matches!(item.value, Node::List(_)) {
             self.list(item, path, |_, _, _| None::<String>);
             return None;
@@ -481,7 +499,7 @@ impl Parser {
 
     /// Uma palavra de uma lista fechada. A do formato completo que ainda não roda dá `unsupported`; a desconhecida,
     /// a sugestão da mais parecida.
-    fn word<T: Copy>(&mut self, item: &Item, path: &str, options: &[(&str, T)], unsupported: &[&str], unsupported_rule: Rule) -> Option<T> {
+    pub fn word<T: Copy>(&mut self, item: &Item, path: &str, options: &[(&str, T)], unsupported: &[&str], unsupported_rule: Rule) -> Option<T> {
         let word = self.text(item, path)?;
         if let Some((_, value)) = options.iter().find(|(name, _)| *name == word) {
             return Some(*value);
@@ -531,7 +549,7 @@ impl Parser {
     }
 
     fn input(&mut self, item: &Item, path: &str) -> Option<Input> {
-        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: None };
+        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: None, extensions: false };
         let f = self.fields(item, path, &shape)?;
         self.require(&f, path, &["id"]);
         let mut input = Input {
@@ -559,7 +577,7 @@ impl Parser {
     }
 
     fn limits(&mut self, item: &Item) -> Limits {
-        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: None };
+        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: None, extensions: false };
         let mut limits = Limits::default();
         if let Some(f) = self.fields(item, "limits", &shape) {
             if let Some(v) = f.get("max_duration") {
@@ -579,11 +597,13 @@ impl Parser {
                 accepted: AGENT_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
                 foreign: Some((CONFIRM_ONLY, "confirm")),
+                extensions: false,
             },
             Kind::Confirm => Shape {
                 accepted: CONFIRM_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED, CONFIRM_UNSUPPORTED],
                 foreign: Some((AGENT_ONLY, "agent")),
+                extensions: false,
             },
         };
         let f = self.fields(item, path, &shape)?;
@@ -650,7 +670,7 @@ impl Parser {
     }
 
     fn output(&mut self, item: &Item, path: &str) -> Output {
-        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: None };
+        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: None, extensions: false };
         let mut output = Output::default();
         let Some(f) = self.fields(item, path, &shape) else {
             return output;
