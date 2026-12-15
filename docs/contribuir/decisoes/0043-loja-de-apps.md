@@ -130,3 +130,19 @@ Origem; o diálogo do plano pede o id digitado e mostra o progresso pelo job. O 
   que existir entra em `docs/referencia/ambiente.md`.
 - **Fica para depois:** publicar (criar, empacotar, validar) e ferramenta de autoria de app, itens `screen` e
   `connector`, e telas declarativas.
+
+## Atualização (2026-12-15): telas, atualizar e empacotar local
+
+- **Item `screen`:** uma tela declarativa (`agent-vision/screen@1`) que a área **Telas de apps** desenha com um
+  vocabulário fechado (`section`, `tabs`, `notice`, `text`, `steps`, `kv`, `table`, `copy`, `link`, `open`, `items`,
+  `config`). A tela não executa nada: dados só do próprio arquivo, do registro do app e dos valores de `config` da
+  instalação; texto só como texto, com `{{caminho}}` sem expressão; link só `https://` para um host de
+  `permissions.network`; `open` só para um objeto que o app criou. O core confere no plano, o daemon confere de novo
+  a cada leitura e o app repete a regra antes de desenhar. O registro guarda os valores de `config` e os hosts.
+  Formulário que grava, ação que roda comando e dado lido de arquivo ficam de fora.
+- **Atualizar:** é outro plano (`update: true`) com as mesmas confirmações. A versão instalada sai como na remoção
+  (o que a pessoa editou fica) logo antes da nova entrar; um objeto editado que a versão nova traria com o mesmo nome
+  faz o plano dar `409`.
+- **Publicar, só o empacotar local:** monta um app com skills, presets, modelos e workflows daqui numa loja local
+  (`<dados>/apps/local`), com o `index.yaml` refeito; versão empacotada não é reescrita e conexões não entram.
+  Publicar em loja remota continua fora.
