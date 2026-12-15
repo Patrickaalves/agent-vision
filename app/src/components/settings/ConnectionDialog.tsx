@@ -13,10 +13,11 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Connection, ConnectionInput, ConnectionTestResult, Credential } from "@/api";
 import { CONNECTION_CATALOG } from "@/lib/connection-catalog";
 import { formatEnv, joinCommand, parseEnv, splitCommand, useSaveConnection, useTestConnection } from "@/lib/connections";
+import { useVault } from "@/lib/daemon/vault";
 import { cx } from "@/lib/cx";
 
 type Kind = "http" | "stdio";
-type CredKind = "none" | "env" | "command";
+type CredKind = "none" | "env" | "command" | "vault";
 type Target = "bearer" | "header" | "env";
 
 interface Draft {
@@ -30,6 +31,8 @@ interface Draft {
   cred: CredKind;
   credVar: string;
   credCommand: string;
+  /** O nome do segredo no cofre (fonte "Cofre"). */
+  credVault: string;
   target: Target;
   header: string;
   envVar: string;
@@ -54,6 +57,7 @@ function draftOf(input: ConnectionInput | null): Draft {
     cred: credential ? credential.source.from : "none",
     credVar: credential?.source.from === "env" ? credential.source.var : "",
     credCommand: credential?.source.from === "command" ? joinCommand(credential.source.command) : "",
+    credVault: credential?.source.from === "vault" ? credential.source.name : "",
     target: credential?.target.to ?? (transport?.kind === "stdio" ? "env" : "bearer"),
     header: credential?.target.to === "header" ? credential.target.name : "",
     envVar: credential?.target.to === "env" ? credential.target.var : "",
@@ -70,7 +74,11 @@ function inputOf(d: Draft, note: string | null = null): ConnectionInput {
   let credential: Credential | null = null;
   if (d.cred !== "none") {
     const source: Credential["source"] =
-      d.cred === "env" ? { from: "env", var: d.credVar.trim() } : { from: "command", command: splitCommand(d.credCommand) };
+      d.cred === "env"
+        ? { from: "env", var: d.credVar.trim() }
+        : d.cred === "vault"
+          ? { from: "vault", name: d.credVault }
+          : { from: "command", command: splitCommand(d.credCommand) };
     const target: Credential["target"] =
       d.kind === "stdio"
         ? { to: "env", var: d.envVar.trim() }
@@ -266,14 +274,16 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
           <SegmentedControl
             aria-label={t("connections.credential")}
             value={draft.cred}
-            onValueChange={(v) => (v === "none" || v === "env" || v === "command") && set("cred", v)}
+            onValueChange={(v) => (v === "none" || v === "env" || v === "command" || v === "vault") && set("cred", v)}
             className="w-full"
           >
             <SegmentedControlIndicator />
             <SegmentedControlItem value="none" className="flex-1">{t("connections.credNone")}</SegmentedControlItem>
             <SegmentedControlItem value="command" className="flex-1">{t("connections.credCommand")}</SegmentedControlItem>
             <SegmentedControlItem value="env" className="flex-1">{t("connections.credEnv")}</SegmentedControlItem>
+            <SegmentedControlItem value="vault" className="flex-1">{t("vault.cred")}</SegmentedControlItem>
           </SegmentedControl>
+          {draft.cred === "vault" && <VaultSecretField open={open} value={draft.credVault} onChange={(v) => set("credVault", v)} />}
           {draft.cred === "command" && (
             <Field>
               <FieldLabel>{t("connections.credCommandLabel")}</FieldLabel>
@@ -389,6 +399,33 @@ export function ConnectionDialog({ open, editing, onClose }: { open: boolean; ed
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A escolha do segredo do cofre: os nomes que o daemon conhece, com aviso se o escolhido ainda não tem valor. */
+function VaultSecretField({ open, value, onChange }: { open: boolean; value: string; onChange: (name: string) => void }) {
+  const { t } = useTranslation();
+  const vault = useVault(open);
+  const secrets = vault.data?.secrets ?? [];
+  const names = [...new Set([...secrets.map((s) => s.name), ...(value ? [value] : [])])];
+  const chosen = secrets.find((s) => s.name === value);
+  return (
+    <Field>
+      <FieldLabel>{t("vault.cred.label")}</FieldLabel>
+      <Select value={value || null} onValueChange={(v) => typeof v === "string" && onChange(v)} items={names.map((name) => ({ value: name, label: name }))}>
+        <SelectTrigger aria-label={t("vault.cred.label")} className="w-full justify-between font-mono">
+          <SelectValue placeholder={t("vault.cred.placeholder")} />
+        </SelectTrigger>
+        <SelectContent>
+          {names.map((name) => (
+            <SelectItem key={name} value={name}>{name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription>{t("vault.cred.hint")}</FieldDescription>
+      {vault.isSuccess && names.length === 0 && <p role="note" className="text-muted-fg text-xs">{t("vault.cred.empty")}</p>}
+      {value && vault.isSuccess && !chosen?.defined && <p role="note" className="text-failed text-xs">{t("vault.cred.missing", { name: value })}</p>}
+    </Field>
   );
 }
 
