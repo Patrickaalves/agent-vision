@@ -489,13 +489,16 @@ fn summary_of(workflow: &av_core::workflows::Workflow, app: &str) -> ApprovalSum
                 cli: agent.agent.map(|a| a.as_str().to_owned()),
                 autonomy: Some(agent.permission.autonomy()),
             },
+            av_core::workflows::StepKind::Dify(_) => ApprovalStep { name: step.id.clone(), cli: Some("dify".into()), autonomy: None },
             av_core::workflows::StepKind::Confirm(_) | av_core::workflows::StepKind::Reduce(_) => {
                 ApprovalStep { name: step.id.clone(), cli: None, autonomy: None }
             }
         })
         .collect();
+    // Os destinos fora da máquina: os apps do Dify que os passos chamam, como na aprovação de um workflow comum.
+    let writes = workflow.steps.iter().filter_map(|s| s.dify()).map(|d| format!("app do Dify {}", d.app)).collect();
     let title = workflow.title.clone().unwrap_or_else(|| workflow.name.clone());
-    ApprovalSummary { title: format!("{title} (app {app})"), steps, ..ApprovalSummary::default() }
+    ApprovalSummary { title: format!("{title} (app {app})"), steps, writes, ..ApprovalSummary::default() }
 }
 
 /// Se `name` existe em `dir`, sem seguir link (um link no caminho é erro).

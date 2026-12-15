@@ -14,6 +14,7 @@ mod benchmarks;
 mod code_index;
 mod connections;
 mod credentials;
+mod dify;
 mod docbot;
 mod editor;
 mod files;
@@ -43,6 +44,7 @@ mod usage;
 mod vault;
 mod webhook;
 mod work_watch;
+mod workflow_steps;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -118,6 +120,9 @@ pub struct Config {
     /// Validade em horas do cache local de benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`,
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
+    /// Endereço do listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`, padrão `127.0.0.1:7318`): só loopback ou IP
+    /// privado, e só sobe com um gatilho ligado (ADR 0044, `dify/hooks.rs`).
+    pub dify_hooks_addr: SocketAddr,
 }
 
 /// Intervalo padrão da indexação das sessões locais.
@@ -196,6 +201,11 @@ impl Config {
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(benchmarks::DEFAULT_TTL_HOURS),
+            dify_hooks_addr: std::env::var("AV_DIFY_HOOKS_ADDR")
+                .unwrap_or_else(|_| dify::hooks::DEFAULT_ADDR.into())
+                .trim()
+                .parse()
+                .map_err(|e| anyhow::anyhow!("AV_DIFY_HOOKS_ADDR inválido (use IP:porta, como 127.0.0.1:7318): {e}"))?,
         })
     }
 
@@ -224,6 +234,7 @@ impl Config {
             schedules: false,
             journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
+            dify_hooks_addr: "127.0.0.1:0".parse().expect("endereço de teste"),
         }
     }
 }
@@ -288,11 +299,6 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
-    // Depois das interrompidas: o passo que `resume_interrupted` já continuou não é continuado de novo.
-    match manager.reconcile_workflows() {
-        0 => {}
-        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
-    }
     match manager.docbot_interrupt_running() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
@@ -306,6 +312,15 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let services = services_for(&manager, &config);
     let (app, plugin_hosts, api_stop, connections, state) =
         router_parts(manager.clone(), &config, services.clone(), plugins::host::HostOptions::default());
+    // Depois das interrompidas (o passo que `resume_interrupted` já continuou não é continuado de novo) e do roteador,
+    // que liga ao `Manager` quem roda os passos `dify` (`workflow_steps.rs`).
+    match manager.reconcile_workflows() {
+        0 => {}
+        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
+    }
+    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0044).
+    let hooks = state.hooks.clone();
+    hooks.sync().await;
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
     let follow_tasks = services.follow_tasks();
     // Pastas de dados de serviços de tarefas que acabaram com o daemon parado.
@@ -317,6 +332,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
+    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0044), também a respondida com o daemon parado.
+    let dify_follow = dify::proposal::spawn_follow(state.dify.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.
@@ -337,14 +354,14 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff)]
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff), Some(dify_follow)]
             .into_iter()
             .flatten()
         {
             watch.abort();
             let _ = watch.await;
         }
-        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown());
+        tokio::join!(services.stop_all(), manager.shutdown(), plugin_hosts.shutdown(), connections.shutdown(), hooks.shutdown());
         let _ = cleaned.send(());
     };
     tokio::select! {
@@ -483,6 +500,10 @@ struct AppState {
     apps: apps::install::Apps,
     /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
     vault: std::sync::Arc<vault::Vault>,
+    /// O Dify: configuração, cliente e sessão do console (`dify/`, rotas em `routes/dify.rs`).
+    dify: std::sync::Arc<dify::Dify>,
+    /// Os gatilhos de entrada do Dify e o listener separado deles (`dify/hooks.rs`).
+    hooks: std::sync::Arc<dify::hooks::Hooks>,
 }
 
 struct SystemStatic {
@@ -498,6 +519,7 @@ struct SystemStatic {
     task_pr_watch_secs: u64,
     schedules: bool,
     addr: SocketAddr,
+    dify_hooks_addr: SocketAddr,
     db_path: PathBuf,
     started_at: chrono::DateTime<chrono::Utc>,
 }
@@ -572,7 +594,15 @@ pub(crate) fn router_parts(
         vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
     );
     let apps = apps_for(&manager, config, vault.clone());
+    // As propostas de importação do Dify ficam ao lado do banco; sem banco em arquivo (testes), sem pasta.
+    let dify_dir = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("dify"));
+    let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
+    // O passo `dify` dos workflows roda aqui: o core não tem rede (ADR 0044).
+    manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone())));
+    let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let state = AppState {
+        dify,
+        hooks,
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
@@ -608,6 +638,7 @@ pub(crate) fn router_parts(
             task_pr_watch_secs: config.task_pr_watch_secs,
             schedules: config.schedules,
             addr: config.addr,
+            dify_hooks_addr: config.dify_hooks_addr,
             db_path: config.db_path.clone(),
             started_at: chrono::Utc::now(),
         }),
@@ -678,6 +709,7 @@ pub(crate) fn router_parts(
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
+        .merge(routes::dify::routes())
         .merge(routes::docbot::routes())
         .merge(routes::ai_memory::routes())
         .merge(routes::schedules::routes())
