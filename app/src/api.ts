@@ -279,6 +279,65 @@ import type { Pending, PendingAnswerInput, PendingCount, PendingFollowItem, Pend
 /** Filtros de `GET /pending` (só os que a tela usa; os outros ficam no daemon). */
 export type PendingQuery = { state?: PendingState; kind?: PendingKind; project?: string; group?: string };
 
+// Workflows (`routes/workflows.rs`). Os tipos da lista, dos rascunhos e da validação são do daemon (à mão); a execução e
+// os passos são gerados.
+import type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus } from "@/bindings/core";
+export type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus };
+
+export type WorkflowScope = "project" | "global";
+export type WorkflowInputKind = "string" | "text" | "path" | "choice" | "bool";
+export type WorkflowInput = { id: string; prompt?: string; type: WorkflowInputKind; required: boolean; default?: string; choices?: string[] };
+export type WorkflowDiagnostic = {
+  code: string;
+  severity: "error" | "warning" | "hint";
+  message: string;
+  fix: string;
+  path: string;
+  line: number;
+  col: number;
+};
+export type WorkflowApprovalState = "approved" | "pending" | "needs_approval" | "refused";
+export type WorkflowApproval = { state: WorkflowApprovalState; approval?: string; hash: string };
+type WorkflowInfo = {
+  name: string;
+  scope: WorkflowScope;
+  title?: string;
+  description?: string;
+  inputs: WorkflowInput[];
+  steps: number;
+  errors: WorkflowDiagnostic[];
+};
+export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval };
+export type WorkflowDraft = WorkflowInfo & { exists: boolean };
+export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
+export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number };
+/** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
+export type WorkflowStart =
+  | { status: "started"; run: WorkflowRun }
+  | { status: "needs_approval"; approval: string; summary: ApprovalSummary };
+
+/** `POST` que pode voltar `409` `needs_approval` com o pedido: isso não é erro, é a resposta do portão. */
+async function startWorkflow(path: string, body?: unknown): Promise<WorkflowStart> {
+  const resp = await fetch(`${base()}${path}`, {
+    method: "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(await authHeaders()) },
+  });
+  const raw = await resp.text().catch(() => "");
+  if (resp.status === 409) {
+    try {
+      const parsed = JSON.parse(raw) as { code?: string };
+      if (parsed.code === "needs_approval") return parsed as WorkflowStart;
+    } catch {
+      // Cai no erro comum abaixo.
+    }
+  }
+  if (!resp.ok) throw apiError(raw, resp.status);
+  return JSON.parse(raw) as WorkflowStart;
+}
+
+const projectQuery = (project?: string | null) => (project ? `?project=${encodeURIComponent(project)}` : "");
+
 export type {
   Avatar,
   Bot,
@@ -2094,6 +2153,29 @@ export const api = {
   approvalPolicy: (project: string) => request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`),
   setApprovalPolicy: (project: string, policy: ApprovalPolicy) =>
     request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`, { method: "PUT", body: JSON.stringify({ policy }) }),
+  // Workflows: a biblioteca (com o estado de aprovação), as execuções e os rascunhos. Nada aqui aprova.
+  workflows: (project?: string | null) => request<WorkflowEntry[]>(`/workflows${projectQuery(project)}`),
+  /** Roda; sem aprovação, volta `needs_approval` com o pedido e o resumo (nada rodou). */
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
+    startWorkflow(`/workflows/${encodeURIComponent(name)}/run`, { project, inputs }),
+  /** Grava o pedido de aprovação do conteúdo de agora, para a pessoa aprovar na tela Aprovações. */
+  requestWorkflowApproval: (name: string, project: string) =>
+    request<WorkflowApproval>(`/workflows/${encodeURIComponent(name)}/approval`, { method: "POST", body: JSON.stringify({ project }) }),
+  workflowRuns: (query: WorkflowRunQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    const text = params.toString();
+    return request<WorkflowRun[]>(`/workflow-runs${text ? `?${text}` : ""}`);
+  },
+  workflowRun: (id: string) => request<WorkflowRunDetail>(`/workflow-runs/${id}`),
+  cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
+  /** Retoma pelo mesmo portão: pode voltar `needs_approval` se o conteúdo deixou de estar aprovado. */
+  resumeWorkflowRun: (id: string) => startWorkflow(`/workflow-runs/${id}/resume`),
+  workflowDrafts: (project?: string | null) => request<WorkflowDraft[]>(`/workflow-drafts${projectQuery(project)}`),
+  adoptWorkflowDraft: (name: string, scope: WorkflowScope, project?: string | null) =>
+    request<unknown>(`/workflow-drafts/${encodeURIComponent(name)}/adopt`, {
+      method: "POST",
+      body: JSON.stringify({ scope, project: project ?? null }),
+    }),
   // Agendamentos do app (bot ou tarefa comum).
   pendingList: (query: PendingQuery = {}) => {
     const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null) as [string, string][]);
