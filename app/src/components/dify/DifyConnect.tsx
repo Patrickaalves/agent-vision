@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2Icon, KeyRoundIcon, PlusIcon, Trash2Icon, XCircleIcon } from "lucide-react";
+import { KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
@@ -8,6 +8,9 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { toast } from "@ui-sdk/react/toast";
 import type { DifyConnection, DifyStatus, DifyTestReport } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { DifyGuide } from "@/components/dify/DifyGuide";
+import { DifySummary } from "@/components/dify/DifySummary";
+import { TestReport } from "@/components/dify/DifyTestReport";
 import { SecretDialog } from "@/components/settings/VaultPanel";
 import { cx } from "@/lib/cx";
 import { useDifyStatus, useSaveDifyConnection, useTestDifyConnection } from "@/lib/daemon/dify";
@@ -44,28 +47,53 @@ function connectionOf(draft: Draft): DifyConnection {
   };
 }
 
-/** O bloco Conectar: endereço, ligado, apps com chave e login do console, todos por nome do cofre. */
+/**
+ * O bloco da ligação. Pronta, mostra o resumo (testar, trocar, desligar); desligada ou sem endereço, o passo a passo
+ * «Ligar ao Dify» com o formulário no passo 4. Endereço, apps com chave e login do console vão por nome do cofre.
+ */
 export function DifyConnect() {
   const { t } = useTranslation();
   const status = useDifyStatus();
+  const [editing, setEditing] = useState(false);
+  const heading = (
+    <div className="flex flex-col gap-0.5">
+      <h2 id="dify-connect" className="text-sm font-semibold">{t("dify.connect.title")}</h2>
+      <p className="text-muted-fg text-sm">{t("dify.connect.description")}</p>
+    </div>
+  );
+  if (status.isError) {
+    return (
+      <section aria-labelledby="dify-connect" className="flex flex-col gap-2">
+        {heading}
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-failed break-words">{status.error.message}</span>
+          <Button onClick={() => void status.refetch()}>{t("dify.retry")}</Button>
+        </div>
+      </section>
+    );
+  }
+  if (status.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("dify.loading")}</p>;
+  const data = status.data;
+  if (data.ready && !editing) {
+    return (
+      <section aria-labelledby="dify-connect" className="flex flex-col gap-2">
+        {heading}
+        <DifySummary status={data} onEdit={() => setEditing(true)} />
+      </section>
+    );
+  }
   return (
     <section aria-labelledby="dify-connect" className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <h2 id="dify-connect" className="text-sm font-semibold">{t("dify.connect.title")}</h2>
-        <p className="text-muted-fg text-sm">{t("dify.connect.description")}</p>
-      </div>
-      {status.isError ? (
-        <p role="alert" className="text-failed text-sm">{status.error.message}</p>
-      ) : status.isPending ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("dify.loading")}</p>
-      ) : (
-        <ConnectForm status={status.data} />
-      )}
+      {heading}
+      <DifyGuide>
+        <ConnectForm status={data} onCancel={data.ready ? () => setEditing(false) : undefined}
+          onSaved={(saved) => { if (saved.ready) setEditing(false); }} />
+      </DifyGuide>
     </section>
   );
 }
 
-function ConnectForm({ status }: { status: DifyStatus }) {
+function ConnectForm({ status, onCancel, onSaved }: { status: DifyStatus; onCancel?: () => void; onSaved: (saved: DifyStatus) => void }) {
   const { t } = useTranslation();
   const uid = useRef(0);
   const nextUid = () => ++uid.current;
@@ -92,7 +120,8 @@ function ConnectForm({ status }: { status: DifyStatus }) {
     try {
       const saved = await save.mutateAsync(connectionOf(draft));
       setDraft(draftOf(saved, nextUid));
-      toast.success(t("dify.connect.saved"));
+      toast.success(t(saved.ready ? "dify.connect.savedReady" : "dify.connect.saved"));
+      onSaved(saved);
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : t("dify.connect.error"));
     }
@@ -218,6 +247,7 @@ function ConnectForm({ status }: { status: DifyStatus }) {
         <Button type="button" onClick={() => void runTest()} disabled={test.isPending || draft.base_url.trim() === ""}>
           {t("dify.connect.test")}
         </Button>
+        {onCancel && <Button type="button" data-variant="ghost" onClick={onCancel}>{t("dify.connect.backToSummary")}</Button>}
         <Button type="submit" disabled={save.isPending} className={PRIMARY}>{t("dify.connect.save")}</Button>
       </div>
       {testError && <p role="alert" className="text-failed text-sm break-words">{testError}</p>}
@@ -245,47 +275,5 @@ function SecretLine({ name, defined, onSet }: { name: string; defined: boolean; 
         <span>{t(defined ? "dify.secret.change" : "dify.secret.set")}</span>
       </Button>
     </div>
-  );
-}
-
-function TestReport({ report }: { report: DifyTestReport }) {
-  const { t } = useTranslation();
-  const line = (ok: boolean, text: string, key: string) => (
-    <li key={key} className={cx("flex items-start gap-2", ok ? "text-completed" : "text-failed")}>
-      {ok ? <CheckCircle2Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : <XCircleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />}
-      <span className="break-words">{text}</span>
-    </li>
-  );
-  const login = report.console;
-  return (
-    <section aria-label={t("dify.test.title")} role="status" className="border-line flex flex-col gap-1 rounded-lg border p-3 text-sm">
-      <h3 className="text-xs font-semibold">{t("dify.test.title")}</h3>
-      <ul className="flex flex-col gap-1">
-        {line(
-          report.reachable,
-          report.reachable ? t("dify.test.reachable") : report.error ? t("dify.test.unreachable", { error: report.error }) : t("dify.test.unreachableNoReason"),
-          "reach",
-        )}
-        {report.apps.map((app) =>
-          line(
-            app.ok,
-            app.ok
-              ? app.name ? t("dify.test.appOkNamed", { app: app.app, name: app.name }) : t("dify.test.appOk", { app: app.app })
-              : app.error ? t("dify.test.appFailed", { app: app.app, error: app.error }) : t("dify.test.appFailedNoReason", { app: app.app }),
-            `app:${app.app}`,
-          ))}
-        {login === null ? (
-          <li className="text-muted-fg">{t("dify.test.noConsole")}</li>
-        ) : (
-          line(
-            login.ok,
-            login.ok
-              ? login.apps != null ? t("dify.test.consoleOk", { count: login.apps }) : t("dify.test.consoleOkNoCount")
-              : t("dify.test.consoleFailed", { error: login.error ?? "" }),
-            "console",
-          )
-        )}
-      </ul>
-    </section>
   );
 }

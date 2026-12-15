@@ -3,12 +3,17 @@ import { useTranslation } from "react-i18next";
 import { BlocksIcon, ChevronDownIcon, PlugZapIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import type { DifyAppSummary } from "@/api";
+import type { TFunction } from "i18next";
+import {
+  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
+import type { DifyAppSummary, DifyStatus } from "@/api";
+import { DifyAppDetail } from "@/components/dify/DifyAppDetail";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { DifyConnect } from "@/components/dify/DifyConnect";
 import { DifyTriggers } from "@/components/dify/DifyTriggers";
 import { cx } from "@/lib/cx";
-import { useDifyApp, useDifyApps, useDifyStatus, useUseDifyApp } from "@/lib/daemon/dify";
+import { useDifyApps, useDifyStatus, useUseDifyApp } from "@/lib/daemon/dify";
 
 /**
  * `#/dify`: a ligação com o Dify (só nomes do cofre), os apps que os agents podem rodar e os gatilhos que o Dify chama.
@@ -27,12 +32,15 @@ export function DifyScreen() {
 
 function DifyApps() {
   const { t } = useTranslation();
-  const ready = useDifyStatus().data?.ready ?? false;
+  const status = useDifyStatus().data;
+  const ready = status?.ready ?? false;
   const apps = useDifyApps(ready);
   const use = useUseDifyApp();
   const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const [confirming, setConfirming] = useState<DifyAppSummary | null>(null);
 
   const adopt = (app: DifyAppSummary) => {
+    setConfirming(null);
     setFailure(undefined);
     use.mutate(app.id, {
       onSuccess: (result) => void toast.success(t("dify.apps.used", { name: app.name, key: result.key })),
@@ -54,25 +62,65 @@ function DifyApps() {
         <p role="status" className="av-shimmer text-muted-fg text-sm">{t("dify.apps.loading")}</p>
       ) : (
         <>
+          <p className="text-sm">{appsSummary(apps.data.apps, t)}</p>
           <p className="text-muted-fg text-xs">{t(apps.data.from_console ? "dify.apps.fromConsole" : "dify.apps.fromKeys")}</p>
           {apps.data.apps.length === 0 ? (
             <p className="text-muted-fg text-sm">{t("dify.apps.empty")}</p>
           ) : (
             <ul aria-label={t("dify.apps.title")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
               {apps.data.apps.map((app) => (
-                <AppRow key={app.id} app={app} busy={use.isPending}
-                  failure={failure?.id === app.id ? failure.message : undefined} onUse={() => adopt(app)} />
+                <AppRow key={app.id} app={app} busy={use.isPending} status={status}
+                  failure={failure?.id === app.id ? failure.message : undefined} onUse={() => setConfirming(app)} />
               ))}
             </ul>
           )}
           <Notes notes={apps.data.notes} />
         </>
       )}
+      {confirming && <UseConfirm app={confirming} onConfirm={() => adopt(confirming)} onClose={() => setConfirming(null)} />}
     </section>
   );
 }
 
-function AppRow({ app, busy, failure, onUse }: { app: DifyAppSummary; busy: boolean; failure?: string; onUse: () => void }) {
+/** «N apps · N prontos para rodar · usados em N passos de workflow». */
+function appsSummary(apps: readonly DifyAppSummary[], t: TFunction) {
+  const ready = apps.filter((a) => a.has_key).length;
+  const steps = apps.reduce((n, a) => n + (a.used_by?.length ?? 0), 0);
+  return [t("dify.apps.summary.apps", { count: apps.length }), t("dify.apps.summary.ready", { count: ready }), t("dify.apps.summary.steps", { count: steps })].join(" · ");
+}
+
+/** A confirmação de «Usar no agent-vision», com o que muda. */
+function UseConfirm({ app, onConfirm, onClose }: { app: DifyAppSummary; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const title = t("dify.use.title", { name: app.name });
+  return (
+    <AlertDialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm">{t("dify.use.intro")}</AlertDialogDescription>
+        <h4 className="text-muted-fg text-xs font-semibold tracking-wide uppercase">{t("dify.summary.changes")}</h4>
+        <ul className="flex list-disc flex-col gap-1 ps-4 text-sm">
+          <li>{t("dify.use.create")}</li>
+          <li>{t("dify.use.vault", { key: `dify/app-${app.id}/api-key` })}</li>
+          <li>{t("dify.use.after")}</li>
+        </ul>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("dify.trigger.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" className={PRIMARY} data-agent-confirm={title} onClick={onConfirm}>{t("dify.apps.use")}</AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function AppRow({ app, busy, status, failure, onUse }: {
+  app: DifyAppSummary;
+  busy: boolean;
+  status: DifyStatus | undefined;
+  failure?: string;
+  onUse: () => void;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const details = t("dify.apps.detailsLabel", { name: app.name });
@@ -89,6 +137,9 @@ function AppRow({ app, busy, failure, onUse }: { app: DifyAppSummary; busy: bool
             </span>
           </span>
           {app.description && <span className="text-muted-fg text-xs">{app.description}</span>}
+          <span className="text-muted-fg text-xs">
+            {app.used_by && app.used_by.length > 0 ? t("dify.apps.usedIn", { count: app.used_by.length }) : t("dify.apps.notUsed")}
+          </span>
           <span className="text-muted-fg font-mono text-xs break-all">{app.id}</span>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -102,67 +153,9 @@ function AppRow({ app, busy, failure, onUse }: { app: DifyAppSummary; busy: bool
           )}
         </div>
       </div>
-      {open && <AppDetail id={app.id} />}
+      {open && <DifyAppDetail id={app.id} status={status} />}
       {failure && <p role="alert" className="text-failed text-sm break-words">{failure}</p>}
     </li>
-  );
-}
-
-function AppDetail({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const detail = useDifyApp(id);
-  if (detail.isError) return <p role="alert" className="text-failed text-sm">{detail.error.message}</p>;
-  if (detail.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("dify.app.loading")}</p>;
-  const { info, inputs, outputs, version, notes } = detail.data;
-  return (
-    <div className="bg-muted/40 flex flex-col gap-2 rounded-md p-3 text-sm">
-      <dl className="grid grid-cols-[fit-content(14rem)_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
-        <dt className="text-muted-fg">{t("dify.app.version")}</dt>
-        <dd className={cx("break-all", version ? "font-mono" : "text-muted-fg")}>{version ?? t("dify.app.noVersion")}</dd>
-      </dl>
-      {info && (info.author || info.tags.length > 0) && (
-        <p className="text-muted-fg flex flex-wrap gap-x-3 text-xs">
-          {info.author && <span>{t("dify.app.author", { author: info.author })}</span>}
-          {info.tags.length > 0 && <span>{t("dify.app.tags", { tags: info.tags.join(", ") })}</span>}
-        </p>
-      )}
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <h4 className="text-xs font-semibold">{t("dify.app.inputs")}</h4>
-          {inputs.length === 0 ? (
-            <p className="text-muted-fg text-xs">{t("dify.app.noInputs")}</p>
-          ) : (
-            <ul aria-label={t("dify.app.inputs")} className="flex flex-col gap-0.5 text-xs">
-              {inputs.map((input) => (
-                <li key={input.variable} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-mono">{input.variable}</span>
-                  {input.label && input.label !== input.variable && <span>{input.label}</span>}
-                  <span className="text-muted-fg">{input.kind}</span>
-                  {input.required && <span className="text-muted-fg">· {t("dify.app.required")}</span>}
-                  {input.options && input.options.length > 0 && <span className="text-muted-fg break-all">· {input.options.join(" | ")}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="flex flex-col gap-1">
-          <h4 className="text-xs font-semibold">{t("dify.app.outputs")}</h4>
-          {outputs.length === 0 ? (
-            <p className="text-muted-fg text-xs">{t("dify.app.noOutputs")}</p>
-          ) : (
-            <ul aria-label={t("dify.app.outputs")} className="flex flex-col gap-0.5 text-xs">
-              {outputs.map((output) => (
-                <li key={output.variable} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-mono">{output.variable}</span>
-                  {output.kind && <span className="text-muted-fg">{output.kind}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-      <Notes notes={notes} />
-    </div>
   );
 }
 

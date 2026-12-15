@@ -59,6 +59,18 @@ export function useUseDifyApp() {
   });
 }
 
+/** «Testar o app»: roda o app de verdade no Dify com as entradas da tela; nada fica guardado no app. */
+export function useRunDifyApp() {
+  return useMutation({
+    mutationFn: ({ id, inputs, timeout }: { id: string; inputs: Record<string, unknown>; timeout?: number }) => api.runDifyApp(id, inputs, timeout),
+  });
+}
+
+/** Testa a ligação gravada (corpo vazio). */
+export function useTestSavedDify() {
+  return useMutation({ mutationFn: () => api.testDifyConnection(null) });
+}
+
 export function useDifyTriggers() {
   return useQuery({ queryKey: TRIGGERS_KEY, queryFn: api.difyTriggers, retry: false, refetchInterval: TRIGGERS_POLL_MS });
 }
