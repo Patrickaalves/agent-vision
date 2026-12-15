@@ -113,6 +113,8 @@ impl Manager {
         if let Some(parent) = task.parent_id {
             self.deliver(parent);
         }
+        // Passo de workflow: grava a saída e solta os próximos (ADR 0042).
+        self.workflow_task_settled(task);
     }
 
     /// Leva a `parent` o que estiver pronto, se a CLI dele está fechada.
