@@ -17,7 +17,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SignpostIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SignpostIcon, SquareKanbanIcon, SquareTerminalIcon, WorkflowIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -111,6 +111,7 @@ const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").t
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
 const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
+const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const ApprovalsScreen = lazyScreen(() => import("@/components/approvals/ApprovalsScreen").then((m) => m.ApprovalsScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -318,6 +319,7 @@ const DESTINATIONS = [
   ["/live", "nav.live", RadioIcon],
   ["/bots", "nav.bots", BotMessageSquareIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
+  ["/workflows", "nav.workflows", WorkflowIcon],
   ["/approvals", "nav.approvals", ShieldCheckIcon],
   ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
@@ -641,6 +643,38 @@ const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sc
 
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", component: () => <ApprovalsScreen /> });
 
+const WORKFLOW_TABS = ["library", "runs", "drafts"] as const;
+type WorkflowsSearch = { tab?: (typeof WORKFLOW_TABS)[number]; project?: string; run?: string };
+
+const workflowsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workflows",
+  // A aba, o projeto escolhido e a execução aberta ficam na URL.
+  validateSearch: (search: Record<string, unknown>): WorkflowsSearch => {
+    const tab = WORKFLOW_TABS.find((t) => t === search.tab);
+    const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+    return { ...(tab ? { tab } : {}), ...(text(search.project) ? { project: text(search.project) } : {}), ...(text(search.run) ? { run: text(search.run) } : {}) };
+  },
+  component: function WorkflowsPage() {
+    const search = workflowsRoute.useSearch();
+    const navigate = workflowsRoute.useNavigate();
+    return (
+      <WorkflowsScreen tab={search.tab ?? "library"} project={search.project ?? null} run={search.run ?? null}
+        onNavigate={(next) => void navigate({
+          search: (s) => {
+            const merged = { ...s, ...next };
+            return {
+              ...validateRootSearch(s),
+              ...(merged.tab && merged.tab !== "library" ? { tab: merged.tab } : {}),
+              ...(merged.project ? { project: merged.project } : {}),
+              ...(merged.run ? { run: merged.run } : {}),
+            };
+          },
+        })} />
+    );
+  },
+});
+
 const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
 
 const decisionsSeriesRoute = createRoute({
@@ -689,6 +723,7 @@ const routeTree = rootRoute.addChildren([
   decisionsRoute,
   decisionsSeriesRoute,
   approvalsRoute,
+  workflowsRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {
