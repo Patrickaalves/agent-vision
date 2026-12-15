@@ -329,6 +329,18 @@ export type WorkflowYaml = {
   approval: WorkflowApproval;
 };
 export type WorkflowValidation = { ok: boolean; diagnostics: WorkflowDiagnostic[] };
+/** Um modelo do «Novo workflow» (`GET /api/workflow-templates`): `kinds` são os tipos de passo; `agents`, as CLIs. */
+export type WorkflowTemplate = {
+  id: string;
+  title?: string;
+  description?: string;
+  steps: number;
+  kinds: string[];
+  agents: string[];
+  source: string;
+};
+/** O pedido de criar: um modelo (`template`) ou um texto (`source`, ao duplicar); nunca substitui um que existe. */
+export type WorkflowCreate = { name: string; scope: WorkflowScope; project: string | null; template?: string; source?: string };
 export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
 export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number };
 /** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
@@ -2572,6 +2584,16 @@ export const api = {
   cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
   /** Retoma pelo mesmo portão: pode voltar `needs_approval` se o conteúdo deixou de estar aprovado. */
   resumeWorkflowRun: (id: string) => startWorkflow(`/workflow-runs/${id}/resume`),
+  /** Os modelos do «Novo workflow». */
+  workflowTemplates: () => request<WorkflowTemplate[]>("/workflow-templates"),
+  /** Cria o workflow (só o token mestre); já existe com o nome: `409`. Não aprova nada. */
+  createWorkflow: ({ project, ...body }: WorkflowCreate) =>
+    request<WorkflowYaml>("/workflows", { method: "POST", body: JSON.stringify({ ...body, project: project ?? null }) }),
+  /** Apaga o arquivo do workflow (só o token mestre); no projeto, as aprovações dele saem junto. */
+  deleteWorkflow: (name: string, scope: WorkflowScope, project: string | null) => {
+    const params = new URLSearchParams({ scope, ...(project ? { project } : {}) });
+    return request<void>(`/workflows/${encodeURIComponent(name)}/yaml?${params}`, { method: "DELETE" });
+  },
   workflowDrafts: (project?: string | null) => request<WorkflowDraft[]>(`/workflow-drafts${projectQuery(project)}`),
   adoptWorkflowDraft: (name: string, scope: WorkflowScope, project?: string | null) =>
     request<unknown>(`/workflow-drafts/${encodeURIComponent(name)}/adopt`, {

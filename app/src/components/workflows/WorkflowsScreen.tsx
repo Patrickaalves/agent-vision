@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "@tanstack/react-router";
-import { FileClockIcon, PencilIcon, PlayIcon, ShieldCheckIcon, ShieldXIcon, WorkflowIcon } from "lucide-react";
+import { FileClockIcon } from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
@@ -9,14 +8,13 @@ import { Button } from "@ui-sdk/react/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { toast } from "@ui-sdk/react/toast";
-import type { WorkflowDiagnostic, WorkflowDraft, WorkflowEntry } from "@/api";
+import type { WorkflowDraft } from "@/api";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
-import { WorkflowRunForm } from "@/components/workflows/WorkflowRunForm";
+import { WorkflowLibrary } from "@/components/workflows/WorkflowLibrary";
+import { Problems } from "@/components/workflows/WorkflowProblems";
 import { WorkflowRuns } from "@/components/workflows/WorkflowRuns";
-import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
-import { useAdoptWorkflowDraft, useRequestWorkflowApproval, useWorkflowDrafts, useWorkflowLibrary } from "@/lib/daemon/workflows";
-import { validateRootSearch } from "@/router-search";
+import { useAdoptWorkflowDraft, useWorkflowDrafts } from "@/lib/daemon/workflows";
 
 export type WorkflowsTab = "library" | "runs" | "drafts";
 export type WorkflowsNavigation = { tab?: WorkflowsTab; project?: string | null; run?: string | null };
@@ -61,7 +59,7 @@ export function WorkflowsScreen({ tab, project, run, onNavigate }: {
           <TabsTab value="drafts">{t("workflows.tab.drafts")}</TabsTab>
         </TabsList>
         <TabsPanel value="library">
-          {tab === "library" && <Library project={project} onStarted={(id) => onNavigate({ tab: "runs", run: id })} />}
+          {tab === "library" && <WorkflowLibrary project={project} onStarted={(id) => onNavigate({ tab: "runs", run: id })} />}
         </TabsPanel>
         <TabsPanel value="runs">
           {tab === "runs" && <WorkflowRuns project={project} selected={run} onSelect={(id) => onNavigate({ run: id })} />}
@@ -74,122 +72,7 @@ export function WorkflowsScreen({ tab, project, run, onNavigate }: {
   );
 }
 
-/** Os problemas que impedem de rodar, com a linha (os três primeiros). */
-export function Problems({ errors }: { errors: readonly WorkflowDiagnostic[] }) {
-  const { t } = useTranslation();
-  if (errors.length === 0) return null;
-  return (
-    <ul aria-label={t("workflows.errors")} className="text-failed flex flex-col gap-0.5 text-xs">
-      {errors.slice(0, 3).map((d, i) => (
-        <li key={i}>
-          {d.line > 0 && <span className="tabular-nums">{t("workflows.errorLine", { line: d.line, col: d.col })} </span>}
-          {d.message}
-          {d.fix && <span className="text-muted-fg"> {d.fix}</span>}
-        </li>
-      ))}
-      {errors.length > 3 && <li className="text-muted-fg">{t("workflows.moreErrors", { count: errors.length - 3 })}</li>}
-    </ul>
-  );
-}
-
 const nameOf = (w: { name: string; title?: string }) => w.title || w.name;
-
-function Library({ project, onStarted }: { project: string | null; onStarted: (run: string) => void }) {
-  const { t } = useTranslation();
-  const library = useWorkflowLibrary(project);
-  const [open, setOpen] = useState<string>();
-  if (library.isError) return <p role="alert" className="text-failed text-sm">{library.error.message}</p>;
-  if (library.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
-  if (library.data.length === 0) {
-    return <p className="text-muted-fg text-sm">{project ? t("workflows.library.empty") : t("workflows.library.emptyGlobal")}</p>;
-  }
-  return (
-    <ul aria-label={t("workflows.tab.library")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-      {library.data.map((workflow) => (
-        <LibraryRow key={workflow.name} workflow={workflow} project={project} open={open === workflow.name}
-          onToggle={() => setOpen(open === workflow.name ? undefined : workflow.name)} onStarted={onStarted} />
-      ))}
-    </ul>
-  );
-}
-
-const APPROVAL_TEXT = {
-  approved: "text-completed",
-  pending: "text-waiting",
-  needs_approval: "text-waiting",
-  refused: "text-failed",
-} as const;
-
-function LibraryRow({ workflow, project, open, onToggle, onStarted }: {
-  workflow: WorkflowEntry;
-  project: string | null;
-  open: boolean;
-  onToggle: () => void;
-  onStarted: (run: string) => void;
-}) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const request = useRequestWorkflowApproval();
-  const name = nameOf(workflow);
-  const state = workflow.approval.state;
-  const broken = workflow.errors.length > 0;
-  const toApprovals = () => void navigate({ to: "/approvals" });
-  const askApproval = () => {
-    if (!project) return;
-    request.mutate({ name: workflow.name, project }, { onSuccess: toApprovals });
-  };
-  return (
-    <li aria-label={name} className="flex flex-col gap-2 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-2 font-medium">
-            <WorkflowIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
-            <span className="truncate">{name}</span>
-          </span>
-          <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs">
-            {workflow.title && <span>{workflow.name}</span>}
-            <span>{t(`workflows.scope.${workflow.scope}`)}</span>
-            <span>· {t("workflows.steps", { count: workflow.steps })}</span>
-            <span className={cx("font-medium", APPROVAL_TEXT[state])}>· {t(`workflows.approval.${state}`)}</span>
-          </span>
-          {workflow.description && <p className="text-muted-fg text-sm">{workflow.description}</p>}
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <Button aria-label={t("workflows.editLabel", { name })}
-            onClick={() => void navigate({
-              to: "/workflows/$name/edit",
-              params: { name: workflow.name },
-              search: (s) => ({ ...validateRootSearch(s), ...(project ? { project } : {}) }),
-            })}>
-            <PencilIcon aria-hidden className="size-4" /> <span>{t("workflows.edit")}</span>
-          </Button>
-          {state === "approved" ? (
-            <Button aria-label={t("workflows.runLabel", { name })} aria-expanded={open} className={open ? undefined : PRIMARY}
-              disabled={broken || !project} title={!project ? t("workflows.run.needsProject") : undefined} onClick={onToggle}>
-              <PlayIcon aria-hidden className="size-4" /> <span>{open ? t("workflows.run.close") : t("workflows.run.open")}</span>
-            </Button>
-          ) : state === "pending" ? (
-            <Button aria-label={t("workflows.approveLabel", { name })} className={PRIMARY} onClick={toApprovals}>
-              <ShieldCheckIcon aria-hidden className="size-4" /> <span>{t("workflows.approve")}</span>
-            </Button>
-          ) : state === "needs_approval" ? (
-            <Button aria-label={t("workflows.approveLabel", { name })} className={PRIMARY} disabled={broken || !project || request.isPending}
-              onClick={askApproval}>
-              <ShieldCheckIcon aria-hidden className="size-4" /> <span>{t("workflows.approve")}</span>
-            </Button>
-          ) : (
-            <span className="text-failed flex items-center gap-1 text-sm">
-              <ShieldXIcon aria-hidden className="size-4" /> {t("workflows.refusedHint")}
-            </span>
-          )}
-        </div>
-      </div>
-      <Problems errors={workflow.errors} />
-      {request.isError && <p role="alert" className="text-failed text-sm">{request.error.message}</p>}
-      {open && project && state === "approved" && <WorkflowRunForm workflow={workflow} project={project} onStarted={onStarted} />}
-    </li>
-  );
-}
 
 function Drafts({ project }: { project: string | null }) {
   const { t } = useTranslation();
