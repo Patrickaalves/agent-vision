@@ -1,0 +1,287 @@
+# Workflows
+
+Um workflow é um arquivo YAML com uma sequência de passos já combinada pelo usuário. Cada passo `agent` vira
+uma **tarefa comum** — aparece no quadro, na conversa, no uso e nos custos —, com a CLI, o modelo e o esforço
+escolhidos no arquivo. O daemon lê e valida o YAML, encadeia os passos pelas dependências (`needs`) e pode parar
+num passo `confirm` para esperar a sua decisão. A lista completa dos campos, com tipos e padrões, está na
+[referência dos workflows](../referencia/workflows.md); as ferramentas para agents estão em
+[MCP](../referencia/mcp.md#list_workflows).
+
+## O que dá para montar
+
+- **Entradas** (`inputs`): o formulário de execução do app sai delas (`string`, `text`, `path`, `choice`, `bool`).
+- **Passos de agent** (`agent`): uma tarefa por passo, em `claude`, `codex`, `antigravity` (`agy`) ou `omp`, com
+  `preset` ou `agent`/`model`/`effort`; `worktree: true` roda o passo numa worktree própria.
+- **Dependências** (`needs`): sem `needs`, os passos rodam um por vez, na ordem do arquivo; com `needs`, o workflow
+  vira um grafo e `limits.max_parallel` diz quantos passos abrem juntos.
+- **Controle de fluxo**: `when` (pula o passo se a condição for falsa), `retry`, `on_error` (`fail`, `continue`
+  ou `default` com `defaults`), `outputs` tipadas, `for_each` (um item por tarefa) e o passo `reduce` (junta
+  saídas sem chamar modelo).
+- **Confirmação humana** (`confirm`): abre uma pendência no app e espera Aprovar, Refazer ou Rejeitar.
+- **Interpolação**: `{{ inputs.x }}`, `{{ steps.x.output }}`, `{{ steps.x.json.caminho }}`,
+  `{{ steps.x.outputs.nome }}`, `{{ git.diff }}` e outras, com os filtros `basename`, `dirname`, `trim` e `json`.
+
+## Onde ficam os arquivos
+
+| Onde | Caminho | Aprovação |
+| --- | --- | --- |
+| Projeto | `<projeto>/.agent-vision/workflows/<nome>.yaml` (ou `.yml`) | O arquivo vem do repositório e é conteúdo não confiável: cada conteúdo novo ou alterado pede aprovação no app |
+| Global | `<dados>/workflows/<nome>.yaml` (ou `.yml`) | Confiável, do próprio usuário: roda sem aprovação |
+
+`<dados>` é a pasta de dados do daemon, a mesma do banco (`~/.local/share/agent-vision` no Linux e
+`%APPDATA%\agent-vision` no Windows; ver [Armazenamento](../conceitos/armazenamento.md)). Se `AV_DB` mudar o
+caminho do banco, a pasta de workflows segue a dele.
+
+- O nome do arquivo sem a extensão é o nome do workflow e precisa ser igual ao `name` de dentro do YAML
+  (`revisar-pr.yaml` → `name: revisar-pr`). Só minúsculas, dígitos e hífen, até 64 caracteres, começando por
+  letra ou dígito.
+- Um workflow do projeto com o mesmo nome esconde o global.
+- A pasta do projeto é aberta sem seguir links (`nofollow`); cada arquivo tem teto de 256 KiB.
+- **Rascunhos** ficam em `drafts/` dentro da pasta de workflows do projeto ou da global
+  (`<projeto>/.agent-vision/workflows/drafts/` ou `<dados>/workflows/drafts/`). Eles não aparecem na biblioteca e
+  não rodam: a aba **Rascunhos** do app permite adotá-los, e adotar nunca substitui um workflow que já existe.
+  Um rascunho de projeto adotado continua pedindo aprovação; um global adotado passa a ser confiável.
+
+## Exemplo completo
+
+Um workflow de revisão de pull request: lê o diff, explica cada achado em paralelo, junta as explicações, escreve
+um parecer e pede a sua aprovação antes de publicar. Salve como `revisar-pr.yaml` (`name: revisar-pr`).
+
+```yaml
+version: 3
+name: revisar-pr
+title: Revisar um pull request
+description: Lê o diff, explica cada achado e pede aprovação antes do parecer final.
+inputs:
+  - id: foco
+    prompt: Em que focar a revisão?
+    type: choice
+    choices: [seguranca, desempenho, legibilidade]
+    default: seguranca
+  - id: caminho
+    prompt: Arquivo ou pasta de interesse
+    type: path
+    default: "."
+  - id: detalhado
+    prompt: Incluir detalhes técnicos?
+    type: bool
+    default: false
+limits:
+  max_duration: 1h
+  max_parallel: 2
+steps:
+  - id: ler
+    name: Ler o diff
+    agent: claude
+    model: sonnet
+    effort: high
+    prompt: |
+      Revise o diff do repositório com foco em {{ inputs.foco }}.
+      Olhe principalmente {{ inputs.caminho | trim | basename }}.
+      Detalhado: {{ inputs.detalhado }}.
+
+      {{ git.diff }}
+    output:
+      format: json
+      schema:
+        type: object
+        required: [achados]
+        properties:
+          achados:
+            type: array
+            items:
+              type: string
+      max_chars: 20000
+    timeout: 10m
+
+  - id: explicar
+    name: Explicar cada achado
+    agent: codex
+    needs: [ler]
+    when: "steps.ler.json.achados != []"
+    for_each: "{{ steps.ler.json.achados }}"
+    max_items: 20
+    parallel: 2
+    on_item_error: continue
+    retry:
+      max: 2
+      wait: 10s
+      factor: 2
+      max_wait: 1m
+      on: [transient, timeout]
+    prompt: "Explique este achado e sugira uma correção:\n\n{{ item }}"
+    output:
+      format: text
+
+  - id: juntar
+    type: reduce
+    name: Juntar as explicações
+    needs: [explicar]
+    op: concat
+    from: "{{ steps.explicar.outputs.result }}"
+    separator: "\n\n"
+
+  - id: parecer
+    name: Escrever o parecer
+    agent: claude
+    needs: [juntar]
+    prompt: |
+      A partir das explicações abaixo, escreva um parecer curto de revisão,
+      com prioridades, para o foco {{ inputs.foco }}.
+      {{ steps.juntar.outputs.result }}
+    output:
+      format: text
+      max_chars: 8000
+
+  - id: aprovar
+    name: Aprovar o parecer
+    type: confirm
+    needs: [parecer]
+    message: "O parecer sobre {{ inputs.caminho | trim | basename }} está pronto. Seguir com a publicação?"
+    reviews: parecer
+    on_reject: fail
+```
+
+O passo `ler` pede a resposta em JSON com a lista `achados`. Se a lista não estiver vazia, `explicar` abre uma
+tarefa por achado (até 20, duas por vez, com duas tentativas extras em falha transitória ou prazo vencido);
+`juntar` concatena as respostas; `parecer` escreve o texto final; `aprovar` mostra a saída de `parecer` e espera
+Aprovar, Refazer ou Rejeitar. Todos os passos usam a permissão padrão, só leitura: nenhum deles edita arquivos.
+
+## Como cada passo roda
+
+- **Cada passo `agent` é uma tarefa comum**, criada na pasta do projeto (ou numa worktree própria com
+  `worktree: true`), com o título `<workflow>: <nome ou id do passo>`. Ela entra na fila, conta no custo e no teto
+  diário, tem conversa ao vivo e aparece no quadro como qualquer tarefa.
+- **Preset ou CLI:** `preset` traz agent, modelo, esforço, instruções e teto de custo; `agent`, `model` e
+  `effort` do passo sobrescrevem os do preset.
+- **Autonomia:** o passo declara um teto em `permission` (`read-only`, o padrão; `edit`; ou `unattended`, que vale
+  como `full`). A tarefa recebe a autonomia do preset — com `ask` trocado por `edit`, porque dentro do workflow
+  ninguém aprova ferramenta — **limitada ao teto do passo**. Editar o preset nunca amplia o que o workflow pode
+  fazer. Sem preset, a autonomia é o próprio teto.
+- **Prazos:** `timeout` é o tempo máximo da tarefa do passo (até 24 h). `limits.max_duration` é o prazo da execução
+  inteira e não corre enquanto ela espera uma pessoa.
+- **Saída:** `output.format: json` pede à CLI uma resposta só em JSON, extrai o JSON da resposta e o confere contra
+  `output.schema`; sem JSON válido ou fora do schema, o passo falha. `output.max_chars` corta a saída em texto. A
+  saída guardada de cada passo tem teto de 256 KiB (o texto é cortado e o JSON acima do teto não é guardado).
+- **Falha:** com `on_error: fail` (o padrão), um passo que falha falha a execução, cancela os passos pendentes e as
+  tarefas vivas. `on_error: continue` deixa o passo `failed` e segue; `on_error: default` entrega as saídas fixas de
+  `defaults`. Quem depende de um passo que falhou ou foi pulado também é pulado, salvo um `when` que fala desse
+  passo. Uma execução que termina com passos falhados em `continue`/`default` acaba `succeeded` com o aviso
+  «concluída com falhas».
+- **Condição (`when`):** avaliada quando o passo fica pronto; falsa, o passo fica `skipped`. Aceita comparações,
+  `and`/`or`/`not`, listas, referências e as funções `contains`, `exists`, `failed('id')`, `succeeded('id')` e
+  `skipped('id')`. A linguagem completa está na [referência](../referencia/workflows.md#condições).
+- **Tentativas (`retry`):** só em passo `agent`, e só para falha transitória (limite de uso ou rede) ou prazo
+  vencido, salvo o `on` mudar as causas. Cada nova tentativa é uma tarefa nova, depois da espera calculada por
+  `wait` e `factor`, limitada por `max_wait`.
+- **Laço (`for_each`):** a lista vem de uma referência única (um array JSON, um texto com array JSON ou as linhas
+  não vazias de um texto). Cada item vira a linha `passo[i]`, com tarefa própria, lida em `{{ item }}`,
+  `{{ item.caminho }}` e `{{ item_index }}`; o resultado é a lista em `outputs.result`. Acima de `max_items` (até
+  200) o passo falha antes de abrir qualquer tarefa. `on_item_error` decide o que fazer quando um item falha:
+  `fail` (padrão), `continue` (o item vira `null` na lista) ou `drop` (o item sai da lista).
+- **Redutor (`reduce`):** roda na hora do avanço, sem tarefa, e junta saídas de outros passos com `concat`,
+  `merge`, `collect`, `count`, `pick`, `template` ou `filter`.
+
+## Aprovação
+
+Workflow do projeto é conteúdo não confiável, que pode ter sido editado por um agent no repositório. Por isso ele
+só roda depois que a pessoa aprova **aquele conteúdo exato**: a aprovação é o SHA-256 dos bytes do arquivo (com o
+fim de linha normalizado para `\n`). Qualquer mudança no arquivo, mesmo um espaço, pede aprovação de novo.
+
+- A aprovação e o resumo do que o workflow faz — passos, CLIs e o maior teto de autonomia — ficam na tela
+  **Aprovações** do app, nas abas **Pendentes** e **Aprovadas**. Revogar uma aprovação faz o conteúdo voltar a
+  pedir aprovação.
+- Se o projeto está num repositório git, a aprovação vale na pasta do repositório e nas worktrees dele; fora de
+  git, vale só naquela pasta.
+- Cada projeto tem uma política em **Aprovações**: `ask` (padrão: pede aprovação de conteúdo novo), `never`
+  (recusa tudo, mesmo o já aprovado) ou `always` (aprova sem perguntar).
+- Um workflow **global** (`<dados>/workflows`) é do próprio usuário e roda sem aprovação, mas continua limitado
+  pelo `permission` de cada passo.
+- Sem aprovação, **nada roda**: ao pedir a execução, o pedido fica esperando em **Aprovações** e a resposta diz
+  `needs_approval`, com o id do pedido e o resumo. Aprovar é só da pessoa, no app: nenhuma ferramenta MCP aprova.
+- Na tela **Workflows** do app, a Biblioteca mostra o estado de cada arquivo (aprovado, esperando aprovação, precisa
+  de aprovação ou recusado pela política do projeto), os problemas de leitura e validação com a linha, o botão para
+  pedir a aprovação e o formulário de execução gerado das `inputs`.
+
+## Confirmação humana
+
+O passo `confirm` pergunta à pessoa no meio da execução. Escreva `message` (aceita `{{ ... }}`), opcionalmente
+`reviews` com o id de um passo `agent` anterior (de dependência dele) cuja saída a pessoa vai revisar, e `needs` como
+em qualquer passo num workflow em grafo:
+
+```yaml
+  - id: aprovar
+    type: confirm
+    needs: [revisar]
+    message: "Aplicar as mudanças?"
+    reviews: revisar
+    on_reject: fail
+```
+
+Quando a execução chega no passo, ele fica `running` esperando uma pendência na tela **Decisões** do app, e a
+execução passa a `waiting_human`. O relógio do `max_duration` para enquanto isso; os outros ramos do grafo seguem.
+A pendência traz a mensagem, a saída do passo revisado (como dado, entre `<data>` e `</data>`) e as opções:
+
+- **Aprovar:** o passo termina bem e a execução segue para os próximos passos.
+- **Refazer** (só quando `reviews` cita um passo `agent` que ainda não foi refeito): o passo revisado e os passos
+  que já terminaram depois dele voltam para `pending`, na rodada seguinte. O texto da resposta vira comentário no
+  fim do prompt do passo refeito, e depois a confirmação pergunta de novo, já sem Refazer. Só um Refazer por
+  revisão.
+- **Rejeitar:** o passo falha; com `on_reject: fail` (o único valor aceito), a execução falha e o que resta é
+  cancelado.
+
+Cancelar a pendência em **Decisões** cancela a execução inteira. Quando a execução termina (cancelada, falha ou
+prazo), a pendência aberta é cancelada junto. Nenhuma ferramenta MCP responde uma confirmação.
+
+## Execuções: cancelar e retomar
+
+Cada execução guarda o YAML que rodou, as entradas, o estado e a saída de cada passo. O estado da execução é
+`running`, `waiting_human` (esperando uma decisão), `succeeded`, `failed`, `cancelled` ou `halted_budget` (parada
+pelo teto diário de custo). O estado de cada passo é `pending`, `running`, `succeeded`, `failed`, `skipped` ou
+`cancelled`.
+
+- **Cancelar:** no detalhe da execução, em **Execuções** do app, os passos pendentes ficam `cancelled` e as
+  tarefas vivas são canceladas. A execução vai para `cancelled`.
+- **Teto de custo:** se o teto diário impede o próximo passo de abrir, a execução para em `halted_budget` e pode
+  ser retomada depois.
+- **Retomar:** a opção **Retomar** no detalhe da execução cria uma **execução nova** pelo mesmo portão de aprovação,
+  com as mesmas entradas. Só vale para execução que acabou sem sucesso (falhou, foi cancelada, parou no teto ou
+  terminou com falhas); recusa enquanto não terminou (inclusive esperando uma decisão) e quando terminou limpa. O
+  arquivo precisa ser o mesmo que rodou (o hash tem de bater): se o YAML mudou desde então, rode de novo em vez de
+  retomar. Os passos `succeeded` cuja saída confere com o hash gravado e cujas dependências também foram
+  reaproveitadas são copiados para a execução nova (marcados como reaproveitados); os demais rodam.
+- **Queda do daemon:** ao subir, o daemon lê o estado gravado e retoma as execuções `running` e `waiting_human`: a
+  tarefa de um passo que o reinício interrompeu continua ou é reenviada, e a que terminou com o daemon fora é lida
+  na hora. O YAML é relido do arquivo; se mudou, a execução falha.
+- **Trava contra laço:** uma tarefa que é passo de workflow (ou que foi delegada por um) não inicia outro
+  workflow. E quem pede de dentro de uma tarefa ou de uma sessão do terminal não roda um workflow com passo acima
+  da própria autonomia.
+
+## No app
+
+A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (ou «só os globais»):
+
+- **Biblioteca:** os workflows que o projeto alcança, com origem (projeto ou global), número de passos, estado de
+  aprovação, descrição e problemas. O botão **Aprovar** pede a aprovação (ou leva a **Aprovações**, quando o pedido
+  já existe); aprovado e sem erros, **Rodar** abre o formulário das entradas.
+- **Execuções:** a lista com filtro pelo estado e o detalhe com as entradas, a linha do tempo de cada passo (estado,
+  duração, saída, tentativa, rodada, link para a tarefa e para a decisão), **Cancelar** e **Retomar**.
+- **Rascunhos:** os arquivos da pasta `drafts/`, com **Adotar**.
+
+## Pelo MCP
+
+As tarefas que podem delegar recebem as ferramentas de workflow no mesmo servidor MCP da tarefa, e as sessões do
+terminal (`av mcp`) também. Elas valem para o projeto da pasta da tarefa ou da sessão. Os parâmetros completos
+estão em [Ferramentas MCP](../referencia/mcp.md#list_workflows).
+
+| Ferramenta | O que faz |
+| --- | --- |
+| `list_workflows` | Lista os workflows do projeto e os globais: nome, origem, título, descrição, `inputs`, número de passos e os erros que impedem de rodar |
+| `run_workflow` | Roda um workflow pelo nome, com `inputs` no formato `id=valor`; devolve o id e o estado da execução. Sem aprovação do projeto, devolve `needs_approval` com o resumo e nada roda |
+| `workflow_status` | O estado de uma execução (ou o começo do id) e de cada passo: estado, tarefa, erro e o começo da saída |
+| `workflow_wait` | Espera a execução terminar ou parar esperando uma pessoa (até 50 s); devolve `finished`, `waiting_human` ou `still_running` com os passos |
+| `workflow_validate` | Confere o texto YAML sem rodar: devolve `ok` e a lista de problemas com código, gravidade, mensagem, conserto, linha e coluna |
+
+Nenhuma ferramenta aprova: no caso de `needs_approval`, peça à pessoa que aprove em **Aprovações**. Uma tarefa que
+é passo de workflow não consegue rodar outro (`run_workflow` recusa), e um pedido vindo de uma tarefa ou de uma
+sessão do terminal é recusado quando o workflow pede autonomia acima da de quem pediu.
