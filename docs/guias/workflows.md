@@ -322,8 +322,27 @@ pelo teto diário de custo). O estado de cada passo é `pending`, `running`, `su
 A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (ou «só os globais»):
 
 - **Biblioteca:** os workflows que o projeto alcança, com origem (projeto ou global), número de passos, estado de
-  aprovação, descrição e problemas. O botão **Aprovar** pede a aprovação (ou leva a **Aprovações**, quando o pedido
-  já existe); aprovado e sem erros, **Rodar** abre o formulário das entradas.
+  aprovação, descrição e problemas (com linha e coluna). Dá para buscar pelo nome ou pela descrição e filtrar pela
+  origem e pela situação (prontos para rodar, esperando aprovação, com problemas). O botão **Aprovar** pede a
+  aprovação (ou leva a **Aprovações**, quando o pedido já existe); aprovado e sem erros, **Rodar** abre o formulário
+  das entradas. O menu **⋯** de cada um tem **Duplicar…** (a cópia nasce com o texto de agora e o nome novo) e
+  **Apagar…**, que pede confirmação; apagar um workflow do projeto tira também a aprovação dele.
+- **Novo workflow** (na Biblioteca) pergunta o nome e onde criar:
+  - **Neste projeto** grava em `<projeto>/.agent-vision/workflows/`. Criar não aprova nada: ele pede aprovação antes
+    de rodar, como qualquer conteúdo novo.
+  - **Global** grava na pasta de dados; o diálogo avisa que um global roda sem pedir aprovação em todo projeto.
+  - **A partir de um modelo:** em branco, revisar o diff, com confirmação, chamar uma API (`http`), rodar um comando
+    (`command`), pesquisar no código, dois agentes em paralelo e rodar um app do Dify. Todo modelo passa na
+    validação. O arquivo é criado e o editor abre com ele. Criar nunca substitui um workflow que já existe.
+  - **Pedir a um agente:** descreva o que o workflow deve fazer e escolha o agent. Abre uma tarefa na pasta do
+    projeto (pode editar, sem worktree) que escreve o rascunho em `.agent-vision/workflows/drafts/<nome>.yaml` e o
+    confere com `workflow_validate`. O rascunho aparece em **Rascunhos** para você revisar e adotar.
+- **Editor** (botão **Editar**): o desenho dos passos, o inspector do passo escolhido e o YAML lado a lado, com a
+  validação ao vivo (cada problema com linha e coluna leva ao trecho). **Acrescentar passo** escreve um passo novo
+  (agente, confirmação, `http`, `command` ou app do Dify) já válido no fim do YAML; o inspector edita os campos de
+  cada tipo (método, URL e corpo do `http`; programa e argumentos do `command`, um por linha; app do Dify), explica
+  em frases curtas o que o passo faz e tira o passo (e o nome dele dos `needs` dos outros). Mapas como `headers`,
+  `env` e `effects` se editam no YAML.
 - **Execuções:** a lista com filtro pelo estado e o detalhe com as entradas, a linha do tempo de cada passo (estado,
   duração, saída, tentativa, rodada, link para a tarefa e para a decisão), **Cancelar** e **Retomar**.
 - **Rascunhos:** os arquivos da pasta `drafts/`, com **Adotar**.
