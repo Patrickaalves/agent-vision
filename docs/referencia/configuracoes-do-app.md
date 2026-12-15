@@ -353,19 +353,45 @@ sistema — Credential Manager no Windows, Secret Service no Linux — e nunca v
 guarda só os nomes. Sem chaveiro, o painel avisa, mostra a variável de cada segredo (`AV_VAULT_<NOME>`,
 ver [Ambiente](ambiente.md)) e recusa definir um valor.
 
+- No topo, quantos segredos há e quantos faltam. Um nome citado e sem valor aparece também numa faixa de alerta
+  ("Falta jira: sem ele, conexão jira fica sem o valor"), com **Definir agora**.
 - **Novo segredo** pede o nome (letras, números, `_` e `-`, começando por letra, até 64 caracteres; ou
-  `<fonte>/<app>/<nome>`), o valor num campo de senha e o nome digitado de novo para confirmar; a
-  mensagem do daemon aparece no diálogo quando ele recusa.
-- Cada linha mostra o nome, **definido**, **sem valor** ou **faltando** (citado por uma conexão e sem
-  valor), **usado por** (as conexões, as fontes da loja de apps e os apps instalados que o citam), a data de criação de um nome registrado e, sem
-  chaveiro, a variável que faz as vezes dele.
-- **Trocar** pede o nome digitado de novo. **Apagar** mostra antes quem fica sem credencial; o valor sai
+  `<fonte>/<app>/<nome>`; um nome inválido é avisado na hora), o valor num campo de senha, o valor de novo (os dois
+  precisam bater) e o nome digitado de novo para confirmar; a mensagem do daemon aparece no diálogo quando ele
+  recusa.
+- Cada linha mostra o nome, **definido**, **sem valor** ou **faltando** (citado e sem valor), **usado por** (as
+  conexões, as fontes da loja de apps, os apps instalados, a ligação com o Dify e os gatilhos dele e os workflows que
+  o citam), a data de criação e a da última troca de um nome registrado e, sem chaveiro, a variável que faz as vezes
+  dele.
+- **Histórico** mostra quando o valor foi definido, trocado ou apagado, só a ação e a hora (até 100 registros por
+  nome, mantidos depois de apagar). O valor antigo nunca é guardado.
+- **Trocar** mostra quem vai usar o valor novo e pede o valor duas vezes e o nome digitado de novo. **Apagar** mostra antes quem fica sem credencial; o valor sai
   do chaveiro e não dá para desfazer.
 
 Trocar ou apagar invalida o cache daquele nome e fecha o processo stdio das conexões que o usam, para o
 próximo uso ler o valor novo. O valor não aparece na lista nem em nenhuma resposta, e as rotas
 (`GET`, `PUT` e `DELETE /api/vault*`) são só do token mestre ([API REST](api-rest.md#cofre)). Na conexão,
 a credencial **Cofre** escolhe um destes nomes ([Conexões](../guias/conexoes.md#credencial)).
+
+## Isolamento
+
+**(daemon)** O estado do ai-jail (só no Linux; no Windows fica indisponível, com a sugestão do WSL), o motivo e o
+que fazer, com **Conferir de novo** e, pronto, **Fazer o teste real**. Abaixo, **O que o isolamento garante**, do
+próprio daemon e com as mesmas listas que ele usa ao isolar: o que o agent pode (a pasta da tarefa e a API do
+próprio agent) e não pode (a pasta pessoal, os arquivos `.env`, `.env.*`, `*.pem` e `*.key` do projeto, as variáveis
+que parecem segredo e o que um `~/.ai-jail` poderia ligar), as proteções que faltam no ai-jail achado (aí as tarefas
+isoladas não começam) e o comando de exemplo que uma tarefa isolada abre, com `<cli>` no lugar da CLI. **Presets que
+isolam** lista os presets com **Isolar com ai-jail** ligado e avisa quando o ai-jail não está pronto: as tarefas
+deles não começam até ele ficar. Ver [API REST](api-rest.md) (`GET /api/ai-jail/status`).
+
+## Memória
+
+**(daemon)** O estado do ai-memory e o que fazer, o servidor em Docker, a ligação do MCP e dos hooks em cada CLI e os
+interruptores da integração e do handoff. Cada CLI diz também o que acontece no **fim** da tarefa: o agent-vision
+deixa um handoff, os hooks da CLI já gravam, o servidor não está pronto ou o handoff está desligado. **O que o
+handoff guarda** mostra um exemplo: só fatos (resultado, duração, até 30 arquivos alterados), nunca o prompt nem a
+saída. **Marcador do projeto** lista os projetos e diz quem já tem o `.ai-memory.toml`; **Criar marcador** mostra o
+conteúdo e só cria depois da confirmação, sem sobrescrever um que já existe.
 
 ## Tokens da API
 
