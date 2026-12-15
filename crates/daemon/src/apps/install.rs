@@ -40,7 +40,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::fetch::{FetchedApp, FetchedIndex, Fetcher};
-use super::sources;
+use super::{screens, sources};
+use av_core::apps::screen::{ScreenRules, parse_screen};
 
 type Result<T> = std::result::Result<T, ManagerError>;
 
@@ -77,6 +78,9 @@ pub(crate) struct PlanRequest {
     /// O projeto onde os workflows vão; sem ele, a pasta de dados (se o app aceitar `scope: user`).
     #[serde(default)]
     pub project: Option<Uuid>,
+    /// Atualizar o app já instalado: o plano troca a versão instalada por esta, e os nomes que ela criou podem voltar.
+    #[serde(default)]
+    pub update: bool,
 }
 
 /// O pedido de instalação: o mesmo do plano, o hash que a tela mostrou e o id digitado.
@@ -120,6 +124,8 @@ struct Resolved {
 pub(crate) struct Prepared {
     pub plan: AppPlan,
     resolved: Vec<Resolved>,
+    /// Numa atualização, o registro da versão instalada, que sai antes da nova entrar.
+    replaces: Option<Uuid>,
 }
 
 fn invalid(message: impl Into<String>) -> ManagerError {
@@ -135,12 +141,20 @@ pub(crate) async fn plan(apps: &Apps, request: &PlanRequest) -> Result<Prepared>
     if !apps::valid_app_id(&request.app) {
         return Err(invalid(format!("id de app inválido: {:?}", request.app)));
     }
-    if manager.installed_app_by_name(&root.name, &request.app)?.is_some() {
-        return Err(ManagerError::Conflict(format!(
-            "{}/{} já está instalado; remova antes de instalar outra versão",
-            root.name, request.app
-        )));
+    let old = manager.installed_app_by_name(&root.name, &request.app)?;
+    match (&old, request.update) {
+        (Some(_), false) => {
+            return Err(ManagerError::Conflict(format!(
+                "{}/{} já está instalado; use Atualizar para trocar a versão",
+                root.name, request.app
+            )));
+        }
+        (None, true) => return Err(invalid(format!("{}/{} não está instalado; instale antes de atualizar", root.name, request.app))),
+        _ => {}
     }
+    // Numa atualização, os nomes que a versão instalada criou podem voltar, desde que ainda estejam como vieram.
+    let owned: Vec<CreatedItem> = old.as_ref().map(|o| o.created.clone()).unwrap_or_default();
+    let mine = |kind: CreatedKind, name: &str| owned.iter().any(|c| c.kind == kind && (same(&c.label, name) || same(&c.target, name)));
     let project = match request.project {
         Some(id) => {
             let project = manager.project(id)?;
@@ -187,7 +201,26 @@ pub(crate) async fn plan(apps: &Apps, request: &PlanRequest) -> Result<Prepared>
             if let Some(path) = item.path() {
                 check_files(r, &item, path)?;
             }
-            let planned_item = plan_item(r, &item, &mut taken)?;
+            let planned_item = plan_item(r, &item, &mut taken, &owned)?;
+            if let Some(kind) = planned_item.becomes
+                && mine(kind, &planned_item.target)
+            {
+                // O que a versão instalada criou sai antes; o que a pessoa editou fica, e aí o nome não volta.
+                let old_item = owned.iter().find(|c| c.kind == kind && (same(&c.label, &planned_item.target) || same(&c.target, &planned_item.target)));
+                if let Some(old_item) = old_item
+                    && !still_original(&manager, old_item)?
+                {
+                    return Err(ManagerError::Conflict(format!(
+                        "{} foi editado depois de instalar; renomeie ou apague antes de atualizar",
+                        old_item.label
+                    )));
+                }
+                items.push(planned_item);
+                continue;
+            }
+            if r.fetched.manifest.items.iter().filter(|i| matches!(i, AppItem::Screen { .. })).count() > av_core::apps::screen::MAX_SCREENS {
+                return Err(invalid(format!("{} traz mais de {} telas", r.fetched.manifest.id, av_core::apps::screen::MAX_SCREENS)));
+            }
             match planned_item.becomes {
                 Some(CreatedKind::Skill) if library.exists(&planned_item.target) => {
                     return Err(ManagerError::Conflict(format!("já existe uma skill chamada {}", planned_item.target)));
@@ -241,11 +274,50 @@ pub(crate) async fn plan(apps: &Apps, request: &PlanRequest) -> Result<Prepared>
         app: root_app.id.clone(),
         version: root_app.version.clone(),
         project: request.project,
+        replaces: old.as_ref().map(|o| o.version.clone()),
         apps: planned,
         warnings,
     };
+    if let Some(old) = &old
+        && old.version == plan.version
+        && old.manifest_sha256 == resolved.last().map(|r| r.fetched.manifest_sha256.clone()).unwrap_or_default()
+    {
+        return Err(ManagerError::Conflict(format!("{}/{} já está na versão {}", plan.source, plan.app, plan.version)));
+    }
     plan.plan_hash = plan_hash(&plan);
-    Ok(Prepared { plan, resolved })
+    Ok(Prepared { plan, resolved, replaces: old.map(|o| o.id) })
+}
+
+/// Se o objeto que a instalação criou ainda está como veio (o mesmo hash). O que sumiu conta como original: não há
+/// edição a preservar.
+fn still_original(manager: &Manager, item: &CreatedItem) -> Result<bool> {
+    Ok(match item.kind {
+        CreatedKind::Skill => {
+            let library = manager.skill_library();
+            !library.exists(&item.target) || library.hash(&item.target).is_ok_and(|h| h == item.sha256)
+        }
+        CreatedKind::Preset => {
+            let id = parse_id(&item.target).map_err(invalid)?;
+            manager.presets()?.into_iter().find(|p| p.id == id).is_none_or(|p| object_hash(&p) == item.sha256)
+        }
+        CreatedKind::Template => {
+            let id = parse_id(&item.target).map_err(invalid)?;
+            manager.templates()?.into_iter().find(|t| t.id == id).is_none_or(|t| object_hash(&t) == item.sha256)
+        }
+        CreatedKind::Connection => {
+            manager.connections()?.into_iter().find(|c| c.name == item.target).is_none_or(|c| object_hash(&c) == item.sha256)
+        }
+        CreatedKind::Workflow | CreatedKind::Screen => {
+            let path = Path::new(&item.target);
+            match (path.parent(), path.file_name().and_then(OsStr::to_str)) {
+                (Some(dir), Some(file)) => match read_no_follow(dir, file) {
+                    Ok(Some(bytes)) => sha256_hex(&bytes) == item.sha256,
+                    _ => true,
+                },
+                _ => true,
+            }
+        }
+    })
 }
 
 /// O nome do segredo no cofre: `<fonte>/<app>/<id>`.
@@ -401,7 +473,7 @@ fn item_text(r: &Resolved, path: &str) -> Result<String> {
 }
 
 /// O que um item vira, com o nome que vai ter.
-fn plan_item(r: &mut Resolved, item: &AppItem, taken: &mut Vec<String>) -> Result<PlannedItem> {
+fn plan_item(r: &mut Resolved, item: &AppItem, taken: &mut Vec<String>, owned: &[CreatedItem]) -> Result<PlannedItem> {
     let m = &r.fetched.manifest;
     let mut planned = PlannedItem { item: item.reference(), becomes: None, target: item.id().to_owned(), state: String::new(), autonomy: None };
     match item {
@@ -456,7 +528,8 @@ fn plan_item(r: &mut Resolved, item: &AppItem, taken: &mut Vec<String>) -> Resul
             let file = format!("{}.yaml", workflow.name);
             let target = format!("{}/{file}", place.shown);
             let summary = summary_of(&workflow, &m.name);
-            if exists_no_follow(&place.dir(), &file)? {
+            let ours = owned.iter().any(|c| c.kind == CreatedKind::Workflow && Path::new(&c.target) == place.dir().join(&file));
+            if !ours && exists_no_follow(&place.dir(), &file)? {
                 return Err(ManagerError::Conflict(format!("já existe o workflow {target}")));
             }
             planned.becomes = Some(CreatedKind::Workflow);
@@ -464,11 +537,27 @@ fn plan_item(r: &mut Resolved, item: &AppItem, taken: &mut Vec<String>) -> Resul
             planned.target = target;
             r.workflow_files.insert(id.clone(), (file, summary));
         }
+        AppItem::Screen { id, path } => {
+            // A tela é conferida aqui, com as regras do app: o que não passa para o plano, antes de gravar.
+            let text = item_text(r, path)?;
+            let rules = ScreenRules::from_manifest(m);
+            let (doc, _) = parse_screen(&text, &rules).map_err(|ds| {
+                let shown: Vec<String> = ds.iter().take(3).map(ToString::to_string).collect();
+                invalid(format!("a tela {id} do app {} não passa na leitura: {}", m.id, shown.join("; ")))
+            })?;
+            if doc.id != *id {
+                return Err(invalid(format!("a tela {path} diz `id: {}`, e o item é {id}", doc.id)));
+            }
+            planned.becomes = Some(CreatedKind::Screen);
+            planned.state = "screen".into();
+            planned.target = doc.title;
+        }
         AppItem::Tool(_) => planned.state = "guide".into(),
         AppItem::Plugin { .. } => planned.state = "plugin".into(),
         AppItem::Bundle { .. } => planned.state = "bundle".into(),
     }
-    if let Some(kind) = planned.becomes {
+    // A tela fica na pasta do próprio app: duas telas de apps diferentes com o mesmo título não se cruzam.
+    if let Some(kind) = planned.becomes.filter(|k| *k != CreatedKind::Screen) {
         let key = format!("{kind:?}:{}", planned.target.to_ascii_lowercase());
         if taken.contains(&key) {
             return Err(ManagerError::Conflict(format!("dois apps do plano criam {}", planned.target)));
@@ -565,7 +654,24 @@ fn run_install(apps: &Apps, prepared: &Prepared, config: &BTreeMap<String, Strin
         let root = i + 1 == prepared.resolved.len();
         let empty = BTreeMap::new();
         let values = if root { config } else { &empty };
-        match install_one(apps, prepared, resolved, planned, values, handle) {
+        // Na atualização, a versão instalada sai logo antes da nova (o que a pessoa editou fica, como na remoção).
+        let removed = match prepared.replaces.filter(|_| root) {
+            Some(old) => {
+                handle.check_cancelled()?;
+                Some(remove(&apps.manager, old))
+            }
+            None => None,
+        };
+        let outcome = match removed {
+            Some(Err(e)) => Err(e),
+            _ => install_one(apps, prepared, resolved, planned, values, handle).map_err(|e| match (&removed, e) {
+                (Some(Ok(_)), ManagerError::Invalid(msg)) => {
+                    invalid(format!("{msg} (a versão anterior já tinha saído; instale o app de novo pela Loja)"))
+                }
+                (_, e) => e,
+            }),
+        };
+        match outcome {
             Ok(record) => done.push(record),
             Err(e) => {
                 for record in done.iter().rev() {
@@ -659,6 +765,13 @@ fn install_one(
             files: planned.files.clone(),
             approval: app_approval,
             secrets: planned.secrets.iter().map(|s| s.vault.clone()).collect(),
+            // Só os valores declarados em `config` (nunca segredo), com o padrão do manifesto quando faltam.
+            config: m
+                .config
+                .iter()
+                .filter_map(|field| config.get(&field.id).cloned().or_else(|| field.default.clone()).map(|v| (field.id.clone(), v)))
+                .collect(),
+            hosts: ScreenRules::from_manifest(m).hosts,
         };
         apps.manager.save_installed_app(&record)?;
         Ok(record)
@@ -823,6 +936,12 @@ fn create(
             let target = dir.join(&file).to_string_lossy().into_owned();
             Some(made(CreatedKind::Workflow, target, plan.target.clone(), sha256_hex(&bytes), approval))
         }
+        AppItem::Screen { id, path } => {
+            let bytes = std::fs::read(staged(path)).map_err(|e| invalid(format!("{path}: {e}")))?;
+            let file = screens::write(&apps.data_dir, &resolved.source.name, &m.id, id, &bytes)?;
+            let target = file.to_string_lossy().into_owned();
+            Some(made(CreatedKind::Screen, target, plan.target.clone(), sha256_hex(&bytes), None))
+        }
         // Ferramenta é só o guia; plugin segue o caminho dos plugins; o pacote é resolvido no plano.
         AppItem::Tool(_) | AppItem::Plugin { .. } | AppItem::Bundle { .. } => None,
     })
@@ -974,7 +1093,7 @@ fn undo(manager: &Manager, created: &[CreatedItem], app_approval: Option<Uuid>) 
             CreatedKind::Preset => parse_id(&item.target).and_then(|id| manager.delete_preset(id).map_err(|e| e.to_string())),
             CreatedKind::Template => parse_id(&item.target).and_then(|id| manager.delete_template(id).map_err(|e| e.to_string())),
             CreatedKind::Connection => manager.delete_connection(&item.target).map_err(|e| e.to_string()),
-            CreatedKind::Workflow => {
+            CreatedKind::Workflow | CreatedKind::Screen => {
                 let path = Path::new(&item.target);
                 match (path.parent(), path.file_name().and_then(OsStr::to_str)) {
                     (Some(dir), Some(file)) => remove_no_follow(dir, file).map_err(|e| e.to_string()),
@@ -1058,7 +1177,7 @@ pub(crate) fn remove(manager: &Manager, id: Uuid) -> Result<RemoveReport> {
                 }
                 None => kept(&mut report, item, "missing"),
             },
-            CreatedKind::Workflow => {
+            CreatedKind::Workflow | CreatedKind::Screen => {
                 let path = Path::new(&item.target);
                 let (Some(dir), Some(file)) = (path.parent(), path.file_name().and_then(OsStr::to_str)) else {
                     kept(&mut report, item, "missing");
@@ -1208,7 +1327,7 @@ secrets:
     }
 
     fn request(s: &Setup) -> PlanRequest {
-        PlanRequest { source: "loja".into(), app: "kit".into(), version: None, project: Some(s.project_id) }
+        PlanRequest { source: "loja".into(), app: "kit".into(), version: None, project: Some(s.project_id), update: false }
     }
 
     fn confirm(s: &Setup, plan_hash: String, typed_id: &str) -> InstallRequest {
@@ -1448,7 +1567,7 @@ secrets:
         };
         let requires = |app: &str| format!("requires: [ {{ app: {app}, version: \"^1\" }} ]\n");
         publish(&s.store, &[("base", "1.0.0", app("base", "")), ("topo", "1.0.0", app("topo", &requires("base")))]);
-        let wanted = PlanRequest { source: "loja".into(), app: "topo".into(), version: None, project: None };
+        let wanted = PlanRequest { source: "loja".into(), app: "topo".into(), version: None, project: None, update: false };
         let planned = plan(&s.apps, &wanted).await.unwrap().plan;
         let order: Vec<(&str, Option<&str>)> = planned.apps.iter().map(|a| (a.app.as_str(), a.required_by.as_deref())).collect();
         assert_eq!(order, [("base", Some("loja/topo")), ("topo", None)]);
@@ -1463,5 +1582,116 @@ secrets:
         }
         let err = plan(&s.apps, &wanted).await.unwrap_err();
         assert!(err.to_string().contains("ciclo"), "{err}");
+    }
+
+    const PAINEL: &str = "schema: agent-vision/app@1
+id: painel
+version: 1.0.0
+name: Painel
+summary: App com tela
+scope: [user]
+items:
+  - { type: preset, id: revisor, name: Revisor do painel, agent: codex, autonomy: read-only }
+  - { type: screen, id: inicio, path: telas/inicio.yaml }
+permissions:
+  network: [{ host: github.com, why: abrir os PRs }]
+config:
+  - { id: org, label: Organização, type: string, default: acme }
+";
+
+    const TELA: &str = "schema: agent-vision/screen@1
+id: inicio
+title: Início
+body:
+  - text: { value: 'Organização {{config.org}}' }
+  - link: { label: GitHub, url: 'https://github.com/acme' }
+  - open: { label: Abrir o revisor, item: preset/revisor }
+";
+
+    fn painel_request(update: bool) -> PlanRequest {
+        PlanRequest { source: "loja".into(), app: "painel".into(), version: None, project: None, update }
+    }
+
+    async fn install_painel(s: &Setup, update: bool) -> Job {
+        let prepared = plan(&s.apps, &painel_request(update)).await.unwrap();
+        let request = InstallRequest { plan: painel_request(update), plan_hash: prepared.plan.plan_hash, typed_id: "painel".into(), config: BTreeMap::new() };
+        let job = install(&s.apps, request).await.unwrap();
+        wait(&s.apps.manager, job.id).await
+    }
+
+    #[tokio::test]
+    async fn apps_tela_instala_abre_com_os_dados_e_sai_com_o_app() {
+        let s = setup();
+        let files = vec![("app.yaml".to_owned(), PAINEL.to_owned()), ("telas/inicio.yaml".to_owned(), TELA.to_owned())];
+        publish(&s.store, &[("painel", "1.0.0", files)]);
+        let prepared = plan(&s.apps, &painel_request(false)).await.unwrap();
+        let item = prepared.plan.apps[0].items.iter().find(|i| i.item == "screen/inicio").unwrap();
+        assert_eq!((item.becomes, item.state.as_str(), item.target.as_str()), (Some(CreatedKind::Screen), "screen", "Início"));
+        assert_eq!(install_painel(&s, false).await.status, JobStatus::Done);
+
+        let m = &s.apps.manager;
+        let list = screens::list(m, &s.apps.data_dir).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].error.is_none(), "{:?}", list[0].error);
+        let view = screens::view(m, &s.apps.data_dir, "loja", "painel", "inicio").unwrap();
+        assert_eq!(view.hosts, ["github.com"]);
+        assert_eq!(view.context.config["org"], "acme", "o padrão do config fica no registro");
+        assert!(view.context.items.iter().any(|i| i.item == "preset/revisor"));
+
+        // A tela editada na pasta de dados é conferida de novo: um link para outro host a derruba.
+        let file = screens::path_of(&s.apps.data_dir, "loja", "painel", "inicio");
+        std::fs::write(&file, TELA.replace("https://github.com/acme", "https://evil.com")).unwrap();
+        assert!(screens::view(m, &s.apps.data_dir, "loja", "painel", "inicio").is_err());
+        assert!(screens::list(m, &s.apps.data_dir).unwrap()[0].error.is_some());
+        std::fs::write(&file, TELA).unwrap();
+
+        let record = m.installed_apps().unwrap().remove(0);
+        let report = remove(m, record.id).unwrap();
+        assert!(report.removed.iter().any(|c| c.kind == CreatedKind::Screen));
+        assert!(!file.exists());
+        assert!(screens::list(m, &s.apps.data_dir).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn apps_tela_que_nao_passa_recusa_o_plano() {
+        let s = setup();
+        let ruim = TELA.replace("  - text:", "  - html: { value: '<script>alert(1)</script>' }\n  - text:");
+        let files = vec![("app.yaml".to_owned(), PAINEL.to_owned()), ("telas/inicio.yaml".to_owned(), ruim)];
+        publish(&s.store, &[("painel", "1.0.0", files)]);
+        let err = plan(&s.apps, &painel_request(false)).await.unwrap_err();
+        assert!(err.to_string().contains("html"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn apps_atualizar_troca_a_versao_e_respeita_o_que_foi_editado() {
+        let s = setup();
+        let v1 = vec![("app.yaml".to_owned(), PAINEL.to_owned()), ("telas/inicio.yaml".to_owned(), TELA.to_owned())];
+        publish(&s.store, &[("painel", "1.0.0", v1.clone())]);
+        assert_eq!(install_painel(&s, false).await.status, JobStatus::Done);
+        let v2 = vec![("app.yaml".to_owned(), PAINEL.replace("version: 1.0.0", "version: 1.1.0")), ("telas/inicio.yaml".to_owned(), TELA.to_owned())];
+        publish(&s.store, &[("painel", "1.0.0", v1), ("painel", "1.1.0", v2)]);
+
+        let err = plan(&s.apps, &painel_request(false)).await.unwrap_err();
+        assert!(matches!(err, ManagerError::Conflict(_)), "sem `update`, já instalado é conflito");
+        let prepared = plan(&s.apps, &painel_request(true)).await.unwrap();
+        assert_eq!((prepared.plan.replaces.as_deref(), prepared.plan.version.as_str()), (Some("1.0.0"), "1.1.0"));
+        assert_eq!(install_painel(&s, true).await.status, JobStatus::Done);
+        let m = &s.apps.manager;
+        let installed = m.installed_apps().unwrap();
+        assert_eq!(installed.len(), 1);
+        assert_eq!(installed[0].version, "1.1.0");
+        assert_eq!(m.presets().unwrap().iter().filter(|p| p.name == "Revisor do painel").count(), 1);
+        assert_eq!(screens::list(m, &s.apps.data_dir).unwrap().len(), 1);
+
+        // Preset editado depois de instalar: atualizar de novo não o apaga, e o plano pede para resolver antes.
+        let preset = m.presets().unwrap().into_iter().find(|p| p.name == "Revisor do painel").unwrap();
+        let mut input: av_core::model::PresetInput = serde_json::from_value(serde_json::to_value(&preset).unwrap()).unwrap();
+        input.description = "editado".into();
+        m.update_preset(preset.id, input).unwrap();
+        let v3 = vec![("app.yaml".to_owned(), PAINEL.replace("version: 1.0.0", "version: 1.2.0")), ("telas/inicio.yaml".to_owned(), TELA.to_owned())];
+        let v2b = vec![("app.yaml".to_owned(), PAINEL.replace("version: 1.0.0", "version: 1.1.0")), ("telas/inicio.yaml".to_owned(), TELA.to_owned())];
+        publish(&s.store, &[("painel", "1.1.0", v2b), ("painel", "1.2.0", v3)]);
+        let err = plan(&s.apps, &painel_request(true)).await.unwrap_err();
+        assert!(err.to_string().contains("editado"), "{err}");
     }
 }

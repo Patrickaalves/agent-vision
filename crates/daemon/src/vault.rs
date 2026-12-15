@@ -638,6 +638,8 @@ mod tests {
             files: Vec::new(),
             approval: None,
             secrets: vec!["plataforma/gh/token".into()],
+            config: Default::default(),
+            hosts: Vec::new(),
         };
         manager.save_installed_app(&app).unwrap();
 

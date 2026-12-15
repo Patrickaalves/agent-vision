@@ -6,6 +6,8 @@
 //!   pelo nome.
 //! - [`fetch`]: a busca do índice e dos arquivos, com cache por hash e `ETag`, tetos, conferência do SHA-256 de cada
 //!   arquivo antes de gravar e o cabeçalho de autenticação só na origem da base.
+//! - [`screens`]: as telas dos apps instalados, gravadas na pasta de dados e conferidas de novo a cada leitura.
+//! - [`publish`]: empacotar um app com o que a pessoa tem aqui, numa loja local (`<dados>/apps/local`).
 //! - [`install`]: o plano (com o `plan_hash`), a instalação como job e a remoção que só apaga o que não foi editado.
 //!
 //! Regras:
@@ -19,4 +21,6 @@
 pub(crate) mod catalog;
 pub(crate) mod fetch;
 pub(crate) mod install;
+pub(crate) mod publish;
+pub(crate) mod screens;
 pub(crate) mod sources;
