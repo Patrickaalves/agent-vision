@@ -32,7 +32,7 @@ const catalog: AppCatalog = {
 const permissions = { agents: {}, folders: [], commands: [], network: [], external_writes: {}, mcp: [], env_pass: [] };
 
 const manifest = {
-  schema: "agents-hub/app@1", id: "exemplo", version: "1.0.0", name: "Exemplo", summary: "Uma skill e um preset",
+  schema: "agent-vision/app@1", id: "exemplo", version: "1.0.0", name: "Exemplo", summary: "Uma skill e um preset",
   description: "Mostra como um app da loja chega.", tags: ["exemplo"],
   compat: { os: [], arch: [], clis: [], requires_programs: [] }, scope: ["user", "project"], requires: [],
   items: [

@@ -63,7 +63,7 @@ class Catalogo(unittest.TestCase):
         self.assertFalse((self.folder / "av_plugin_sdk.py").exists())
 
 
-MANIFESTO = """schema: agents-hub/app@1
+MANIFESTO = """schema: agent-vision/app@1
 id: demo
 version: 1.2.0
 name: Demo

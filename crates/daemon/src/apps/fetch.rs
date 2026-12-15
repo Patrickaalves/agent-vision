@@ -621,7 +621,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) const MANIFEST: &str = "schema: agents-hub/app@1\nid: exemplo\nversion: 1.0.0\nname: Exemplo\nsummary: s\nitems:\n  - { type: skill, id: exemplo, path: skills/exemplo }\n";
+    pub(crate) const MANIFEST: &str = "schema: agent-vision/app@1\nid: exemplo\nversion: 1.0.0\nname: Exemplo\nsummary: s\nitems:\n  - { type: skill, id: exemplo, path: skills/exemplo }\n";
     pub(crate) const SKILL: &str = "---\nname: exemplo\ndescription: Uma skill de exemplo.\n---\n\n# Exemplo\n";
 
     /// O índice com um app (`exemplo` 1.0.0) e os hashes dos arquivos dados.

@@ -21,8 +21,8 @@
         {
           "version": "1.0.0",
           "manifest": "exemplo/app.yaml",
-          "sha256": "1eeb86549ef9956ea00ad2501238bf86b3085afecdaf994b8c81c14f855f3060",
-          "size": 879,
+          "sha256": "b9eba947ccd3a70caa29926e0950b293bec8d9bd7ae259d23977f98a711394fc",
+          "size": 881,
           "files": [
             {
               "path": "exemplo/skills/exemplo/SKILL.md",

@@ -1101,7 +1101,7 @@ mod tests {
     use super::super::sources::empty_vault;
     use super::*;
 
-    const MANIFEST: &str = "schema: agents-hub/app@1
+    const MANIFEST: &str = "schema: agent-vision/app@1
 id: kit
 version: VERSAO
 name: Kit
@@ -1242,7 +1242,7 @@ secrets:
     /// O servidor HTTP leva o primeiro segredo no cabeçalho que o app diz; o segundo fica na nota, só pelo nome.
     #[test]
     fn apps_conexao_http_leva_o_segredo_do_cofre_no_cabecalho() {
-        const HTTP: &str = "schema: agents-hub/app@1
+        const HTTP: &str = "schema: agent-vision/app@1
 id: api
 version: 1.0.0
 name: Api
@@ -1433,7 +1433,7 @@ secrets:
         let s = setup();
         let app = |id: &str, requires: &str| {
             let manifest = format!(
-                "schema: agents-hub/app@1\nid: {id}\nversion: 1.0.0\nname: {id}\nsummary: s\nscope: [user]\n{requires}items:\n  - {{ type: skill, id: {id}-s, path: s }}\n"
+                "schema: agent-vision/app@1\nid: {id}\nversion: 1.0.0\nname: {id}\nsummary: s\nscope: [user]\n{requires}items:\n  - {{ type: skill, id: {id}-s, path: s }}\n"
             );
             vec![("app.yaml".to_owned(), manifest), ("s/SKILL.md".to_owned(), format!("---\nname: {id}-s\n---\n"))]
         };

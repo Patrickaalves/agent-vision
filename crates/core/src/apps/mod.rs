@@ -2,7 +2,7 @@
 //! tem (skill, preset, conexão, modelo de tarefa, workflow, guia de ferramenta).
 //!
 //! - [`index`]: o `index.yaml` de uma fonte (contrato 1): a loja, os apps, as versões e o SHA-256 de cada arquivo.
-//! - [`manifest`]: o `app.yaml` (`agents-hub/app@1`), com o mapeamento de cada tipo de item.
+//! - [`manifest`]: o `app.yaml` (`agent-vision/app@1`), com o mapeamento de cada tipo de item.
 //! - [`installed`]: o plano que a pessoa confirma ([`installed::AppPlan`], com o `plan_hash`) e o registro do que
 //!   ficou instalado (`installed_apps`, em `store/apps.rs`).
 //! - Aqui: as fontes ([`AppSource`]), as regras de id, caminho e hash, e a SemVer ([`SemVer`], [`VersionReq`]).

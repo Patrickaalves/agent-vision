@@ -1,4 +1,4 @@
-schema: agents-hub/app@1
+schema: agent-vision/app@1
 id: exemplo
 version: 1.0.0
 name: Exemplo
