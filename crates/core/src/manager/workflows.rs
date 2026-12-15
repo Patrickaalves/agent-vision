@@ -1972,11 +1972,23 @@ mod engine_tests {
         }
 
         fn settle(&self, task: &mut Task, status: TaskStatus, summary: &str) {
+            self.parked(task.id);
             task.status = status;
             task.summary = Some(summary.into());
             task.finished_at = Some(Utc::now());
             self.mgr.inner.store.save_task(task).unwrap();
             self.mgr.workflow_task_settled(task);
+        }
+
+        /// Espera o `Runner` da tarefa parar na pausa do projeto. Até lá ele ainda grava a tarefa inteira (o
+        /// `set_waiting` da espera), e essa gravação, chegando depois, desfaria o estado que o teste grava à mão.
+        /// Parado na pausa, ele não grava mais nada.
+        fn parked(&self, id: Uuid) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while self.mgr.get_task(id).unwrap().waiting != Some(crate::model::WaitReason::Paused) {
+                assert!(std::time::Instant::now() < deadline, "a tarefa {id} não parou na pausa do projeto");
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
 
         fn tasks_of(&self, run: Uuid) -> Vec<Task> {
@@ -2406,6 +2418,7 @@ mod engine_tests {
         assert_eq!(s.tasks_of(run).len(), 1);
 
         // Assentou com o daemon fora (sem gancho): a subida lê o fim e avança.
+        s.parked(a.id);
         let mut task = s.mgr.get_task(a.id).unwrap();
         task.status = TaskStatus::Completed;
         task.summary = Some("A".into());
@@ -2415,6 +2428,7 @@ mod engine_tests {
 
         // Interrompida pela queda, sem sessão: reenviada, e o passo segue com a tarefa nova. Como numa subida, o
         // processo antigo dela não existe mais: o Runner que a esperava na fila sai sem gravar nada.
+        s.parked(s.row(run, "b").task.unwrap());
         s.mgr.inner.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         let mut b = s.task(run, "b");
         b.status = TaskStatus::Failed;
