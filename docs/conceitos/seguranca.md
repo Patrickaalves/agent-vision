@@ -190,9 +190,10 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
 - **Narrador do mural** (`crates/daemon/src/live_narration.rs`): só com o mural aberto, para a API
   configurada: `http://` só em loopback (sem proxy) ou `https://`, sem redirecionamento. Só o token
   mestre muda a configuração, porque os eventos do lote saem da máquina quando a API é externa. A chave
-  é uma referência, como nas conexões, ou a chave colada no app: esta é a exceção à regra de só guardar
-  referência, gravada como o arquivo `token` (0600, em `secrets/` 0700 ao lado do banco, fora do banco e
-  dos bundles), presa ao host em que foi salva e nunca devolvida pela API.
+  é uma referência, como nas conexões (variável, comando ou nome do [cofre](#cofre-de-segredos)), ou a
+  chave colada no app: esta é a exceção à regra de só guardar referência, gravada como o arquivo `token`
+  (0600, em `secrets/` 0700 ao lado do banco, fora do banco e dos bundles), presa ao host em que foi
+  salva e nunca devolvida pela API.
 - **Modelo de resumo do diário** (`crates/daemon/src/journal.rs`, decisão 0014): só por pedido do
   usuário, depois da estimativa. Usa as mesmas regras de endereço do narrador; a chave salva fica num
   arquivo próprio (`secrets/summary.key`) e, sem ela, vale a chave salva do narrador, só para o mesmo host. A evidência passa por um filtro de segredos antes de ir a
@@ -217,12 +218,48 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   prazo e saída cortada, e guarda só o estado e o tipo do login (e-mail, organização e chave ficam de fora).
   O daemon não lê arquivo de credencial; o Oh My Pi, sem comando de status, não é conferido. Só o token
   mestre.
-- **O daemon não guarda tokens de terceiros.** O único segredo que ele guarda é o próprio token
-  mestre (arquivo `0600`, acima). GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o
-  login. O token do code-index vem do ambiente ou do arquivo do `code-index login`, nunca é salvo no
-  banco, não sai nas respostas da API e não chega à CLI do agent: o daemon repassa as chamadas MCP com
-  o token. As conexões guardam só a **referência** da credencial: o nome de uma variável de ambiente do
-  daemon ou o comando que a imprime.
+- **O daemon não guarda o valor de um segredo em banco nem em arquivo.** O próprio token mestre fica
+  num arquivo `0600` (acima), e as três chaves do narrador, do resumo do diário e dos benchmarks ficam
+  em `secrets/` ([Saídas de rede](#saídas-de-rede)); um segredo novo vai para o
+  [cofre](#cofre-de-segredos), e nenhum arquivo novo entra ali. GitHub e Azure DevOps passam pelas CLIs
+  `gh` e `az`, que já têm o login. O token do code-index vem do ambiente ou do arquivo do `code-index
+  login`, nunca é salvo no banco, não sai nas respostas da API e não chega à CLI do agent: o daemon
+  repassa as chamadas MCP com o token. As conexões guardam só a **referência** da credencial: o nome de
+  uma variável de ambiente do daemon, o comando que a imprime ou o nome de um segredo do cofre.
+
+### Cofre de segredos
+
+Decisão: [ADR 0039](../contribuir/decisoes/0039-cofre-no-chaveiro-do-sistema.md). Código em
+`crates/daemon/src/vault.rs` e `crates/daemon/src/routes/vault.rs`.
+
+O cofre é o lugar de um segredo que a pessoa entrega ao agent-vision, como a chave de uma API usada por
+uma conexão. Ele **guarda o valor** no chaveiro do sistema — o Credential Manager no Windows e o Secret
+Service no Linux (GNOME Keyring, KWallet) —, sob o serviço `agent-vision`, com o nome do segredo como
+usuário da entrada. O banco guarda só os **nomes** (tabela `vault_names`): o chaveiro não sabe listar o
+que o daemon pôs nele, e é ele quem responde se um nome tem valor. Um nome citado sem valor aparece
+como faltando, e um nome na tabela cujo valor foi apagado por fora também.
+
+O que ele **nunca** faz:
+
+- **Não grava o valor em banco, arquivo, log, argv, evento, resposta da API, bundle ou exportação.** O
+  valor entra por uma rota só (`PUT /api/vault/{name}`) e sai só para o destino da credencial
+  (cabeçalho ou variável do processo). Nenhuma listagem devolve valor, e o `Debug` dos tipos não o
+  mostra.
+- **Sem chaveiro, não cai em arquivo.** A leitura vem da variável `AV_VAULT_<NOME>` do ambiente do
+  daemon, e definir um valor pelo app é recusado com a mensagem que diz qual variável usar. Com
+  chaveiro, a variável é ignorada.
+- **Não é alcançável por quem não tem o token mestre.** As rotas `/api/vault*` ficam fora da tabela de
+  escopos: tokens com escopo, plugins e o MCP das tarefas não as alcançam, e nenhuma ferramenta do
+  agent lê ou grava um segredo.
+- **Não isola de quem roda como você.** Com o chaveiro destravado, um programa da mesma conta lê as
+  entradas, como leria o arquivo `token`. O ganho é tirar o valor do banco, dos arquivos de dados, dos
+  backups, dos bundles, dos logs e das respostas da API.
+
+Trocar ou apagar um valor invalida o cache daquele nome e fecha o processo stdio das conexões que o
+usam; o próximo uso lê o chaveiro de novo. Definir exige o nome digitado de novo, e apagar devolve os
+usos. As rotas e os erros estão em [API REST](../referencia/api-rest.md#cofre), a variável em
+[Ambiente](../referencia/ambiente.md), e o painel **Cofre** das Configurações mostra os nomes, o que
+cada um usa e o que falta ([Configurações do app](../referencia/configuracoes-do-app.md#cofre)).
 
 ### Conexões e skills
 
@@ -233,9 +270,10 @@ configurou:
   a CLI do agent os roda. Só o token mestre cadastra, muda, testa ou importa uma conexão; o token mestre já
   abre shell pelos terminais, então nenhuma identidade ganha poder novo. Plugins e tokens com escopo não
   alcançam essas rotas.
-- **O valor da credencial nunca é guardado**: fica em memória por `AV_CREDENTIAL_TTL_SECS`, não vai para o
-  banco, o log, o argv nem a CLI do agent, e a mensagem de um comando que falha leva só a primeira linha da
-  saída de erro. No stdio, vai na variável de ambiente que a conexão escolher.
+- **O valor da credencial nunca vai para o banco, o log, o argv nem a CLI do agent**: vem da variável, do
+  comando ou do [cofre](#cofre-de-segredos), e fica em memória por `AV_CREDENTIAL_TTL_SECS`; a mensagem de
+  um comando que falha leva só a primeira linha da saída de erro. No stdio, vai na variável de ambiente que
+  a conexão escolher.
 - **O que vem de um arquivo não liga sozinho**: uma conexão importada de um kit entra desligada (senão um
   arquivo de outra pessoa rodaria um comando ou mandaria uma variável do daemon para uma URL dela), e uma
   skill importada não vale em lugar nenhum. Da configuração de uma CLI, um segredo escrito no arquivo não é

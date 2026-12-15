@@ -23,9 +23,11 @@ pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;
 mod workflows;
+mod vault;
 mod workspaces;
 pub(crate) mod work;
 
+pub use vault::VaultName;
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
@@ -874,6 +876,7 @@ impl Store {
         docbot::init(&conn)?;
         schedules::init(&conn)?;
         pending::init(&conn)?;
+        vault::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
         workflows::init(&conn)?;

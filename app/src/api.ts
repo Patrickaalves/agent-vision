@@ -780,6 +780,32 @@ export interface ConnectionUsage {
   running: string[];
 }
 
+/** Quem cita um nome do cofre (`kind` `connection`: a credencial da conexão `name`). */
+export interface VaultUse {
+  kind: string;
+  name: string;
+}
+
+/** Um nome do cofre. O valor nunca vem do daemon. */
+export interface VaultEntry {
+  name: string;
+  /** Quando o nome foi registrado; `null` para um nome só citado. */
+  created_at: string | null;
+  /** Se há valor (no chaveiro ou, sem ele, na variável `env_var`). */
+  defined: boolean;
+  used_by: VaultUse[];
+  /** A variável do daemon que faz as vezes do chaveiro (só o nome). */
+  env_var: string;
+}
+
+/** `GET /vault`: os nomes registrados e os citados, e os citados que faltam. */
+export interface VaultOverview {
+  /** Sem chaveiro, definir pelo app não funciona: o valor vem da variável. */
+  keyring: boolean;
+  secrets: VaultEntry[];
+  missing: string[];
+}
+
 /** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
 function accountQuery(account?: string | null) {
   return account ? `?account=${encodeURIComponent(account)}` : "";
@@ -1181,7 +1207,7 @@ export interface LiveNarrationSettings {
   /** Esforço de raciocínio (`reasoning_effort`); `null` não manda o campo e, no llama-swap, desliga o raciocínio. */
   effort?: string | null;
   /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-  credential?: CredentialSource | { from: "stored" } | null;
+  credential?: ApiCredential | null;
 }
 
 export interface LiveNarrationConfiguration {
@@ -1191,8 +1217,11 @@ export interface LiveNarrationConfiguration {
   key?: { host: string } | null;
 }
 
-/** De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-export type ApiCredential = CredentialSource | { from: "stored" };
+/**
+ * De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. O cofre
+ * vale só nas conexões: a narração e o resumo não o aceitam.
+ */
+export type ApiCredential = Exclude<CredentialSource, { from: "vault" }> | { from: "stored" };
 
 /** Provedor do modelo de resumo do diário (decisão 0014). */
 export type SummaryProvider =
@@ -1772,6 +1801,12 @@ export const api = {
     request<ConnectionTestResult>("/connections/test", { method: "POST", body: JSON.stringify(input) }),
   connectionCandidates: () => request<ConnectionCandidate[]>("/connections/import"),
   connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
+  vault: () => request<VaultOverview>("/vault"),
+  /** Define ou troca o valor; `confirmName` é o nome digitado pela pessoa (o daemon recusa se não conferir). */
+  setVaultSecret: (name: string, value: string, confirmName: string) =>
+    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
+  deleteVaultSecret: (name: string) =>
+    request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skills: () => request<Skill[]>("/skills"),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>

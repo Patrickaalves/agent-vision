@@ -25,6 +25,7 @@ import {
   SettingsIcon,
   SlidersHorizontalIcon,
   UsersIcon,
+  VaultIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
@@ -83,6 +84,7 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   accounts: UsersIcon,
   bots: BookCheckIcon,
   connections: CableIcon,
+  vault: VaultIcon,
   skills: BookOpenIcon,
   integrations: PlugIcon,
   tokens: KeyRoundIcon,

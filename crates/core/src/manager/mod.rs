@@ -117,6 +117,7 @@ mod stats;
 mod task_data;
 mod tasks;
 mod terminal;
+mod vault;
 mod work;
 mod workflows;
 mod workflow_library;
