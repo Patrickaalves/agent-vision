@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { BotIcon, CircleAlertIcon, CombineIcon, type LucideIcon, UserCheckIcon, WorkflowIcon } from "lucide-react";
+import { BlocksIcon, BotIcon, CircleAlertIcon, CombineIcon, GlobeIcon, type LucideIcon, SquareTerminalIcon, UserCheckIcon, WorkflowIcon } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { stepEdges, stepLevels, type StepType, type WorkflowStepDoc } from "@/lib/workflow-yaml";
 
@@ -19,7 +19,36 @@ type StepNodeData = {
 };
 type StepNode = Node<StepNodeData, "step">;
 
-const ICONS: Record<StepType, LucideIcon> = { agent: BotIcon, confirm: UserCheckIcon, reduce: CombineIcon, unknown: WorkflowIcon };
+const ICONS: Record<StepType, LucideIcon> = {
+  agent: BotIcon,
+  confirm: UserCheckIcon,
+  reduce: CombineIcon,
+  http: GlobeIcon,
+  command: SquareTerminalIcon,
+  dify: BlocksIcon,
+  unknown: WorkflowIcon,
+};
+
+/** O resumo do passo abaixo do nome: o agent e o modelo, a operação, o método e o host, o programa ou o app. */
+function detailOf(step: WorkflowStepDoc): string | undefined {
+  const field = (key: string) => step.fields[key]?.text;
+  switch (step.type) {
+    case "agent":
+      return [field("agent") ?? field("preset"), field("model")].filter(Boolean).join(" · ");
+    case "reduce":
+      return field("op");
+    case "http": {
+      const host = /^https?:\/\/([^/:?#{}\s]+)/i.exec(field("url") ?? "")?.[1];
+      return [field("method") ?? "GET", host].filter(Boolean).join(" ");
+    }
+    case "command":
+      return step.fields.run?.list?.[0];
+    case "dify":
+      return field("app");
+    default:
+      return undefined;
+  }
+}
 
 /** Um passo no canvas: o nome, o tipo e o agent (ou a operação), com os problemas que a validação achou nele. */
 function StepCard({ data }: NodeProps<StepNode>) {
@@ -27,9 +56,7 @@ function StepCard({ data }: NodeProps<StepNode>) {
   const { step, problems, selected, onSelect } = data;
   const Icon = ICONS[step.type];
   const label = step.name || step.id || t("workflows.editor.unnamedStep", { n: step.index + 1 });
-  const detail = step.type === "agent"
-    ? [step.fields.agent?.text ?? step.fields.preset?.text, step.fields.model?.text].filter(Boolean).join(" · ")
-    : step.type === "reduce" ? step.fields.op?.text : undefined;
+  const detail = detailOf(step);
   return (
     <>
       <Handle type="target" position={Position.Top} isConnectable={false} />

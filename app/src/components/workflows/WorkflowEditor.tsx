@@ -9,6 +9,7 @@ import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
 import type { WorkflowApprovalState, WorkflowDiagnostic, WorkflowYaml } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { AddStepMenu } from "@/components/workflows/AddStepMenu";
 import { WorkflowCanvas } from "@/components/workflows/WorkflowCanvas";
 import { WorkflowInspector, type YamlEdit } from "@/components/workflows/WorkflowInspector";
 import { cx } from "@/lib/cx";
@@ -169,6 +170,11 @@ function EditorBody({ initial, project }: { initial: WorkflowYaml; project: stri
       actions={
         <>
           {initial.scope === "project" && <span className="text-muted-fg max-w-72 text-xs">{t("workflows.editor.saveHint")}</span>}
+          {initial.scope === "global" && <span className="text-waiting max-w-72 text-xs">{t("workflows.editor.globalHint")}</span>}
+          <AddStepMenu steps={doc.steps} onAdd={(change, index) => {
+            edit(change);
+            setSelected(index);
+          }} />
           <Button className={PRIMARY} disabled={!dirty || save.isPending} onClick={write}>
             <SaveIcon aria-hidden className="size-4" /> <span>{t("workflows.editor.save")}</span>
           </Button>

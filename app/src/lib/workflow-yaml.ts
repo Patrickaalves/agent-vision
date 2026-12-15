@@ -5,7 +5,7 @@
 // valores simples, listas `[a, b]` ou `- a`, blocos `|` e `>`). O que ele não entende vira estrutura que só se edita
 // no texto. Quem decide se o arquivo vale é sempre a validação do daemon (`POST /api/workflows/validate`).
 
-export type StepType = "agent" | "confirm" | "reduce" | "unknown";
+export type StepType = "agent" | "confirm" | "reduce" | "http" | "command" | "dify" | "unknown";
 
 /** Um campo de um passo, com as linhas que ocupa (a partir de 1, como os diagnósticos). */
 export type YamlField = {
@@ -48,7 +48,7 @@ export type WorkflowDoc = {
 export type StepEdge = { source: number; target: number; implicit: boolean };
 
 const KEY = /^([A-Za-z_][\w-]*)[ \t]*:(?:[ \t]+(.*))?$/;
-const STEP_TYPES: readonly StepType[] = ["agent", "confirm", "reduce"];
+const STEP_TYPES: readonly StepType[] = ["agent", "confirm", "reduce", "http", "command", "dify"];
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const isBlank = (line: string) => line.trim() === "";
@@ -208,6 +208,9 @@ function stepType(fields: Record<string, YamlField>): StepType {
   if (fields.agent || fields.preset || fields.prompt) return "agent";
   if (fields.message) return "confirm";
   if (fields.op) return "reduce";
+  if (fields.url) return "http";
+  if (fields.run) return "command";
+  if (fields.app) return "dify";
   return "unknown";
 }
 
@@ -433,4 +436,71 @@ export function renameStep(source: string, index: number, id: string): string {
     if (s.index !== index && s.needs?.includes(old)) out = setStepField(out, s.index, "needs", s.needs.map((n) => (n === old ? id : n)));
   }
   return out;
+}
+
+/** Um valor que vai para o YAML como está (um mapa `{ ... }` numa linha, por exemplo). */
+export type RawValue = { raw: string };
+export type NewStepField = readonly [key: string, value: string | readonly string[] | RawValue];
+
+/** Um id de passo que ainda não existe: `base`, ou com um número. */
+export function freeStepId(steps: readonly WorkflowStepDoc[], base: string): string {
+  const taken = new Set(steps.map((s) => s.id));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}_${n}`)) return `${base}_${n}`;
+}
+
+/**
+ * Acrescenta um passo no fim de `steps`, com os campos na ordem dada (o primeiro vai na linha do `-`). Segue o recuo dos
+ * passos que já existem; sem `steps:`, cria a lista no fim do arquivo. Num workflow com `needs`, o passo novo depende do
+ * último (sem `needs` em nenhum, a ordem já faz isso).
+ */
+export function appendStep(source: string, fields: readonly NewStepField[]): string {
+  const doc = readWorkflowDoc(source);
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  const last = doc.steps.at(-1);
+  const dash = last?.dash ?? 2;
+  const indent = last?.indent ?? dash + 2;
+  const all: NewStepField[] = [...fields];
+  if (last && doc.steps.some((s) => s.needs !== undefined) && last.id) all.push(["needs", [last.id]]);
+  const block = all.flatMap(([key, value], i) => {
+    const rendered = typeof value === "object" && "raw" in value
+      ? [`${" ".repeat(indent)}${key}: ${value.raw}`]
+      : renderField(key, value as string | readonly string[], indent);
+    if (i === 0) rendered[0] = `${" ".repeat(dash)}- ${rendered[0]!.trimStart()}`;
+    return rendered;
+  });
+  if (last) {
+    lines.splice(last.end, 0, ...block);
+    return lines.join(eol);
+  }
+  const stepsAt = lines.findIndex((line) => /^steps[ \t]*:/.test(line));
+  if (stepsAt >= 0) {
+    // `steps:` vazio (ou `steps: []`): a lista passa a ser a dos blocos.
+    lines.splice(stepsAt, 1, "steps:", ...block);
+    return lines.join(eol);
+  }
+  while (lines.length > 0 && lines.at(-1)!.trim() === "") lines.pop();
+  return [...lines, "steps:", ...block, ""].join(eol);
+}
+
+/** Tira o passo `index` e o nome dele dos `needs` dos outros. */
+export function removeStep(source: string, index: number): string {
+  const steps = readWorkflowDoc(source).steps;
+  const step = steps[index];
+  if (!step) return source;
+  let out = source;
+  // De baixo para cima: as linhas dos passos de cima não mudam de lugar.
+  for (const other of [...steps].reverse()) {
+    if (other.index === index || !step.id || !other.needs?.includes(step.id)) continue;
+    out = setStepField(out, other.index, "needs", other.needs.filter((n) => n !== step.id));
+  }
+  const eol = out.includes("\r\n") ? "\r\n" : "\n";
+  const lines = out.split(/\r?\n/);
+  lines.splice(step.line - 1, step.end - step.line + 1);
+  if (steps.length === 1) {
+    const stepsAt = lines.findIndex((line) => /^steps[ \t]*:[ \t]*$/.test(line));
+    if (stepsAt >= 0) lines[stepsAt] = "steps: []";
+  }
+  return lines.join(eol);
 }

@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, CodeIcon } from "lucide-react";
+import { CheckIcon, CodeIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
+import { explainStep } from "@/lib/workflow-explain";
 import {
-  normalizeText, renameStep, setStepField, setStepNeeds, type WorkflowStepDoc,
+  normalizeText, removeStep, renameStep, setStepField, setStepNeeds, type WorkflowStepDoc,
 } from "@/lib/workflow-yaml";
 
 /** Uma edição do YAML: recebe o texto de agora e devolve o novo. */
@@ -21,6 +22,7 @@ const AGENTS = ["claude", "codex", "antigravity", "omp"];
 const PERMISSIONS = ["read-only", "edit", "unattended"];
 const ON_ERROR = ["fail", "continue", "default"];
 const REDUCE_OPS = ["concat", "merge", "collect", "count", "pick", "template", "filter"];
+const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 /**
  * O inspector do passo escolhido no canvas. Cada mudança vira uma edição do YAML (só as linhas do campo), que continua
@@ -50,6 +52,11 @@ export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
   const choice = (key: string, options: readonly string[], unsetLabel: string) => (
     <ChoiceField key={key} step={step} field={key} options={options} unsetLabel={unsetLabel} onChange={set(key)} onReveal={onReveal} />
   );
+  const list = (key: string) => (
+    <ListField key={key} step={step} field={key} onChange={(items) => onEdit((source) => setStepField(source, index, key, items.length ? items : null))}
+      onReveal={onReveal} />
+  );
+  const structured = (key: string) => <StructuredField key={key} step={step} field={key} onReveal={onReveal} />;
   const title = step.name || step.id || t("workflows.editor.unnamedStep", { n: index + 1 });
   return (
     <aside aria-label={t("workflows.editor.inspector")} className="border-line flex min-h-0 flex-col gap-3 overflow-y-auto rounded-lg border p-3">
@@ -58,11 +65,23 @@ export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
           <h2 className="truncate font-medium">{title}</h2>
           <p className="text-muted-fg text-xs">{t(`workflows.editor.type.${step.type}`)}</p>
         </div>
-        <Button aria-label={t("workflows.editor.revealLabel", { name: title })} title={t("workflows.editor.reveal")}
-          onClick={() => onReveal(step.line)}>
-          <CodeIcon aria-hidden className="size-4" />
-        </Button>
+        <div className="flex shrink-0 gap-1">
+          <Button aria-label={t("workflows.editor.revealLabel", { name: title })} title={t("workflows.editor.reveal")}
+            onClick={() => onReveal(step.line)}>
+            <CodeIcon aria-hidden className="size-4" />
+          </Button>
+          <Button aria-label={t("workflows.editor.removeStepLabel", { name: title })} title={t("workflows.editor.removeStep")}
+            className="text-failed" onClick={() => onEdit((source) => removeStep(source, index))}>
+            <Trash2Icon aria-hidden className="size-4" />
+          </Button>
+        </div>
       </header>
+      <section aria-label={t("workflows.explain.title")} className="bg-muted rounded-md p-2 text-xs">
+        <h3 className="mb-1 font-medium">{t("workflows.explain.title")}</h3>
+        <ul className="text-muted-fg flex flex-col gap-0.5">
+          {explainStep(step, steps).map((sentence, i) => <li key={i}>{t(sentence.key, sentence.values ?? {})}</li>)}
+        </ul>
+      </section>
       <TextField step={step} field="id" onChange={(value) => onEdit((source) => renameStep(source, index, value ?? ""))}
         onReveal={onReveal} hint={t("workflows.editor.field.idHint")} />
       {text("name")}
@@ -73,7 +92,39 @@ export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
           {text("model")}
           {text("effort")}
           {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
+          {text("timeout")}
           {text("prompt", true)}
+        </>
+      )}
+      {step.type === "http" && (
+        <>
+          {choice("method", HTTP_METHODS, t("workflows.editor.defaultMethod"))}
+          {text("url")}
+          {structured("headers")}
+          {text("body", true)}
+          {list("expect")}
+          {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
+          {structured("effects")}
+          {text("timeout")}
+        </>
+      )}
+      {step.type === "command" && (
+        <>
+          {list("run")}
+          {structured("env")}
+          {text("worktree")}
+          {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
+          {structured("effects")}
+          {text("timeout")}
+        </>
+      )}
+      {step.type === "dify" && (
+        <>
+          {text("app")}
+          {text("app_version")}
+          {structured("inputs")}
+          {structured("outputs")}
+          {text("timeout")}
         </>
       )}
       {step.type === "confirm" && (
@@ -175,6 +226,55 @@ function ChoiceField({ step, field, options, unsetLabel, onChange, onReveal }: {
           {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
         </SelectContent>
       </Select>
+    </Field>
+  );
+}
+
+/** Uma lista de textos, um item por linha (`run`, `expect`); lista escrita de outro jeito só se edita no YAML. */
+function ListField({ step, field, onChange, onReveal }: {
+  step: WorkflowStepDoc;
+  field: string;
+  onChange: (items: string[]) => void;
+  onReveal: (line: number) => void;
+}) {
+  const { t } = useTranslation();
+  const current = step.fields[field];
+  const structured = current !== undefined && current.list === undefined && current.text !== "";
+  const [draft, setDraft] = useDraft((current?.list ?? []).join("\n"));
+  const label = t(`workflows.editor.field.${field}`);
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Textarea rows={4} value={draft} disabled={structured} className="font-mono text-xs" spellCheck={false}
+        onChange={(e) => {
+          const value = e.currentTarget.value;
+          setDraft(value);
+          onChange(value.split("\n").map((item) => item.trim()).filter(Boolean));
+        }} />
+      {structured ? <Structured line={current.line} onReveal={onReveal} /> : <FieldDescription>{t(`workflows.editor.field.${field}Hint`)}</FieldDescription>}
+    </Field>
+  );
+}
+
+/** Um campo com estrutura (mapa): mostra se existe e leva ao YAML, onde ele se edita. */
+function StructuredField({ step, field, onReveal }: { step: WorkflowStepDoc; field: string; onReveal: (line: number) => void }) {
+  const { t } = useTranslation();
+  const current = step.fields[field];
+  return (
+    <Field>
+      <FieldLabel>{t(`workflows.editor.field.${field}`)}</FieldLabel>
+      <FieldDescription>
+        {t(`workflows.editor.field.${field}Hint`)}{" "}
+        {current ? (
+          <button type="button" className="text-primary underline" onClick={() => onReveal(current.line)}>
+            {t("workflows.editor.openLine", { line: current.line })}
+          </button>
+        ) : (
+          <button type="button" className="text-primary underline" onClick={() => onReveal(step.end)}>
+            {t("workflows.editor.writeInYaml")}
+          </button>
+        )}
+      </FieldDescription>
     </Field>
   );
 }
