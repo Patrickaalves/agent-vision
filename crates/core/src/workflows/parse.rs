@@ -56,9 +56,11 @@ const UNSUPPORTED_AGENT: Rule = Rule::error("unsupported_agent", "Use claude, co
 const UNSUPPORTED_VERSION: Rule = Rule::error("unsupported_version", "Use `version: 3`.");
 const INVALID_DURATION: Rule = Rule::error("invalid_duration", "Escreva um prazo como `90s`, `30m`, `2h` ou `1h30m`.");
 const INVALID_NUMBER: Rule = Rule::error("invalid_number", "Use um número inteiro maior que zero.");
+const INVALID_SIZE: Rule = Rule::error("invalid_size", "Escreva um tamanho em bytes ou com unidade, como `512KiB` ou `4MiB`.");
 const STEP_WITHOUT_KIND: Rule = Rule::error(
     "step_without_kind",
-    "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:` ou `type: reduce` com `op:`.",
+    "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:`, `type: reduce` com `op:`, \
+     `type: http` com `url:` ou `type: command` com `run:`.",
 );
 
 const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
@@ -76,6 +78,23 @@ const AGENT_FIELDS: &[&str] = &[
 ];
 const AGENT_ONLY: &[&str] =
     &["agent", "preset", "model", "effort", "permission", "prompt", "timeout", "worktree", "output"];
+/// Os campos só do passo de agent, que nem `http` nem `command` têm.
+const AGENT_BODY: &[&str] = &["agent", "preset", "model", "effort", "prompt", "output"];
+const HTTP_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "permission", "method", "url", "headers", "body", "timeout", "max_response",
+    "expect", "allow_private", "effects", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items",
+    "parallel", "on_item_error",
+];
+const HTTP_ONLY: &[&str] = &["method", "url", "headers", "body", "max_response", "expect", "allow_private"];
+const COMMAND_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "permission", "run", "env", "worktree", "timeout", "max_output", "effects", "when",
+    "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+];
+const COMMAND_ONLY: &[&str] = &["run", "env", "max_output"];
+/// O que só `http` e `command` têm.
+const CALL_ONLY: &[&str] = &["effects"];
+const EFFECTS_FIELDS: &[&str] = &["network", "external_writes", "files"];
+const FILE_ACCESS: &[(&str, FileAccess)] = &[("read", FileAccess::Read), ("write", FileAccess::Write)];
 const CONFIRM_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "message", "reviews", "on_reject", "when", "retry", "on_error", "defaults", "outputs",
     "for_each", "max_items", "parallel", "on_item_error",
@@ -88,14 +107,13 @@ const REDUCE_FIELDS: &[&str] = &[
 const REDUCE_ONLY: &[&str] = &["op", "from", "separator", "path", "template", "where"];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
-/// Campos de passo do formato completo (controle de fluxo, isolamento, revisão, contas, os corpos dos passos
-/// `http`, `command`, `mcp-tool`, `reduce` e `dify`...) que ainda não rodam aqui.
+/// Campos de passo do formato completo (isolamento, revisão, contas, os corpos dos passos `mcp-tool` e `dify`...)
+/// que ainda não rodam aqui.
 const STEP_UNSUPPORTED: &[&str] = &[
     "account", "reserva", "isolation", "retries", "on_denied", "kiro", "baseline", "escalate_to", "role", "dir", "read",
     "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "review", "candidates",
-    "mcp_tools", "mcp", "perfil", "on_timeout", "effects", "cache", "cache_ttl", "method", "url", "headers", "body",
-    "expect", "allow_private", "max_response", "run", "env", "server", "tool", "args", "access", "app", "app_version",
-    "key", "inputs",
+    "mcp_tools", "mcp", "perfil", "on_timeout", "cache", "cache_ttl", "server", "tool", "args", "access", "app",
+    "app_version", "key", "inputs", "idempotency_key",
 ];
 /// O que um `confirm` ainda não aceita, além dos campos de passo do formato completo.
 const CONFIRM_UNSUPPORTED: &[&str] = &["timeout"];
@@ -148,9 +166,17 @@ enum Kind {
     Agent,
     Confirm,
     Reduce,
+    Http,
+    Command,
 }
-const STEP_TYPES: &[(&str, Kind)] = &[("agent", Kind::Agent), ("confirm", Kind::Confirm), ("reduce", Kind::Reduce)];
-const STEP_TYPES_UNSUPPORTED: &[&str] = &["http", "command", "mcp-tool", "dify"];
+const STEP_TYPES: &[(&str, Kind)] = &[
+    ("agent", Kind::Agent),
+    ("confirm", Kind::Confirm),
+    ("reduce", Kind::Reduce),
+    ("http", Kind::Http),
+    ("command", Kind::Command),
+];
+const STEP_TYPES_UNSUPPORTED: &[&str] = &["mcp-tool", "dify"];
 
 /// Lê um workflow. Devolve o workflow com os padrões aplicados, ou todos os problemas achados (sempre erros), na
 /// ordem do arquivo.
@@ -606,21 +632,57 @@ impl Parser {
 
     fn step(&mut self, item: &Item, path: &str) -> Option<Step> {
         let kind = self.step_kind(item, path)?;
+        // O dono escrito na mensagem do `wrong_step_field` («é de passo `http`/`command`»).
+        const CALLS: &str = "http`/`command";
         let shape = match kind {
             Kind::Agent => Shape {
                 accepted: AGENT_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: &[(CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce")],
+                foreign: &[
+                    (CONFIRM_ONLY, "confirm"),
+                    (REDUCE_ONLY, "reduce"),
+                    (HTTP_ONLY, "http"),
+                    (COMMAND_ONLY, "command"),
+                    (CALL_ONLY, CALLS),
+                ],
             },
             Kind::Confirm => Shape {
                 accepted: CONFIRM_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED, CONFIRM_UNSUPPORTED],
-                foreign: &[(AGENT_ONLY, "agent"), (REDUCE_ONLY, "reduce")],
+                foreign: &[
+                    (AGENT_ONLY, "agent"),
+                    (REDUCE_ONLY, "reduce"),
+                    (HTTP_ONLY, "http"),
+                    (COMMAND_ONLY, "command"),
+                    (CALL_ONLY, CALLS),
+                ],
             },
             Kind::Reduce => Shape {
                 accepted: REDUCE_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: &[(AGENT_ONLY, "agent"), (CONFIRM_ONLY, "confirm")],
+                foreign: &[
+                    (AGENT_ONLY, "agent"),
+                    (CONFIRM_ONLY, "confirm"),
+                    (HTTP_ONLY, "http"),
+                    (COMMAND_ONLY, "command"),
+                    (CALL_ONLY, CALLS),
+                ],
+            },
+            Kind::Http => Shape {
+                accepted: HTTP_FIELDS,
+                unsupported: &[STEP_UNSUPPORTED],
+                foreign: &[
+                    (AGENT_BODY, "agent"),
+                    (&["worktree"], "agent`/`command"),
+                    (CONFIRM_ONLY, "confirm"),
+                    (REDUCE_ONLY, "reduce"),
+                    (COMMAND_ONLY, "command"),
+                ],
+            },
+            Kind::Command => Shape {
+                accepted: COMMAND_FIELDS,
+                unsupported: &[STEP_UNSUPPORTED],
+                foreign: &[(AGENT_BODY, "agent"), (CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce"), (HTTP_ONLY, "http")],
             },
         };
         let f = self.fields(item, path, &shape)?;
@@ -632,6 +694,8 @@ impl Parser {
             Kind::Agent => StepKind::Agent(self.agent_step(&f, path)),
             Kind::Confirm => StepKind::Confirm(self.confirm_step(&f, path)),
             Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
+            Kind::Http => StepKind::Http(self.http_step(&f, path)),
+            Kind::Command => StepKind::Command(self.command_step(&f, path)),
         };
         let mut step = Step { id: id.unwrap_or_default(), name, needs, kind, ..Step::default() };
         self.flow(&f, path, &mut step);
@@ -796,6 +860,12 @@ impl Parser {
         if value("op").is_some() {
             return Some(Kind::Reduce);
         }
+        if value("url").is_some() {
+            return Some(Kind::Http);
+        }
+        if value("run").is_some() {
+            return Some(Kind::Command);
+        }
         self.err(STEP_WITHOUT_KIND, pos(item), path, "não dá para saber o tipo do passo");
         None
     }
@@ -826,6 +896,146 @@ impl Parser {
             step.output = self.output(v, &join(path, "output"));
         }
         step
+    }
+
+    /// O passo `type: http`.
+    fn http_step(&mut self, f: &Fields, path: &str) -> HttpStep {
+        self.require(f, path, &["url"]);
+        let mut step = HttpStep { url: self.field_text(f, path, "url").unwrap_or_default(), ..HttpStep::default() };
+        if let Some(v) = f.get("method") {
+            let at = join(path, "method");
+            if let Some(word) = self.text(v, &at) {
+                let upper = word.to_ascii_uppercase();
+                match HttpMethod::ALL.iter().find(|(name, _)| *name == upper) {
+                    Some((_, method)) => step.method = *method,
+                    None => {
+                        let names: Vec<&str> = HttpMethod::ALL.iter().map(|(n, _)| *n).collect();
+                        let message = format!("método desconhecido `{word}` (aceitos: {})", names.join(", "));
+                        self.err(UNKNOWN_VALUE, pos(v), &at, message);
+                    }
+                }
+            }
+        }
+        if let Some(v) = f.get("headers") {
+            step.headers = self.text_map(v, &join(path, "headers"));
+        }
+        if let Some(v) = f.get("body") {
+            step.body = match &v.value {
+                Node::Map(_) | Node::List(_) => Some(HttpBody::Json(to_json(&v.value))),
+                _ => self.text(v, &join(path, "body")).map(HttpBody::Text),
+            };
+        }
+        step.timeout_secs = f.get("timeout").and_then(|v| self.duration(v, &join(path, "timeout")));
+        step.max_response = f.get("max_response").and_then(|v| self.size(v, &join(path, "max_response")));
+        if let Some(v) = f.get("expect") {
+            let at = join(path, "expect");
+            step.expect = self.list(v, &at, |p, it, ip| {
+                let n = p.integer(it, ip)?;
+                let status = u16::try_from(n).ok().filter(|s| (100..=599).contains(s));
+                if status.is_none() {
+                    p.err(INVALID_NUMBER, pos(it), ip, format!("o status `{n}` não está entre 100 e 599"));
+                }
+                status
+            });
+        }
+        if let Some(v) = f.get("allow_private") {
+            step.allow_private = self.boolean(v, &join(path, "allow_private")).unwrap_or_default();
+        }
+        step.permission = self.permission(f, path);
+        step.effects = f.get("effects").and_then(|v| self.effects(v, &join(path, "effects")));
+        step
+    }
+
+    /// O passo `type: command`.
+    fn command_step(&mut self, f: &Fields, path: &str) -> CommandStep {
+        self.require(f, path, &["run"]);
+        let mut step = CommandStep {
+            run: f.get("run").and_then(|v| self.text_list(v, &join(path, "run"))).unwrap_or_default(),
+            worktree: self.field_text(f, path, "worktree"),
+            ..CommandStep::default()
+        };
+        if let Some(v) = f.get("env") {
+            step.env = self.text_map(v, &join(path, "env"));
+        }
+        step.timeout_secs = f.get("timeout").and_then(|v| self.duration(v, &join(path, "timeout")));
+        step.max_output = f.get("max_output").and_then(|v| self.size(v, &join(path, "max_output")));
+        step.permission = self.permission(f, path);
+        step.effects = f.get("effects").and_then(|v| self.effects(v, &join(path, "effects")));
+        step
+    }
+
+    fn permission(&mut self, f: &Fields, path: &str) -> Permission {
+        match f.get("permission") {
+            Some(v) => self.word(v, &join(path, "permission"), PERMISSIONS, &[], UNSUPPORTED_VALUE).unwrap_or_default(),
+            None => Permission::default(),
+        }
+    }
+
+    /// `effects: { network, external_writes, files }`.
+    fn effects(&mut self, item: &Item, path: &str) -> Option<Effects> {
+        let shape = Shape { accepted: EFFECTS_FIELDS, unsupported: &[], foreign: &[] };
+        let f = self.fields(item, path, &shape)?;
+        let mut effects = Effects::default();
+        if let Some(v) = f.get("network") {
+            effects.network = self.text_list(v, &join(path, "network")).unwrap_or_default();
+        }
+        if let Some(v) = f.get("external_writes") {
+            let at = join(path, "external_writes");
+            if let Node::Map(entries) = &v.value {
+                self.positions.insert(at.clone(), pos(v));
+                for (key, value) in entries {
+                    let actions = self.text_list(value, &join(&at, &key.value)).unwrap_or_default();
+                    if effects.external_writes.insert(key.value.clone(), actions).is_some() {
+                        self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &at, format!("serviço `{}` repetido", key.value));
+                    }
+                }
+            } else {
+                let message = format!("precisa ser um mapa (serviço: [ações]), e é {}", describe(&v.value));
+                self.err(NOT_A_MAP, pos(v), &at, message);
+            }
+        }
+        if let Some(v) = f.get("files") {
+            effects.files = self.word(v, &join(path, "files"), FILE_ACCESS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        Some(effects)
+    }
+
+    /// Um mapa de nome para texto (`headers`, `env`), sem nome repetido.
+    fn text_map(&mut self, item: &Item, path: &str) -> std::collections::BTreeMap<String, String> {
+        let mut out = std::collections::BTreeMap::new();
+        let Node::Map(entries) = &item.value else {
+            let message = format!("precisa ser um mapa (nome: valor), e é {}", describe(&item.value));
+            self.err(NOT_A_MAP, pos(item), path, message);
+            return out;
+        };
+        self.positions.insert(path.to_owned(), pos(item));
+        for (key, value) in entries {
+            let at = join(path, &key.value);
+            self.positions.insert(at.clone(), pos(value));
+            let Some(text) = self.text(value, &at) else { continue };
+            if out.insert(key.value.clone(), text).is_some() {
+                self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &at, format!("`{}` repetido", key.value));
+            }
+        }
+        out
+    }
+
+    /// Um tamanho: inteiro em bytes ou texto com `B`, `KiB` ou `MiB`.
+    fn size(&mut self, item: &Item, path: &str) -> Option<u64> {
+        let parsed = match &item.value {
+            Node::Int(n) => u64::try_from(*n).ok().filter(|n| *n > 0),
+            Node::Text(text) => parse_size(text),
+            _ => None,
+        };
+        if parsed.is_none() {
+            let shown = match &item.value {
+                Node::Text(t) => t.clone(),
+                Node::Int(n) => n.to_string(),
+                other => describe(other).to_owned(),
+            };
+            self.err(INVALID_SIZE, pos(item), path, format!("tamanho inválido `{shown}`"));
+        }
+        parsed
     }
 
     fn output(&mut self, item: &Item, path: &str) -> Output {
@@ -913,6 +1123,20 @@ pub(crate) fn parse_duration(text: &str) -> Option<u64> {
         rest = &rest[unit_len..];
     }
     (total > 0).then_some(total)
+}
+
+/// Um tamanho como `4096`, `512KiB` ou `4MiB`, em bytes. Zero não vale.
+pub fn parse_size(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let digits = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    let n: u64 = text[..digits].parse().ok()?;
+    let factor = match text[digits..].trim() {
+        "" | "B" => 1,
+        "KiB" => 1024,
+        "MiB" => 1024 * 1024,
+        _ => return None,
+    };
+    n.checked_mul(factor).filter(|n| *n > 0)
 }
 
 /// A opção mais parecida com `got`, se houver uma clara: distância de edição (com troca de letras vizinhas contando
@@ -1088,9 +1312,63 @@ steps:
         assert_eq!(d.code, "unsupported_field");
         assert!(d.message.contains("`workspaces`"));
 
-        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: http\n");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: dify\n");
         assert_eq!(d.code, "unsupported_value");
-        assert!(d.message.contains("`http`"));
+        assert!(d.message.contains("`dify`"));
+    }
+
+    #[test]
+    fn passos_http_e_command() {
+        let src = r#"version: 3
+name: x
+steps:
+  - id: chamar
+    type: http
+    method: post
+    url: "https://api.github.com/x"
+    headers: { Authorization: "Bearer {{ secrets.gh }}" }
+    body: { a: 1 }
+    timeout: 1m
+    max_response: 512KiB
+    expect: [200, 201]
+    allow_private: false
+    permission: edit
+    effects:
+      network: [api.github.com]
+      external_writes: { github: [pr.comment] }
+  - id: rodar
+    run: [cargo, fmt]
+    env: { RUST_LOG: info }
+    max_output: 2048
+    effects: { files: write }
+"#;
+        let w = parse(src).unwrap();
+        let http = w.steps[0].http().unwrap();
+        assert_eq!(http.method, HttpMethod::Post);
+        assert_eq!(http.headers["Authorization"], "Bearer {{ secrets.gh }}");
+        assert_eq!(http.body, Some(HttpBody::Json(serde_json::json!({ "a": 1 }))));
+        assert_eq!((http.timeout_secs, http.max_response), (Some(60), Some(512 * 1024)));
+        assert_eq!(http.expect, [200, 201]);
+        assert_eq!(http.permission, Permission::Edit);
+        let effects = http.effects.as_ref().unwrap();
+        assert_eq!(effects.external_writes["github"], ["pr.comment"]);
+        assert!(effects.writes());
+        let command = w.steps[1].command().unwrap();
+        assert_eq!(command.run, ["cargo", "fmt"]);
+        assert_eq!(command.max_output, Some(2048));
+        assert_eq!(command.effects.as_ref().unwrap().files, FileAccess::Write);
+
+        // Campo de outro tipo de passo, tamanho inválido, status fora da faixa e método desconhecido.
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    run: [ls]\n    url: https://x.com\n");
+        assert_eq!(d.code, "wrong_step_field");
+        assert!(d.message.contains("`run` é de passo `command`"), "{}", d.message);
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    effects: {}\n");
+        assert_eq!(d.code, "wrong_step_field");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: a, run: [ls], max_output: 4GB}\n").code, "invalid_size");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: a, url: \"https://x.com\", expect: [99]}\n").code, "invalid_number");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: a, url: \"https://x.com\", method: FETCH}\n").code, "unknown_value");
+        assert_eq!(parse_size("4MiB"), Some(4 << 20));
+        assert_eq!(parse_size("0"), None);
     }
 
     #[test]

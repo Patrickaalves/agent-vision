@@ -6,6 +6,9 @@
 //!   `{{ steps.<id>.outputs.<nome>[.<caminho>] }}` (as saídas tipadas), `{{ item }}`, `{{ item.<caminho> }}` e
 //!   `{{ item_index }}` (no passo com `for_each`), `{{ run.id }}`, `{{ project.dir }}`, `{{ git.diff }}` e
 //!   `{{ git.diff_stat }}`; a condição (`when`, `crate::workflows::flow`) lê também `steps.<id>.error`;
+//! - `{{ secrets.<nome> }}` é lido mas **nunca tem valor aqui**: só os cabeçalhos do `http` e o `env` do `command` o
+//!   aceitam (a validação confere), e [`Template::render_secret`] o deixa como marca para o daemon trocar pelo
+//!   valor do cofre na hora da chamada. Em qualquer outro texto, montar dá erro;
 //! - só estes filtros, depois de `|`: `basename`, `dirname`, `trim` e `json`. Não há filtro de shell: nada daqui
 //!   vai para um shell;
 //! - o valor entra como texto literal e **nunca é lido de novo**: uma saída de agent com `{{ ... }}` não vira
@@ -34,7 +37,7 @@ pub const MAX_GIT_BYTES: usize = 256 * 1024;
 pub const FILTERS: [&str; 4] = ["basename", "dirname", "trim", "json"];
 
 const REFERENCES: &str = "inputs.<id>, steps.<id>.output, steps.<id>.json.<caminho>, steps.<id>.outputs.<nome>, item, \
-     item_index, run.id, project.dir, git.diff ou git.diff_stat";
+     item_index, run.id, project.dir, git.diff, git.diff_stat ou secrets.<nome>";
 
 /// Uma referência já lida.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +57,8 @@ pub enum Ref {
     ProjectDir,
     GitDiff,
     GitDiffStat,
+    /// `secrets.<nome>`: um segredo do cofre, que só o daemon lê (veja o `//!`).
+    Secret(String),
 }
 
 impl Ref {
@@ -231,6 +236,115 @@ impl Template {
         }
         Ok(neutralize_data_close(&out, &spans))
     }
+
+    /// Troca cada referência pelo valor cru, sem o bloco `<data>`: o texto vai para uma máquina (URL, corpo,
+    /// argumento de programa), não para um modelo. Segredo dá erro.
+    pub fn render_raw(&self, ctx: &Context) -> Result<String, InterpError> {
+        let mut out = String::with_capacity(self.source.len());
+        for part in &self.parts {
+            match part {
+                Part::Lit(lit) => out.push_str(lit),
+                Part::Expr(expr) => out.push_str(&self.value_of(expr, ctx)?),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Como [`Template::render_raw`], com os segredos deixados como marca ([`SecretText`]) para o daemon.
+    pub fn render_secret(&self, ctx: &Context) -> Result<SecretText, InterpError> {
+        let mut out = SecretText::default();
+        for part in &self.parts {
+            match part {
+                Part::Lit(lit) => out.push_text(lit),
+                Part::Expr(Expr { reference: Ref::Secret(name), .. }) => out.push_secret(name),
+                Part::Expr(expr) => out.push_text(&self.value_of(expr, ctx)?),
+            }
+        }
+        Ok(out)
+    }
+
+    fn value_of(&self, expr: &Expr, ctx: &Context) -> Result<String, InterpError> {
+        let mut value =
+            ctx.resolve(&expr.reference).map_err(|message| InterpError::Value { raw: expr.raw.clone(), message })?;
+        for filter in &expr.filters {
+            value = filter.apply(value);
+        }
+        Ok(value)
+    }
+}
+
+/// Um texto com segredos do cofre ainda por trocar: pedaços de texto já montado e nomes de segredo. O core nunca vê o
+/// valor; o daemon troca na hora da chamada ([`SecretText::reveal`]). O `Display` e o `Debug` mostram só os nomes.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SecretText {
+    parts: Vec<SecretPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SecretPart {
+    Text(String),
+    Secret(String),
+}
+
+impl SecretText {
+    /// Um texto sem segredo.
+    pub fn plain(text: impl Into<String>) -> Self {
+        SecretText { parts: vec![SecretPart::Text(text.into())] }
+    }
+
+    fn push_text(&mut self, text: &str) {
+        match self.parts.last_mut() {
+            Some(SecretPart::Text(last)) => last.push_str(text),
+            _ => self.parts.push(SecretPart::Text(text.to_owned())),
+        }
+    }
+
+    fn push_secret(&mut self, name: &str) {
+        self.parts.push(SecretPart::Secret(name.to_owned()));
+    }
+
+    /// Os nomes dos segredos citados, na ordem e sem repetir.
+    pub fn secrets(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = Vec::new();
+        for part in &self.parts {
+            if let SecretPart::Secret(name) = part
+                && !names.contains(&name.as_str())
+            {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// O texto com cada segredo trocado pelo valor que `lookup` devolve. Quem chama assume a guarda do resultado.
+    pub fn reveal<E>(&self, mut lookup: impl FnMut(&str) -> Result<String, E>) -> Result<String, E> {
+        let mut out = String::new();
+        for part in &self.parts {
+            match part {
+                SecretPart::Text(text) => out.push_str(text),
+                SecretPart::Secret(name) => out.push_str(&lookup(name)?),
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl std::fmt::Display for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for part in &self.parts {
+            match part {
+                SecretPart::Text(text) => f.write_str(text)?,
+                SecretPart::Secret(name) => write!(f, "{{{{ secrets.{name} }}}}")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SecretText({:?})", self.to_string())
+    }
 }
 
 /// Lê e monta o texto de uma vez.
@@ -255,11 +369,22 @@ fn parse_expr(raw: &str, offset: usize) -> Result<Expr, String> {
     if matches!(reference, Ref::StepError(_)) {
         return Err(format!("`{raw}` só vale numa condição (`when`)"));
     }
+    if matches!(reference, Ref::Secret(_)) && !filters.is_empty() {
+        return Err(format!("`{raw}`: um segredo não aceita filtro"));
+    }
     Ok(Expr { reference, filters, raw: raw.to_owned(), offset })
 }
 
 /// Uma referência escrita sem as chaves (`steps.a.outputs.x`), como no texto e na condição.
 pub fn parse_ref(reference: &str) -> Result<Ref, String> {
+    // O nome do cofre pode ser escopado (`loja/dify/api_key`): tem a regra própria.
+    if let Some(name) = reference.strip_prefix("secrets.") {
+        return if crate::connections::valid_vault_name(name) {
+            Ok(Ref::Secret(name.to_owned()))
+        } else {
+            Err(format!("`{name}` não é um nome de segredo válido (letras, dígitos, `_` e `-`, começando por letra)"))
+        };
+    }
     let segs: Vec<&str> = reference.split('.').collect();
     let valid = |s: &&str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !segs.iter().all(valid) {
@@ -337,6 +462,9 @@ impl Context {
             Ref::GitDiff => self.git().map(|g| g.diff.clone()),
             Ref::GitDiffStat => self.git().map(|g| g.stat.clone()),
             Ref::ProjectDir => Ok(self.project_dir.display().to_string()),
+            Ref::Secret(name) => {
+                Err(format!("o segredo `{name}` só vale num cabeçalho de `http` ou no `env` de `command`"))
+            }
             other => self.value(other).map(|v| text_of(&v)),
         }
     }

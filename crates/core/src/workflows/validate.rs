@@ -8,6 +8,9 @@
 //! - o controle de fluxo (etapa 4b): `when` legível e citando só passos anteriores, `retry` nos tetos, `on_error:
 //!   default` com `defaults`, `outputs` com nomes e tipos coerentes, `for_each` com `max_items` e uma referência só, e
 //!   o `reduce` com os campos que a operação pede; `item` só num passo com `for_each` (ou no `where` do `filter`).
+//! - os passos `http` e `command`: `effects` obrigatório, escrita (externa ou de arquivos) só com `permission: edit`
+//!   ou maior, host da URL literal e declarado em `effects.network`, programa literal, tetos de prazo e de tamanho, e
+//!   `{{ secrets.<nome> }}` só nos cabeçalhos do `http` e no `env` do `command`.
 //!
 //! Cada problema sai com código estável, gravidade, conserto, linha e coluna. [`check_inputs`] confere as entradas
 //! de uma execução contra o que o workflow declara e aplica os padrões.
@@ -75,6 +78,27 @@ const FOR_EACH_INVALID: Rule =
 const ITEM_WITHOUT_LOOP: Rule = Rule::error("item_without_loop", "Use `item` só num passo com `for_each`.");
 const REDUCE_INVALID: Rule = Rule::error("reduce_invalid", "Dê ao `reduce` os campos que a operação pede.");
 const NO_OUTPUTS: Rule = Rule::error("no_outputs", "Declare a saída em `outputs` do passo citado ou corrija o nome.");
+const EFFECTS_MISSING: Rule =
+    Rule::error("effects_missing", "Declare em `effects:` o que o passo toca (`network`, `external_writes`, `files`).");
+const EFFECTS_UNDECLARED: Rule = Rule::error("effects_undeclared", "Ponha o host da URL em `effects.network`.");
+const EFFECTS_INVALID: Rule = Rule::error("effects_invalid", "Corrija o `effects` conforme o tipo do passo.");
+const WRITE_NEEDS_EDIT: Rule =
+    Rule::error("write_needs_edit", "Suba o passo para `permission: edit` ou tire a escrita de `effects`.");
+const CALL_INVALID: Rule = Rule::error("call_invalid", "Corrija o campo do passo `http`/`command` indicado.");
+const CALL_LIMIT: Rule = Rule::error(
+    "call_limit",
+    "Use no `http` prazo até 10m e resposta até 16MiB; no `command`, prazo até 30m e saída até 16MiB.",
+);
+const SECRET_NOT_ALLOWED: Rule = Rule::error(
+    "secret_not_allowed",
+    "Use `{{ secrets.<nome> }}` só nos cabeçalhos de um `http` ou no `env` de um `command`.",
+);
+const ARG_FROM_STEP: Rule = Rule::warning(
+    "arg_from_step",
+    "Confira se o programa aceita o valor como argumento; prefira passar o dado por arquivo ou `env`.",
+);
+/// Cabeçalhos que o daemon monta e o passo não escreve.
+const FORBIDDEN_HEADERS: [&str; 5] = ["host", "content-length", "transfer-encoding", "connection", "upgrade"];
 const INPUT_MISSING: Rule = Rule::error("input_missing", "Preencha a entrada obrigatória.");
 const INPUT_UNKNOWN: Rule = Rule::error("input_unknown", "Envie só as entradas que o workflow declara.");
 const INPUT_INVALID: Rule = Rule::error("input_invalid", "Envie um valor que a entrada aceita.");
@@ -142,6 +166,26 @@ fn valid_id(id: &str) -> bool {
         && b.len() <= 40
         && b[0].is_ascii_lowercase()
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+}
+
+/// Nome de cabeçalho HTTP (o `token` da RFC 9110), até 64.
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+/// Nome de variável de ambiente: letras, dígitos e `_`, sem começar por dígito, até 128.
+fn valid_env_name(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty()
+        && b.len() <= 128
+        && !b[0].is_ascii_digit()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+}
+
+fn secret_message(name: &str) -> String {
+    format!("`{{{{ secrets.{name} }}}}` só vale num cabeçalho de `http` ou no `env` de `command`")
 }
 
 /// A posição do byte `offset` de um texto cujo valor começa em `base`. A coluna só é dada na primeira linha do
@@ -251,7 +295,7 @@ impl Validator<'_> {
                         let message = "`output.schema` só é conferido com `format: json`";
                         self.push(SCHEMA_WITHOUT_JSON, &format!("{path}.output.schema"), message);
                     }
-                    self.template(graph, i, &format!("{path}.prompt"), &agent.prompt);
+                    self.template(graph, i, &format!("{path}.prompt"), &agent.prompt, false);
                 }
                 StepKind::Reduce(reduce) => self.reduce(graph, i, &path, reduce),
                 StepKind::Confirm(confirm) => {
@@ -262,8 +306,10 @@ impl Validator<'_> {
                             self.push(UNKNOWN_REVIEWS, &format!("{path}.reviews"), message);
                         }
                     }
-                    self.template(graph, i, &format!("{path}.message"), &confirm.message);
+                    self.template(graph, i, &format!("{path}.message"), &confirm.message, false);
                 }
+                StepKind::Http(http) => self.http(graph, i, &path, step, http),
+                StepKind::Command(command) => self.command(graph, i, &path, step, command),
             }
             self.flow(graph, i, &path, step);
         }
@@ -358,6 +404,7 @@ impl Validator<'_> {
             Ok(Ref::Input(id)) if w.input(&id).is_none() => {
                 self.ds.push(UNKNOWN_INPUT.at(base, path, format!("a entrada `{id}` não está em `inputs`")));
             }
+            Ok(Ref::Secret(name)) => self.ds.push(SECRET_NOT_ALLOWED.at(base, path, secret_message(&name))),
             Ok(reference) => {
                 if let Some(id) = reference.step() {
                     let expr = Expr { reference: reference.clone(), filters: Vec::new(), raw: text.trim().to_owned(), offset: 0 };
@@ -392,6 +439,7 @@ impl Validator<'_> {
                 Ref::Item(_) | Ref::ItemIndex if !item => {
                     self.ds.push(ITEM_WITHOUT_LOOP.at(at, path, "`item` só vale num passo com `for_each`"));
                 }
+                Ref::Secret(name) => self.ds.push(SECRET_NOT_ALLOWED.at(at, path, secret_message(name))),
                 _ => {}
             }
         }
@@ -460,15 +508,141 @@ impl Validator<'_> {
             self.push(OUTPUT_HINT, &format!("{path}.separator"), "`separator` só vale em `op: concat`");
         }
         if let Some(template) = &reduce.template {
-            self.template(graph, i, &format!("{path}.template"), template);
+            self.template(graph, i, &format!("{path}.template"), template, false);
         }
         if let Some(filter) = &reduce.filter {
             self.condition(graph, i, &format!("{path}.where"), filter, true);
         }
     }
 
-    /// Confere um texto com referências do passo `i`.
-    fn template(&mut self, graph: &Graph, i: usize, path: &str, text: &str) {
+    /// O passo `http`: efeitos, URL com host literal declarado, cabeçalhos, tetos e os textos.
+    fn http(&mut self, graph: &Graph, i: usize, path: &str, step: &Step, http: &HttpStep) {
+        let effects = self.effects(path, step, http.permission);
+        if effects.is_some_and(|e| e.files != FileAccess::Read) {
+            self.push(EFFECTS_INVALID, &format!("{path}.effects.files"), "um passo `http` não mexe em arquivos; tire `files`");
+        }
+        let url_path = format!("{path}.url");
+        match super::call::literal_host(&http.url) {
+            None => self.push(CALL_INVALID, &url_path, "a URL precisa começar com `https://` e o host escrito por extenso, sem `{{ }}`"),
+            Some((scheme, host)) => {
+                if scheme == "http" && !http.allow_private {
+                    self.push(CALL_INVALID, &url_path, "`http://` sem TLS só vale para endereço local, com `allow_private: true`");
+                }
+                let declared = effects.is_some_and(|e| e.network.iter().any(|h| h.eq_ignore_ascii_case(host)));
+                if effects.is_some() && !declared {
+                    let message = format!("o host `{host}` da URL não está em `effects.network`");
+                    self.push(EFFECTS_UNDECLARED, &format!("{path}.effects.network"), message);
+                }
+            }
+        }
+        self.template(graph, i, &url_path, &http.url, false);
+        for (name, value) in &http.headers {
+            let at = format!("{path}.headers.{name}");
+            if !valid_header_name(name) {
+                self.push(CALL_INVALID, &at, format!("nome de cabeçalho inválido `{name}`"));
+            } else if FORBIDDEN_HEADERS.iter().any(|h| h.eq_ignore_ascii_case(name)) {
+                self.push(CALL_INVALID, &at, format!("o cabeçalho `{name}` é do daemon e não pode ser escrito"));
+            }
+            self.template(graph, i, &at, value, true);
+        }
+        match &http.body {
+            Some(HttpBody::Text(text)) => self.template(graph, i, &format!("{path}.body"), text, false),
+            Some(HttpBody::Json(value)) => self.json_templates(graph, i, &format!("{path}.body"), value),
+            None => {}
+        }
+        if http.timeout_secs.is_some_and(|t| t > HTTP_MAX_TIMEOUT_SECS) {
+            self.push(CALL_LIMIT, &format!("{path}.timeout"), format!("o prazo passa de {} minutos", HTTP_MAX_TIMEOUT_SECS / 60));
+        }
+        if http.max_response.is_some_and(|m| m > HTTP_MAX_RESPONSE) {
+            self.push(CALL_LIMIT, &format!("{path}.max_response"), format!("o teto passa de {} MiB", HTTP_MAX_RESPONSE >> 20));
+        }
+    }
+
+    /// O passo `command`: efeitos, programa literal, argumentos, variáveis, pasta e tetos.
+    fn command(&mut self, graph: &Graph, i: usize, path: &str, step: &Step, command: &CommandStep) {
+        let w = self.w;
+        // `effects.network` de um comando é só declarado: o daemon não restringe a rede de um programa.
+        self.effects(path, step, command.permission);
+        let run = format!("{path}.run");
+        match command.run.split_first() {
+            None => self.push(CALL_INVALID, &run, "o `run` está vazio; escreva o programa e os argumentos"),
+            Some((program, args)) => {
+                if program.trim().is_empty() || program.contains("{{") {
+                    self.push(CALL_INVALID, &format!("{run}[0]"), "o programa precisa ser literal, sem `{{ }}`");
+                }
+                for (k, arg) in args.iter().enumerate() {
+                    let at = format!("{run}[{}]", k + 1);
+                    self.template(graph, i, &at, arg, false);
+                    let from_step = Template::parse(arg).is_ok_and(|t| t.exprs().any(|e| e.reference.is_external()));
+                    if from_step {
+                        let message = "o argumento leva texto de outro passo ou do git; sem shell, ele não vira comando, mas pode virar opção do programa";
+                        self.push(ARG_FROM_STEP, &at, message);
+                    }
+                }
+            }
+        }
+        for (name, value) in &command.env {
+            let at = format!("{path}.env.{name}");
+            if !valid_env_name(name) {
+                self.push(CALL_INVALID, &at, format!("nome de variável inválido `{name}`"));
+            }
+            self.template(graph, i, &at, value, true);
+        }
+        if let Some(id) = &command.worktree {
+            let ok = w.step_index(id).is_some_and(|j| graph.depends_on(i, j) && w.steps[j].agent().is_some_and(|a| a.worktree));
+            if !ok {
+                let message = format!("`worktree` cita `{id}`, que não é um passo de agent com `worktree: true` que roda antes");
+                self.push(CALL_INVALID, &format!("{path}.worktree"), message);
+            }
+        }
+        if command.timeout_secs.is_some_and(|t| t > COMMAND_MAX_TIMEOUT_SECS) {
+            self.push(CALL_LIMIT, &format!("{path}.timeout"), format!("o prazo passa de {} minutos", COMMAND_MAX_TIMEOUT_SECS / 60));
+        }
+        if command.max_output.is_some_and(|m| m > COMMAND_MAX_OUTPUT) {
+            self.push(CALL_LIMIT, &format!("{path}.max_output"), format!("o teto passa de {} MiB", COMMAND_MAX_OUTPUT >> 20));
+        }
+    }
+
+    /// Os `effects` de um `http`/`command`: obrigatórios, e quem escreve precisa de `permission: edit` ou maior.
+    fn effects<'s>(&mut self, path: &str, step: &'s Step, permission: Permission) -> Option<&'s Effects> {
+        let Some(effects) = step.effects() else {
+            let message = format!("o passo `{}` não declara `effects` (o que ele toca fora do motor)", step.id);
+            self.push(EFFECTS_MISSING, path, message);
+            return None;
+        };
+        if effects.writes() && permission < Permission::Edit {
+            let message = "o passo declara escrita em `effects`, mas o teto é `read-only`";
+            self.push(WRITE_NEEDS_EDIT, &format!("{path}.effects"), message);
+        }
+        for (service, actions) in &effects.external_writes {
+            if actions.is_empty() {
+                self.push(EFFECTS_INVALID, &format!("{path}.effects.external_writes.{service}"), format!("o serviço `{service}` sem ações"));
+            }
+        }
+        Some(effects)
+    }
+
+    /// Os textos de um corpo JSON, cada um como um texto do passo.
+    fn json_templates(&mut self, graph: &Graph, i: usize, path: &str, value: &serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) => self.template(graph, i, path, text, false),
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    self.json_templates(graph, i, path, item);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for item in map.values() {
+                    self.json_templates(graph, i, path, item);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Confere um texto com referências do passo `i`. `secrets`: o texto aceita `{{ secrets.<nome> }}` (cabeçalho do
+    /// `http`, `env` do `command`).
+    fn template(&mut self, graph: &Graph, i: usize, path: &str, text: &str, secrets: bool) {
         let w = self.w;
         let base = w.pos(path);
         let template = match Template::parse(text) {
@@ -480,6 +654,13 @@ impl Validator<'_> {
             }
         };
         for expr in template.exprs() {
+            if let Ref::Secret(name) = &expr.reference {
+                if !secrets {
+                    let at = offset_pos(base, text, expr.offset);
+                    self.ds.push(SECRET_NOT_ALLOWED.at(at, path, secret_message(name)));
+                }
+                continue;
+            }
             let at = offset_pos(base, text, expr.offset);
             let problem = match &expr.reference {
                 Ref::Input(id) if w.input(id).is_none() => {
@@ -518,6 +699,11 @@ impl Validator<'_> {
             Ref::StepJson { .. } if target.agent().is_some_and(|a| a.output.format != OutputFormat::Json) => {
                 Some(NO_JSON.at(at, path, format!("{shown}: o passo `{id}` não tem `output.format: json`")))
             }
+            Ref::StepJson { .. } if target.is_call() => Some(
+                NO_JSON
+                    .at(at, path, format!("{shown}: o passo `{id}` não tem `.json`; use as saídas dele"))
+                    .with_fix(format!("Cite `steps.{id}.outputs.<nome>` (como `body` ou `stdout`).")),
+            ),
             Ref::StepOutputs { name, .. } if !target.output_names().contains(&name.as_str()) => {
                 Some(NO_OUTPUTS.at(at, path, format!("{shown}: o passo `{id}` não tem a saída `{name}`")))
             }
@@ -660,6 +846,45 @@ mod tests {
             "{BASE}inputs:\n  - id: alvo\n    required: true\nsteps:\n  - id: a\n    agent: codex\n    prompt: \"{{{{ inputs.alvo }}}}\"\n    output:\n      format: json\n  - id: b\n    agent: claude\n    needs: [a]\n    prompt: \"{{{{ steps.a.json.x }}}} {{{{ steps.a.output }}}}\"\n  - id: ok\n    type: confirm\n    message: Pode?\n    reviews: b\n    needs: [b]\n"
         );
         assert_eq!(codes(&src), []);
+    }
+
+    #[test]
+    fn http_e_command_certos_nao_tem_problemas() {
+        let src = format!(
+            "{BASE}inputs:\n  - id: repo\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    worktree: true\n  - id: ler\n    type: http\n    url: \"https://api.github.com/repos/{{{{ inputs.repo }}}}\"\n    headers: {{ Authorization: \"Bearer {{{{ secrets.gh_token }}}}\" }}\n    effects: {{ network: [API.github.com] }}\n  - id: comentar\n    type: http\n    method: POST\n    url: https://api.github.com/x\n    body: {{ texto: \"{{{{ steps.ler.outputs.body.title }}}}\" }}\n    permission: edit\n    effects: {{ network: [api.github.com], external_writes: {{ github: [pr.comment] }} }}\n  - id: fmt\n    run: [cargo, fmt, \"{{{{ inputs.repo }}}}\"]\n    worktree: a\n    env: {{ TOKEN: \"{{{{ secrets.tok }}}}\" }}\n    permission: edit\n    effects: {{ files: write }}\n  - id: local\n    type: http\n    url: http://127.0.0.1:8080/x\n    allow_private: true\n    effects: {{ network: [127.0.0.1] }}\n"
+        );
+        assert_eq!(codes(&src), []);
+    }
+
+    #[test]
+    fn http_e_command_com_problemas() {
+        let wf = |steps: &str| format!("{BASE}inputs:\n  - id: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n{steps}");
+        let code = |steps: &str| codes(&wf(steps)).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
+        // `http` sem `effects` é recusado.
+        assert_eq!(code("  - {id: h, url: \"https://x.com\"}\n"), ["effects_missing"]);
+        assert_eq!(code("  - {id: c, run: [ls]}\n"), ["effects_missing"]);
+        // O host da URL precisa estar declarado e ser literal.
+        assert_eq!(code("  - {id: h, url: \"https://x.com\", effects: {network: [y.com]}}\n"), ["effects_undeclared"]);
+        assert!(code("  - {id: h, url: \"https://{{ inputs.x }}/a\", effects: {network: [x.com]}}\n").contains(&"call_invalid"));
+        assert_eq!(code("  - {id: h, url: \"http://x.com\", effects: {network: [x.com]}}\n"), ["call_invalid"]);
+        // Quem escreve precisa de `edit`.
+        assert_eq!(code("  - {id: h, url: \"https://x.com\", method: POST, effects: {network: [x.com], external_writes: {gh: [c]}}}\n"), ["write_needs_edit"]);
+        assert_eq!(code("  - {id: c, run: [cargo, fmt], effects: {files: write}}\n"), ["write_needs_edit"]);
+        assert_eq!(code("  - {id: h, url: \"https://x.com\", effects: {network: [x.com], files: write}}\n"), ["write_needs_edit", "effects_invalid"]);
+        // Segredo só no cabeçalho e no `env`.
+        assert_eq!(code("  - {id: h, url: \"https://x.com/{{ secrets.t }}\", effects: {network: [x.com]}}\n"), ["secret_not_allowed"]);
+        assert_eq!(code("  - {id: c, run: [echo, \"{{ secrets.t }}\"], effects: {}}\n"), ["secret_not_allowed"]);
+        assert_eq!(code("  - {id: b, agent: codex, prompt: \"{{ secrets.t }}\"}\n"), ["secret_not_allowed"]);
+        assert_eq!(code("  - {id: b, agent: codex, prompt: oi, when: \"secrets.t == 'x'\"}\n"), ["secret_not_allowed"]);
+        // Programa literal, cabeçalho do daemon, nome de variável, worktree, tetos e `.json`.
+        assert_eq!(code("  - {id: c, run: [\"{{ inputs.x }}\"], effects: {}}\n"), ["call_invalid"]);
+        assert_eq!(code("  - {id: h, url: \"https://x.com\", headers: {Host: y.com}, effects: {network: [x.com]}}\n"), ["call_invalid"]);
+        assert_eq!(code("  - {id: c, run: [ls], env: {1A: b}, effects: {}}\n"), ["call_invalid"]);
+        assert_eq!(code("  - {id: c, run: [ls], worktree: a, effects: {}}\n"), ["call_invalid"]);
+        assert_eq!(code("  - {id: c, run: [ls], timeout: 1h, effects: {}}\n"), ["call_limit"]);
+        assert_eq!(code("  - {id: c, run: [ls], effects: {}}\n  - {id: d, agent: codex, prompt: \"{{ steps.c.json.x }}\"}\n"), ["no_json"]);
+        assert_eq!(code("  - {id: c, run: [ls, \"{{ steps.a.output }}\"], effects: {}}\n"), ["arg_from_step"]);
+        assert_eq!(code("  - {id: c, run: [ls], effects: {}}\n  - {id: d, agent: codex, prompt: \"{{ steps.c.outputs.stdout }}\"}\n"), Vec::<&str>::new());
     }
 
     #[test]

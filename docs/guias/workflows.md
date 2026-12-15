@@ -18,6 +18,10 @@ num passo `confirm` para esperar a sua decisão. A lista completa dos campos, co
   ou `default` com `defaults`), `outputs` tipadas, `for_each` (um item por tarefa) e o passo `reduce` (junta
   saídas sem chamar modelo).
 - **Confirmação humana** (`confirm`): abre uma pendência no app e espera Aprovar, Refazer ou Rejeitar.
+- **Chamadas sem agent:** o passo `http` chama uma API e o `command` roda um programa (argv literal, sem shell).
+  Os dois declaram em `effects` o que tocam, e os segredos do
+  [cofre](../conceitos/seguranca.md#cofre-de-segredos) entram só no cabeçalho ou na variável de ambiente, por
+  `{{ secrets.<nome> }}`.
 - **Interpolação**: `{{ inputs.x }}`, `{{ steps.x.output }}`, `{{ steps.x.json.caminho }}`,
   `{{ steps.x.outputs.nome }}`, `{{ git.diff }}` e outras, com os filtros `basename`, `dirname`, `trim` e `json`.
 
@@ -181,6 +185,58 @@ Aprovar, Refazer ou Rejeitar. Todos os passos usam a permissão padrão, só lei
   `fail` (padrão), `continue` (o item vira `null` na lista) ou `drop` (o item sai da lista).
 - **Redutor (`reduce`):** roda na hora do avanço, sem tarefa, e junta saídas de outros passos com `concat`,
   `merge`, `collect`, `count`, `pick`, `template` ou `filter`.
+- **Chamada HTTP (`http`) e programa (`command`):** rodam no daemon, sem tarefa e sem modelo, e ocupam vaga do
+  `max_parallel` como uma tarefa. Detalhes em [Passos `http` e `command`](#passos-http-e-command).
+
+## Passos `http` e `command`
+
+```yaml
+steps:
+  - id: diff
+    type: command
+    run: [gh, pr, diff, "{{ inputs.pr }}"]
+    env: { GH_TOKEN: "{{ secrets.github_token }}" }
+    timeout: 2m
+    effects: { network: [api.github.com] }
+
+  - id: comentar
+    needs: [diff]
+    type: http
+    method: POST
+    url: "https://api.github.com/repos/{{ inputs.repo }}/issues/{{ inputs.pr }}/comments"
+    headers:
+      Authorization: "Bearer {{ secrets.github_token }}"
+    body: { body: "{{ steps.diff.outputs.stdout }}" }
+    expect: [201]
+    permission: edit
+    effects:
+      network: [api.github.com]
+      external_writes: { github: [pr.comment] }
+```
+
+- **`effects` é obrigatório** e aparece na aprovação: `network` (os hosts), `external_writes` (o que o passo escreve
+  fora da máquina, por serviço) e, no `command`, `files: write` quando ele muda arquivos. **Quem escreve precisa de
+  `permission: edit` ou maior**; num passo que não é de agent, `edit` não dá acesso a arquivo nenhum, só libera a
+  escrita declarada.
+- **Segredos:** `{{ secrets.<nome> }}` só vale nos cabeçalhos do `http` e no `env` do `command`; em qualquer outro
+  lugar (URL, corpo, argumentos, prompt, condição) a validação recusa. O valor sai do cofre só na hora da chamada,
+  dentro do daemon, e nunca aparece na saída gravada, no log ou numa mensagem de erro: se a resposta, o stdout ou o
+  stderr trouxerem o valor de volta, ele vira `[segredo oculto: <nome>]`. A aprovação mostra só os nomes.
+- **`http`:** o host da URL é escrito por extenso no YAML e precisa estar em `effects.network`; caminho e query
+  aceitam referências. O daemon resolve o nome e só conecta a endereços públicos (a rede local só com
+  `allow_private: true`, e `http://` sem TLS só nesse caso). Redirecionamento só para o mesmo host; para outro, o
+  passo falha. Prazo padrão de 30 s (até 10 min) e resposta até 4 MiB (`max_response`, até 16 MiB). O passo falha
+  quando o status não está em `expect` (padrão: qualquer 2xx). As saídas são `status`, `headers` e `body` (o corpo
+  lido como JSON quando é JSON).
+- **`command`:** o primeiro item de `run` é o programa, literal; os outros são argumentos, que aceitam referências e
+  chegam ao programa como estão, **sem shell** (aspas, `;` e `$(...)` não têm efeito). Roda na pasta do projeto ou,
+  com `worktree: <passo>`, na worktree de um passo de agent anterior com `worktree: true`. O ambiente é o do daemon
+  sem as variáveis `AV_*` e sem as que parecem segredo, mais o `env` do passo. Prazo padrão de 5 min (até 30 min) e
+  stdout e stderr até 1 MiB cada (`max_output`, até 16 MiB; o resto é descartado com um aviso). O passo falha quando
+  o código de saída não é zero. As saídas são `exit_code`, `stdout` e `stderr`.
+- `outputs` declaradas leem o caminho `from` dentro dessas saídas (`from: body.items`, `from: stdout`).
+- Se o daemon reiniciar no meio, a chamada que só lê (sem escrita em `effects` e, no `http`, GET, HEAD ou OPTIONS)
+  roda de novo; a que pode ter escrito falha, para não repetir o efeito.
 
 ## Aprovação
 
