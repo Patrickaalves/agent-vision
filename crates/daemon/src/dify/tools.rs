@@ -145,6 +145,37 @@ pub(crate) fn run_text(outcome: &RunOutcome) -> String {
     cut
 }
 
+/// O resultado de uma execução para a tela («Testar o app»): o mesmo de [`run_text`], em JSON. Cada texto das saídas
+/// passa pelo filtro de segredos; acima de [`MAX_OUTPUT_CHARS`], as saídas viram o texto cortado e `truncated`.
+pub(crate) fn run_view(outcome: &RunOutcome) -> Value {
+    let mut outputs = Value::Object(outcome.outputs.clone());
+    redact_strings(&mut outputs);
+    let text = pretty(&outputs);
+    let truncated = text.chars().count() > MAX_OUTPUT_CHARS;
+    if truncated {
+        outputs = Value::String(text.chars().take(MAX_OUTPUT_CHARS).collect());
+    }
+    json!({
+        "status": outcome.status,
+        "outputs": outputs,
+        "truncated": truncated,
+        "run_id": outcome.run_id,
+        "version": outcome.workflow_id,
+        "elapsed_secs": outcome.elapsed_secs,
+        "total_tokens": outcome.total_tokens,
+        "nodes": outcome.nodes.iter().map(|n| n.title.clone().unwrap_or_else(|| n.node_id.clone())).collect::<Vec<_>>(),
+    })
+}
+
+fn redact_strings(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = av_core::journal::redact(text),
+        Value::Array(items) => items.iter_mut().for_each(redact_strings),
+        Value::Object(map) => map.values_mut().for_each(redact_strings),
+        _ => {}
+    }
+}
+
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }

@@ -7,6 +7,10 @@
 //! ligação guarda e devolve só nomes do cofre, cada um com `defined` (se há valor). O valor de cada nome se define
 //! pelas rotas do cofre (`PUT /api/vault/{name}`), com a confirmação delas.
 
+use std::time::Duration;
+
+use av_core::manager::WorkflowAppUse;
+use av_core::orchestration::{DIFY_RUN_DEFAULT_SECS, DIFY_RUN_MAX_SECS};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -20,6 +24,7 @@ use super::{ApiError, ApiResult, off_runtime};
 use crate::AppState;
 use crate::dify::config::{self, DifyConfig};
 use crate::dify::hooks::HookError;
+use crate::dify::tools;
 use crate::dify::{Dify, DifyError};
 use crate::vault::VaultError;
 
@@ -31,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/dify/apps", get(apps))
         .route("/api/dify/apps/{id}", get(app))
         .route("/api/dify/apps/{id}/use", post(use_app))
+        .route("/api/dify/apps/{id}/run", post(run_app))
         .route("/api/dify/triggers", get(triggers))
         .route("/api/dify/triggers/{id}/enable", post(enable_trigger))
         .route("/api/dify/triggers/{id}/rotate", post(rotate_trigger))
@@ -136,11 +142,59 @@ async fn test_connection(State(s): State<AppState>, body: Bytes) -> ApiResult {
 }
 
 async fn apps(State(s): State<AppState>) -> ApiResult {
-    Ok(Json(s.dify.apps().await.map_err(dify_error)?).into_response())
+    let list = s.dify.apps().await.map_err(dify_error)?;
+    let uses = app_uses(&s).await?;
+    let mut value = serde_json::to_value(list).map_err(|e| coded(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e.to_string()))?;
+    if let Some(apps) = value["apps"].as_array_mut() {
+        for app in apps {
+            let id = app["id"].as_str().unwrap_or_default().to_owned();
+            app["used_by"] = uses_of(&uses, &id);
+        }
+    }
+    Ok(Json(value).into_response())
 }
 
 async fn app(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(s.dify.app(&id).await.map_err(dify_error)?).into_response())
+    let detail = s.dify.app(&id).await.map_err(dify_error)?;
+    let uses = app_uses(&s).await?;
+    let mut value = serde_json::to_value(detail).map_err(|e| coded(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e.to_string()))?;
+    value["used_by"] = uses_of(&uses, &id);
+    Ok(Json(value).into_response())
+}
+
+/// Os passos `dify` dos workflows; o que não dá para ler fica de fora (a lista dos apps não falha por isso).
+async fn app_uses(s: &AppState) -> Result<Vec<WorkflowAppUse>, ApiError> {
+    let manager = s.manager.clone();
+    off_runtime(move || manager.workflow_dify_uses().unwrap_or_default()).await
+}
+
+fn uses_of(uses: &[WorkflowAppUse], app: &str) -> serde_json::Value {
+    serde_json::to_value(uses.iter().filter(|u| u.app == app).collect::<Vec<_>>()).unwrap_or_default()
+}
+
+/// O corpo de «Testar o app»: as entradas e o prazo, como a ferramenta `dify_run`.
+#[derive(serde::Deserialize, Default)]
+struct RunBody {
+    #[serde(default)]
+    inputs: serde_json::Value,
+    timeout_seconds: Option<f64>,
+}
+
+/// «Testar o app» na tela: roda o app de verdade no Dify, com as entradas da pessoa, até terminar ou vencer o prazo.
+/// A resposta é texto de fora: as saídas passam pelo filtro de segredos e têm teto, como a de `dify_run`.
+async fn run_app(State(s): State<AppState>, Path(id): Path<String>, body: Bytes) -> ApiResult {
+    if !config::valid_app_id(&id) {
+        return Err(coded(StatusCode::BAD_REQUEST, "invalid", "id de app inválido").into());
+    }
+    let body: RunBody = if body.iter().all(u8::is_ascii_whitespace) {
+        RunBody::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| coded(StatusCode::BAD_REQUEST, "invalid", "corpo inválido: envie {inputs, timeout_seconds?}"))?
+    };
+    let inputs = tools::run_inputs(&body.inputs).map_err(|e| coded(StatusCode::BAD_REQUEST, "invalid", &e))?;
+    let secs = body.timeout_seconds.filter(|s| *s >= 1.0).map_or(DIFY_RUN_DEFAULT_SECS, |s| s as u64).min(DIFY_RUN_MAX_SECS);
+    let outcome = s.dify.run(&id, &inputs, Duration::from_secs(secs), |_| {}).await.map_err(dify_error)?;
+    Ok(Json(tools::run_view(&outcome)).into_response())
 }
 
 /// «Usar no agent-vision»: cria uma chave da Service API pelo console, guarda no cofre (`dify/app-<id>/api-key`) e
@@ -269,6 +323,16 @@ mod tests {
         assert!(body["apps"].as_array().unwrap().iter().all(|a| a["has_key"] == true), "{body}");
         let (_, body) = call(&app, Method::GET, "/api/dify/apps/app-2", None).await;
         assert_eq!(body["info"]["name"], "Resumidor", "a chave criada roda a Service API: {body}");
+        assert_eq!(body["used_by"], json!([]), "nenhum workflow usa o app: {body}");
+
+        // «Testar o app»: roda de verdade e devolve as saídas, sem a chave.
+        let (status, body) = call(&app, Method::POST, "/api/dify/apps/app-1/run", Some(json!({ "inputs": { "texto": "abc" } }))).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!((body["outputs"]["resumo"].as_str(), body["version"].as_str(), body["truncated"].as_bool()), (Some("ABC"), Some("wf-1"), Some(false)));
+        let (status, body) = call(&app, Method::POST, "/api/dify/apps/app-1/run", Some(json!({ "inputs": "texto" }))).await;
+        assert_eq!((status, body["code"].as_str()), (400, Some("invalid")), "entradas fora de objeto: {body}");
+        let (status, _) = call(&app, Method::POST, "/api/dify/apps/a%2Fb/run", None).await;
+        assert_eq!(status, 400);
         let (_, vault) = call(&app, Method::GET, "/api/vault", None).await;
         let uses = vault["secrets"].as_array().unwrap().iter().find(|s| s["name"] == "dify/app-app-2/api-key").unwrap()["used_by"].clone();
         assert_eq!(uses, json!([{ "kind": "dify", "name": "app:app-2" }]));
