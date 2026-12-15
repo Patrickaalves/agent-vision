@@ -6,13 +6,15 @@
 //!   (`routes/apps.rs`).
 //! - **A fonte `official` está sempre presente** ([`all`], [`get`]) e não é guardada: não se remove nem muda de nível.
 //! - **Autenticação pelo nome no cofre**: a fonte guarda o cabeçalho, o esquema e o nome do segredo; o valor é
-//!   pedido ao cofre a cada busca, pela porta [`SecretResolver`], e só vive em [`SourceSecret`], que não aparece em
+//!   pedido ao cofre a cada busca, pela porta [`SecretResolver`] ([`VaultSecrets`], sobre `crate::vault`), e só vive em [`SourceSecret`], que não aparece em
 //!   `Debug` nem em mensagem de erro.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use av_core::apps::{self, AppSource, SourceInput, TrustLevel};
 use av_core::{Manager, ManagerError};
+
+use crate::vault::Vault;
 
 /// Chave da tabela `settings` com as fontes.
 pub(crate) const SOURCES_KEY: &str = "app_sources";
@@ -102,8 +104,6 @@ pub(crate) fn set_trust(manager: &Manager, name: &str, trust: TrustLevel) -> Res
 pub(crate) struct SourceSecret(String);
 
 impl SourceSecret {
-    // PENDENTE: cofre — quem cria o valor é o resolvedor do cofre; até lá, só os testes.
-    #[cfg_attr(not(test), allow(dead_code, reason = "o resolvedor do cofre ainda não está na base"))]
     pub(crate) fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
@@ -124,17 +124,26 @@ pub(crate) trait SecretResolver: Send + Sync {
     fn resolve(&self, name: &str) -> std::result::Result<SourceSecret, String>;
 }
 
-/// O cofre ainda não está nesta base: fonte com autenticação falha com a explicação, e as sem autenticação
-/// funcionam.
-// PENDENTE: cofre — com a frente do cofre (av-cofre#CO-1) na base, implementar `SecretResolver` sobre
-// `crate::vault::Vault::get(name)` (o nome já segue `valid_vault_name`; `Ok(None)` vira «o segredo não está
-// definido») e passar esse resolvedor ao `Fetcher` no lugar de `NoVault`, onde as rotas (LO-4) o criam.
-pub(crate) struct NoVault;
+/// O resolvedor sobre o cofre de verdade (`crate::vault`): o valor vem do chaveiro do sistema ou, sem ele, da
+/// variável `AV_VAULT_<NOME>`. Fala com o chaveiro, que bloqueia: quem chama de código assíncrono usa
+/// `spawn_blocking` (`fetch.rs` faz isso).
+pub(crate) struct VaultSecrets(pub(crate) Arc<Vault>);
 
-impl SecretResolver for NoVault {
+impl SecretResolver for VaultSecrets {
     fn resolve(&self, name: &str) -> std::result::Result<SourceSecret, String> {
-        Err(format!("a fonte pede o segredo {name} do cofre, e o cofre ainda não está disponível nesta versão"))
+        // A mensagem do cofre nunca leva o valor (`VaultError`).
+        match self.0.get(name) {
+            Ok(secret) => Ok(SourceSecret::new(secret.expose())),
+            Err(error) => Err(format!("a fonte pede o segredo {name} do cofre: {error}")),
+        }
     }
+}
+
+/// Um resolvedor sobre um cofre vazio (chaveiro falso, sem variáveis), para os testes da loja.
+#[cfg(test)]
+pub(crate) fn empty_vault() -> Arc<dyn SecretResolver> {
+    let secrets = Arc::new(crate::vault::fake::FakeSecrets::default());
+    Arc::new(VaultSecrets(Arc::new(Vault::new(secrets, Arc::new(|_: &str| None)))))
 }
 
 #[cfg(test)]
@@ -186,6 +195,22 @@ mod tests {
         assert_eq!(saved[0]["auth"]["vault"], "gitlab-empresa");
         let secret = SourceSecret::new("valor-secreto");
         assert!(!format!("{secret:?}").contains("valor-secreto"));
-        assert!(NoVault.resolve("gitlab-empresa").unwrap_err().contains("cofre"));
+        let missing = empty_vault().resolve("gitlab-empresa").unwrap_err();
+        assert!(missing.contains("gitlab-empresa") && missing.contains("cofre"), "{missing}");
+    }
+
+    #[test]
+    fn apps_fonte_le_o_segredo_do_cofre() {
+        let fake = crate::vault::fake::FakeSecrets::with("gitlab-empresa", "valor-secreto");
+        let vault = Vault::new(Arc::new(fake), Arc::new(|_: &str| None));
+        let resolver = VaultSecrets(Arc::new(vault));
+        assert_eq!(resolver.resolve("gitlab-empresa").unwrap().expose(), "valor-secreto");
+        let invalid = resolver.resolve("1-invalido").unwrap_err();
+        assert!(!invalid.contains("valor-secreto"), "{invalid}");
+
+        // Sem chaveiro, o valor vem da variável do daemon.
+        let env = Arc::new(|key: &str| (key == "AV_VAULT_PLATAFORMA_GH_TOKEN").then(|| "da-variavel".to_owned()));
+        let vault = Vault::new(Arc::new(crate::vault::fake::FakeSecrets::without_keyring()), env);
+        assert_eq!(VaultSecrets(Arc::new(vault)).resolve("plataforma/gh/token").unwrap().expose(), "da-variavel");
     }
 }

@@ -509,15 +509,16 @@ pub fn router(manager: Manager, config: &Config) -> Router {
 
 /// A loja de apps: a pasta de dados é a do banco (`<dados>`), com o cache em `<dados>/apps/cache`. Sem banco em
 /// arquivo (testes), uma pasta temporária por processo.
-fn apps_for(manager: &Manager, config: &Config) -> apps::install::Apps {
+fn apps_for(manager: &Manager, config: &Config, vault: std::sync::Arc<vault::Vault>) -> apps::install::Apps {
     let data_dir = config
         .db_path
         .parent()
         .filter(|_| !config.db_path.as_os_str().is_empty())
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("av-apps-{}", std::process::id())));
-    // PENDENTE: cofre — com a frente do cofre na base, trocar `NoVault` pelo resolvedor do cofre (`apps/sources.rs`).
-    let fetcher = apps::fetch::Fetcher::new(data_dir.join("apps").join("cache"), std::sync::Arc::new(apps::sources::NoVault));
+    // A autenticação das fontes pede o segredo ao cofre, pelo nome.
+    let secrets = std::sync::Arc::new(apps::sources::VaultSecrets(vault));
+    let fetcher = apps::fetch::Fetcher::new(data_dir.join("apps").join("cache"), secrets);
     apps::install::Apps { manager: manager.clone(), fetcher, data_dir }
 }
 
@@ -570,7 +571,7 @@ pub(crate) fn router_parts(
     let vault = std::sync::Arc::new(
         vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
     );
-    let apps = apps_for(&manager, config);
+    let apps = apps_for(&manager, config, vault.clone());
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),

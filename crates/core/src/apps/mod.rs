@@ -76,20 +76,9 @@ fn word(id: &str, min: usize, max: usize, extra: &[u8]) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(c))
 }
 
-/// Nome de um segredo do cofre: `^[A-Za-z][A-Za-z0-9_-]{0,63}$`, ou escopado, `<fonte>/<app>/<nome>`.
-// PENDENTE: cofre — com a frente do cofre na base, trocar por `crate::connections::valid_vault_name` (mesma regra).
-pub fn valid_vault_name(name: &str) -> bool {
-    let part = |s: &str| {
-        let b = s.as_bytes();
-        (1..=64).contains(&b.len()) && b[0].is_ascii_alphabetic() && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-    };
-    let parts: Vec<&str> = name.split('/').collect();
-    match parts.as_slice() {
-        [only] => part(only),
-        [source, app, secret] => part(source) && part(app) && part(secret),
-        _ => false,
-    }
-}
+/// Nome de um segredo do cofre: a regra é a do cofre (`^[A-Za-z][A-Za-z0-9_-]{0,63}$`, ou escopado,
+/// `<fonte>/<app>/<nome>`), a mesma das credenciais das conexões.
+pub use crate::connections::valid_vault_name;
 
 /// Confere um caminho relativo vindo da fonte: com `/`, sem `..`, `.` sozinho, `\`, `:`, segmento vazio, começo em
 /// `/`, controles ou mais de [`MAX_PATH_CHARS`] caracteres. O erro diz o motivo.

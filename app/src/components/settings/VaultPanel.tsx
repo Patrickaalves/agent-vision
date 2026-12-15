@@ -12,9 +12,17 @@ import { cx } from "@/lib/cx";
 import { useDeleteVaultSecret, useSetVaultSecret, useVault } from "@/lib/daemon/vault";
 import { dateTime } from "@/lib/format";
 
-/** O texto de um uso ("conexão jira"); um tipo que o app ainda não conhece aparece como veio. */
+/** Os tipos de uso que o app sabe dizer; um tipo que ele ainda não conhece aparece como veio. */
+const USE_LABELS: Record<string, string> = {
+  connection: "vault.use.connection",
+  app_source: "vault.use.appSource",
+  app: "vault.use.app",
+};
+
+/** O texto de um uso ("conexão jira", "fonte da loja plataforma", "app plataforma/gh"). */
 function vaultUseLabel(t: TFunction, use: VaultUse): string {
-  return use.kind === "connection" ? t("vault.use.connection", { name: use.name }) : `${use.kind} ${use.name}`;
+  const key = USE_LABELS[use.kind];
+  return key ? t(key, { name: use.name }) : `${use.kind} ${use.name}`;
 }
 
 /**

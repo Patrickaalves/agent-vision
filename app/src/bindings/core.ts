@@ -1433,7 +1433,12 @@ required_by?: string, plan_hash: string, installed_at: string, created: Array<Cr
 /**
  * O consentimento do app gravado nas aprovações (`kind: app`), revogado na remoção.
  */
-approval?: string, };
+approval?: string, 
+/**
+ * Os nomes no cofre dos segredos que o app pede (`<fonte>/<app>/<id>`), sem valor: o cofre os mostra como
+ * usados pelo app.
+ */
+secrets?: Array<string>, };
 
 /**
  * Um arquivo do app, com o hash conferido contra o índice.
