@@ -1,7 +1,7 @@
 //! Rotas do ai-memory (ADR 0045): o estado da integração em `GET /api/ai-memory/status`, as
 //! preferências em `GET`/`PUT /api/ai-memory/settings`, a ligação nas CLIs (`wiring`, `cli/preview` e
-//! `cli/apply`), o servidor em Docker (`docker`) e o marcador `.ai-memory.toml` do projeto. Só o token
-//! mestre (fora de `scopes::ROUTES`).
+//! `cli/apply`), o servidor em Docker (`docker`) e o marcador `.ai-memory.toml` do projeto (consultar se existe e
+//! criar). Só o token mestre (fora de `scopes::ROUTES`).
 //!
 //! A sonda roda no daemon (`ai_memory_status.rs`) e nunca fala com host fora de loopback; o token do
 //! servidor nunca é lido aqui. A ligação fica em `ai_memory_setup.rs`: a prévia roda sem `--apply` e
@@ -33,7 +33,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/ai-memory/cli/preview", post(preview))
         .route("/api/ai-memory/cli/apply", post(apply))
         .route("/api/ai-memory/docker", get(docker_state).post(docker_action))
-        .route("/api/projects/{id}/ai-memory-marker", post(create_marker))
+        .route("/api/projects/{id}/ai-memory-marker", get(marker_state).post(create_marker))
 }
 
 /// Estado da sonda; nunca falha por causa do ai-memory: cada problema vira estado + texto do que fazer.
@@ -141,6 +141,13 @@ struct MarkerInput {
 }
 
 /// Cria o `.ai-memory.toml` do projeto a pedido; não sobrescreve um marcador que já existe.
+/// Se o projeto já tem o `.ai-memory.toml`, sem ler o conteúdo (é arquivo do projeto, não confiável).
+async fn marker_state(State(s): State<AppState>, AxumPath(id): AxumPath<Uuid>) -> ApiResult {
+    let project = blocking(&s.manager, move |m| m.project(id)).await?;
+    let state = off_runtime(move || ai_memory_setup::marker_state(Path::new(&project.path))).await?;
+    Ok(Json(state).into_response())
+}
+
 async fn create_marker(State(s): State<AppState>, AxumPath(id): AxumPath<Uuid>, body: Bytes) -> ApiResult {
     let input: MarkerInput = if body.iter().all(u8::is_ascii_whitespace) {
         MarkerInput::default()
@@ -269,5 +276,12 @@ mod tests {
 
         let (status, body) = call(&app, Method::POST, &uri, Some(serde_json::json!({ "workspace": "time" }))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+        let (status, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!((status, &body["exists"]), (StatusCode::OK, &serde_json::json!(true)), "{body}");
+        std::fs::remove_file(&marker).unwrap();
+        let (_, body) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(body["exists"], false);
+        assert!(body["path"].as_str().unwrap().ends_with(".ai-memory.toml"));
     }
 }
