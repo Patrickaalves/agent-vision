@@ -17,6 +17,8 @@
 //!   passa de novo pela regra de endereço (`https`, ou `http` só em host local). O valor nunca vai para log nem
 //!   mensagem de erro.
 //! - **Pasta local ou de rede:** lida sem seguir link (`av_core::nofollow`), um nome por vez.
+//! - **A fonte `official`** é o catálogo embutido no build ([`super::catalog`]): índice e arquivos vêm do binário,
+//!   sem rede nem cache, e cada arquivo é conferido pelo hash como os das outras fontes.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -152,6 +154,15 @@ impl Fetcher {
 
     /// O índice da fonte. `refresh` pergunta à fonte mesmo dentro do prazo.
     pub(crate) async fn index(&self, source: &AppSource, refresh: bool) -> Result<FetchedIndex> {
+        if source.name == apps::OFFICIAL_SOURCE {
+            return Ok(FetchedIndex {
+                index: super::catalog::index().clone(),
+                warnings: Vec::new(),
+                rewritten: Vec::new(),
+                fetched_at: Utc::now(),
+                from_cache: true,
+            });
+        }
         let location = apps::source_location(&source.location).map_err(FetchError::Invalid)?;
         let (meta_path, body_path) = self.index_paths(&source.name)?;
         let mut meta: IndexMeta = std::fs::read(&meta_path)
@@ -239,7 +250,12 @@ impl Fetcher {
         if version.files.len() > apps::MAX_APP_FILES {
             return Err(FetchError::Integrity(format!("{app} {} tem arquivos demais", version.version)));
         }
-        let location = apps::source_location(&source.location).map_err(FetchError::Invalid)?;
+        let official = source.name == apps::OFFICIAL_SOURCE;
+        let location = if official {
+            None
+        } else {
+            Some(apps::source_location(&source.location).map_err(FetchError::Invalid)?)
+        };
         let wanted = std::iter::once((&version.manifest, &version.sha256, version.size, apps::MAX_MANIFEST_BYTES))
             .chain(version.files.iter().map(|f| (&f.path, &f.sha256, f.size, apps::MAX_FILE_BYTES as usize)));
         let mut got: Vec<(String, String, Vec<u8>, bool)> = Vec::new();
@@ -249,9 +265,14 @@ impl Fetcher {
                 return Err(FetchError::Integrity(format!("{path} passa do limite de {max} bytes")));
             }
             let max = size.map_or(max, |s| s as usize);
-            let (bytes, from_cache) = match self.cached(sha) {
-                Some(bytes) => (bytes, true),
-                None => (self.read(source, &location, path, max).await?, false),
+            // A oficial vem do binário: nada a baixar nem a guardar no cache.
+            let (bytes, from_cache) = match (&location, self.cached(sha)) {
+                (None, _) => {
+                    let bytes = super::catalog::file(path).ok_or_else(|| FetchError::Integrity(format!("{path} não está no catálogo oficial")))?;
+                    (bytes.to_vec(), true)
+                }
+                (Some(_), Some(bytes)) => (bytes, true),
+                (Some(location), None) => (self.read(source, location, path, max).await?, false),
             };
             if sha256_hex(&bytes) != *sha {
                 return Err(FetchError::Integrity(format!(

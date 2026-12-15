@@ -444,6 +444,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn apps_catalogo_oficial_aparece_sem_rede_e_instala() {
+        let (app, manager, _store, _tmp) = setup();
+        // Sem nenhuma fonte cadastrada: a oficial está lá, embutida.
+        let (_, sources) = call(&app, Method::GET, "/api/apps/sources", None, TEST_TOKEN).await;
+        assert_eq!((&sources[0]["name"], &sources[0]["trust"]), (&json!("official"), &json!("official")), "{sources}");
+        let (status, catalog) = call(&app, Method::GET, "/api/apps?trust=official", None, TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::OK, "{catalog}");
+        let exemplo = catalog["apps"].as_array().unwrap().iter().find(|a| a["app"] == "exemplo").cloned().unwrap();
+        assert_eq!((&exemplo["source"], &exemplo["types"]), (&json!("official"), &json!(["preset", "skill"])));
+        let (status, detail) = call(&app, Method::GET, "/api/apps/official/exemplo", None, TEST_TOKEN).await;
+        assert_eq!((status, &detail["manifest"]["id"]), (StatusCode::OK, &json!("exemplo")), "{detail}");
+
+        // A oficial não sai nem muda de nível.
+        let (status, _) = call(&app, Method::DELETE, "/api/apps/sources?name=official", None, TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) =
+            call(&app, Method::POST, "/api/apps/sources/official/trusted", Some(json!({ "trusted": false })), TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Instala a skill (sem valer em lugar nenhum) e o preset (somente leitura, o teto do app).
+        let (status, plan) = call(&app, Method::POST, "/api/apps/plan", Some(json!({ "source": "official", "app": "exemplo" })), TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let body = json!({ "source": "official", "app": "exemplo", "plan_hash": plan["plan_hash"], "typed_id": "exemplo" });
+        let (status, job) = call(&app, Method::POST, "/api/apps/install", Some(body), TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+        let done = wait_job(&app, job["id"].as_str().unwrap()).await;
+        assert_eq!(done["status"], "done", "{done}");
+        let installed = manager.installed_apps().unwrap();
+        assert_eq!((installed[0].source.as_str(), installed[0].trust), ("official", TrustLevel::Official));
+        let preset = manager.presets().unwrap().into_iter().find(|p| p.name == "Revisor (exemplo)").unwrap();
+        assert_eq!(preset.autonomy, av_core::model::Autonomy::ReadOnly);
+        assert!(manager.skill_library().exists("exemplo"));
+    }
+
+    #[tokio::test]
     async fn apps_fonte_que_falha_nao_derruba_o_catalogo() {
         let (app, _m, store, _tmp) = setup();
         call(&app, Method::POST, "/api/apps/sources", Some(json!({ "name": "loja", "location": store })), TEST_TOKEN).await;
