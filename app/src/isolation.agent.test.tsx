@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
-import { api, type AiJailStatus, type Isolation } from "@/api";
+import { api, type AiJailStatus, type Isolation, type Preset } from "@/api";
 import { IsolationField, IsolationPanel } from "@/components/settings/IsolationPanel";
 
 const unsupported: AiJailStatus = {
@@ -68,6 +68,7 @@ test("pronto, o campo liga o isolamento do preset", async () => {
 });
 
 test("o cartão Isolamento mostra o estado, o motivo e o que fazer, e faz o teste real", async () => {
+  vi.spyOn(api, "presets").mockResolvedValue([]);
   const status = vi.spyOn(api, "aiJailStatus").mockResolvedValue(unsupported);
   const { unmount } = renderWithQuery(<IsolationPanel />);
   expect(await screen.findByText("Indisponível neste sistema")).toBeTruthy();
@@ -86,4 +87,46 @@ test("o cartão Isolamento mostra o estado, o motivo e o que fazer, e faz o test
   expect(await screen.findByText("Bloqueado")).toBeTruthy();
   expect(screen.getByText(/AppArmor/)).toBeTruthy();
   expect(status).toHaveBeenLastCalledWith(true);
+});
+
+const profile = {
+  required: [
+    { flag: "--private-home", without: "a CLI veria a sua pasta pessoal inteira", present: true },
+    { flag: "--mask", without: "a CLI veria os arquivos de segredo do projeto", present: false },
+  ],
+  off: ["--no-github", "--no-ssh"],
+  masks: [".env", ".env.*", "*.pem", "*.key"],
+  example: null,
+};
+
+test("o cartão mostra o que o isolamento garante, o que falta e os presets que isolam", async () => {
+  const isolated = { id: "p1", name: "Revisor isolado", agent: "claude_code", isolation: "ai-jail" } as Preset;
+  const plain = { id: "p2", name: "Livre", agent: "codex" } as Preset;
+  vi.spyOn(api, "presets").mockResolvedValue([isolated, plain]);
+  const status = vi.spyOn(api, "aiJailStatus").mockResolvedValue({ ...ready, state: "blocked", problem: "falta --mask", profile });
+  const { unmount } = renderWithQuery(<IsolationPanel />);
+
+  const region = await screen.findByRole("region", { name: "O que o isolamento garante" });
+  expect(region.textContent).toContain(".env, .env.*, *.pem, *.key aparecem vazios");
+  expect(region.textContent).toContain("--no-github --no-ssh");
+  // A proteção que falta aparece com o porquê; sem ela não há comando de exemplo.
+  expect(region.textContent).toContain("--mask: sem ela, a CLI veria os arquivos de segredo do projeto");
+  expect(screen.queryByTestId("isolation-example")).toBeNull();
+
+  // Só o preset que isola aparece, com o aviso de que as tarefas dele não começam.
+  const presets = await screen.findByRole("list", { name: "Presets que isolam" });
+  expect(presets.textContent).toContain("Revisor isolado");
+  expect(presets.textContent).not.toContain("Livre");
+  expect(screen.getByText(/as tarefas deste preset não vão começar/)).toBeTruthy();
+  unmount();
+
+  // Pronto: o comando de exemplo aparece e o aviso some.
+  status.mockResolvedValue({
+    ...ready,
+    profile: { ...profile, required: profile.required.map((p) => ({ ...p, present: true })), example: ["/usr/local/bin/ai-jail", "--private-home", "--", "<cli>"] },
+  });
+  renderWithQuery(<IsolationPanel />);
+  expect((await screen.findByTestId("isolation-example")).textContent).toBe("/usr/local/bin/ai-jail --private-home -- <cli>");
+  await screen.findByRole("list", { name: "Presets que isolam" });
+  expect(screen.queryByText(/não vão começar/)).toBeNull();
 });

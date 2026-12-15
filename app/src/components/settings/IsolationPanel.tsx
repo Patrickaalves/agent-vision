@@ -4,9 +4,11 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { api, type AiJailStatus, type Isolation } from "@/api";
+import { AGENT_LABEL, api, type AiJailProfile, type AiJailStatus, type Isolation, type Preset } from "@/api";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
+import { usePresets } from "@/lib/daemon/presets";
 
 /** O estado do ai-jail no cache do Query: o cartão e o campo do preset leem a mesma resposta. */
 const STATUS_KEY = ["ai-jail", "status"] as const;
@@ -22,7 +24,11 @@ function unavailableReason(status: AiJailStatus | undefined, t: TFunction): stri
   return status.problem ?? t(`isolation.state.${status.state}`);
 }
 
-/** O cartão «Isolamento» das Configurações: o estado do ai-jail, o motivo e o que fazer. */
+/**
+ * O cartão «Isolamento» das Configurações: o estado do ai-jail, o motivo e o que fazer, o que o perfil único do
+ * isolamento garante (do daemon, com as mesmas listas do embrulho) e os presets que pedem isolamento, com o aviso de
+ * que as tarefas deles não começam enquanto o ai-jail não estiver pronto.
+ */
 export function IsolationPanel() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -63,6 +69,8 @@ export function IsolationPanel() {
           <p className="text-muted-fg text-sm">{t(`isolation.next.${data.state}`)}</p>
         </>
       )}
+      {data?.profile && <ProfileDetails profile={data.profile} />}
+      <IsolatedPresets ready={ready} known={!!data} />
       {smoke.error && <p role="alert" className="text-failed text-sm">{String(smoke.error)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => void status.refetch()} disabled={status.isFetching}>
@@ -114,5 +122,74 @@ export function IsolationField({ value, onChange, enabled }: {
         </Switch>
       </div>
     </Field>
+  );
+}
+
+/** O que o isolamento garante: as proteções exigidas (com as que faltam), o que é desligado e o comando de exemplo. */
+function ProfileDetails({ profile }: { profile: AiJailProfile }) {
+  const { t } = useTranslation();
+  const missing = profile.required.filter((p) => p.present === false);
+  return (
+    <section aria-labelledby="isolation-profile-title" className="border-line flex flex-col gap-2 rounded-lg border p-3">
+      <h4 id="isolation-profile-title" className="text-sm font-medium">{t("isolation.profile.title")}</h4>
+      <ul aria-label={t("isolation.profile.can")} className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+        <li>{t("isolation.profile.canProject")}</li>
+        <li>{t("isolation.profile.canNetwork")}</li>
+      </ul>
+      <ul aria-label={t("isolation.profile.cannot")} className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+        <li>{t("isolation.profile.home")}</li>
+        <li>{t("isolation.profile.masks", { list: profile.masks.join(", ") })}</li>
+        <li>{t("isolation.profile.env")}</li>
+        {profile.off.length > 0 && <li>{t("isolation.profile.off", { list: profile.off.join(" ") })}</li>}
+      </ul>
+      {missing.length > 0 && (
+        <div role="alert" className="text-failed flex flex-col gap-0.5 text-sm">
+          <p className="font-medium">{t("isolation.profile.missing")}</p>
+          <ul className="list-disc pl-5">
+            {missing.map((p) => <li key={p.flag}><code className="font-mono">{p.flag}</code>: {t("isolation.profile.without", { why: p.without })}</li>)}
+          </ul>
+        </div>
+      )}
+      {profile.example && (
+        <div className="flex flex-col gap-1">
+          <span className="text-muted-fg text-xs font-medium">{t("isolation.profile.example")}</span>
+          <pre data-testid="isolation-example" className="bg-muted rounded-md p-2 font-mono text-xs break-words whitespace-pre-wrap">
+            {profile.example.join(" ")}
+          </pre>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Os presets que pedem isolamento: sem o ai-jail pronto, as tarefas deles não começam. */
+function IsolatedPresets({ ready, known }: { ready: boolean; known: boolean }) {
+  const { t } = useTranslation();
+  const presets = usePresets();
+  const isolated: Preset[] = (presets.data ?? []).filter((p) => p.isolation === "ai-jail");
+  if (!presets.data) return null;
+  return (
+    <section aria-labelledby="isolation-presets-title" className="flex flex-col gap-1.5">
+      <h4 id="isolation-presets-title" className="text-sm font-medium">{t("isolation.presets.title")}</h4>
+      {isolated.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("isolation.presets.none")}</p>
+      ) : (
+        <>
+          {known && !ready && (
+            <p role="alert" className="text-failed text-sm">{t("isolation.presets.blocked", { count: isolated.length })}</p>
+          )}
+          <ul aria-label={t("isolation.presets.title")} className="flex flex-wrap gap-1.5">
+            {isolated.map((p) => (
+              <li key={p.id} className="border-line rounded-pill border px-2 py-0.5 text-xs">
+                {p.name} <span className="text-muted-fg">· {AGENT_LABEL[p.agent]}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div>
+        <Button onClick={() => runAction("tasks.presets")}>{t("isolation.presets.open")}</Button>
+      </div>
+    </section>
   );
 }
