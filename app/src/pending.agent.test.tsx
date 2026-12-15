@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Pending } from "@/api";
+import { api, type Pending, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskCountsDefaults } from "@/test/fixtures";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const now = new Date(Date.now() - 3600_000).toISOString();
 
@@ -176,4 +176,49 @@ test("sem nada aberto, a tela diz que nada espera e o contador some", async () =
   expect(await screen.findByText("Nada espera você agora.")).toBeTruthy();
   await waitFor(() => expect(api.pendingCount).toHaveBeenCalled());
   expect(screen.queryByLabelText(/decis(ão|ões) esperando/)).toBeNull();
+});
+
+test("quem pediu, a origem e a decisão fechada: filtra pela tarefa, cancela com motivo e abre a rodada anterior", async () => {
+  const other: Pending = { ...unrecommended, task_id: "t2", replaces: 5 };
+  const old: Pending = {
+    ...question,
+    seq: 5,
+    id: "p5",
+    state: "answered",
+    answer: { form: "option", option: "B", text: null, by: "app", at: new Date().toISOString() },
+    followed_recommendation: false,
+    read_at: new Date().toISOString(),
+  };
+  setupDaemon([question, other]);
+  vi.spyOn(api, "task").mockImplementation(async (id) => ({ ...taskDefaults, id, title: id === "t1" ? "Migrar o cache" : "Renomear a CLI", prompt: "x", cwd: "/p", status: "completed", created_at: now } as Task));
+  vi.spyOn(api, "pending").mockResolvedValue(old);
+  const cancel = vi.spyOn(api, "cancelPending").mockImplementation(async () => ({ ...other, state: "cancelled", cancelled: { by: "user", reason: "duplicada", at: now } }));
+  renderApp();
+  const row = within(await screen.findByRole("listitem", { name: "#12 Qual banco usar no cache?" }));
+  expect(await row.findByRole("link", { name: "pedida por Migrar o cache" })).toBeTruthy();
+  expect(screen.getByText("2 decisões esperam você")).toBeTruthy();
+
+  // O filtro «Pedida por» deixa só a da outra tarefa.
+  fireEvent.click(screen.getByRole("combobox", { name: "Pedida por" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Renomear a CLI" }));
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "#12 Qual banco usar no cache?" })).toBeNull());
+  const second = within(screen.getByRole("listitem", { name: "#13 Que nome dar ao comando?" }));
+  fireEvent.click(second.getByRole("button", { name: "Responder" }));
+  const detail = within(await second.findByRole("region", { name: "Pendência #13" }));
+  expect(detail.getByText("Esta é uma nova rodada: a anterior foi a #5.")).toBeTruthy();
+  expect(detail.getByRole("complementary", { name: "Pedido" })).toBeTruthy();
+
+  // «Ver a #5» abre a rodada anterior, que já saiu da lista, com a resposta e a leitura.
+  fireEvent.click(detail.getByRole("link", { name: "Ver a #5" }));
+  const opened = within(await screen.findByRole("region", { name: "Decisão #5" }));
+  expect(await opened.findByText(/escolheu B · Postgres/)).toBeTruthy();
+  expect(opened.getByText("a tarefa já leu")).toBeTruthy();
+  expect(api.pending).toHaveBeenCalledWith("5");
+
+  // Cancelar leva o motivo que a pessoa escreveu.
+  fireEvent.click(detail.getByRole("button", { name: "Cancelar esta pendência" }));
+  const confirm = within(await screen.findByRole("alertdialog"));
+  fireEvent.input(confirm.getByPlaceholderText("Ex.: substituída pela #21"), { target: { value: "duplicada" } });
+  fireEvent.click(confirm.getByRole("button", { name: "Cancelar a pendência" }));
+  await waitFor(() => expect(cancel).toHaveBeenCalledWith("p13", "duplicada"));
 });

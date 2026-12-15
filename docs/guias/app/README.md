@@ -33,6 +33,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Painel inferior](painel-inferior.md) | a janela **Chats e terminais** |
 | [Contas do Claude Code](contas.md) | várias pastas de configuração do Claude Code e os limites de cada uma |
 | [Atividade](atividade.md) | a janela **Atividade**: jobs em segundo plano, tarefas, serviços e terminais rodando |
+| [Decisões](decisoes.md) | `#/decisions`: as pendências que os agents pediram, séries, seguir recomendações, responder e cancelar |
 | [Revisão](revisao.md) | a janela **Revisão**: o que espera por você, conflitos antes do merge e arquivos em disputa |
 | [Notificações](notificacoes.md) | avisos de fim de tarefa, alerta de custo, resumo do dia, **Não perturbe** |
 | [Manutenção](manutencao.md) | apagar tarefas antigas, exportar/importar configuração, worktrees abertas |

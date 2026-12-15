@@ -25,7 +25,7 @@ const ADJUST = "__adjust";
 /** Onde as puladas de cada série ficam neste navegador. */
 const skippedKey = (key: string) => `av.pending.skipped.${key}`;
 
-function loadSkipped(key: string): number[] {
+export function loadSkipped(key: string): number[] {
   try {
     const raw = JSON.parse(localStorage.getItem(skippedKey(key)) ?? "[]") as unknown;
     return Array.isArray(raw) ? raw.filter((n): n is number => typeof n === "number") : [];
