@@ -23,7 +23,12 @@ pub(crate) const DEFAULT_URL: &str = "http://127.0.0.1:49374";
 /// Chave da tabela `settings` das preferências do ai-memory.
 pub(crate) const SETTINGS_KEY: &str = "ai_memory";
 /// Prazo de `ai-memory --version`.
+#[cfg(not(test))]
 const VERSION_TIMEOUT: Duration = Duration::from_secs(3);
+/// Nos testes o `ai-memory` é um script `sh`, que no Windows com a suíte toda rodando pode levar mais de 3 s
+/// para abrir; nenhum teste depende do prazo vencer.
+#[cfg(test)]
+const VERSION_TIMEOUT: Duration = Duration::from_secs(30);
 /// Prazo de `GET <url>/admin/status`.
 const SERVER_TIMEOUT: Duration = Duration::from_secs(2);
 /// Teto da resposta de status (só versão e contagens).

@@ -638,6 +638,9 @@ mod call_tests {
     async fn http_resolve_o_segredo_so_no_cabecalho_e_nao_o_devolve_nem_loga() {
         let log = Arc::new(Mutex::new(String::new()));
         let _guard = tracing::subscriber::set_default(Capture(log.clone()));
+        // O `tracing` guarda, por linha de log, se alguém a escuta. Outro teste em paralelo que passe antes pela
+        // mesma linha, sem captura, a deixaria marcada como desligada; refazer o cache inclui a captura daqui.
+        tracing::callsite::rebuild_interest_cache();
         // O servidor ecoa o pedido inteiro (com o cabeçalho) no corpo e num cabeçalho da resposta.
         let addr = server(|request| {
             let auth = request.lines().find(|l| l.to_ascii_lowercase().starts_with("authorization")).unwrap_or("").to_owned();
