@@ -69,6 +69,8 @@ mestre).
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
 | `pending:read` | Ler as decisões pedidas à pessoa | `GET /api/pending`, `/api/pending/count`, `/api/pending/{id}`, `/api/pending/{id}/attachments/{n}`, `/api/pending/series/{key}` e os avisos `pending_*` do WebSocket. Responder, corrigir, cancelar e seguir as recomendações são só do token mestre |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `/api/workflow-drafts`; `POST /api/workflows/validate`. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho são só do token mestre |
+| `workflows:run` | Rodar workflows (executa código; nada roda sem a aprovação do conteúdo) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/api/workflow-runs/{id}/resume` |
 
 ## Feed de mudanças
 
@@ -764,6 +766,32 @@ escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalS
 
 O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
 novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
+
+## Workflows
+
+Arquivos YAML com passos encadeados, cada um numa CLI (tela Workflows do app). Os do projeto ficam em
+`<projeto>/.agent-vision/workflows/<nome>.yaml` (pedem aprovação); os globais, em `<dados>/workflows/` (confiáveis).
+Rascunhos ficam em `drafts/` dentro de cada uma dessas pastas e não rodam. Arquivo:
+`crates/daemon/src/routes/workflows.rs`; as regras ficam em `crates/core/src/manager/workflows.rs` (execução) e
+`crates/core/src/manager/workflow_library.rs` (lista, gravação e rascunhos). `WorkflowRun` e `WorkflowStepRun` estão em
+`app/src/bindings/core.ts`. Escopos `workflows:read` e `workflows:run`; ler e gravar o YAML, pedir a aprovação e
+adotar um rascunho são só do token mestre. **Nenhuma rota aprova**: aprovar é em [Aprovações](#aprovações). `?project=`
+diz qual projeto: sem ele, só os globais. Execução que não existe responde `400`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/workflows` | Os workflows que o projeto alcança (os dele e os globais; o do projeto esconde o global de mesmo nome), por nome: `[{name, scope, title?, description?, inputs, steps, errors, approval}]`. `scope` é `project` ou `global`; `inputs`, `[{id, prompt?, type, required, default?, choices?}]` (`type`: `string`, `text`, `path`, `choice`, `bool`); `errors`, os problemas que impedem de rodar. `approval` é `{state, approval?, hash}`, calculado sem gravar nada: `state` `approved`, `pending` (há pedido na tela de Aprovações, em `approval`), `needs_approval` (ainda sem pedido) ou `refused` (política `never`). |
+| POST | `/api/workflows/validate` | `{source, name?}` → `{ok, diagnostics}`: todos os problemas do texto, cada um `{code, severity, message, fix, path, line, col}` (`severity`: `error`, `warning`, `hint`; linha e coluna a partir de 1, `0` quando não se sabe). Com `name`, confere também o `name` de dentro. Não grava nada. |
+| GET, PUT | `/api/workflows/{name}/yaml` | O arquivo: `{name, scope, subject, source, diagnostics, approval}`. O PUT grava `{source, scope?}` (`scope` padrão: `project` com `?project=`, senão `global`), criando a pasta se faltar, mesmo com erros (eles voltam em `diagnostics`); conteúdo novo pede aprovação de novo. Até 256 KiB. Só o token mestre. |
+| POST | `/api/workflows/{name}/run` | `{project, inputs?}` (`inputs`: nome → texto). Começou: `200` com `{status: "started", run}`. Sem aprovação: `409` com `{code: "needs_approval", approval, summary}` (o pedido fica na tela de Aprovações) e nada roda. Entrada inválida, workflow com erros, política `never` ou autonomia acima da de quem pede: `400`. O token com escopo roda como o usuário; o plugin, com o teto de autonomia dele. |
+| POST | `/api/workflows/{name}/approval` | `{project}`: grava o pedido de aprovação do conteúdo de agora (o mesmo que rodar criaria), para a pessoa aprovar na tela. Devolve `{state, approval?, hash}`. Workflow com erros: `400`. Só o token mestre. |
+| GET | `/api/workflow-runs` | As execuções, das mais novas para as mais antigas. Filtros: `project`, `status` (`running`, `succeeded`, `failed`, `cancelled`, `waiting_human`, `halted_budget`) e `limit`. |
+| GET | `/api/workflow-runs/{id}` | `{run, steps}`: a execução e cada passo (`{step, status, task?, output?, output_json?, error?, started_at?, finished_at?, attempt, round, pending?, resumed_from?...}`). O passo de confirmação esperando a pessoa fica `running` com `pending` (a pendência na tela Decisões), e a execução, `waiting_human`. |
+| POST | `/api/workflow-runs/{id}/cancel` | Cancela: os passos pendentes ficam `cancelled` e as tarefas vivas são canceladas. Devolve a execução. Já terminada: `400`. |
+| POST | `/api/workflow-runs/{id}/resume` | Retoma uma execução que acabou sem sucesso: uma execução nova, pelo mesmo portão e com as mesmas entradas, que reaproveita os passos concluídos cuja saída confere. Mesmas respostas de `/run`; `400` se ainda roda, se terminou bem ou se o arquivo mudou. |
+| GET | `/api/workflow-drafts` | Os rascunhos do projeto e os globais: `[{name, scope, title?, description?, inputs, steps, errors, exists}]`; `exists` diz que já há workflow com o mesmo nome no destino. |
+| POST | `/api/workflow-drafts/{name}/adopt` | `{project?, scope?}`: passa o rascunho para a pasta de workflows do mesmo lugar e o tira dos rascunhos; devolve como o `GET .../yaml`. O do projeto passa a pedir aprovação; o global vira confiável. Já existe workflow com o nome: `409` `conflict`; rascunho que não existe: `400`. Só o token mestre. |
+
 ## Pendências
 
 As decisões que as tarefas pedem à pessoa (tela Decisões do app). Quem cria é só a tarefa, pela ferramenta MCP

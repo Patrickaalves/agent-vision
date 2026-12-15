@@ -39,6 +39,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
     ("pending:read", "Ler as decisões pedidas à pessoa: lista, contagem, detalhe, imagens e séries (responder é só do token mestre)"),
+    ("workflows:read", "Ler os workflows (com o estado de aprovação), as execuções e os rascunhos, e validar um texto"),
+    ("workflows:run", "Rodar, cancelar e retomar workflows (executa código; nada roda sem a aprovação do conteúdo)"),
 ];
 
 /// Se `scope` está em [`ALL`].
@@ -170,6 +172,17 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/pending/series/{key}", "pending:read"),
     ("GET", "/api/pending/{id}", "pending:read"),
     ("GET", "/api/pending/{id}/attachments/{n}", "pending:read"),
+    // workflows:read. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho mexem em arquivos (e o rascunho
+    // global adotado vira confiável): só o mestre, sem linha.
+    ("GET", "/api/workflows", "workflows:read"),
+    ("POST", "/api/workflows/validate", "workflows:read"),
+    ("GET", "/api/workflow-runs", "workflows:read"),
+    ("GET", "/api/workflow-runs/{id}", "workflows:read"),
+    ("GET", "/api/workflow-drafts", "workflows:read"),
+    // workflows:run: passa pelo portão de aprovação, que nada aqui contorna.
+    ("POST", "/api/workflows/{name}/run", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/cancel", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/resume", "workflows:run"),
 ];
 
 /// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
