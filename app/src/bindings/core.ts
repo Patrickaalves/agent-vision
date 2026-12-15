@@ -4166,6 +4166,23 @@ changes: Array<WorkItemChange>,
 mentions: Array<WorkItemMention>, };
 
 /**
+ * Um passo `dify` de um workflow, com o app que ele roda.
+ */
+export type WorkflowAppUse = { 
+/**
+ * O id do app no Dify.
+ */
+app: string, 
+/**
+ * O projeto do workflow; `None` no workflow global.
+ */
+project: string | null, project_name: string | null, workflow: string, 
+/**
+ * O id do passo.
+ */
+step: string, };
+
+/**
  * Uma execução de workflow.
  */
 export type WorkflowRun = { id: string, 
