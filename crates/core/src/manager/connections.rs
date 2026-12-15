@@ -692,6 +692,7 @@ mod tests {
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,
+            isolation: Default::default(),
         }
     }
 

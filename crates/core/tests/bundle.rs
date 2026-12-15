@@ -48,6 +48,7 @@ fn preset_input(name: &str) -> PresetInput {
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
+        isolation: Default::default(),
     }
 }
 

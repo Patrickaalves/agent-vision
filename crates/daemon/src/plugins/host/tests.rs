@@ -541,6 +541,7 @@ async fn ferramentas_por_preset_ou_por_concessao_explicita_sem_preset() {
             connections: Vec::new(),
             skills: Vec::new(),
             avatar: None,
+            isolation: Default::default(),
         })
         .unwrap();
     let com = d.manager.submit(av_core::TaskSpec { preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();

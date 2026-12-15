@@ -641,6 +641,7 @@ mod tests {
                 connections: Vec::new(),
                 skills: Vec::new(),
                 avatar: None,
+                isolation: Default::default(),
             })
             .unwrap();
         let task = manager

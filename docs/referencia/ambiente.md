@@ -111,7 +111,8 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_ARTIFICIAL_ANALYSIS_API_KEY` | vazio | Chave da API v2 do Artificial Analysis para benchmarks e preços de modelos (`POST /api/benchmarks/refresh`). Alternativa à chave salva pelo app em `secrets/artificial-analysis.key`; a chave salva tem precedência e o valor nunca aparece em respostas ou logs. | sim (só se há chave configurada e a origem) |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). Caminho com espaço: o valor inteiro, se for o arquivo do programa, ou entre aspas (`"C:\Program Files\Microsoft VS Code\bin\code.cmd" -n`). | sim |
-| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
+| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins) e o que a sonda do ai-jail confere. Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
+| `AV_AI_JAIL_BIN` | `ai-jail` no PATH ou `~/.local/bin/ai-jail` | Só no Linux: nome ou caminho absoluto do ai-jail opcional (o isolamento das tarefas e dos terminais). A sonda de `GET /api/ai-jail/status` procura primeiro aqui, depois no `PATH` e em `~/.local/bin/ai-jail`; no Windows a rota só responde `unsupported`. Lido ao subir o daemon. | não (o estado e o caminho saem em `GET /api/ai-jail/status`) |
 
 ### Passada pelo daemon aos agents
 
@@ -154,8 +155,9 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 
 ## O que aparece na aba Sistema
 
-Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
+Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` e `AV_AI_JAIL_BIN` (que
+sai em `GET /api/ai-jail/status`), e as que não configuram o daemon (`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`,
+`AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

@@ -160,6 +160,8 @@ impl Manager {
             skills: None,
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
             account: parent.spec.account.clone().filter(|_| agent == AgentKind::ClaudeCode && parent.spec.agent == AgentKind::ClaudeCode),
+            // Um agent isolado não abre outro fora do isolamento: a subtarefa herda o ai-jail do pai.
+            isolation: parent.spec.isolation,
         };
         // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
         let submit = |isolated| self.submit_inner_with(spec(isolated), None, Some(&parent), None,

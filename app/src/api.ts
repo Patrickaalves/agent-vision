@@ -178,6 +178,8 @@ import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 export type { CacheTtl, WarmOutcome };
+import type { Isolation } from "@/bindings/core";
+export type { Isolation };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
@@ -881,6 +883,22 @@ export interface SystemTools {
   editor: { command: string; path: string | null };
 }
 
+/** O que a sonda do daemon sabe do ai-jail, do menos ao mais disponível (`GET /api/ai-jail/status`). */
+export type AiJailState = "unsupported" | "not_installed" | "no_bwrap" | "blocked" | "ready";
+
+export interface AiJailStatus {
+  state: AiJailState;
+  /** O executável achado; `null` quando não instalado ou sem suporte ao sistema. */
+  path: string | null;
+  exe: string | null;
+  /** Vazia se não foi possível ler. */
+  version: string;
+  /** As opções longas que o `--help` lista. */
+  flags: string[];
+  /** Por que não está `ready`, em português e com o que fazer. */
+  problem: string | null;
+}
+
 /** Estado de execução de um serviço (só na memória do daemon). */
 export type ServiceStatus = "stopped" | "preparing" | "starting" | "running" | "ready" | "stopping" | "exited";
 
@@ -1456,6 +1474,8 @@ export const api = {
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
   systemTools: () => request<SystemTools>("/system/tools"),
+  /** Estado do ai-jail; com `smoke`, roda também o teste real (até 15 s). */
+  aiJailStatus: (smoke = false) => request<AiJailStatus>(`/ai-jail/status${smoke ? "?smoke=true" : ""}`),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),

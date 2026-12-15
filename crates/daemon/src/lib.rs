@@ -4,6 +4,7 @@
 //! então fechar a UI não interrompe nada.
 
 mod agent_cli;
+mod ai_jail;
 mod ai_memory;
 mod benchmarks;
 mod code_index;
@@ -432,6 +433,8 @@ struct AppState {
     code_index: std::sync::Arc<code_index::CodeIndex>,
     /// Catálogo da CLI do ai-memory, para as tarefas cujo preset o liga (`ai_memory.rs`).
     ai_memory: std::sync::Arc<ai_memory::AiMemory>,
+    /// Sonda do ai-jail (`ai_jail.rs`): só Linux; no Windows responde `unsupported`.
+    ai_jail: std::sync::Arc<ai_jail::Probe>,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
@@ -531,6 +534,7 @@ pub(crate) fn router_parts(
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
+        ai_jail: std::sync::Arc::new(ai_jail::Probe::from_env()),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,
@@ -579,6 +583,8 @@ pub(crate) fn router_parts(
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
     };
+    // A tarefa isolada pergunta à sonda a cada turno; sem esta ligação, ela não começa.
+    ai_jail::install(&state.manager, state.ai_jail.clone());
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()
@@ -598,6 +604,7 @@ pub(crate) fn router_parts(
 
     let app = app
         .merge(routes::system::routes())
+        .merge(routes::ai_jail::routes())
         .merge(routes::tasks::routes())
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())

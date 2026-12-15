@@ -17,6 +17,7 @@ import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
+import { IsolationPanel } from "@/components/settings/IsolationPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { BotsPanel } from "@/components/docbot/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -102,6 +103,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  isolation: () => <IsolationPanel />,
   maintenance: () => <MaintenancePanel />,
   system: () => <SystemPanel active />,
   setupWizard: () => <SetupWizardPanel />,

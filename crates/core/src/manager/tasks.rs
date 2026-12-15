@@ -241,6 +241,8 @@ impl Manager {
             connections: None,
             skills: None,
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
+            // A revisão roda na worktree da tarefa isolada: no mesmo isolamento.
+            isolation: task.spec.isolation,
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -464,6 +466,10 @@ impl Manager {
             spec.mcp_servers = preset.mcp_servers;
             spec.plugin_tools = preset.plugin_tools;
             spec.commands = preset.commands;
+            // O preset liga o isolamento e o envio não o desliga; sem preset, vale o pedido (ou o herdado do pai).
+            if preset.isolation.is_ai_jail() {
+                spec.isolation = preset.isolation;
+            }
         } else if spec.mcp_servers.iter().any(|s| s.token_env.is_some()) {
             // Sem preset, quem envia escolheria qual variável do daemon vai para qual servidor.
             return Err(ManagerError::Invalid("o token de um servidor MCP só vale num preset".into()));
