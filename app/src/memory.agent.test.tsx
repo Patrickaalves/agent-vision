@@ -9,6 +9,7 @@ import {
   type AiMemorySettings,
   type AiMemoryStatus,
   type AiMemoryWiring,
+  type Project,
 } from "@/api";
 import { MemoryPanel } from "@/components/settings/MemoryPanel";
 import { createAppRouter } from "@/router";
@@ -77,12 +78,14 @@ function mockMemory(status: AiMemoryStatus, options: {
   settings?: AiMemorySettings;
   docker?: AiMemoryDockerState;
   wiring?: AiMemoryWiring;
+  projects?: Project[];
 } = {}) {
   return {
     status: vi.spyOn(api, "aiMemoryStatus").mockResolvedValue(status),
     settings: vi.spyOn(api, "aiMemorySettings").mockResolvedValue(options.settings ?? baseSettings),
     docker: vi.spyOn(api, "aiMemoryDocker").mockResolvedValue(options.docker ?? dockerRunning),
     wiring: vi.spyOn(api, "aiMemoryWiring").mockResolvedValue(options.wiring ?? baseWiring),
+    projects: vi.spyOn(api, "projects").mockResolvedValue(options.projects ?? []),
   };
 }
 
@@ -295,4 +298,44 @@ test("Configurações → Memória abre o painel", async () => {
   fireEvent.click(dialog.getByRole("tab", { name: "Memória" }));
   expect(await dialog.findByRole("heading", { name: "Memória", level: 3 })).toBeTruthy();
   expect(await dialog.findByText("Pronto")).toBeTruthy();
+});
+
+test("cada CLI diz o que acontece no fim da tarefa, e o exemplo do handoff fica à mão", async () => {
+  mockMemory(baseStatus);
+  const panel = await renderPanel();
+  const claude = within(await panel.findByRole("listitem", { name: "Claude Code" }));
+  expect(claude.getByTestId("memory-end-of-task").textContent).toContain("o agent-vision deixa um handoff no fim da tarefa");
+  // O Codex tem os hooks: o ai-memory já grava sozinho.
+  expect(within(panel.getByRole("listitem", { name: "Codex" })).getByTestId("memory-end-of-task").textContent).toContain("os hooks já gravam");
+  expect(panel.getByText("O que o handoff guarda")).toBeTruthy();
+  expect(panel.getByText(/O prompt e a saída nunca vão para o ai-memory/)).toBeTruthy();
+});
+
+test("handoff desligado aparece em cada CLI", async () => {
+  mockMemory(baseStatus, { settings: { enabled: true, handoff: false } });
+  const panel = await renderPanel();
+  const claude = within(await panel.findByRole("listitem", { name: "Claude Code" }));
+  expect(claude.getByTestId("memory-end-of-task").textContent).toContain("handoff desligado");
+});
+
+test("marcador do projeto: mostra quem tem e cria só depois de confirmar", async () => {
+  const projects: Project[] = [
+    { id: "p1", name: "api", path: "/src/api", created_at: "2026-12-01T10:00:00Z" },
+    { id: "p2", name: "web", path: "/src/web", created_at: "2026-12-01T10:00:00Z" },
+  ];
+  mockMemory(baseStatus, { projects });
+  const marker = vi.spyOn(api, "aiMemoryMarker").mockImplementation(async (id) => ({ path: `/src/${id === "p1" ? "api" : "web"}/.ai-memory.toml`, exists: id === "p2" }));
+  const create = vi.spyOn(api, "createAiMemoryMarker").mockResolvedValue({ path: "/src/api/.ai-memory.toml", workspace: "default", project: "api" });
+  const panel = await renderPanel();
+  const list = within(await panel.findByRole("list", { name: "Projetos" }));
+  expect(await within(list.getByRole("listitem", { name: "web" })).findByText("tem .ai-memory.toml")).toBeTruthy();
+  const api1 = within(list.getByRole("listitem", { name: "api" }));
+  fireEvent.click(await api1.findByRole("button", { name: "Criar o marcador de api" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Criar .ai-memory.toml em api?" }));
+  expect(dialog.getByText(/project = "api"/)).toBeTruthy();
+  expect(create).not.toHaveBeenCalled();
+  marker.mockImplementation(async (id) => ({ path: `/src/${id === "p1" ? "api" : "web"}/.ai-memory.toml`, exists: true }));
+  fireEvent.click(dialog.getByRole("button", { name: "Criar arquivo" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith("p1"));
+  expect(await api1.findByText("tem .ai-memory.toml")).toBeTruthy();
 });

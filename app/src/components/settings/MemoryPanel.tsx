@@ -4,7 +4,8 @@ import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { AlertTriangleIcon, CheckIcon, PowerIcon, RefreshCwIcon } from "lucide-react";
+import { toast } from "@ui-sdk/react/toast";
+import { AlertTriangleIcon, CheckIcon, FileCheckIcon, PowerIcon, RefreshCwIcon } from "lucide-react";
 import {
   AGENT_LABEL,
   type AiMemoryAgentWiring,
@@ -15,6 +16,7 @@ import {
   type AiMemoryStatus,
   type AiMemoryWiring,
   type AgentKind,
+  type Project,
 } from "@/api";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { cx } from "@/lib/cx";
@@ -22,6 +24,8 @@ import {
   useAiMemoryBusy,
   useAiMemoryDocker,
   useAiMemoryDockerAction,
+  useAiMemoryMarker,
+  useCreateAiMemoryMarker,
   useAiMemoryPreview,
   useAiMemorySettings,
   useAiMemoryStatus,
@@ -30,6 +34,7 @@ import {
   useSaveAiMemorySettings,
 } from "@/lib/daemon/ai-memory";
 import { count } from "@/lib/format";
+import { useProjects } from "@/lib/daemon/projects";
 
 const KINDS: readonly AiMemoryKind[] = ["mcp", "hooks"];
 const WITH_TOOLS: readonly AiMemoryState[] = ["server_down", "needs_token", "ready"];
@@ -158,7 +163,13 @@ export function MemoryPanel() {
             <h4 id="memory-matrix-title" className="text-sm font-medium">{t("memory.matrix.title")}</h4>
             <p className="text-muted-fg text-xs">{t("memory.matrix.description")}</p>
           </div>
-          <WiringMatrix wiring={wiring.data} error={wiring.isError ? wiring.error : null} loading={wiring.isPending} onLink={(item, kind) => setLink({ item, kind })} />
+          <WiringMatrix
+            wiring={wiring.data}
+            error={wiring.isError ? wiring.error : null}
+            loading={wiring.isPending}
+            handoff={{ enabled: prefs.handoff, ready: current.state === "ready" }}
+            onLink={(item, kind) => setLink({ item, kind })}
+          />
         </section>
       )}
 
@@ -177,7 +188,10 @@ export function MemoryPanel() {
           disabled={save.isPending || busy}
           onChange={(value) => void changeSetting({ handoff: value })}
         />
+        <HandoffExample />
       </div>
+
+      {withTools && <MarkerSection />}
 
       {feedback && (
         <p role={feedback.error ? "alert" : "status"} className={cx("text-sm", feedback.error ? "text-failed" : "text-muted-fg")}>
@@ -298,10 +312,14 @@ function ServerState({ docker, busy, onAction }: {
   );
 }
 
-function WiringMatrix({ wiring, error, loading, onLink }: {
+/** O handoff do fim da tarefa: a preferência e se o servidor está pronto (cada CLI diz o resto). */
+type HandoffState = { enabled: boolean; ready: boolean };
+
+function WiringMatrix({ wiring, error, loading, handoff, onLink }: {
   wiring: AiMemoryWiring | undefined;
   error: Error | null;
   loading: boolean;
+  handoff: HandoffState;
   onLink: (item: AiMemoryAgentWiring, kind: AiMemoryKind) => void;
 }) {
   const { t } = useTranslation();
@@ -312,16 +330,17 @@ function WiringMatrix({ wiring, error, loading, onLink }: {
       {wiring.problem && <p className="text-muted-fg text-sm">{wiring.problem}</p>}
       <ul aria-label={t("memory.matrix.list")} className="flex flex-col gap-3">
         {wiring.agents.map((item) => (
-          <AgentRow key={item.agent} item={item} sharedProblem={wiring.problem} onLink={(kind) => onLink(item, kind)} />
+          <AgentRow key={item.agent} item={item} sharedProblem={wiring.problem} handoff={handoff} onLink={(kind) => onLink(item, kind)} />
         ))}
       </ul>
     </>
   );
 }
 
-function AgentRow({ item, sharedProblem, onLink }: {
+function AgentRow({ item, sharedProblem, handoff, onLink }: {
   item: AiMemoryAgentWiring;
   sharedProblem?: string;
+  handoff: HandoffState;
   onLink: (kind: AiMemoryKind) => void;
 }) {
   const { t } = useTranslation();
@@ -339,6 +358,7 @@ function AgentRow({ item, sharedProblem, onLink }: {
   }
   const blocked = !!item.problem || !!sharedProblem;
   const problem = item.problem && item.problem !== sharedProblem ? item.problem : null;
+  const endOfTask = endOfTaskState(item, handoff);
   return (
     <li aria-label={label} className="border-line flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -369,7 +389,133 @@ function AgentRow({ item, sharedProblem, onLink }: {
             </div>
           );
         })}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" data-testid="memory-end-of-task">
+          <span className="text-muted-fg w-12 shrink-0">{t("memory.endOfTask.label")}</span>
+          <span className={cx(endOfTask === "on" ? "text-completed" : "text-muted-fg")}>{t(`memory.endOfTask.${endOfTask}`)}</span>
+        </div>
       </div>
+    </li>
+  );
+}
+
+/**
+ * O que o handoff do fim da tarefa faz nesta CLI, como o daemon decide (ADR 0045): desligado na preferência, a cargo
+ * dos hooks quando eles estão ligados, parado sem o servidor pronto, ou gravado pelo agent-vision.
+ */
+function endOfTaskState(item: AiMemoryAgentWiring, handoff: HandoffState): "off" | "hooks" | "down" | "on" {
+  if (!handoff.enabled) return "off";
+  if (item.hooks) return "hooks";
+  if (!handoff.ready) return "down";
+  return "on";
+}
+
+/** O exemplo do que o handoff do fim da tarefa guarda: só fatos, nunca o prompt nem a saída. */
+function HandoffExample() {
+  const { t } = useTranslation();
+  const rows = ["result", "duration", "files"] as const;
+  return (
+    <details className="text-sm">
+      <summary className="text-muted-fg cursor-pointer text-xs">{t("memory.handoffExample.title")}</summary>
+      <div className="mt-2 flex flex-col gap-2">
+        <dl className="bg-muted grid grid-cols-[fit-content(9rem)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md p-2 text-xs">
+          {rows.map((row) => (
+            <div key={row} className="contents">
+              <dt className="text-muted-fg">{t(`memory.handoffExample.${row}`)}</dt>
+              <dd>{t(`memory.handoffExample.${row}Value`)}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-muted-fg text-xs">{t("memory.handoffExample.never")}</p>
+      </div>
+    </details>
+  );
+}
+
+/**
+ * O marcador `.ai-memory.toml` de cada projeto: fixa o espaço e o projeto da memória daquela pasta. Criar é sempre
+ * pedido da pessoa, com confirmação; o daemon nunca sobrescreve um que já existe.
+ */
+function MarkerSection() {
+  const { t } = useTranslation();
+  const projects = useProjects();
+  const list = projects.data ?? [];
+  if (!projects.data) return null;
+  return (
+    <section aria-labelledby="memory-marker-title" className="border-line flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-0.5">
+        <h4 id="memory-marker-title" className="text-sm font-medium">{t("memory.marker.title")}</h4>
+        <p className="text-muted-fg text-xs">{t("memory.marker.description")}</p>
+      </div>
+      {list.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("memory.marker.noProjects")}</p>
+      ) : (
+        <ul aria-label={t("memory.marker.list")} className="divide-line flex flex-col divide-y">
+          {list.map((project) => <MarkerRow key={project.id} project={project} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function MarkerRow({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const marker = useAiMemoryMarker(project.id);
+  const create = useCreateAiMemoryMarker();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = async () => {
+    setError(null);
+    try {
+      const created = await create.mutateAsync(project.id);
+      setConfirming(false);
+      toast.success(t("memory.marker.created", { project: project.name, path: created.path }));
+    } catch (e) {
+      setConfirming(false);
+      setError(e instanceof Error && e.message ? e.message : t("memory.marker.error"));
+    }
+  };
+  const folder = project.path.split(/[\\/]/).filter(Boolean).pop() ?? project.name;
+  return (
+    <li aria-label={project.name} className="flex flex-col gap-1 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 truncate font-medium">{project.name}</span>
+        {marker.data?.exists ? (
+          <span className="text-completed inline-flex items-center gap-1 text-xs">
+            <FileCheckIcon aria-hidden className="size-3.5" /> {t("memory.marker.exists")}
+          </span>
+        ) : marker.data ? (
+          <>
+            <span className="text-muted-fg text-xs">{t("memory.marker.missing")}</span>
+            <Button className="ms-auto" disabled={create.isPending} onClick={() => setConfirming(true)}
+              aria-label={t("memory.marker.createLabel", { project: project.name })}>
+              {t("memory.marker.create")}
+            </Button>
+          </>
+        ) : marker.isError ? (
+          <span className="text-failed text-xs">{marker.error.message}</span>
+        ) : null}
+      </div>
+      {error && <p role="alert" className="text-failed text-xs break-words">{error}</p>}
+      {confirming && marker.data && (
+        <Dialog open onOpenChange={(next) => { if (!next && !create.isPending) setConfirming(false); }}>
+          <DialogBackdrop />
+          <DialogContent className="modal-sm flex flex-col gap-4">
+            <div className="space-y-1">
+              <DialogTitle className="text-lg font-semibold">{t("memory.marker.confirmTitle", { project: project.name })}</DialogTitle>
+              <DialogDescription className="text-muted-fg text-sm">{t("memory.marker.confirmDescription")}</DialogDescription>
+            </div>
+            <pre className="bg-muted rounded-md p-2 font-mono text-xs break-words whitespace-pre-wrap">
+              {`# ${marker.data.path}\nworkspace = "default"\nproject = "${folder}"`}
+            </pre>
+            <div className="flex justify-end gap-2">
+              <DialogClose>{t("memory.preview.cancel")}</DialogClose>
+              <Button onClick={() => void confirm()} disabled={create.isPending} className="bg-primary text-primary-fg border-primary">
+                {t("memory.marker.confirm")}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </li>
   );
 }
