@@ -1,0 +1,25 @@
+version: 3
+name: modelo
+title: "Chamar uma API"
+description: "Lê um repositório pela API do GitHub com um passo http e pede a um agente o resumo."
+inputs:
+  - { id: repo, prompt: "Repositório no formato dono/nome", type: string, required: true }
+limits: { max_duration: 15m }
+steps:
+  - id: buscar
+    name: Buscar o repositório
+    type: http
+    method: GET
+    url: "https://api.github.com/repos/{{ inputs.repo }}"
+    headers: { Accept: "application/vnd.github+json" }
+    expect: [200]
+    permission: read-only
+    effects: { network: [api.github.com] }   # todo host que o passo alcança
+  - id: resumir
+    name: Resumir a resposta
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    prompt: |
+      Resuma em até 10 linhas o repositório descrito pelo JSON abaixo: o que é, a linguagem e a atividade recente.
+      {{ steps.buscar.outputs.body }}

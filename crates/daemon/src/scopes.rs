@@ -177,9 +177,10 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/comms/tree", "stats:read"),
     ("GET", "/api/comms/pending", "stats:read"),
     // `GET /api/ai-jail/status` fica só do mestre: o daemon abre o ai-jail e o bwrap para a sonda.
-    // workflows:read. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho mexem em arquivos (e o rascunho
-    // global adotado vira confiável): só o mestre, sem linha.
+    // workflows:read. Ler, criar (`POST /api/workflows`), gravar e apagar o YAML, pedir a aprovação e adotar um
+    // rascunho mexem em arquivos (e o workflow global criado ou adotado vira confiável): só o mestre, sem linha.
     ("GET", "/api/workflows", "workflows:read"),
+    ("GET", "/api/workflow-templates", "workflows:read"),
     ("POST", "/api/workflows/validate", "workflows:read"),
     ("GET", "/api/workflow-runs", "workflows:read"),
     ("GET", "/api/workflow-runs/{id}", "workflows:read"),

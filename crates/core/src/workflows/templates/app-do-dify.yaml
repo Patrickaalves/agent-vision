@@ -1,0 +1,23 @@
+version: 3
+name: modelo
+title: "Rodar um app do Dify"
+description: "Manda um texto para um app publicado no Dify e pede a um agente para usar a resposta."
+inputs:
+  - { id: texto, prompt: "O texto que vai para o app", type: text, required: true }
+limits: { max_duration: 15m }
+steps:
+  - id: dify
+    name: App do Dify
+    type: dify
+    app: troque-pelo-id-do-app   # o id do app no Dify
+    inputs: { texto: "{{ inputs.texto }}" }
+    outputs:
+      resposta: { type: text, from: outputs.resposta }
+  - id: usar
+    name: Usar a resposta
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    prompt: |
+      Leia a resposta do app abaixo e diga em até 5 linhas o que ela traz.
+      {{ steps.dify.outputs.resposta }}

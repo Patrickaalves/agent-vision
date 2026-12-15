@@ -1,0 +1,19 @@
+version: 3
+name: modelo
+title: "Pesquisar no código"
+description: "Um agente só lê o código e responde uma pergunta, citando arquivo e linha."
+inputs:
+  - { id: pergunta, prompt: "O que você quer saber do código", type: text, required: true }
+limits: { max_duration: 15m }
+steps:
+  - id: pesquisar
+    name: Pesquisar
+    agent: claude
+    permission: read-only
+    timeout: 10m
+    prompt: |
+      Responda a pergunta abaixo lendo o código deste projeto. Você só lê: não edite nem rode comandos.
+      Abra cada arquivo antes de citá-lo e não invente caminhos.
+      Formato: a resposta curta na primeira linha e depois os pontos, cada um com `arquivo:linha`.
+      Se o código não responder, escreva «Não encontrei.» e diga onde procurou.
+      {{ inputs.pergunta }}

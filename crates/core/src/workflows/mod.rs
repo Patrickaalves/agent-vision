@@ -9,6 +9,7 @@
 //! - [`flow`]: o controle de fluxo da etapa 4b (a condição do `when`, as saídas tipadas, o laço e o `reduce`).
 //! - [`call`]: os passos `http` e `command`, que o daemon executa pela porta dos passos externos (o core não tem rede).
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
+//! - [`templates`]: os modelos que vêm com o agent-vision (o «Novo workflow» do app).
 //! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
 //!   problemas de um texto, para as telas e o MCP.
@@ -31,6 +32,7 @@ pub(crate) mod parse;
 pub mod run;
 pub mod schema;
 pub mod spec;
+pub mod templates;
 mod validate;
 
 use serde::Serialize;

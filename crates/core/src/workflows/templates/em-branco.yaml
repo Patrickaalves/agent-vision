@@ -1,0 +1,15 @@
+# Um workflow novo: troque o pedido, acrescente passos e salve.
+version: 3
+name: modelo
+title: "Novo workflow"
+description: "Um passo que só lê o projeto. Troque o pedido e acrescente os passos."
+limits: { max_duration: 15m }   # o prazo do workflow inteiro
+steps:
+  - id: ler
+    name: Ler o projeto
+    agent: claude
+    permission: read-only        # só lê: o menor poder que dá conta
+    timeout: 10m                 # o prazo deste passo
+    prompt: |
+      Descreva aqui o que este passo deve fazer.
+      Você só lê: não edite arquivos nem rode comandos.
