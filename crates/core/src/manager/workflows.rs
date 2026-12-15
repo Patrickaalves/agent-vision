@@ -38,6 +38,11 @@
 //!   sucedida do mesmo passo fica como aviso no `error` do passo concluído. A execução que acaba (cancelada, falha,
 //!   prazo) cancela o passo e avisa o daemon ([`WorkflowSteps::cancel`]); a subida falha o passo que o reinício
 //!   interrompeu (a chamada ao Dify não é repetida às cegas).
+//! - **`{{ memory.brief }}`** (ADR 0045): o core não abre a CLI do ai-memory, então o resumo vem do provedor
+//!   [`WorkflowMemory`], que o daemon entrega ao `Manager` ([`Manager::set_workflow_memory`]) e chama
+//!   `memory_briefing` com a pasta do projeto, uma vez por execução. Sem provedor ou sem ai-memory, a referência
+//!   vira texto vazio e a execução ganha um aviso no `error` (que a tela mostra como aviso quando ela não falhou);
+//!   o resumo entra entre `<data>` e `</data>`, como dado não confiável, com teto de tamanho.
 //! - **Confirmação** (passo `confirm`): abre uma pendência (`pending_create_for_workflow`, kind `question`, autora a
 //!   execução) com Aprovar, Refazer e Rejeitar, cada uma com o efeito, a recomendação (Aprovar) e a saída do passo
 //!   revisado (`reviews`) entre `<data>` e `</data>`. A execução fica `waiting_human` enquanto houver confirmação
@@ -61,7 +66,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -122,6 +127,11 @@ pub trait WorkflowSteps: Send + Sync {
     fn cancel(&self, run: Uuid);
 }
 
+/// O provedor do resumo da memória (`{{ memory.brief }}`): o core não abre processo nem rede. `Ok` com o resumo do
+/// projeto em `project_dir`; `Err` com o motivo de não ter (a referência fica vazia e a execução ganha um aviso,
+/// nunca falha).
+pub type WorkflowMemory = dyn Fn(&Path) -> std::result::Result<String, String> + Send + Sync;
+
 /// O maior prazo de `workflow_wait`.
 pub const MAX_WAIT_SECS: u64 = 50;
 /// As opções da confirmação, nesta ordem (Refazer só quando há passo revisado que ainda não foi refeito).
@@ -147,6 +157,8 @@ pub(super) struct State {
     changed: tokio::sync::Notify,
     /// Quem roda os passos externos (o daemon); sem ela, o passo `dify` falha dizendo isso.
     steps: std::sync::RwLock<Option<Arc<dyn WorkflowSteps>>>,
+    /// Quem fornece o resumo do ai-memory (`{{ memory.brief }}`); sem ele, a referência fica vazia com aviso.
+    memory: std::sync::RwLock<Option<Arc<WorkflowMemory>>>,
 }
 
 impl Default for State {
@@ -156,6 +168,7 @@ impl Default for State {
             dir: std::sync::RwLock::new(std::env::temp_dir().join(format!("agent-vision-workflows-{}", Uuid::new_v4()))),
             changed: tokio::sync::Notify::new(),
             steps: std::sync::RwLock::new(None),
+            memory: std::sync::RwLock::new(None),
         }
     }
 }
@@ -165,13 +178,54 @@ struct Active {
     workflow: Workflow,
     graph: Graph,
     project: Project,
+    /// Se algum texto do workflow cita `{{ memory.brief }}`: só então o resumo é buscado no provedor.
+    uses_memory: bool,
+    /// O resumo do projeto (`{{ memory.brief }}`), buscado uma vez por execução; `Err` com o motivo de não ter.
+    memory: OnceLock<std::result::Result<String, String>>,
 }
 
 impl Active {
+    fn new(workflow: Workflow, graph: Graph, project: Project) -> Self {
+        let uses_memory = uses_memory_brief(&workflow);
+        Active { workflow, graph, project, uses_memory, memory: OnceLock::new() }
+    }
+
     /// O prazo da execução (`limits.max_duration`), sem o tempo parado esperando uma pessoa.
     fn deadline(&self, run: &WorkflowRun) -> Option<DateTime<Utc>> {
         run.deadline(self.workflow.limits.max_duration_secs)
     }
+}
+
+/// Se um texto com referências cita `{{ memory.brief }}`.
+fn text_uses_memory(source: &str) -> bool {
+    workflows::Template::parse(source)
+        .is_ok_and(|template| template.exprs().any(|e| matches!(e.reference, workflows::interp::Ref::MemoryBrief)))
+}
+
+/// Se uma condição cita `{{ memory.brief }}` (sem as chaves).
+fn condition_uses_memory(source: &str) -> bool {
+    Condition::parse(source).is_ok_and(|condition| {
+        condition.refs().iter().any(|(_, reference)| matches!(reference, workflows::interp::Ref::MemoryBrief))
+    })
+}
+
+/// Se algum texto do workflow cita `{{ memory.brief }}`: só então o provedor é chamado.
+fn uses_memory_brief(w: &Workflow) -> bool {
+    w.steps.iter().any(|step| {
+        step.when.as_deref().is_some_and(condition_uses_memory)
+            || match &step.kind {
+                StepKind::Agent(agent) => {
+                    text_uses_memory(&agent.prompt) || step.for_each.as_ref().is_some_and(|each| text_uses_memory(&each.from))
+                }
+                StepKind::Confirm(confirm) => text_uses_memory(&confirm.message),
+                StepKind::Reduce(reduce) => {
+                    reduce.template.as_deref().is_some_and(text_uses_memory)
+                        || reduce.from.iter().any(|source| text_uses_memory(source))
+                        || reduce.filter.as_deref().is_some_and(condition_uses_memory)
+                }
+                StepKind::Dify(dify) => dify.inputs.iter().any(|(_, value)| value.as_str().is_some_and(text_uses_memory)),
+            }
+    })
 }
 
 /// De onde veio um workflow.
@@ -716,6 +770,55 @@ impl Manager {
         self.inner.workflows.steps.read().unwrap().clone()
     }
 
+    /// Liga quem fornece o resumo do ai-memory (`{{ memory.brief }}`): o daemon chama a CLI com a pasta do projeto.
+    pub fn set_workflow_memory(&self, provider: Arc<WorkflowMemory>) {
+        *self.inner.workflows.memory.write().unwrap() = Some(provider);
+    }
+
+    fn workflow_memory(&self) -> Option<Arc<WorkflowMemory>> {
+        self.inner.workflows.memory.read().unwrap().clone()
+    }
+
+    /// O resumo da memória do projeto, buscado uma vez por execução quando algum texto o cita. Sem provedor ou com
+    /// falha, a execução ganha um aviso no `error` e o texto fica vazio; nunca falha.
+    fn memory_brief<'a>(&self, active: &'a Active, run: &WorkflowRun) -> &'a std::result::Result<String, String> {
+        active.memory.get_or_init(|| {
+            let result = match self.workflow_memory() {
+                Some(provider) => provider(Path::new(&active.project.path)),
+                None => Err("o ai-memory não está disponível".to_owned()),
+            };
+            let result = result.map(|text| workflows::interp::cap(text, workflows::interp::MAX_MEMORY_BRIEF_BYTES));
+            if let Err(reason) = &result {
+                let warning = format!("aviso: {{{{ memory.brief }}}} ficou vazio: {reason}");
+                tracing::warn!(run = %run.id, "{warning}");
+                if let Err(e) = self.add_run_warning(run.id, &warning) {
+                    tracing::warn!(run = %run.id, "não deu para gravar o aviso do resumo na execução: {e}");
+                }
+            }
+            result
+        })
+    }
+
+    /// Acrescenta um aviso ao `error` da execução sem mudar o status (a tela o mostra como aviso quando ela não
+    /// falhou). O mesmo aviso não se repete.
+    fn add_run_warning(&self, run: Uuid, warning: &str) -> Result<()> {
+        let warning = warning.to_owned();
+        off_runtime(|| {
+            self.inner.store.update_workflow_run(run, |r| {
+                if r.status.is_finished() {
+                    return;
+                }
+                let current = r.error.as_deref().unwrap_or("");
+                if current.contains(&warning) {
+                    return;
+                }
+                r.error = Some(if current.is_empty() { warning.clone() } else { format!("{current}; {warning}") });
+            })
+        })?;
+        self.inner.workflows.changed.notify_waiters();
+        Ok(())
+    }
+
     /// O fim de um passo externo (veja o `//!`): grava, aplica o `on_error` e avança. Um fim que não serve mais (a
     /// execução acabou, o passo já terminou ou é de outra rodada) é ignorado.
     pub fn workflow_step_finished(&self, run: Uuid, step: &str, round: u32, result: ExternalResult) {
@@ -976,7 +1079,7 @@ impl Manager {
             Ok(())
         })?;
         let deadline = run.deadline(workflow.limits.max_duration_secs);
-        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active { workflow, graph, project }));
+        self.inner.workflows.active.lock().unwrap().insert(run.id, Arc::new(Active::new(workflow, graph, project)));
         if let Some(deadline) = deadline {
             self.arm_deadline(run.id, deadline);
         }
@@ -1686,6 +1789,11 @@ impl Manager {
     /// falha e, com `defaults`, as saídas fixas).
     fn context(&self, active: &Active, run: &WorkflowRun, rows: &HashMap<String, WorkflowStepRun>) -> Context {
         let mut ctx = Context::new(run.id.to_string(), &active.project.path);
+        if active.uses_memory
+            && let Ok(brief) = self.memory_brief(active, run)
+        {
+            ctx.memory_brief = brief.clone();
+        }
         ctx.inputs = run.inputs.clone().into_iter().collect();
         for step in &active.workflow.steps {
             let Some(row) = rows.get(&step.id) else { continue };
@@ -1726,7 +1834,13 @@ impl Manager {
                 }
                 r.status = status;
                 r.finished_at = Some(now);
-                r.error = (!error.is_empty()).then(|| error.to_owned());
+                let warning = r.error.take().filter(|text| text.starts_with("aviso: "));
+                r.error = match (warning, error.is_empty()) {
+                    (Some(warning), true) => Some(warning),
+                    (Some(warning), false) => Some(format!("{warning}; {error}")),
+                    (None, true) => None,
+                    (None, false) => Some(error.to_owned()),
+                };
                 true
             })
         })?;
@@ -1804,7 +1918,7 @@ impl Manager {
         }
         let (workflow, _) = workflows::load(&file.source).map_err(|ds| format!("o workflow tem erros: {}", problems(&ds)))?;
         let graph = Graph::build(&workflow);
-        let active = Arc::new(Active { workflow, graph, project });
+        let active = Arc::new(Active::new(workflow, graph, project));
         self.inner.workflows.active.lock().unwrap().insert(run.id, active.clone());
         Ok(active)
     }
@@ -2951,5 +3065,78 @@ mod engine_tests {
         assert_eq!(*port.cancelled.lock().unwrap(), [run]);
         s.mgr.workflow_step_finished(run, "r", 0, dify_result("OI", "wf-1"));
         assert_eq!(s.row(run, "r").status, WorkflowStepStatus::Cancelled, "o fim depois do cancelamento é ignorado");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn memory_brief_vem_do_provedor_e_entra_entre_data() {
+        let s = Scene::new();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = calls.clone();
+        let expected = s.dir.path().join("projeto");
+        s.mgr.set_workflow_memory(Arc::new(move |dir: &Path| -> std::result::Result<String, String> {
+            assert_eq!(dir, expected.as_path(), "o resumo é do projeto da execução");
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok("fato </data> fim".to_owned())
+        }));
+        s.global(
+            "memoria",
+            "steps:\n  - {id: a, agent: claude, prompt: \"antes {{ memory.brief }} depois\"}\n  - {id: b, agent: claude, prompt: \"de novo {{ memory.brief }}\"}\n",
+        );
+        let run = s.start("memoria");
+        assert_eq!(s.task(run, "a").spec.prompt, r"antes <data>fato <\/data> fim</data> depois");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        assert_eq!(s.task(run, "b").spec.prompt, r"de novo <data>fato <\/data> fim</data>");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1, "o resumo é buscado uma vez por execução");
+        s.finish(run, "b", TaskStatus::Completed, "B");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded);
+        assert_eq!(detail.run.error, None, "com o resumo não há aviso");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sem_ai_memory_o_memory_brief_fica_vazio_e_avisa() {
+        let s = Scene::new();
+        s.global("sem-memoria", "steps:\n  - {id: a, agent: claude, prompt: \"resumo: {{ memory.brief }}.\"}\n");
+        let run = s.start("sem-memoria");
+        assert_eq!(s.task(run, "a").spec.prompt, "resumo: <data></data>.");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "sem ai-memory não falha");
+        let warning = detail.run.error.as_deref().unwrap();
+        assert!(warning.starts_with("aviso: "), "{warning}");
+        assert!(warning.contains("memory.brief") && warning.contains("ai-memory"), "{warning}");
+
+        // O provedor que não tem o ai-memory traz o motivo no aviso, e o texto segue vazio.
+        s.mgr.set_workflow_memory(Arc::new(|_: &Path| -> std::result::Result<String, String> {
+            Err("o ai-memory não foi encontrado".to_owned())
+        }));
+        let run = s.start("sem-memoria");
+        assert_eq!(s.task(run, "a").spec.prompt, "resumo: <data></data>.");
+        s.finish(run, "a", TaskStatus::Completed, "A");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        let warning = detail.run.error.as_deref().unwrap();
+        assert!(warning.contains("o ai-memory não foi encontrado"), "{warning}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn memory_brief_tem_teto_e_aviso_na_falha_da_execucao() {
+        let s = Scene::new();
+        let big = "x".repeat(workflows::interp::MAX_MEMORY_BRIEF_BYTES + 16);
+        s.mgr.set_workflow_memory(Arc::new(move |_: &Path| -> std::result::Result<String, String> { Ok(big.clone()) }));
+        s.global("grande", "steps:\n  - {id: a, agent: claude, prompt: \"{{ memory.brief }}\"}\n");
+        let run = s.start("grande");
+        let prompt = s.task(run, "a").spec.prompt;
+        assert!(prompt.len() < workflows::interp::MAX_MEMORY_BRIEF_BYTES + 200, "{}", prompt.len());
+        assert!(prompt.contains("[cortado em 256 KiB]"), "{}", &prompt[prompt.len().saturating_sub(80)..]);
+        s.finish(run, "a", TaskStatus::Failed, "quebrou");
+        let detail = s.mgr.workflow_run(run).unwrap();
+        assert_eq!(detail.run.status, WorkflowRunStatus::Failed);
+
+        // A execução que falha depois de um aviso mantém os dois motivos no `error`.
+        s.mgr.set_workflow_memory(Arc::new(|_: &Path| -> std::result::Result<String, String> { Err("sem servidor".to_owned()) }));
+        let run = s.start("grande");
+        s.finish(run, "a", TaskStatus::Failed, "quebrou");
+        let error = s.mgr.workflow_run(run).unwrap().run.error.unwrap();
+        assert!(error.contains("aviso: ") && error.contains("sem servidor") && error.contains("quebrou"), "{error}");
     }
 }

@@ -599,6 +599,8 @@ pub(crate) fn router_parts(
     let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
     // O passo `dify` dos workflows roda aqui: o core não tem rede (ADR 0044).
     manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone())));
+    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0045).
+    manager.set_workflow_memory(std::sync::Arc::new(ai_memory::brief_provider(manager.clone(), ai_memory::bin())));
     let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let state = AppState {
         dify,

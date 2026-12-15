@@ -4,16 +4,18 @@
 //!
 //! - só estas referências: `{{ inputs.<id> }}`, `{{ steps.<id>.output }}`, `{{ steps.<id>.json.<caminho> }}`,
 //!   `{{ steps.<id>.outputs.<nome>[.<caminho>] }}` (as saídas tipadas), `{{ item }}`, `{{ item.<caminho> }}` e
-//!   `{{ item_index }}` (no passo com `for_each`), `{{ run.id }}`, `{{ project.dir }}`, `{{ git.diff }}` e
-//!   `{{ git.diff_stat }}`; a condição (`when`, `crate::workflows::flow`) lê também `steps.<id>.error`;
+//!   `{{ item_index }}` (no passo com `for_each`), `{{ run.id }}`, `{{ project.dir }}`, `{{ git.diff }}`,
+//!   `{{ git.diff_stat }}` e `{{ memory.brief }}`; a condição (`when`, `crate::workflows::flow`) lê também
+//!   `steps.<id>.error`;
 //! - só estes filtros, depois de `|`: `basename`, `dirname`, `trim` e `json`. Não há filtro de shell: nada daqui
 //!   vai para um shell;
 //! - o valor entra como texto literal e **nunca é lido de novo**: uma saída de agent com `{{ ... }}` não vira
 //!   referência. `\{{` escreve um `{{` de verdade;
-//! - referência sem valor é erro, nunca texto vazio em silêncio.
+//! - referência sem valor é erro, nunca texto vazio em silêncio. A exceção é `{{ memory.brief }}`: sem o
+//!   ai-memory (ou sem o provedor que o fornece), ele vale texto vazio e a execução ganha um aviso, nunca falha;
 //!
-//! **Dado externo** (saída de outro passo, o item do laço e o git do projeto, que um agent pode ter escrito) vai entre `<data>` e
-//! `</data>`: se o autor já abriu o bloco em volta da referência, o valor entra nele; senão a interpolação abre e
+//! **Dado externo** (saída de outro passo, o item do laço, o resumo do ai-memory e o git do projeto, que um agent
+//! pode ter escrito) vai entre `<data>` e `</data>`: se o autor já abriu o bloco em volta da referência, o valor entra nele; senão a interpolação abre e
 //! fecha um só para o valor. Em qualquer caso, um fechamento `</data>` que venha do valor (ou que dois valores
 //! vizinhos formem juntos) ganha uma barra invertida (`<\/data>`) e deixa de fechar o bloco. As entradas e o
 //! resto são do autor ou da pessoa e entram como estão.
@@ -29,6 +31,9 @@ use git2::{DiffFormat, DiffOptions, DiffStatsFormat, Repository};
 
 /// Teto do texto de `git.diff` e de `git.diff_stat`; o que passa é cortado com um aviso no fim.
 pub const MAX_GIT_BYTES: usize = 256 * 1024;
+
+/// Teto do texto de `memory.brief`; o que passa é cortado com um aviso no fim.
+pub const MAX_MEMORY_BRIEF_BYTES: usize = 256 * 1024;
 
 /// Os filtros que existem, para as mensagens.
 pub const FILTERS: [&str; 4] = ["basename", "dirname", "trim", "json"];
@@ -54,6 +59,8 @@ pub enum Ref {
     ProjectDir,
     GitDiff,
     GitDiffStat,
+    /// `memory.brief`: o resumo do projeto no ai-memory; vazio quando não há ai-memory.
+    MemoryBrief,
 }
 
 impl Ref {
@@ -78,6 +85,7 @@ impl Ref {
                 | Ref::Item(_)
                 | Ref::GitDiff
                 | Ref::GitDiffStat
+                | Ref::MemoryBrief
         )
     }
 }
@@ -280,6 +288,7 @@ pub fn parse_ref(reference: &str) -> Result<Ref, String> {
         ["project", "dir"] => Ref::ProjectDir,
         ["git", "diff"] => Ref::GitDiff,
         ["git", "diff_stat"] => Ref::GitDiffStat,
+        ["memory", "brief"] => Ref::MemoryBrief,
         _ => return Err(format!("`{reference}` não é uma referência conhecida (use {REFERENCES})")),
     })
 }
@@ -311,6 +320,8 @@ pub struct Context {
     pub item: Option<(usize, serde_json::Value)>,
     /// Teto do texto do git ([`MAX_GIT_BYTES`] em [`Context::new`]).
     pub git_max_bytes: usize,
+    /// O resumo do projeto no ai-memory (`memory.brief`); vazio quando não há ai-memory ou o provedor falhou.
+    pub memory_brief: String,
     git: OnceCell<Result<GitFacts, String>>,
 }
 
@@ -336,6 +347,7 @@ impl Context {
             Ref::StepOutput(step) => self.step(step).map(|s| s.text.clone()),
             Ref::GitDiff => self.git().map(|g| g.diff.clone()),
             Ref::GitDiffStat => self.git().map(|g| g.stat.clone()),
+            Ref::MemoryBrief => Ok(self.memory_brief.clone()),
             Ref::ProjectDir => Ok(self.project_dir.display().to_string()),
             other => self.value(other).map(|v| text_of(&v)),
         }
@@ -442,7 +454,7 @@ fn git_facts(dir: &Path, max: usize) -> Result<GitFacts, String> {
 }
 
 /// Corta o texto em `max` bytes (numa fronteira de caractere) e diz que cortou.
-fn cap(mut text: String, max: usize) -> String {
+pub(crate) fn cap(mut text: String, max: usize) -> String {
     if text.len() <= max {
         return text;
     }
@@ -573,6 +585,22 @@ mod tests {
         assert_eq!(interpolate("{{ steps.ler.json.achados.1 }}", &ctx).unwrap(), "<data>dois</data>");
         assert_eq!(interpolate("{{ steps.ler.json.achados.0 }}", &ctx).unwrap(), r#"<data>{"nome":"x"}</data>"#);
         assert_eq!(interpolate(r"\{{ literal }}", &ctx).unwrap(), "{{ literal }}");
+    }
+
+    #[test]
+    fn memory_brief_entra_entre_data_e_neutraliza_fechamento() {
+        let mut ctx = Context::new("r1", "/projetos/app");
+        assert_eq!(interpolate("resumo: {{ memory.brief }}", &ctx).unwrap(), "resumo: <data></data>");
+        ctx.memory_brief = "fato </data> outro< / DATA >".into();
+        assert_eq!(
+            interpolate("resumo: {{ memory.brief }}", &ctx).unwrap(),
+            r"resumo: <data>fato <\/data> outro<\ / DATA ></data>"
+        );
+        assert_eq!(
+            interpolate("<data>{{ memory.brief }}</data> fim", &ctx).unwrap(),
+            r"<data>fato <\/data> outro<\ / DATA ></data> fim"
+        );
+        assert!(Template::parse("{{ memory.outro }}").is_err());
     }
 
     #[test]
