@@ -634,12 +634,16 @@ mod call_tests {
         fn exit(&self, _: &tracing::span::Id) {}
     }
 
+    /// Os testes que chamam o `http` rodam um por vez. O `tracing` guarda, por linha de log, se alguém a escuta;
+    /// outro teste registrando a mesma linha ao mesmo tempo, sem captura, pode gravar «ninguém escuta» depois de o
+    /// teste do log ter refeito o cache, e o aviso sumiria da captura.
+    static HTTP_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn http_resolve_o_segredo_so_no_cabecalho_e_nao_o_devolve_nem_loga() {
+        let _one_at_a_time = HTTP_TESTS.lock().await;
         let log = Arc::new(Mutex::new(String::new()));
         let _guard = tracing::subscriber::set_default(Capture(log.clone()));
-        // O `tracing` guarda, por linha de log, se alguém a escuta. Outro teste em paralelo que passe antes pela
-        // mesma linha, sem captura, a deixaria marcada como desligada; refazer o cache inclui a captura daqui.
         tracing::callsite::rebuild_interest_cache();
         // O servidor ecoa o pedido inteiro (com o cabeçalho) no corpo e num cabeçalho da resposta.
         let addr = server(|request| {
@@ -659,6 +663,7 @@ mod call_tests {
 
     #[tokio::test]
     async fn http_segue_so_o_mesmo_host_e_tem_teto_e_endereco_publico() {
+        let _one_at_a_time = HTTP_TESTS.lock().await;
         let addr = server(|request| {
             if request.starts_with("GET /fora") {
                 reply("302 Found", "location: https://exemplo.com/x\r\n", "")
