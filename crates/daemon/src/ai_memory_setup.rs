@@ -592,6 +592,21 @@ pub(crate) struct MarkerCreated {
     pub project: String,
 }
 
+/// Se o projeto tem o marcador, e onde ele fica.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct MarkerState {
+    pub path: String,
+    pub exists: bool,
+}
+
+/// Diz se a raiz do projeto tem o `.ai-memory.toml`, sem ler o conteúdo nem seguir link simbólico (um link conta
+/// como existente: criar por cima seria recusado do mesmo jeito).
+pub(crate) fn marker_state(project_dir: &Path) -> MarkerState {
+    let dir = av_core::paths::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_owned());
+    let path = dir.join(MARKER_FILE);
+    MarkerState { exists: std::fs::symlink_metadata(&path).is_ok(), path: path.display().to_string() }
+}
+
 /// Cria o `.ai-memory.toml` na raiz do projeto, sem sobrescrever um que já existe.
 pub(crate) fn write_marker(
     project_dir: &Path,
