@@ -251,6 +251,18 @@ fim de linha normalizado para `\n`). Qualquer mudança no arquivo, mesmo um espa
 - A aprovação e o resumo do que o workflow faz — passos, CLIs e o maior teto de autonomia — ficam na tela
   **Aprovações** do app, nas abas **Pendentes** e **Aprovadas**. Revogar uma aprovação faz o conteúdo voltar a
   pedir aprovação.
+- Um pedido de algo que já tinha sido aprovado aparece como **mudou**, com o hash de antes e o de agora e o que
+  mudou no que ele declara desde a última versão aprovada: passos novos, que saíram ou que trocaram de CLI ou de
+  autonomia, a autonomia máxima (em destaque quando sobe), CLIs, escritas e segredos. O conteúdo do arquivo não é
+  guardado, então uma mudança só no texto de um prompt aparece como "a mudança é em outra parte do arquivo".
+- Os workflows pendentes podem ser marcados e aprovados juntos (**Aprovar selecionados**), depois de uma
+  confirmação com a lista; cada um é aprovado com o hash que a tela mostrou, e um que mudou nesse meio-tempo fica
+  pendente com o motivo na linha. Apps e fontes da loja seguem um a um. Os filtros **Tipo** e **De onde vem**
+  (um projeto ou o global) valem para as duas abas.
+- Em **Aprovadas**, cada assunto aparece uma vez, com a versão mais nova; as versões anteriores que continuam
+  aprovadas (valem onde o arquivo ainda está assim, como numa worktree antiga) ficam numa lista à parte, cada uma
+  com **Revogar**. Cada linha diz onde vale e tem o botão de copiar o hash; a política **Nunca** ou **Sempre** do
+  projeto aparece na linha quando muda o efeito da aprovação.
 - Se o projeto está num repositório git, a aprovação vale na pasta do repositório e nas worktrees dele; fora de
   git, vale só naquela pasta.
 - Cada projeto tem uma política em **Aprovações**: `ask` (padrão: pede aprovação de conteúdo novo), `never`
