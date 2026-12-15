@@ -115,6 +115,7 @@ const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSerie
 const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 const AppsScreen = lazyScreen(() => import("@/components/apps/AppsScreen").then((m) => m.AppsScreen));
+const DifyScreen = lazyScreen(() => import("@/components/dify/DifyScreen").then((m) => m.DifyScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -324,6 +325,7 @@ const DESTINATIONS = [
   ["/workflows", "nav.workflows", WorkflowIcon],
   ["/apps", "nav.apps", BlocksIcon],
   ["/approvals", "nav.approvals", ShieldCheckIcon],
+  ["/dify", "nav.dify", WorkflowIcon],
   ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
@@ -690,6 +692,7 @@ const workflowEditRoute = createRoute({
     return <WorkflowEditor name={name} project={project ?? null} />;
   },
 });
+const difyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/dify", component: () => <DifyScreen /> });
 
 const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
 
@@ -744,6 +747,7 @@ const routeTree = rootRoute.addChildren([
   workflowsRoute,
   workflowEditRoute,
   appsRoute,
+  difyRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

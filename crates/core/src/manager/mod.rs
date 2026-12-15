@@ -136,8 +136,9 @@ pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 pub use workflow_library::{DRAFTS_DIR as WORKFLOW_DRAFTS_DIR, WorkflowApproval, WorkflowApprovalState, WorkflowDraft, WorkflowEntry, check_workflow};
 pub use workflows::{
-    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
-    WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowWait, step_client_ref as workflow_step_client_ref,
+    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, ExternalRequest, ExternalResult, ExternalStep, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS,
+    WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowSteps, WorkflowWait,
+    step_client_ref as workflow_step_client_ref,
 };
 
 use std::collections::HashMap;

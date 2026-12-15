@@ -17,6 +17,9 @@ portable-pty = "0.9"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A proposta de importação do Dify (`dify/proposal.rs`) confere o DSL, que é YAML. A mesma leitura dos workflows do
+# core (`frente/av-workflows`): só deserializar, com os limites de profundidade e de alias da própria leitura.
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 sha2 = { workspace = true }
 thiserror = "2"
 toml = { workspace = true }
