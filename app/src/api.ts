@@ -816,11 +816,22 @@ export interface VaultEntry {
   name: string;
   /** Quando o nome foi registrado; `null` para um nome só citado. */
   created_at: string | null;
+  /** A última troca de valor; `null` se nunca foi trocado (ou é só citado). Opcional para daemons antigos. */
+  changed_at?: string | null;
   /** Se há valor (no chaveiro ou, sem ele, na variável `env_var`). */
   defined: boolean;
   used_by: VaultUse[];
   /** A variável do daemon que faz as vezes do chaveiro (só o nome). */
   env_var: string;
+}
+
+/** O que aconteceu com um nome do cofre: definido, trocado ou apagado. */
+export type VaultAction = "created" | "changed" | "deleted";
+
+/** Um registro do histórico de um nome do cofre (`GET /vault/{name}/history`): só a ação e a hora, nunca o valor. */
+export interface VaultEvent {
+  action: VaultAction;
+  at: string;
 }
 
 /** `GET /vault`: os nomes registrados e os citados, e os citados que faltam. */
@@ -1178,6 +1189,28 @@ export interface AiJailStatus {
   flags: string[];
   /** Por que não está `ready`, em português e com o que fazer. */
   problem: string | null;
+  /** O perfil que uma tarefa isolada recebe com este ai-jail. Opcional para daemons antigos. */
+  profile?: AiJailProfile;
+}
+
+/** Uma proteção sem a qual a tarefa isolada não começa. */
+export interface AiJailProtection {
+  flag: string;
+  /** O que acontece sem ela, em português. */
+  without: string;
+  /** Se o ai-jail achado a oferece; `null` quando não se sabe. */
+  present: boolean | null;
+}
+
+/** O perfil do isolamento, com as mesmas listas que o embrulho do daemon usa. */
+export interface AiJailProfile {
+  required: AiJailProtection[];
+  /** O que o embrulho desliga (`--no-<x>`). */
+  off: string[];
+  /** Os arquivos do projeto que a CLI vê vazios. */
+  masks: string[];
+  /** O comando de exemplo, com `<cli>` no lugar da CLI; `null` sem o ai-jail ou faltando uma proteção. */
+  example: string[] | null;
 }
 
 /** Estado de execução de um serviço (só na memória do daemon). */
@@ -1357,6 +1390,19 @@ export interface AiMemoryDockerState {
 }
 
 export type AiMemoryDockerAction = "start" | "stop";
+
+/** `GET /projects/{id}/ai-memory-marker`: se a raiz do projeto tem o `.ai-memory.toml` (o conteúdo não é lido). */
+export interface AiMemoryMarkerState {
+  path: string;
+  exists: boolean;
+}
+
+/** O `.ai-memory.toml` criado. */
+export interface AiMemoryMarker {
+  path: string;
+  workspace: string;
+  project: string;
+}
 
 export interface LiveNarrationSettings {
   base_url: string;
@@ -2038,6 +2084,8 @@ export const api = {
     request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
   deleteVaultSecret: (name: string) =>
     request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  /** O histórico de um nome: só a ação e a hora, nunca o valor. */
+  vaultHistory: (name: string) => request<{ events: VaultEvent[] }>(`/vault/${encodeURIComponent(name)}/history`),
   // Dify: só o token mestre; nenhuma resposta traz valor de segredo, a não ser o token de um gatilho ao ligar ou trocar.
   difyStatus: () => request<DifyStatus>("/dify/status"),
   saveDifyConnection: (connection: DifyConnection) =>
@@ -2124,6 +2172,10 @@ export const api = {
   aiMemoryDocker: () => request<AiMemoryDockerState>("/ai-memory/docker"),
   aiMemoryDockerAction: (action: AiMemoryDockerAction) =>
     request<Job>("/ai-memory/docker", { method: "POST", body: JSON.stringify({ action }) }),
+  aiMemoryMarker: (project: string) => request<AiMemoryMarkerState>(`/projects/${project}/ai-memory-marker`),
+  /** Cria o `.ai-memory.toml` do projeto com os padrões do daemon; já existindo, `409`. */
+  createAiMemoryMarker: (project: string) =>
+    request<AiMemoryMarker>(`/projects/${project}/ai-memory-marker`, { method: "POST", body: "{}" }),
   liveNarrationSettings: () => request<LiveNarrationConfiguration>("/live/narration/settings"),
   saveLiveNarrationSettings: (settings: LiveNarrationSettings) =>
     request<LiveNarrationConfiguration>("/live/narration/settings", { method: "PUT", body: JSON.stringify(settings) }),

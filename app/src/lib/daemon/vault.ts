@@ -27,3 +27,14 @@ export function useDeleteVaultSecret() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: VAULT_KEY }),
   });
 }
+
+/** O histórico de um nome (ação e hora). Relido ao abrir e depois de definir ou apagar. */
+export function useVaultHistory(name: string | null) {
+  return useQuery({
+    queryKey: [...VAULT_KEY, "history", name],
+    queryFn: () => api.vaultHistory(name ?? "").then((r) => r.events),
+    enabled: name !== null,
+    retry: false,
+    staleTime: 0,
+  });
+}
