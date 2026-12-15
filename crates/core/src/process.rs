@@ -25,6 +25,12 @@
 //!   - **Windows: largar a árvore mata o que sobrou.** Fechar o último handle do job (largar o [`Spawned`]
 //!     e as cópias do [`Tree`], ou o daemon cair) encerra o que ainda roda nele. No Unix, o que ficou em
 //!     segundo plano depois de o filho sair continua.
+//!   - **Windows: largar com `kill_on_drop` um filho que ainda roda encerra a árvore** (`TerminateJobObject`),
+//!     mesmo com cópias do [`Tree`] abertas (o `children` do `Manager`). O `kill_on_drop` do tokio só chama
+//!     `TerminateProcess` no filho: um neto que ele estava abrindo naquele instante fica suspenso para sempre
+//!     (o `CreateProcess` do filho não chegou a soltar a thread dele), com os pipes herdados abertos, e a
+//!     leitura da saída, que no Windows o tokio faz no pool bloqueante, não acaba nunca: o runtime não
+//!     desliga (um `#[tokio::test]` que termina com um turno no meio travava assim).
 //!   - **Processo que já roda** ([`Tree::adopt`], o PTY de serviços e terminais, que o `portable-pty` abre):
 //!     no Unix, o grupo dele (o `portable-pty` chama `setsid`); no Windows, o job entra depois da partida, e
 //!     o que o processo abrir antes disso escapa.
@@ -242,6 +248,21 @@ pub async fn stop_trees(trees: &[Tree], grace: Duration) {
 pub struct Spawned {
     child: Child,
     tree: Tree,
+    /// O comando pediu `kill_on_drop`: no Windows, largar o filho vivo encerra a árvore (ver o [`Drop`]).
+    #[cfg(windows)]
+    kill_on_drop: bool,
+}
+
+/// No Windows, largar com `kill_on_drop` um filho que ainda roda encerra a árvore inteira, não só o filho
+/// (regras no topo do módulo). Filho que já saiu não muda nada: o que ele deixou em segundo plano segue até o
+/// último handle do job fechar, como antes.
+#[cfg(windows)]
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        if self.kill_on_drop && matches!(self.child.try_wait(), Ok(None)) {
+            self.tree.kill();
+        }
+    }
 }
 
 impl std::ops::Deref for Spawned {
@@ -326,9 +347,10 @@ fn spawn_in(cmd: &mut Command, agent: bool) -> std::io::Result<Spawned> {
     // Só nos testes: o filho pergunta pelo mesmo job das tarefas que este processo (ver `agents_job_name`).
     #[cfg(any(test, feature = "test-job"))]
     cmd.env(TEST_JOB_ENV, agents_job_name());
+    let kill_on_drop = cmd.get_kill_on_drop();
     let mut child = cmd.spawn()?;
     match win::contain(&child, agent) {
-        Ok(job) => Ok(Spawned { child, tree: Tree { job: std::sync::Arc::new(job) } }),
+        Ok(job) => Ok(Spawned { child, tree: Tree { job: std::sync::Arc::new(job) }, kill_on_drop }),
         Err(e) => {
             // Ainda suspenso: nada rodou.
             let _ = child.start_kill();
