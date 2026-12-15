@@ -8,6 +8,8 @@
 //!   e o que foi criado ([`CreatedItem`], com o hash do objeto criado). A remoção só apaga o que ainda tem esse hash:
 //!   o que a pessoa editou fica, com o aviso no resultado ([`RemoveReport`]).
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -29,6 +31,8 @@ pub enum CreatedKind {
     Template,
     /// O arquivo, com a aprovação pedida.
     Workflow,
+    /// A tela declarativa, em `<dados>/apps/screens/<fonte>/<app>/<id>.yaml`.
+    Screen,
 }
 
 /// Algo que a instalação criou.
@@ -92,6 +96,13 @@ pub struct InstalledApp {
     /// usados pelo app.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
+    /// Os valores de `config` (nunca segredo) informados na instalação, já com os padrões do manifesto. As telas do
+    /// app os mostram.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub config: BTreeMap<String, String>,
+    /// Os hosts de `permissions.network`, em minúsculas: os únicos que os links das telas do app podem abrir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
 }
 
 /// O que um item do manifesto vai virar.
@@ -163,6 +174,10 @@ pub struct AppPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub project: Option<Uuid>,
+    /// Numa atualização, a versão instalada que este plano troca.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub replaces: Option<String>,
     /// Na ordem de instalação: as dependências primeiro, o app pedido por último.
     pub apps: Vec<PlannedApp>,
     /// Avisos (versão reescrita, item que fica de fora); não entram no hash.
@@ -226,6 +241,7 @@ mod tests {
             app: "gh".into(),
             version: "1.0.0".into(),
             project: None,
+            replaces: None,
             apps: vec![PlannedApp {
                 source: "plataforma".into(),
                 app: "gh".into(),

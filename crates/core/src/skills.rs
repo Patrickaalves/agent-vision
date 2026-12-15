@@ -400,6 +400,14 @@ impl SkillLibrary {
         Ok(())
     }
 
+    /// Os arquivos da skill (caminho relativo com `/` e conteúdo), com as regras e os tetos da importação: sem links
+    /// e sem o que começa por `.`. É o que o empacotar da loja copia para o app.
+    pub fn files(&self, name: &str) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+        let dir = self.skill_dir(name)?;
+        anyhow::ensure!(dir.join("SKILL.md").is_file(), "skill não encontrada: {name}");
+        tree_files(&dir)?.into_iter().map(|(rel, path)| Ok((rel, std::fs::read(path)?))).collect()
+    }
+
     /// [`tree_hash`] da skill da biblioteca.
     pub fn hash(&self, name: &str) -> anyhow::Result<String> {
         tree_hash(&self.skill_dir(name)?)

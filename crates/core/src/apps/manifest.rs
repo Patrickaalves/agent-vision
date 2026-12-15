@@ -14,7 +14,8 @@
 //! | `tool` | guia de instalação + `detect` | sonda de versão de lista fechada; nunca baixa nem executa instalador |
 //! | `bundle` | os membros, no plano | cada membro segue a própria linha |
 //! | `plugin` | o caminho atual de plugins | só Linux, aprovação própria; a loja não instala |
-//! | `screen`, `connector`, `adapter` | recusados com o motivo | fora da v1 |
+//! | `screen` | tela da área «Telas de apps» | só componentes declarados (`super::screen`); nunca executa nada |
+//! | `connector`, `adapter` | recusados com o motivo | fora da v1 |
 //!
 //! A leitura é a dos workflows (`crate::workflows::parse`): estrita, com linha e coluna, juntando todos os problemas.
 //! As regras que cruzam campos (ids repetidos, `used_by`, segredo e config citados pela conexão, preset citado pelo
@@ -91,6 +92,7 @@ const EXPECT_FIELDS: &[&str] = &["exit"];
 const BUNDLE_FIELDS: &[&str] = &["type", "id", "apps"];
 const BUNDLE_REF_FIELDS: &[&str] = &["app", "version", "optional", "default", "why"];
 const PLUGIN_FIELDS: &[&str] = &["type", "id"];
+const SCREEN_FIELDS: &[&str] = &["type", "id", "path"];
 const PERMISSION_FIELDS: &[&str] = &["agents", "folders", "commands", "network", "external_writes", "mcp", "env_pass"];
 const PATH_GRANT_FIELDS: &[&str] = &["path", "why"];
 const COMMAND_GRANT_FIELDS: &[&str] = &["program", "args_prefix", "argv", "risk"];
@@ -99,10 +101,10 @@ const MCP_GRANT_FIELDS: &[&str] = &["server", "access"];
 const SECRET_FIELDS: &[&str] = &["id", "label", "used_by", "delivery", "name", "required", "help"];
 const CONFIG_FIELDS: &[&str] = &["id", "label", "type", "default", "required"];
 
-const ITEM_TYPES: &[&str] = &["skill", "workflow", "role", "preset", "template", "mcp", "tool", "bundle", "plugin"];
+const ITEM_TYPES: &[&str] =
+    &["skill", "workflow", "role", "preset", "template", "mcp", "tool", "bundle", "plugin", "screen"];
 /// Tipos do formato que ficam fora da v1, com o motivo.
 const REFUSED_TYPES: &[(&str, &str)] = &[
-    ("screen", "telas declarativas ficam fora desta versão"),
     ("connector", "conectores ficam fora desta versão"),
     ("adapter", "adaptador por configuração não é aceito nesta versão"),
 ];
@@ -302,6 +304,8 @@ pub enum AppItem {
     Tool(ToolItem),
     /// Outros apps, resolvidos no plano.
     Bundle { id: String, apps: Vec<BundleRef> },
+    /// Uma tela declarativa (`agent-vision/screen@1`), relativa ao manifesto.
+    Screen { id: String, path: String },
     /// Um plugin: fica no caminho próprio dos plugins (só Linux).
     Plugin { id: String },
 }
@@ -312,6 +316,7 @@ impl AppItem {
             AppItem::Skill { id, .. }
             | AppItem::Workflow { id, .. }
             | AppItem::Role { id, .. }
+            | AppItem::Screen { id, .. }
             | AppItem::Bundle { id, .. }
             | AppItem::Plugin { id } => id,
             AppItem::Preset(p) => &p.id,
@@ -333,6 +338,7 @@ impl AppItem {
             AppItem::Tool(_) => "tool",
             AppItem::Bundle { .. } => "bundle",
             AppItem::Plugin { .. } => "plugin",
+            AppItem::Screen { .. } => "screen",
         }
     }
 
@@ -344,7 +350,10 @@ impl AppItem {
     /// O arquivo ou a pasta do item, relativo ao manifesto. A skill é uma pasta (com o `SKILL.md`).
     pub fn path(&self) -> Option<&str> {
         match self {
-            AppItem::Skill { path, .. } | AppItem::Workflow { path, .. } | AppItem::Role { path, .. } => Some(path),
+            AppItem::Skill { path, .. }
+            | AppItem::Workflow { path, .. }
+            | AppItem::Role { path, .. }
+            | AppItem::Screen { path, .. } => Some(path),
             AppItem::Preset(p) => p.path.as_deref(),
             AppItem::Template(t) => t.path.as_deref(),
             _ => None,
@@ -980,6 +989,7 @@ fn read_item(p: &mut Parser, item: &Item, path: &str) -> Option<AppItem> {
         "mcp" => (MCP_FIELDS, MCP_UNSUPPORTED),
         "tool" => (TOOL_FIELDS, TOOL_UNSUPPORTED),
         "bundle" => (BUNDLE_FIELDS, &[]),
+        "screen" => (SCREEN_FIELDS, &[]),
         _ => (PLUGIN_FIELDS, &[]),
     };
     let f = p.fields(item, path, &shape(accepted, &[unsupported, ITEM_UNSUPPORTED]))?;
@@ -1006,6 +1016,7 @@ fn read_item(p: &mut Parser, item: &Item, path: &str) -> Option<AppItem> {
         }
         "workflow" => AppItem::Workflow { id: item_id, path: file(p, true).unwrap_or_default() },
         "role" => AppItem::Role { id: item_id, path: file(p, true).unwrap_or_default() },
+        "screen" => AppItem::Screen { id: item_id, path: file(p, true).unwrap_or_default() },
         "preset" => AppItem::Preset(PresetItem {
             id: item_id,
             name: p.field_text(&f, path, "name"),
@@ -1620,11 +1631,11 @@ config:
     }
 
     #[test]
-    fn item_screen_e_recusado_com_o_motivo() {
+    fn item_screen_le_o_arquivo_e_tipos_fora_da_v1_sao_recusados() {
+        let (m, _) = parse_manifest(&minimo("  - { type: screen, id: painel, path: telas/painel.yaml }\n")).unwrap();
+        assert_eq!(m.items[0], AppItem::Screen { id: "painel".into(), path: "telas/painel.yaml".into() });
         let d = um_erro(&minimo("  - { type: screen, id: painel }\n"));
-        assert_eq!(d.code, "unsupported_item");
-        assert!(d.message.contains("telas declarativas"), "{}", d.message);
-        assert_eq!((d.line, d.path.as_str()), (7, "items[0].type"));
+        assert_eq!(d.code, "missing_field");
         let d = um_erro(&minimo("  - { type: adapter, id: a }\n"));
         assert!(d.message.contains("adaptador por configuração"), "{}", d.message);
         let d = um_erro(&minimo("  - { type: connector, id: c, path: c.yaml }\n"));

@@ -194,7 +194,7 @@ export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "ca
 /**
  * Um item do app, pelo `type`.
  */
-export type AppItem = { "type": "skill", id: string, path: string, } | { "type": "workflow", id: string, path: string, } | { "type": "role", id: string, path: string, } | { "type": "preset" } & PresetItem | { "type": "template" } & TemplateItem | { "type": "mcp" } & McpItem | { "type": "tool" } & ToolItem | { "type": "bundle", id: string, apps: Array<BundleRef>, } | { "type": "plugin", id: string, };
+export type AppItem = { "type": "skill", id: string, path: string, } | { "type": "workflow", id: string, path: string, } | { "type": "role", id: string, path: string, } | { "type": "preset" } & PresetItem | { "type": "template" } & TemplateItem | { "type": "mcp" } & McpItem | { "type": "tool" } & ToolItem | { "type": "bundle", id: string, apps: Array<BundleRef>, } | { "type": "screen", id: string, path: string, } | { "type": "plugin", id: string, };
 
 /**
  * O manifesto lido, com os padrões aplicados.
@@ -229,6 +229,10 @@ export type AppPlan = { plan_hash: string,
  * O id que a pessoa digita para confirmar (o do app pedido).
  */
 typed_id: string, source: string, app: string, version: string, project?: string, 
+/**
+ * Numa atualização, a versão instalada que este plano troca.
+ */
+replaces?: string, 
 /**
  * Na ordem de instalação: as dependências primeiro, o app pedido por último.
  */
@@ -1001,7 +1005,7 @@ approval?: string, };
 /**
  * O que a instalação cria no agent-vision.
  */
-export type CreatedKind = "skill" | "preset" | "connection" | "template" | "workflow";
+export type CreatedKind = "skill" | "preset" | "connection" | "template" | "workflow" | "screen";
 
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
 
@@ -1438,7 +1442,16 @@ approval?: string,
  * Os nomes no cofre dos segredos que o app pede (`<fonte>/<app>/<id>`), sem valor: o cofre os mostra como
  * usados pelo app.
  */
-secrets?: Array<string>, };
+secrets?: Array<string>, 
+/**
+ * Os valores de `config` (nunca segredo) informados na instalação, já com os padrões do manifesto. As telas do
+ * app os mostram.
+ */
+config?: { [key in string]: string }, 
+/**
+ * Os hosts de `permissions.network`, em minúsculas: os únicos que os links das telas do app podem abrir.
+ */
+hosts?: Array<string>, };
 
 /**
  * Um arquivo do app, com o hash conferido contra o índice.
@@ -1602,6 +1615,8 @@ export type KeptItem = { item: CreatedItem,
  * `edited` (mudou depois de instalar) ou `missing` (já não existe).
  */
 reason: string, };
+
+export type KvRow = { label: string, value: string, when?: string, };
 
 /**
  * Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
@@ -1895,6 +1910,20 @@ export type OverviewFailure = { target: JournalTarget, title: string, error: str
  * Formato do panorama de um projeto.
  */
 export type OverviewFormat = "standup" | "changelog" | "report";
+
+/**
+ * O que a pessoa pede para empacotar.
+ */
+export type PackageInput = { id: string, version: string, name: string, summary: string, description?: string, 
+/**
+ * Nomes de skills da biblioteca.
+ */
+skills: Array<string>, presets: Array<string>, templates: Array<string>, workflows: Array<PackageWorkflow>, };
+
+/**
+ * Um workflow para empacotar: o nome e, se for do projeto, o projeto.
+ */
+export type PackageWorkflow = { name: string, project?: string, };
 
 export type PathGrant = { path: string, why: string, };
 
@@ -2628,6 +2657,28 @@ needs_reconfirm: boolean,
  */
 problem: string | null, };
 
+/**
+ * A tela lida e conferida. O app desenha só isto.
+ */
+export type ScreenDoc = { schema: string, id: string, title: string, summary?: string, 
+/**
+ * A posição entre as telas do app (menor primeiro).
+ */
+order: number, 
+/**
+ * Valores escritos no documento (texto, número, verdadeiro/falso, listas e mapas).
+ */
+data: Record<string, unknown>, body: Array<ScreenNode>, };
+
+/**
+ * Um componente da tela.
+ */
+export type ScreenNode = { "kind": "section", title: string, description?: string, collapsed: boolean, when?: string, body: Array<ScreenNode>, } | { "kind": "tabs", tabs: Array<ScreenTab>, } | { "kind": "notice", tone: Tone, title?: string, text: string, when?: string, } | { "kind": "text", value: string, when?: string, } | { "kind": "steps", title?: string, items: Array<ScreenStep>, when?: string, } | { "kind": "kv", rows: Array<KvRow>, when?: string, } | { "kind": "table", title?: string, rows: string, columns: Array<TableColumn>, empty?: string, page_size: number, when?: string, } | { "kind": "copy", label: string, text: string, when?: string, } | { "kind": "link", label: string, url: string, when?: string, } | { "kind": "open", label: string, item: string, when?: string, } | { "kind": "items", title?: string, when?: string, } | { "kind": "config", title?: string, when?: string, };
+
+export type ScreenStep = { text: string, copy?: string, when?: string, };
+
+export type ScreenTab = { id: string, title: string, body: Array<ScreenNode>, };
+
 export type SearchHit = { 
 /**
  * 0 quando o texto é da própria tarefa (prompt, função ou resultado); senão, o evento.
@@ -3035,6 +3086,8 @@ export type Summary = { requested: Array<SummaryItem>, done: Array<SummaryItem>,
  * Um item do resumo, com as posições da evidência de onde saiu.
  */
 export type SummaryItem = { text: string, sources: Array<number>, };
+
+export type TableColumn = { title: string, value: string, };
 
 /**
  * A consulta de um destino.
@@ -3746,6 +3799,11 @@ cached?: number,
  * Parte da entrada gravada no cache (no Claude, mais cara que a entrada comum).
  */
 cache_write?: number, };
+
+/**
+ * O tom de um aviso.
+ */
+export type Tone = "info" | "ok" | "warn" | "error";
 
 /**
  * Estado real de uma CLI de integração (`GET /api/system/tools`).
