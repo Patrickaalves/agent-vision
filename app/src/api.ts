@@ -174,6 +174,14 @@ import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary } from "@/bindings/core";
 export type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary };
+import type {
+  AppItem, AppManifest, AppPlan, AppSource, CatalogApp, ConfigField, CreatedItem, CreatedKind, IndexVersion, InstalledApp,
+  Permissions, PlannedApp, PlannedItem, PlannedSecret, RemoveReport, SourceAuth, SourceInput, StoreInfo, TrustLevel,
+} from "@/bindings/core";
+export type {
+  AppItem, AppManifest, AppPlan, AppSource, CatalogApp, ConfigField, CreatedItem, CreatedKind, IndexVersion, InstalledApp,
+  Permissions, PlannedApp, PlannedItem, PlannedSecret, RemoveReport, SourceAuth, SourceInput, StoreInfo, TrustLevel,
+};
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
@@ -1267,6 +1275,71 @@ export class ApiError extends Error {
  * Erros do daemon cujo texto é sempre o mesmo, traduzidos pelo `code`. Os outros (`invalid`,
  * `conflict`, `internal`) dizem o que houve no próprio texto, que o daemon escreve em português.
  */
+/** Um app no catálogo agregado da loja (`GET /api/apps`). */
+export interface AppCatalogEntry {
+  source: string;
+  trust: TrustLevel;
+  app: string;
+  summary: string;
+  tags: string[];
+  types: string[];
+  /** A versão que o plano escolhe sem pedido. */
+  latest?: string;
+  versions: string[];
+  installed?: { id: string; version: string };
+}
+
+/** Como cada fonte respondeu ao catálogo: a falha de uma não derruba as outras. */
+export interface AppSourceState {
+  name: string;
+  trust: TrustLevel;
+  store?: StoreInfo;
+  error?: string;
+  warnings: string[];
+  fetched_at?: string;
+  from_cache: boolean;
+}
+
+export interface AppCatalog {
+  apps: AppCatalogEntry[];
+  sources: AppSourceState[];
+}
+
+export interface AppCatalogFilters {
+  q?: string;
+  type?: string;
+  source?: string;
+  trust?: TrustLevel;
+  refresh?: boolean;
+}
+
+/** O detalhe de um app (`GET /api/apps/{source}/{app}`): o índice e o manifesto da versão mostrada. */
+export interface StoreAppDetail {
+  source: AppSource;
+  store: StoreInfo;
+  app: string;
+  entry: CatalogApp;
+  version: string;
+  manifest?: AppManifest;
+  manifest_sha256?: string;
+  manifest_error?: string;
+  installed?: InstalledApp;
+  warnings: string[];
+}
+
+export interface AppPlanRequest {
+  source: string;
+  app: string;
+  version?: string;
+  project?: string | null;
+}
+
+export interface AppInstallRequest extends AppPlanRequest {
+  plan_hash: string;
+  typed_id: string;
+  config?: Record<string, string>;
+}
+
 const ERROR_CODES = new Set([
   "task_not_found",
   "task_not_running",
@@ -1285,6 +1358,7 @@ const ERROR_CODES = new Set([
   "docbot_not_found",
   "schedule_not_found",
   "approval_not_found",
+  "store_not_found",
   "link_in_use",
   "model_blocked",
 ]);
@@ -2052,6 +2126,25 @@ export const api = {
   createLink: (input: BotLinkInput) => request<BotLink>("/links", { method: "POST", body: JSON.stringify(input) }),
   updateLink: (id: string, input: BotLinkInput) => request<BotLink>(`/links/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteLink: (id: string) => request<void>(`/links/${id}`, { method: "DELETE" }),
+  // Loja de apps (`/api/apps*`): só o token mestre. Instalar responde `202` com o job `apps.install`.
+  appCatalog: (filters: AppCatalogFilters = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== "" && value !== false) params.set(key, String(value));
+    const query = params.toString();
+    return request<AppCatalog>(`/apps${query ? `?${query}` : ""}`);
+  },
+  appDetail: (source: string, app: string, version?: string) =>
+    request<StoreAppDetail>(`/apps/${encodeURIComponent(source)}/${encodeURIComponent(app)}${version ? `?version=${encodeURIComponent(version)}` : ""}`),
+  installedApps: () => request<InstalledApp[]>("/apps/installed"),
+  appPlan: (input: AppPlanRequest) => request<AppPlan>("/apps/plan", { method: "POST", body: JSON.stringify(input) }),
+  /** Confere o id digitado e o `plan_hash` antes do job: diferente é `400`; plano mudado, `409` `conflict`. */
+  installApp: (input: AppInstallRequest) => request<Job>("/apps/install", { method: "POST", body: JSON.stringify(input) }),
+  removeApp: (id: string) => request<RemoveReport>(`/apps/${id}/remove`, { method: "POST" }),
+  appSources: () => request<AppSource[]>("/apps/sources"),
+  addAppSource: (input: SourceInput) => request<AppSource>("/apps/sources", { method: "POST", body: JSON.stringify(input) }),
+  removeAppSource: (name: string) => request<void>(`/apps/sources?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
+  setAppSourceTrusted: (name: string, trusted: boolean) =>
+    request<AppSource>(`/apps/sources/${encodeURIComponent(name)}/trusted`, { method: "POST", body: JSON.stringify({ trusted }) }),
   // Aprovação por conteúdo (workflows, apps e fontes): só o token mestre decide.
   approvals: () => request<Approval[]>("/approvals"),
   approvalSummary: (id: string) => request<ApprovalSummary>(`/approvals/${id}/summary`),
