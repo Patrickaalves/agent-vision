@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { FileClockIcon, PlayIcon, ShieldCheckIcon, ShieldXIcon, WorkflowIcon } from "lucide-react";
+import { FileClockIcon, PencilIcon, PlayIcon, ShieldCheckIcon, ShieldXIcon, WorkflowIcon } from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
@@ -16,6 +16,7 @@ import { WorkflowRuns } from "@/components/workflows/WorkflowRuns";
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useAdoptWorkflowDraft, useRequestWorkflowApproval, useWorkflowDrafts, useWorkflowLibrary } from "@/lib/daemon/workflows";
+import { validateRootSearch } from "@/router-search";
 
 export type WorkflowsTab = "library" | "runs" | "drafts";
 export type WorkflowsNavigation = { tab?: WorkflowsTab; project?: string | null; run?: string | null };
@@ -154,6 +155,14 @@ function LibraryRow({ workflow, project, open, onToggle, onStarted }: {
           {workflow.description && <p className="text-muted-fg text-sm">{workflow.description}</p>}
         </div>
         <div className="flex shrink-0 gap-2">
+          <Button aria-label={t("workflows.editLabel", { name })}
+            onClick={() => void navigate({
+              to: "/workflows/$name/edit",
+              params: { name: workflow.name },
+              search: (s) => ({ ...validateRootSearch(s), ...(project ? { project } : {}) }),
+            })}>
+            <PencilIcon aria-hidden className="size-4" /> <span>{t("workflows.edit")}</span>
+          </Button>
           {state === "approved" ? (
             <Button aria-label={t("workflows.runLabel", { name })} aria-expanded={open} className={open ? undefined : PRIMARY}
               disabled={broken || !project} title={!project ? t("workflows.run.needsProject") : undefined} onClick={onToggle}>
