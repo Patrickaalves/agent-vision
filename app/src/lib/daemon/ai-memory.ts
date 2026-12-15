@@ -108,3 +108,22 @@ export function useAiMemoryBusy(): boolean {
   }, [busy, qc]);
   return busy;
 }
+
+/** Se a raiz do projeto tem o `.ai-memory.toml` (o daemon não lê o conteúdo). */
+export function useAiMemoryMarker(project: string, enabled = true) {
+  return useQuery({
+    queryKey: [...AI_MEMORY_KEY, "marker", project],
+    queryFn: () => api.aiMemoryMarker(project),
+    enabled,
+    retry: false,
+  });
+}
+
+/** Cria o `.ai-memory.toml` do projeto, só a pedido; o daemon nunca sobrescreve um que já existe. */
+export function useCreateAiMemoryMarker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (project: string) => api.createAiMemoryMarker(project),
+    onSettled: (_data, _error, project) => void qc.invalidateQueries({ queryKey: [...AI_MEMORY_KEY, "marker", project] }),
+  });
+}
