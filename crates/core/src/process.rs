@@ -628,6 +628,49 @@ pub fn jail_command<A: AsRef<std::ffi::OsStr>>(
     Ok(JailedCommand { program: jail.exe.clone(), args: out, forwarded, remove })
 }
 
+/// Uma proteção que o isolamento exige ([`JAIL_REQUIRED`]), para a tela dizer o que cada uma garante.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct JailProtection {
+    pub flag: String,
+    /// O que acontece sem ela, em português.
+    pub without: String,
+    /// Se o ai-jail achado a oferece; `None` quando não se sabe (não instalado, sem suporte).
+    pub present: Option<bool>,
+}
+
+/// O perfil único do isolamento (`padrao`), explicado a partir das mesmas listas que o embrulho usa
+/// ([`jail_command`]): a tela mostra o que vale, sem repetir a regra.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct JailProfile {
+    /// As proteções sem as quais a tarefa isolada não começa.
+    pub required: Vec<JailProtection>,
+    /// O que o embrulho desliga (`--no-<x>`): só as que o ai-jail achado oferece, ou todas quando não se sabe.
+    pub off: Vec<String>,
+    /// Os arquivos do projeto que a CLI vê vazios.
+    pub masks: Vec<String>,
+    /// O comando que uma tarefa isolada abre, com `<cli>` no lugar da CLI e sem nenhuma variável; `None` quando o
+    /// ai-jail não foi achado ou falta uma proteção.
+    pub example: Option<Vec<String>>,
+}
+
+/// O perfil do isolamento para a tela. `jail` é o ai-jail achado (com as opções do `--help`); sem ele, o perfil diz
+/// o que seria aplicado.
+pub fn jail_profile(jail: Option<&Jail>) -> JailProfile {
+    let known = jail.filter(|j| !j.flags.is_empty());
+    let required = JAIL_REQUIRED
+        .iter()
+        .map(|(flag, why)| JailProtection { flag: (*flag).to_owned(), without: (*why).to_owned(), present: known.map(|j| j.has(flag)) })
+        .collect();
+    let off = JAIL_OFF.iter().filter(|f| known.is_none_or(|j| j.has(f))).map(|f| (*f).to_owned()).collect();
+    let example = known.and_then(|j| {
+        let cmd = jail_command(j, std::path::Path::new("<cli>"), &["<argumentos>"], &[], std::iter::empty::<String>(), None).ok()?;
+        let mut argv = vec![cmd.program.to_string_lossy().into_owned()];
+        argv.extend(cmd.args.iter().map(|a| a.to_string_lossy().into_owned()));
+        Some(argv)
+    });
+    JailProfile { required, off, masks: JAIL_MASKS.iter().map(|m| (*m).to_owned()).collect(), example }
+}
+
 #[cfg(windows)]
 mod win {
     //! As chamadas do Windows: Job Objects, a thread principal do filho suspenso e o pai do processo.
@@ -1002,5 +1045,31 @@ mod tests {
         let relative = std::path::Path::new("conta");
         assert!(jail_check(&jail(&FLAGS), Some(relative)).is_err());
         assert!(jail_check(&jail(&FLAGS), Some(&dir.join("..").join("x"))).is_err());
+    }
+
+    #[test]
+    fn perfil_do_isolamento_para_a_tela() {
+        // Sem o ai-jail: diz o que seria aplicado, sem exemplo.
+        let unknown = jail_profile(None);
+        assert_eq!(unknown.required.len(), JAIL_REQUIRED.len());
+        assert!(unknown.required.iter().all(|p| p.present.is_none() && !p.without.is_empty()));
+        assert_eq!(unknown.off.len(), JAIL_OFF.len());
+        assert_eq!(unknown.masks, JAIL_MASKS);
+        assert!(unknown.example.is_none());
+
+        // Com o ai-jail completo: o exemplo é o embrulho de verdade, com `<cli>` no fim e nenhuma variável.
+        let ready = jail_profile(Some(&jail(&FLAGS)));
+        assert!(ready.required.iter().all(|p| p.present == Some(true)));
+        assert_eq!(ready.off, ["--no-github"], "só o que o --help oferece");
+        let example = ready.example.unwrap();
+        assert_eq!(example[0], "/usr/bin/ai-jail");
+        assert_eq!(&example[example.len() - 3..], ["--", "<cli>", "<argumentos>"]);
+        assert!(!example.iter().any(|a| a == "--env"));
+
+        // Faltando uma proteção: ela aparece como ausente e não há exemplo (a tarefa não começaria).
+        let flags: Vec<&str> = FLAGS.iter().copied().filter(|f| *f != "--mask").collect();
+        let partial = jail_profile(Some(&jail(&flags)));
+        assert_eq!(partial.required.iter().find(|p| p.flag == "--mask").unwrap().present, Some(false));
+        assert!(partial.example.is_none());
     }
 }
