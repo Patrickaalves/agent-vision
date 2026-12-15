@@ -49,7 +49,7 @@ const MAX_HOPS: usize = 5;
 /// Por que a busca falhou. Nenhuma mensagem leva segredo.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FetchError {
-    /// A fonte ou o pedido não servem (endereço, autenticação sem cofre).
+    /// A fonte ou o pedido não servem (endereço, segredo que falta no cofre).
     #[error("{0}")]
     Invalid(String),
     /// A fonte não respondeu como devia.
@@ -377,9 +377,13 @@ impl Fetcher {
 
     async fn follow(&self, source: &AppSource, base: &str, mut url: Url, max: usize, etag: Option<&str>) -> Result<Got> {
         let base = Url::parse(base).map_err(|_| FetchError::Invalid("endereço da fonte inválido".into()))?;
-        // O segredo é pedido uma vez, antes da primeira conexão; sem cofre, a fonte com autenticação para aqui.
+        // O segredo é pedido uma vez, antes da primeira conexão; sem ele no cofre, a fonte com autenticação para
+        // aqui. O cofre fala com o chaveiro do sistema, que bloqueia: fora do runtime.
         let auth = match &source.auth {
-            Some(auth) => Some((auth, self.secrets.resolve(&auth.vault).map_err(FetchError::Invalid)?)),
+            Some(auth) => {
+                let (secrets, name) = (self.secrets.clone(), auth.vault.clone());
+                Some((auth, blocking(move || secrets.resolve(&name).map_err(FetchError::Invalid)).await?))
+            }
             None => None,
         };
         let client = self.client()?;
@@ -531,7 +535,7 @@ pub(crate) mod tests {
     use axum::http::{HeaderMap, StatusCode as Status};
     use axum::response::{IntoResponse, Response};
 
-    use super::super::sources::{NoVault, SourceSecret};
+    use super::super::sources::{SourceSecret, empty_vault};
     use super::*;
     use av_core::apps::{SourceAuth, TrustLevel};
 
@@ -645,7 +649,7 @@ pub(crate) mod tests {
         publish(&served);
         let addr = server(served.clone()).await;
         let tmp = tempfile::tempdir().unwrap();
-        let fetcher = Fetcher::new(tmp.path().join("cache"), Arc::new(NoVault)).with_max_age(Duration::ZERO);
+        let fetcher = Fetcher::new(tmp.path().join("cache"), empty_vault()).with_max_age(Duration::ZERO);
         let src = source("loja", format!("http://127.0.0.1:{}/", addr.port()), false);
 
         let first = fetcher.index(&src, false).await.unwrap();
@@ -673,7 +677,7 @@ pub(crate) mod tests {
         let addr = server(served).await;
         let tmp = tempfile::tempdir().unwrap();
         let cache = tmp.path().join("cache");
-        let fetcher = Fetcher::new(cache.clone(), Arc::new(NoVault));
+        let fetcher = Fetcher::new(cache.clone(), empty_vault());
         let src = source("loja", format!("http://127.0.0.1:{}/", addr.port()), false);
         let index = fetcher.index(&src, false).await.unwrap();
         let version = index.index.version("exemplo", "1.0.0").unwrap();
@@ -714,7 +718,7 @@ pub(crate) mod tests {
         publish(&served);
         let addr = server(served.clone()).await;
         let tmp = tempfile::tempdir().unwrap();
-        let fetcher = Fetcher::new(tmp.path().join("cache"), Arc::new(NoVault));
+        let fetcher = Fetcher::new(tmp.path().join("cache"), empty_vault());
         let src = source("loja", format!("http://127.0.0.1:{}/", addr.port()), false);
         assert!(fetcher.index(&src, false).await.unwrap().rewritten.is_empty());
 
@@ -737,7 +741,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join("index.yaml"), index_for(MANIFEST, &sha256_hex(SKILL.as_bytes()))).unwrap();
         std::fs::write(dir.join("apps/exemplo/app.yaml"), MANIFEST).unwrap();
         std::fs::write(dir.join("apps/exemplo/skills/exemplo/SKILL.md"), SKILL).unwrap();
-        let fetcher = Fetcher::new(tmp.path().join("cache"), Arc::new(NoVault));
+        let fetcher = Fetcher::new(tmp.path().join("cache"), empty_vault());
         let src = source("pasta", dir.to_string_lossy().into_owned(), false);
         let index = fetcher.index(&src, false).await.unwrap();
         let app = fetcher.version(&src, "exemplo", index.index.version("exemplo", "1.0.0").unwrap()).await.unwrap();
@@ -751,12 +755,12 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn apps_fonte_com_autenticacao_sem_cofre_para_antes_da_rede() {
+    async fn apps_fonte_com_segredo_que_falta_no_cofre_para_antes_da_rede() {
         let served = Served::default();
         publish(&served);
         let addr = server(served.clone()).await;
         let tmp = tempfile::tempdir().unwrap();
-        let fetcher = Fetcher::new(tmp.path().join("cache"), Arc::new(NoVault));
+        let fetcher = Fetcher::new(tmp.path().join("cache"), empty_vault());
         let src = source("loja", format!("http://127.0.0.1:{}/", addr.port()), true);
         let err = fetcher.index(&src, false).await.unwrap_err();
         assert!(err.to_string().contains("cofre"), "{err}");

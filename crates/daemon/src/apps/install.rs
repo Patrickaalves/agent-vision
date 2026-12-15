@@ -31,7 +31,7 @@ use av_core::apps::installed::{
 };
 use av_core::apps::manifest::{AppItem, AppManifest, InstallScope, McpEnv, McpTransport, app_ref};
 use av_core::apps::{self, AppSource, VersionReq, join_path, sha256_hex};
-use av_core::connections::{ConnectionInput, ConnectionTransport};
+use av_core::connections::{ConnectionInput, ConnectionTransport, Credential, CredentialSource, CredentialTarget};
 use av_core::jobs::{Job, JobHandle, JobSpec};
 use av_core::model::{AgentKind, PresetInput, TemplateInput};
 use av_core::nofollow::Dir;
@@ -175,6 +175,11 @@ pub(crate) async fn plan(apps: &Apps, request: &PlanRequest) -> Result<Prepared>
         warnings.extend(r.fetched.warnings.iter().cloned());
         if !m.supports_os(os) {
             return Err(invalid(format!("{} não roda neste sistema ({os}); aceita {}", m.id, m.compat.os.join(", "))));
+        }
+        // O segredo vai ao cofre como `<fonte>/<app>/<id>`: um id que a regra do cofre não aceita (começando por
+        // dígito, por exemplo) para aqui, antes de qualquer gravação.
+        if let Some(bad) = m.secrets.iter().map(|s| vault_name(&r.source.name, &m.id, &s.id)).find(|n| !apps::valid_vault_name(n)) {
+            return Err(invalid(format!("o segredo {bad} não serve de nome no cofre (cada parte começa por letra)")));
         }
         r.workflows = workflow_place(apps, m, project.as_ref())?;
         let mut items = Vec::new();
@@ -641,6 +646,7 @@ fn install_one(
             created: created.clone(),
             files: planned.files.clone(),
             approval: app_approval,
+            secrets: planned.secrets.iter().map(|s| s.vault.clone()).collect(),
         };
         apps.manager.save_installed_app(&record)?;
         Ok(record)
@@ -810,12 +816,16 @@ fn create(
     })
 }
 
-/// A conexão de um item `mcp`: **desligada**, com as variáveis comuns e os valores de `config`. O segredo não vai
-/// aqui: só o nome dele, na nota.
+/// A conexão de um item `mcp`: **desligada**, com as variáveis comuns e os valores de `config`. O segredo entra só
+/// pelo nome no cofre (`<fonte>/<app>/<id>`), como a credencial da conexão: no stdio, na variável que o cita; no
+/// HTTP, no cabeçalho que o `secrets` do app diz (`delivery: header`), ou como `Bearer`. A conexão tem uma credencial
+/// só: um segundo segredo no mesmo servidor fica citado na nota, para a pessoa ligar.
 fn connection_input(resolved: &Resolved, mcp: &av_core::apps::manifest::McpItem, config: &BTreeMap<String, String>) -> Result<ConnectionInput> {
     let m = &resolved.fetched.manifest;
     let mut env = BTreeMap::new();
     let mut secrets = Vec::new();
+    let mut credential = None;
+    let http = mcp.transport == McpTransport::Http;
     for (name, value) in &mcp.env {
         match value {
             McpEnv::Text(text) => {
@@ -831,10 +841,23 @@ fn connection_input(resolved: &Resolved, mcp: &av_core::apps::manifest::McpItem,
                     None => {}
                 }
             }
-            // PENDENTE: cofre — com a frente do cofre na base, a conexão ganha a credencial
-            // `CredentialSource::Vault { name: vault_name(..) }` com o destino `CredentialTarget::Env { var: name }`
-            // (stdio) ou o cabeçalho da `delivery` (http), em vez de só citar o nome na nota.
-            McpEnv::Secret(id) => secrets.push(format!("{name} ← cofre {}", vault_name(&resolved.source.name, &m.id, id))),
+            McpEnv::Secret(id) => {
+                let vault = vault_name(&resolved.source.name, &m.id, id);
+                if credential.is_some() {
+                    secrets.push(format!("{name} ← cofre {vault}"));
+                    continue;
+                }
+                let target = if http {
+                    let decl = m.secrets.iter().find(|s| s.id == *id);
+                    match decl.filter(|d| d.delivery.as_deref() == Some("header")).and_then(|d| d.name.clone()) {
+                        Some(header) if !header.eq_ignore_ascii_case("authorization") => CredentialTarget::Header { name: header },
+                        _ => CredentialTarget::Bearer,
+                    }
+                } else {
+                    CredentialTarget::Env { var: name.clone() }
+                };
+                credential = Some(Credential { source: CredentialSource::Vault { name: vault }, target });
+            }
         }
     }
     let transport = match mcp.transport {
@@ -857,14 +880,17 @@ fn connection_input(resolved: &Resolved, mcp: &av_core::apps::manifest::McpItem,
         McpTransport::Http => ConnectionTransport::Http { url: mcp.url.clone().unwrap_or_default() },
     };
     let mut note = format!("Veio do app {}/{} (loja): revise o comando antes de ligar.", resolved.source.name, m.id);
+    if let Some(Credential { source: CredentialSource::Vault { name }, .. }) = &credential {
+        note.push_str(&format!(" A credencial é o segredo {name} do cofre: defina o valor antes de ligar."));
+    }
     if !secrets.is_empty() {
-        note.push_str(&format!(" Segredos pelo nome: {}.", secrets.join(", ")));
+        note.push_str(&format!(" Outros segredos, para pôr à mão: {}.", secrets.join(", ")));
     }
     Ok(ConnectionInput {
         name: mcp.id.clone(),
         description: format!("{} (app {}/{})", m.name, resolved.source.name, m.id),
         transport,
-        credential: None,
+        credential,
         tools: Vec::new(),
         read_tools: None,
         everywhere: false,
@@ -1062,15 +1088,14 @@ fn read_no_follow(dir: &Path, file: &str) -> std::io::Result<Option<Vec<u8>>> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use av_core::approvals::ApprovalState;
-    use av_core::apps::SourceInput;
+    use av_core::apps::{SourceInput, TrustLevel};
     use av_core::jobs::JobStatus;
     use av_core::model::Autonomy;
 
-    use super::super::sources::NoVault;
+    use super::super::sources::empty_vault;
     use super::*;
 
     const MANIFEST: &str = "schema: agents-hub/app@1
@@ -1165,7 +1190,7 @@ secrets:
         std::fs::create_dir_all(&store).unwrap();
         let location = store.to_string_lossy().into_owned();
         sources::add(&manager, SourceInput { name: "loja".into(), location, auth: None }).unwrap();
-        let fetcher = Fetcher::new(tmp.path().join("cache"), Arc::new(NoVault)).with_max_age(Duration::ZERO);
+        let fetcher = Fetcher::new(tmp.path().join("cache"), empty_vault()).with_max_age(Duration::ZERO);
         let apps = Apps { manager, fetcher, data_dir: tmp.path().join("dados") };
         Setup { _tmp: tmp, store, project, project_id, apps }
     }
@@ -1209,6 +1234,57 @@ secrets:
         assert!(m.templates().unwrap().is_empty());
         assert!(m.connections().unwrap().is_empty());
         assert!(!workflow_path(s).exists());
+    }
+
+    /// O servidor HTTP leva o primeiro segredo no cabeçalho que o app diz; o segundo fica na nota, só pelo nome.
+    #[test]
+    fn apps_conexao_http_leva_o_segredo_do_cofre_no_cabecalho() {
+        const HTTP: &str = "schema: agents-hub/app@1
+id: api
+version: 1.0.0
+name: Api
+summary: s
+items:
+  - type: mcp
+    id: api-mcp
+    transport: http
+    url: https://api.exemplo/mcp
+    env:
+      API_KEY: { secret: api_key }
+      OUTRO: { secret: outro }
+secrets:
+  - { id: api_key, label: Chave, used_by: [mcp/api-mcp], delivery: header, name: X-Api-Key }
+  - { id: outro, label: Outro, used_by: [mcp/api-mcp] }
+";
+        let (manifest, _) = av_core::apps::manifest::parse_manifest(HTTP).unwrap();
+        let resolved = Resolved {
+            source: AppSource {
+                name: "loja".into(),
+                location: "https://loja.exemplo/".into(),
+                trust: TrustLevel::Community,
+                auth: None,
+                added_at: chrono::Utc::now(),
+            },
+            version: IndexVersion::default(),
+            fetched: FetchedApp {
+                manifest: manifest.clone(),
+                manifest_sha256: String::new(),
+                manifest_bytes: Vec::new(),
+                files: BTreeMap::new(),
+                warnings: Vec::new(),
+            },
+            required_by: None,
+            workflows: None,
+            workflow_files: HashMap::new(),
+        };
+        let AppItem::Mcp(mcp) = &manifest.items[0] else { panic!("mcp") };
+        let input = connection_input(&resolved, mcp, &BTreeMap::new()).unwrap();
+        let input = av_core::connections::validate(input).expect("a conexão passa na regra das conexões");
+        let credential = input.credential.unwrap();
+        assert_eq!(credential.source, CredentialSource::Vault { name: "loja/api/api_key".into() });
+        assert_eq!(credential.target, CredentialTarget::Header { name: "X-Api-Key".into() });
+        let note = input.note.unwrap();
+        assert!(note.contains("loja/api/outro"), "{note}");
     }
 
     /// As rotas (LO-4) rodam o plano e a instalação dentro do axum, que pede futuros `Send`.
@@ -1269,8 +1345,13 @@ secrets:
         assert_eq!((template.input.autonomy, template.input.preset_id), (Autonomy::Edit, Some(preset.id)));
         let connection = m.connection("kit-mcp").unwrap();
         assert!(!connection.enabled, "a conexão chega desligada");
-        assert!(connection.credential.is_none(), "o valor do segredo nunca vem do app");
+        let credential = connection.credential.clone().expect("o segredo vira a credencial, pelo nome");
+        assert_eq!(credential.source, CredentialSource::Vault { name: "loja/kit/kit_token".into() }, "só o nome no cofre");
+        assert_eq!(credential.target, CredentialTarget::Env { var: "KIT_TOKEN".into() });
+        let ConnectionTransport::Stdio { env, .. } = &connection.transport else { panic!("stdio") };
+        assert!(!env.contains_key("KIT_TOKEN"), "o segredo não vai nas variáveis comuns");
         assert!(connection.note.as_deref().unwrap_or_default().contains("loja/kit/kit_token"));
+        assert_eq!(installed.secrets, ["loja/kit/kit_token"], "o registro guarda o nome para o cofre");
         let workflow = workflow_path(&s);
         assert_eq!(std::fs::read_to_string(&workflow).unwrap(), WORKFLOW);
         let wf = installed.created.iter().find(|c| c.kind == CreatedKind::Workflow).unwrap().clone();

@@ -95,6 +95,7 @@ mod tests {
             }],
             files: vec![InstalledFile { path: "apps/exemplo/SKILL.md".into(), sha256: "c".repeat(64) }],
             approval: None,
+            secrets: Vec::new(),
         }
     }
 

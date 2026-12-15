@@ -357,7 +357,7 @@ ver [Ambiente](ambiente.md)) e recusa definir um valor.
   `<fonte>/<app>/<nome>`), o valor num campo de senha e o nome digitado de novo para confirmar; a
   mensagem do daemon aparece no diálogo quando ele recusa.
 - Cada linha mostra o nome, **definido**, **sem valor** ou **faltando** (citado por uma conexão e sem
-  valor), **usado por** (as conexões que o citam), a data de criação de um nome registrado e, sem
+  valor), **usado por** (as conexões, as fontes da loja de apps e os apps instalados que o citam), a data de criação de um nome registrado e, sem
   chaveiro, a variável que faz as vezes dele.
 - **Trocar** pede o nome digitado de novo. **Apagar** mostra antes quem fica sem credencial; o valor sai
   do chaveiro e não dá para desfazer.

@@ -14,8 +14,9 @@
 //! - O chaveiro é uma interface de bloqueio (D-Bus no Linux): quem chama de código assíncrono usa
 //!   `spawn_blocking`. O acesso fica atrás de [`SecretStore`] para os testes usarem um chaveiro falso: **nenhum
 //!   teste fala com o chaveiro de verdade**.
-//! - **Onde cada nome é usado** sai de [`uses`], que hoje varre as conexões; recurso novo que aceita um segredo
-//!   do cofre acrescenta ali a própria varredura. O panorama ([`Vault::overview`]) junta os nomes registrados e
+//! - **Onde cada nome é usado** sai de [`uses`], que varre as conexões, as fontes da loja de apps (a autenticação)
+//!   e os apps instalados (os segredos que pedem); recurso novo que aceita um segredo do cofre acrescenta ali a
+//!   própria varredura. O panorama ([`Vault::overview`]) junta os nomes registrados e
 //!   os citados e diz quais faltam; as rotas ficam em `routes/vault.rs`, só do token mestre.
 
 use std::collections::BTreeMap;
@@ -301,6 +302,10 @@ pub(crate) struct VaultUse {
 
 /// Uma conexão cuja credencial é o segredo.
 pub(crate) const USE_CONNECTION: &str = "connection";
+/// Uma fonte da loja de apps que se autentica com o segredo (`name` é o apelido da fonte).
+pub(crate) const USE_APP_SOURCE: &str = "app_source";
+/// Um app instalado da loja que pede o segredo (`name` é `<fonte>/<app>`).
+pub(crate) const USE_APP: &str = "app";
 
 /// Os usos de cada nome citado.
 pub(crate) type Uses = BTreeMap<String, Vec<VaultUse>>;
@@ -328,13 +333,23 @@ pub(crate) struct VaultOverview {
     pub(crate) missing: Vec<String>,
 }
 
-/// Onde cada nome do cofre é citado. Hoje, as conexões; recurso novo que aceita um segredo do cofre (fontes
-/// da loja, workflows, Dify) acrescenta aqui a própria varredura, com o seu `kind`.
+/// Onde cada nome do cofre é citado: as conexões, as fontes da loja e os apps instalados. Recurso novo que aceita
+/// um segredo do cofre (workflows, Dify) acrescenta aqui a própria varredura, com o seu `kind`.
 pub(crate) fn uses(manager: &Manager) -> Result<Uses, ManagerError> {
     let mut uses = Uses::new();
     for connection in manager.connections()? {
         if let Some(Credential { source: CredentialSource::Vault { name }, .. }) = connection.credential {
             uses.entry(name).or_default().push(VaultUse { kind: USE_CONNECTION, name: connection.name });
+        }
+    }
+    for source in crate::apps::sources::list(manager)? {
+        if let Some(auth) = source.auth {
+            uses.entry(auth.vault).or_default().push(VaultUse { kind: USE_APP_SOURCE, name: source.name });
+        }
+    }
+    for app in manager.installed_apps()? {
+        for secret in app.secrets {
+            uses.entry(secret).or_default().push(VaultUse { kind: USE_APP, name: format!("{}/{}", app.source, app.app) });
         }
     }
     Ok(uses)
@@ -557,6 +572,42 @@ mod tests {
         assert_eq!(overview.missing, ["falta", "jira"], "com chaveiro, a variável não conta");
         let solto = vault.entry("solto", &uses).unwrap();
         assert!(solto.defined && solto.created_at.is_some() && solto.used_by.is_empty());
+    }
+
+    #[test]
+    fn usos_juntam_conexoes_fontes_da_loja_e_apps_instalados() {
+        use av_core::apps::installed::InstalledApp;
+        use av_core::apps::{SourceAuth, SourceInput, TrustLevel};
+
+        let manager = manager();
+        let auth = SourceAuth { header: "PRIVATE-TOKEN".into(), scheme: None, vault: "gitlab-empresa".into() };
+        let input = SourceInput { name: "plataforma".into(), location: "https://lojas.empresa/".into(), auth: Some(auth) };
+        crate::apps::sources::add(&manager, input).unwrap();
+        let sem_auth = SourceInput { name: "aberta".into(), location: "https://aberta.empresa/".into(), auth: None };
+        crate::apps::sources::add(&manager, sem_auth).unwrap();
+        let app = InstalledApp {
+            id: uuid::Uuid::new_v4(),
+            source: "plataforma".into(),
+            app: "gh".into(),
+            version: "1.0.0".into(),
+            name: "GH".into(),
+            manifest_sha256: "a".repeat(64),
+            trust: TrustLevel::Community,
+            project: None,
+            required_by: None,
+            plan_hash: "sha256:x".into(),
+            installed_at: Utc::now(),
+            created: Vec::new(),
+            files: Vec::new(),
+            approval: None,
+            secrets: vec!["plataforma/gh/token".into()],
+        };
+        manager.save_installed_app(&app).unwrap();
+
+        let uses = uses(&manager).unwrap();
+        assert_eq!(uses["gitlab-empresa"], [VaultUse { kind: USE_APP_SOURCE, name: "plataforma".into() }]);
+        assert_eq!(uses["plataforma/gh/token"], [VaultUse { kind: USE_APP, name: "plataforma/gh".into() }]);
+        assert_eq!(uses.len(), 2, "fonte sem autenticação não cita nada");
     }
 
     #[test]

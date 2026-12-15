@@ -788,7 +788,8 @@ export interface ConnectionUsage {
   running: string[];
 }
 
-/** Quem cita um nome do cofre (`kind` `connection`: a credencial da conexão `name`). */
+/** Quem cita um nome do cofre: `kind` `connection` (a credencial da conexão `name`), `app_source` (a autenticação
+ * da fonte da loja `name`) ou `app` (o app instalado `name`, `<fonte>/<app>`). */
 export interface VaultUse {
   kind: string;
   name: string;

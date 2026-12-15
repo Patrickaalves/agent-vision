@@ -88,6 +88,10 @@ pub struct InstalledApp {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub approval: Option<Uuid>,
+    /// Os nomes no cofre dos segredos que o app pede (`<fonte>/<app>/<id>`), sem valor: o cofre os mostra como
+    /// usados pelo app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
 }
 
 /// O que um item do manifesto vai virar.
