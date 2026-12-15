@@ -9,7 +9,13 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { toast } from "@ui-sdk/react/toast";
 import type { Pending, PendingAnswerInput } from "@/api";
-import { canFollow, isWaiting, recommendedOption, useAnswerPending, useCancelPending, useFollowRecommendations } from "@/lib/daemon/pending";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { recommendedOption, useAnswerPending, useCancelPending, useFollowRecommendations } from "@/lib/daemon/pending";
+import { followPlan } from "@/lib/pending-list";
+
+/** O motivo do cancelamento que o daemon guarda (o resto ele corta). */
+const CANCEL_REASON_MAX = 200;
 
 /** A resposta montada pela tela, ainda não gravada. */
 export type AnswerDraft = { form: PendingAnswerInput["form"]; option: string | null; text: string | null };
@@ -75,22 +81,31 @@ export function AnswerConfirmDialog({ pending: p, draft, correct = false, onClos
   );
 }
 
-/** «Cancelar esta pendência», com a confirmação forte (não dá para desfazer). */
+/** «Cancelar esta pendência», com a confirmação forte (não dá para desfazer) e o motivo opcional, que a tarefa lê. */
 export function CancelPendingDialog({ pending: p }: { pending: Pending }) {
   const { t } = useTranslation();
   const cancel = useCancelPending();
+  const [reason, setReason] = useState("");
   const text = t("pending.cancelConfirm.text");
   return (
-    <AlertDialog>
+    <AlertDialog onOpenChange={(open) => { if (!open) setReason(""); }}>
       <AlertDialogTrigger data-variant="ghost" className="text-muted-fg">{t("pending.action.cancel")}</AlertDialogTrigger>
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle>{t("pending.cancelConfirm.title", { seq: p.seq })}</AlertDialogTitle>
         <AlertDialogDescription>{text}</AlertDialogDescription>
+        <Field>
+          <FieldLabel>{t("pending.cancelConfirm.reason")}</FieldLabel>
+          <Textarea rows={2} maxLength={CANCEL_REASON_MAX} value={reason} onValueChange={setReason}
+            placeholder={t("pending.cancelConfirm.reasonPlaceholder")} />
+          <FieldDescription>
+            {t("pending.cancelConfirm.reasonHint")} <span className="tabular-nums">{reason.length} / {CANCEL_REASON_MAX}</span>
+          </FieldDescription>
+        </Field>
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("pending.confirm.back")}</AlertDialogClose>
           <AlertDialogClose data-variant="solid" value="confirm" data-agent-confirm={text}
-            onClick={() => cancel.mutate({ id: p.id }, {
+            onClick={() => cancel.mutate({ id: p.id, reason: reason.trim() || undefined }, {
               onSuccess: () => toast.success(t("pending.toast.cancelled")),
               onError: (cause) => toast.error(cause instanceof Error ? cause.message : String(cause)),
             })}>
@@ -103,18 +118,22 @@ export function CancelPendingDialog({ pending: p }: { pending: Pending }) {
 }
 
 /**
- * «Seguir todas as recomendações»: lista cada pergunta com a opção que será respondida e o que fica de fora. O daemon
- * responde com a recomendada **gravada** e pula a que mudou desde a leitura; não há desfazer.
+ * «Seguir as recomendações» (todas, ou as de um grupo): lista cada pergunta com a opção que será respondida e o que
+ * fica de fora, com o motivo. O daemon responde com a recomendada **gravada** e pula a que mudou desde a leitura; não
+ * há desfazer.
  */
-export function FollowAllDialog({ pending, onClose }: { pending: readonly Pending[]; onClose: () => void }) {
+export function FollowAllDialog({ pending, skipped = [], groupTitle, onClose }: {
+  pending: readonly Pending[];
+  /** As puladas da série, que ficam de fora. */
+  skipped?: readonly number[];
+  /** O título da série, quando o lote é só dela. */
+  groupTitle?: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const follow = useFollowRecommendations();
   const [error, setError] = useState<string | null>(null);
-  const items = pending.flatMap((p) => {
-    const recommended = canFollow(p) ? recommendedOption(p) : null;
-    return recommended ? [{ pending: p, ...recommended }] : [];
-  });
-  const left = pending.filter((p) => isWaiting(p) && !items.some((i) => i.pending.id === p.id));
+  const { items, excluded } = followPlan(pending, skipped);
   const submit = () => {
     setError(null);
     follow.mutate(items.map((i) => ({ id: i.pending.id, option: i.letter })), {
@@ -131,17 +150,31 @@ export function FollowAllDialog({ pending, onClose }: { pending: readonly Pendin
     <Dialog open onOpenChange={(open) => { if (!open && !follow.isPending) onClose(); }}>
       <DialogBackdrop />
       <DialogContent className="modal-sm">
-        <DialogTitle>{t("pending.followAll.title")}</DialogTitle>
-        <DialogDescription>{t("pending.followAll.text")}</DialogDescription>
-        <ul aria-label={t("pending.followAll.list")} className="flex max-h-72 flex-col gap-1 overflow-y-auto text-sm">
+        <DialogTitle>{groupTitle ? t("pending.followAll.groupTitle", { title: groupTitle }) : t("pending.followAll.title")}</DialogTitle>
+        <DialogDescription>{t(groupTitle ? "pending.followAll.groupText" : "pending.followAll.text")}</DialogDescription>
+        <h3 className="text-muted-fg text-xs font-semibold tracking-wide uppercase">{t("pending.followAll.enter", { count: items.length })}</h3>
+        <ul aria-label={t("pending.followAll.list")} className="flex max-h-60 flex-col gap-1 overflow-y-auto text-sm">
           {items.map((i) => (
             <li key={i.pending.id} className="wrap-anywhere">
               <span className="text-muted-fg tabular-nums">#{i.pending.seq}</span> {i.pending.title}
-              <span className="text-muted-fg block text-xs">{t("pending.confirm.option", { letter: i.letter, label: i.option.label })}</span>
+              <span className="text-muted-fg block text-xs">{t("pending.confirm.option", { letter: i.letter, label: i.label })}</span>
             </li>
           ))}
         </ul>
-        {left.length > 0 && <p className="text-muted-fg text-xs">{t("pending.followAll.left", { count: left.length })}</p>}
+        {excluded.length > 0 && (
+          <>
+            <h3 className="text-muted-fg text-xs font-semibold tracking-wide uppercase">{t("pending.followAll.excluded", { count: excluded.length })}</h3>
+            <ul aria-label={t("pending.followAll.excludedList")} className="flex max-h-40 flex-col gap-1 overflow-y-auto text-sm">
+              {excluded.map((e) => (
+                <li key={e.pending.id} className="text-muted-fg wrap-anywhere">
+                  <span className="tabular-nums">#{e.pending.seq}</span> {e.pending.title}
+                  <span className="block text-xs">{t(`pending.followAll.reason.${e.reason}`)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <p className="text-muted-fg text-xs">{t("pending.followAll.note")}</p>
         {error && <p role="alert" className="text-failed text-sm wrap-anywhere">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <DialogClose disabled={follow.isPending}>{t("pending.confirm.back")}</DialogClose>

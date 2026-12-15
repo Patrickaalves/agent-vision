@@ -694,7 +694,19 @@ const workflowEditRoute = createRoute({
 });
 const difyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/dify", component: () => <DifyScreen /> });
 
-const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
+const decisionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/decisions",
+  // `open`: o número da decisão aberta (a rodada anterior, um aviso).
+  validateSearch: (search: Record<string, unknown>): { open?: number } => {
+    const open = Number(search.open);
+    return Number.isInteger(open) && open > 0 ? { open } : {};
+  },
+  component: function DecisionsPage() {
+    const { open } = decisionsRoute.useSearch();
+    return <PendingScreen open={open} />;
+  },
+});
 
 const decisionsSeriesRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -1,7 +1,10 @@
 // Pendências: as decisões que as tarefas pedem à pessoa (tela Decisões). O daemon é a fonte: o WebSocket só invalida
 // estas consultas (`pending_*` em `realtime.ts`), e as respostas relêem tudo debaixo de `PENDING_KEY`.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, type Pending, type PendingAnswerInput, type PendingFollowItem } from "@/api";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ApiError, api, type Pending, type PendingAnswerInput, type PendingFollowItem } from "@/api";
+import { taskName } from "@/lib/task-name";
+import { keys } from "./cache";
+import { cachedTask } from "./tasks";
 
 /** Prefixo das consultas de pendências no cache do Query. */
 export const PENDING_KEY = ["pending"] as const;
@@ -64,6 +67,42 @@ export function useFollowRecommendations() {
     mutationFn: (items: PendingFollowItem[]) => api.followRecommendations(items),
     onSettled: () => void invalidatePending(qc),
   });
+}
+
+/** Uma pendência pelo número (`#12`), para abrir uma que não está na lista (a rodada anterior, antiga). */
+export function usePendingBySeq(seq: number | null) {
+  return useQuery({
+    queryKey: [...PENDING_KEY, "seq", seq],
+    queryFn: () => api.pending(String(seq)),
+    enabled: seq !== null,
+    retry: false,
+  });
+}
+
+/** O nome de cada tarefa que pediu uma decisão: da lista já carregada, senão buscado. Sem nome, fica de fora. */
+export function useTaskNames(ids: readonly string[]): Map<string, string> {
+  const qc = useQueryClient();
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: keys.task(id),
+      queryFn: async () => {
+        try {
+          return await api.task(id);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) return null;
+          throw e;
+        }
+      },
+      initialData: () => cachedTask(qc, id),
+      retry: false,
+      staleTime: 60_000,
+    })),
+  });
+  const names = new Map<string, string>();
+  results.forEach((r, i) => {
+    if (r.data) names.set(ids[i]!, taskName(r.data));
+  });
+  return names;
 }
 
 // ------------------------------------------------------------ leitura (puras; a regra é do daemon)
