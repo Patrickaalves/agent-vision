@@ -764,6 +764,26 @@ escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalS
 O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
 novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
 
+## Loja de apps
+
+Apps declarativos (skills, presets, conexões, modelos de tarefa, workflows e guias de ferramenta), sem código
+executável. Arquivo: `crates/daemon/src/routes/apps.rs`; as regras ficam em `crates/daemon/src/apps/` e o contrato
+(`index.yaml`, `app.yaml`, plano e registro) em `crates/core/src/apps/`. Tudo só com o token mestre (sem linha em
+`scopes.rs`): token com escopo, plugin e token de tarefa nunca leem o catálogo nem instalam. Os tipos (`AppSource`,
+`StoreIndex`, `CatalogApp`, `AppManifest`, `AppPlan`, `InstalledApp`, `RemoveReport`...) estão em
+`app/src/bindings/core.ts`. Fonte, app ou versão que não existe responde `404` com `code: "store_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/apps?q=&type=&source=&trust=&refresh=` | O catálogo de todas as fontes: `{apps: [{source, trust, app, summary, tags, types, latest?, versions, installed?: {id, version}}], sources: [{name, trust, store?, error?, warnings, fetched_at?, from_cache}]}`. `q` busca no id, no resumo e nas etiquetas; `type` filtra pelo tipo de item (`skill`, `preset`, `mcp`...); `trust` é `community`, `trusted` ou `official`. O índice de cada fonte fica guardado 10 min; `refresh=true` pergunta de novo. Uma fonte que falha volta com `error`, sem derrubar as outras. `latest` é a versão que o plano escolhe sem pedido. |
+| GET | `/api/apps/{source}/{app}?version=` | O detalhe: `{source, store, app, entry, version, manifest?, manifest_sha256?, manifest_error?, installed?, warnings}`. `entry` é o app no índice (todas as versões, com os arquivos e o SHA-256 de cada um); `manifest` é o `app.yaml` da versão mostrada (`version`, ou a que o plano escolheria), baixado e conferido. Se o manifesto não baixa ou não confere, `manifest_error` diz o motivo e o resto vem assim mesmo. |
+| GET | `/api/apps/installed` | Os apps instalados, os mais recentes primeiro: `[InstalledApp]` (versão, hash do manifesto, o que foi criado e o hash de cada arquivo). |
+| POST | `/api/apps/plan` | `{source, app, version?, project?}`: baixa, confere e devolve o plano (`AppPlan`): o que vem, o que pede (permissões, teto de autonomia, segredos só pelo nome, `config`) e o `plan_hash`. Nada é gravado fora do cache. App já instalado, nome que já existe ou versão reescrita é `409`; dependência em ciclo, `400`. |
+| POST | `/api/apps/install` | `{source, app, version?, project?, plan_hash, typed_id, config?}`: `typed_id` é o id do app digitado pela pessoa (diferente é `400`) e `plan_hash` o do plano que a tela mostrou (se o plano mudou, `409` `conflict`); os dois são conferidos antes do job. Responde `202` com o job `apps.install` (cancelável; o resultado traz `{installed: [ids]}`). Nada liga sozinho: conexão chega desligada, skill não vale em lugar nenhum, workflow de projeto pede aprovação. |
+| POST | `/api/apps/{id}/remove` | Remove o app instalado `{id}`: apaga só o que ainda tem o hash de quando foi criado, desliga as conexões que ficam e revoga as aprovações. Devolve `{source, app, removed, kept: [{item, reason}], disabled, revoked}` (`reason` é `edited` ou `missing`). |
+| GET, POST, DELETE | `/api/apps/sources` | GET lista as fontes cadastradas. POST `{name, location, auth?}` cadastra uma fonte, sempre como `community`: `location` é `https://...` (ou `http://` só em host local), `file:///...` ou o caminho absoluto de uma pasta; `auth` é `{header, scheme?, vault}`, com o **nome** do segredo no cofre. DELETE `?name=` tira a fonte (os apps já instalados dela ficam). |
+| POST | `/api/apps/sources/{name}/trusted` | `{trusted}`: muda o nível da fonte entre `trusted` e `community`. Devolve a fonte. |
+
 ## Jobs
 
 Operações longas pedidas pelo usuário rodam em segundo plano ([decisão 0017](../contribuir/decisoes/0017-operacoes-longas-como-jobs-e-tela-de-atividade.md)):

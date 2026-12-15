@@ -115,6 +115,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/pause", "projects:write"),
     // Aprovações (`/api/approvals*`) e a política de aprovação do projeto (`/api/projects/{id}/approval-policy`) são
     // decisão do usuário: só o mestre, sem linha (nem leitura, que mostraria o que falta aprovar).
+    // Loja de apps (`/api/apps*`): só o mestre, sem linha. Ler o catálogo e o detalhe vai à rede das fontes (com o
+    // segredo do cofre), e planejar, instalar, remover e mexer nas fontes são decisões do usuário.
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),
