@@ -7,6 +7,7 @@
 //!   [`Graph`] dá as ondas de execução; [`check_inputs`] confere as entradas de uma execução.
 //! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
 //! - [`flow`]: o controle de fluxo da etapa 4b (a condição do `when`, as saídas tipadas, o laço e o `reduce`).
+//! - [`call`]: os passos `http` e `command`, que o daemon executa pela porta [`call::StepPort`] (o core não tem rede).
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
 //! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
@@ -23,6 +24,7 @@
 //! - **O código de um diagnóstico é estável** ([`Rule::code`]): telas, MCP e testes se apoiam nele, não na mensagem.
 //!   Nunca renomeie um código que já saiu; acrescente outro.
 
+pub mod call;
 pub mod flow;
 pub mod interp;
 mod parse;
@@ -33,8 +35,8 @@ mod validate;
 
 use serde::Serialize;
 
-pub use interp::{Context, InterpError, StepValue, Template, interpolate};
-pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse};
+pub use interp::{Context, InterpError, SecretText, StepValue, Template, interpolate};
+pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse, parse_size};
 pub use run::{WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 pub use spec::*;
 pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};

@@ -42,6 +42,7 @@ mod usage;
 mod vault;
 mod webhook;
 mod work_watch;
+mod workflow_steps;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -609,6 +610,8 @@ pub(crate) fn router_parts(
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
         vault,
     };
+    // Os passos `http` e `command` dos workflows rodam aqui, com os segredos do cofre (`workflow_steps.rs`).
+    workflow_steps::install(&state.manager, state.vault.clone());
     // A tarefa isolada pergunta à sonda a cada turno; sem esta ligação, ela não começa.
     ai_jail::install(&state.manager, state.ai_jail.clone());
     let origins: Vec<HeaderValue> = config

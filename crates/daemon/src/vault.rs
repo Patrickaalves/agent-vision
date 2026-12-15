@@ -14,7 +14,7 @@
 //! - O chaveiro é uma interface de bloqueio (D-Bus no Linux): quem chama de código assíncrono usa
 //!   `spawn_blocking`. O acesso fica atrás de [`SecretStore`] para os testes usarem um chaveiro falso: **nenhum
 //!   teste fala com o chaveiro de verdade**.
-//! - **Onde cada nome é usado** sai de [`uses`], que hoje varre as conexões; recurso novo que aceita um segredo
+//! - **Onde cada nome é usado** sai de [`uses`], que varre as conexões e os workflows; recurso novo que aceita um segredo
 //!   do cofre acrescenta ali a própria varredura. O panorama ([`Vault::overview`]) junta os nomes registrados e
 //!   os citados e diz quais faltam; as rotas ficam em `routes/vault.rs`, só do token mestre.
 
@@ -302,6 +302,9 @@ pub(crate) struct VaultUse {
 /// Uma conexão cuja credencial é o segredo.
 pub(crate) const USE_CONNECTION: &str = "connection";
 
+/// Um workflow com passo `http` ou `command` que cita o segredo (`projeto/nome`, ou só o nome no global).
+pub(crate) const USE_WORKFLOW: &str = "workflow";
+
 /// Os usos de cada nome citado.
 pub(crate) type Uses = BTreeMap<String, Vec<VaultUse>>;
 
@@ -328,14 +331,18 @@ pub(crate) struct VaultOverview {
     pub(crate) missing: Vec<String>,
 }
 
-/// Onde cada nome do cofre é citado. Hoje, as conexões; recurso novo que aceita um segredo do cofre (fontes
-/// da loja, workflows, Dify) acrescenta aqui a própria varredura, com o seu `kind`.
+/// Onde cada nome do cofre é citado: as conexões e os workflows (passos `http` e `command`); recurso novo que aceita
+/// um segredo do cofre (fontes da loja, Dify) acrescenta aqui a própria varredura, com o seu `kind`.
 pub(crate) fn uses(manager: &Manager) -> Result<Uses, ManagerError> {
     let mut uses = Uses::new();
     for connection in manager.connections()? {
         if let Some(Credential { source: CredentialSource::Vault { name }, .. }) = connection.credential {
             uses.entry(name).or_default().push(VaultUse { kind: USE_CONNECTION, name: connection.name });
         }
+    }
+    for (secret, workflows) in manager.workflow_secret_uses()? {
+        let entry = uses.entry(secret).or_default();
+        entry.extend(workflows.into_iter().map(|name| VaultUse { kind: USE_WORKFLOW, name }));
     }
     Ok(uses)
 }

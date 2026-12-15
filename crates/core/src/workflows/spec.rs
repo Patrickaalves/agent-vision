@@ -1,12 +1,13 @@
 //! Os tipos de um workflow, no subconjunto aceito hoje: `version` 2 ou 3, `name`, `title`, `description`, `inputs`,
-//! `limits`, os passos `agent`, `confirm` e `reduce` e o controle de fluxo da etapa 4b, comum a todo passo (`when`,
-//! `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
+//! `limits`, os passos `agent`, `confirm`, `reduce`, `http` e `command` e o controle de fluxo da etapa 4b, comum a
+//! todo passo (`when`, `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
 //!
 //! Os valores já vêm com os padrões aplicados pelo parser (`permission` só leitura, `output.format` texto,
-//! `on_reject` falha). Durações ficam em segundos. A posição de cada valor no arquivo fica em [`Workflow::pos`],
-//! pelo caminho do campo (`steps[1].prompt`), para a validação e as telas apontarem a linha.
+//! `on_reject` falha, `method` GET). Durações ficam em segundos e tamanhos em bytes. A posição de cada valor no
+//! arquivo fica em [`Workflow::pos`], pelo caminho do campo (`steps[1].prompt`), para a validação e as telas
+//! apontarem a linha.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -32,6 +33,18 @@ pub const MAX_RETRY_TOTAL_SECS: u64 = 1800;
 pub const MAX_CONDITION_CHARS: usize = 500;
 /// Saídas tipadas de um passo.
 pub const MAX_OUTPUTS: usize = 32;
+/// Prazo padrão e teto de um passo `http`, em segundos.
+pub const HTTP_DEFAULT_TIMEOUT_SECS: u64 = 30;
+pub const HTTP_MAX_TIMEOUT_SECS: u64 = 600;
+/// Teto padrão e maior teto da resposta de um passo `http`, em bytes.
+pub const HTTP_DEFAULT_MAX_RESPONSE: u64 = 4 * 1024 * 1024;
+pub const HTTP_MAX_RESPONSE: u64 = 16 * 1024 * 1024;
+/// Prazo padrão e teto de um passo `command`, em segundos.
+pub const COMMAND_DEFAULT_TIMEOUT_SECS: u64 = 300;
+pub const COMMAND_MAX_TIMEOUT_SECS: u64 = 1800;
+/// Teto padrão e maior teto da saída (stdout e stderr, cada um) de um passo `command`, em bytes.
+pub const COMMAND_DEFAULT_MAX_OUTPUT: u64 = 1024 * 1024;
+pub const COMMAND_MAX_OUTPUT: u64 = 16 * 1024 * 1024;
 
 /// Posição no arquivo, a partir de 1. Linha 0 = desconhecida.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -336,20 +349,73 @@ impl Step {
         }
     }
 
-    /// Se o passo tem saída que outro pode citar (agent e reduce; a confirmação não tem).
+    pub fn http(&self) -> Option<&HttpStep> {
+        match &self.kind {
+            StepKind::Http(h) => Some(h),
+            _ => None,
+        }
+    }
+
+    pub fn command(&self) -> Option<&CommandStep> {
+        match &self.kind {
+            StepKind::Command(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Se o passo chama algo fora do motor sem tarefa (`http` ou `command`), pelo daemon.
+    pub fn is_call(&self) -> bool {
+        matches!(self.kind, StepKind::Http(_) | StepKind::Command(_))
+    }
+
+    /// O teto de autonomia que o passo declara (agent, http e command); confirmação e redutor não têm.
+    pub fn permission(&self) -> Option<Permission> {
+        match &self.kind {
+            StepKind::Agent(a) => Some(a.permission),
+            StepKind::Http(h) => Some(h.permission),
+            StepKind::Command(c) => Some(c.permission),
+            StepKind::Confirm(_) | StepKind::Reduce(_) => None,
+        }
+    }
+
+    /// Os efeitos declarados de um passo `http` ou `command`.
+    pub fn effects(&self) -> Option<&Effects> {
+        match &self.kind {
+            StepKind::Http(h) => h.effects.as_ref(),
+            StepKind::Command(c) => c.effects.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Se o passo tem saída que outro pode citar (todos menos a confirmação).
     pub fn has_output(&self) -> bool {
         !matches!(self.kind, StepKind::Confirm(_))
     }
 
-    /// Os nomes que `steps.<id>.outputs.<nome>` alcança: os declarados e, no laço e no redutor, `result`.
+    /// Os nomes que `steps.<id>.outputs.<nome>` alcança: os declarados; no laço e no redutor, `result`; no `http`,
+    /// `status`, `headers` e `body`; no `command`, `exit_code`, `stdout` e `stderr`.
     pub fn output_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.outputs.iter().map(|o| o.name.as_str()).collect();
-        if (self.for_each.is_some() || self.reduce().is_some()) && !names.contains(&"result") {
-            names.push("result");
+        let builtin: &[&str] = match &self.kind {
+            StepKind::Reduce(_) => &["result"],
+            StepKind::Http(_) => &HTTP_OUTPUTS,
+            StepKind::Command(_) => &COMMAND_OUTPUTS,
+            _ if self.for_each.is_some() => &["result"],
+            _ => &[],
+        };
+        for name in builtin {
+            if !names.contains(name) {
+                names.push(name);
+            }
         }
         names
     }
 }
+
+/// As saídas que todo passo `http` tem.
+pub const HTTP_OUTPUTS: [&str; 3] = ["status", "headers", "body"];
+/// As saídas que todo passo `command` tem.
+pub const COMMAND_OUTPUTS: [&str; 3] = ["exit_code", "stdout", "stderr"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -360,6 +426,148 @@ pub enum StepKind {
     Confirm(ConfirmStep),
     /// Junta saídas de outros passos sem modelo.
     Reduce(ReduceStep),
+    /// Uma chamada HTTP, feita pelo daemon (o core não tem rede).
+    Http(HttpStep),
+    /// Um programa com argv literal, sem shell, aberto pelo daemon.
+    Command(CommandStep),
+}
+
+/// O passo `type: http`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct HttpStep {
+    pub method: HttpMethod,
+    /// A URL; esquema e host são literais (a validação confere), caminho e query aceitam referências.
+    pub url: String,
+    /// Os cabeçalhos, pelo nome; o valor aceita `{{ secrets.<nome> }}`, resolvido pelo cofre só no daemon.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<HttpBody>,
+    /// Prazo da chamada inteira (padrão [`HTTP_DEFAULT_TIMEOUT_SECS`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// Teto da resposta em bytes (padrão [`HTTP_DEFAULT_MAX_RESPONSE`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_response: Option<u64>,
+    /// Os status aceitos; vazio = qualquer 2xx.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub expect: Vec<u16>,
+    /// Aceita endereço privado e de loopback (e `http://` sem TLS, só para eles).
+    pub allow_private: bool,
+    /// O teto do passo: com escrita externa, `edit` ou maior.
+    pub permission: Permission,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Effects>,
+}
+
+impl HttpStep {
+    pub fn timeout(&self) -> u64 {
+        self.timeout_secs.unwrap_or(HTTP_DEFAULT_TIMEOUT_SECS)
+    }
+
+    pub fn response_cap(&self) -> u64 {
+        self.max_response.unwrap_or(HTTP_DEFAULT_MAX_RESPONSE)
+    }
+}
+
+/// Os métodos HTTP aceitos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HttpMethod {
+    #[default]
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Options,
+}
+
+impl HttpMethod {
+    pub const ALL: [(&'static str, HttpMethod); 7] = [
+        ("GET", HttpMethod::Get),
+        ("HEAD", HttpMethod::Head),
+        ("POST", HttpMethod::Post),
+        ("PUT", HttpMethod::Put),
+        ("PATCH", HttpMethod::Patch),
+        ("DELETE", HttpMethod::Delete),
+        ("OPTIONS", HttpMethod::Options),
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        Self::ALL.iter().find(|(_, m)| *m == self).map_or("GET", |(name, _)| name)
+    }
+}
+
+/// O corpo de um `http`: um texto, ou um mapa/lista que vai como JSON (cada texto dentro dele aceita referências).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum HttpBody {
+    Text(String),
+    Json(serde_json::Value),
+}
+
+/// O passo `type: command`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CommandStep {
+    /// O argv: o programa (literal) e os argumentos (com referências), sem shell.
+    pub run: Vec<String>,
+    /// Variáveis acrescentadas ao processo; o valor aceita `{{ secrets.<nome> }}`, que só existe nele.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    /// O passo `agent` com `worktree: true` em cuja worktree o comando roda; sem ele, a pasta do projeto.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// Prazo do comando (padrão [`COMMAND_DEFAULT_TIMEOUT_SECS`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// Teto de stdout e de stderr, cada um, em bytes (padrão [`COMMAND_DEFAULT_MAX_OUTPUT`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_output: Option<u64>,
+    /// O teto do passo: com escrita (arquivos ou externa), `edit` ou maior.
+    pub permission: Permission,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Effects>,
+}
+
+impl CommandStep {
+    pub fn timeout(&self) -> u64 {
+        self.timeout_secs.unwrap_or(COMMAND_DEFAULT_TIMEOUT_SECS)
+    }
+
+    pub fn output_cap(&self) -> u64 {
+        self.max_output.unwrap_or(COMMAND_DEFAULT_MAX_OUTPUT)
+    }
+}
+
+/// O que um passo `http` ou `command` toca fora do motor (`effects:`), obrigatório nos dois.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Effects {
+    /// Os hosts que o passo alcança; no `http`, o da URL precisa estar aqui.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<String>,
+    /// Escritas fora da máquina, por serviço (`github: [pr.comment]`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub external_writes: BTreeMap<String, Vec<String>>,
+    /// O que o `command` faz com os arquivos da pasta onde roda.
+    pub files: FileAccess,
+}
+
+impl Effects {
+    /// Se o passo declara que escreve (fora da máquina ou nos arquivos): pede `permission: edit` ou maior.
+    pub fn writes(&self) -> bool {
+        self.files == FileAccess::Write || self.external_writes.values().any(|actions| !actions.is_empty())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileAccess {
+    /// Só lê (o padrão).
+    #[default]
+    Read,
+    Write,
 }
 
 /// O passo `type: reduce`.

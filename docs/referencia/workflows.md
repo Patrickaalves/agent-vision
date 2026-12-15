@@ -61,10 +61,10 @@ Campos ainda não suportados em `limits`: `max_credits`, `stop_at_quota`, `inlin
 
 ## Passos
 
-O tipo do passo é o `type` escrito (`agent`, `confirm` ou `reduce`) ou, sem ele, o que os campos dizem: passo de
-`agent` se houver `agent`, `preset` ou `prompt`; `confirm` se houver `message`; `reduce` se houver `op`. Sem nenhum
-desses, dá `step_without_kind`. Tipos do formato maior ainda não suportados: `http`, `command`, `mcp-tool` e `dify`
-(`unsupported_value`).
+O tipo do passo é o `type` escrito (`agent`, `confirm`, `reduce`, `http` ou `command`) ou, sem ele, o que os campos
+dizem: passo de `agent` se houver `agent`, `preset` ou `prompt`; `confirm` se houver `message`; `reduce` se houver
+`op`; `http` se houver `url`; `command` se houver `run`. Sem nenhum desses, dá `step_without_kind`. Tipos do formato
+maior ainda não suportados: `mcp-tool` e `dify` (`unsupported_value`).
 
 ### Campos comuns a todo passo
 
@@ -72,7 +72,7 @@ desses, dá `step_without_kind`. Tipos do formato maior ainda não suportados: `
 | --- | --- | --- | --- | --- |
 | `id` | id | sim | — | Identificador do passo, único no workflow, usado em `needs` e nas referências `{{ steps.<id>... }}`. |
 | `name` | texto | não | o `id` | Nome mostrado no app, no resumo da aprovação, no título da tarefa e na confirmação. |
-| `type` | texto: `agent`, `confirm` ou `reduce` | não | inferido | Tipo do passo. |
+| `type` | texto: `agent`, `confirm`, `reduce`, `http` ou `command` | não | inferido | Tipo do passo. |
 | `needs` | lista de textos | não | — | Ids dos passos de que este depende. **Sem `needs` em nenhum passo**, cada passo depende do anterior, na ordem do arquivo. **Com `needs` em algum**, o workflow é um grafo e o passo sem `needs` não depende de ninguém. Passo inexistente (`unknown_need`), o próprio passo (`self_need`) e ciclo (`cycle`) são erro; repetido gera o aviso `duplicate_need`. |
 | `when` | texto (condição) | não | — | Avaliada quando o passo fica pronto; falsa, o passo fica `skipped`. Só pode citar passos anteriores no grafo (`step_not_before`); `item` e `item_index` só valem com `for_each`. Veja [Condições](#condições). |
 | `retry` | mapa | não | — | Só em passo `agent` (`retry_not_agent`). Veja [`retry`](#retry). |
@@ -85,8 +85,10 @@ desses, dá `step_without_kind`. Tipos do formato maior ainda não suportados: `
 | `on_item_error` | texto: `fail`, `continue` ou `drop` | não, com `for_each` | `fail` | O que o laço faz com o item que falha. Sem `for_each`, é erro. |
 
 Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de qual passo são:
-`agent`/`preset`/`model`/`effort`/`permission`/`prompt`/`timeout`/`worktree`/`output` são do passo `agent`;
-`message`/`reviews`/`on_reject` são do `confirm`; `op`/`from`/`separator`/`path`/`template`/`where` são do `reduce`.
+`agent`/`preset`/`model`/`effort`/`prompt`/`output` são do passo `agent` (`permission` e `timeout` valem também em
+`http` e `command`, e `worktree` também em `command`); `message`/`reviews`/`on_reject` são do `confirm`;
+`op`/`from`/`separator`/`path`/`template`/`where` são do `reduce`; `method`/`url`/`headers`/`body`/`max_response`/
+`expect`/`allow_private` são do `http`; `run`/`env`/`max_output` são do `command`; `effects` é dos dois.
 
 ### Passo `agent`
 
@@ -152,6 +154,77 @@ O resultado fica em `outputs.result`; `outputs` declaradas também podem ler o r
 `reduce`; `retry` é recusado (`retry_not_agent`). Falta de `from`, `path`, `template` ou `where` que a operação pede
 dá `reduce_invalid`.
 
+### Passo `http`
+
+Uma chamada HTTP feita pelo daemon, sem tarefa e sem modelo. Ocupa vaga do `limits.max_parallel` enquanto roda.
+
+| Campo | Tipo | Obrigatório | Padrão | Descrição |
+| --- | --- | --- | --- | --- |
+| `url` | texto | sim | — | `https://` (ou `http://`, só com `allow_private: true`) e o host **escritos por extenso**: o host não aceita referência e precisa estar em `effects.network`. Caminho e query aceitam referências, que entram cruas (sem `<data>`). Usuário na URL não é aceito. |
+| `method` | texto: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` ou `OPTIONS` | não | `GET` | Maiúsculas ou minúsculas. |
+| `headers` | mapa de nome para texto | não | — | Cabeçalhos do pedido. O valor aceita referências e `{{ secrets.<nome> }}`. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection` e `Upgrade` são do daemon (`call_invalid`). |
+| `body` | texto, ou mapa/lista | não | — | Texto vai como está. Mapa ou lista vai como JSON (com `content-type: application/json`, se `headers` não disser outro): cada texto dentro dele é montado, e o texto que é só uma referência sem filtro vira o próprio valor (lista, objeto, número). Não aceita segredo. |
+| `timeout` | duração | não | `30s` | Prazo da chamada inteira, com os redirecionamentos; até 10 minutos (`call_limit`). |
+| `max_response` | tamanho (`512KiB`, `4MiB` ou bytes) | não | `4MiB` | Teto do corpo da resposta, até 16 MiB (`call_limit`). Acima dele o passo falha. |
+| `expect` | lista de inteiros de 100 a 599 | não | qualquer 2xx | Status aceitos; outro status falha o passo, com o começo do corpo na mensagem. |
+| `allow_private` | booleano | não | `false` | Aceita endereço privado e de loopback (e `http://` sem TLS, que só vale para eles). Sem ele, todos os endereços do host precisam ser públicos. |
+| `permission` | texto: `read-only`, `edit` ou `unattended` | não | `read-only` | Teto do passo. Com escrita em `effects`, precisa ser `edit` ou maior (`write_needs_edit`); não dá acesso a arquivos. |
+| `effects` | mapa | sim | — | O que o passo toca; veja [`effects`](#effects). |
+
+O daemon resolve o nome e conecta exatamente aos endereços conferidos, sem proxy. Redirecionamento só para o mesmo
+esquema, host e porta (até 5; `303`, e `301`/`302` depois de um `POST`, viram `GET` sem corpo); para outro host, o
+passo falha. As saídas fixas são `status` (número), `headers` (objeto, nomes em minúsculas) e `body` (o JSON da
+resposta, ou o texto); `{{ steps.<id>.output }}` é o corpo em texto.
+
+### Passo `command`
+
+Um programa aberto pelo daemon, com argv literal e **sem shell**, sem tarefa e sem modelo. Ocupa vaga do
+`limits.max_parallel` enquanto roda.
+
+| Campo | Tipo | Obrigatório | Padrão | Descrição |
+| --- | --- | --- | --- | --- |
+| `run` | lista de textos | sim | — | O programa (o primeiro item, literal, sem referência; no Windows, procurado com o `PATHEXT`; caminho relativo vale a partir da pasta do passo) e os argumentos, que aceitam referências e chegam como estão. Argumento com texto de outro passo ou do git gera o aviso `arg_from_step`. |
+| `env` | mapa de nome para texto | não | — | Variáveis acrescentadas ao processo. O valor aceita referências e `{{ secrets.<nome> }}`. Nome com letras, dígitos e `_`, sem começar por dígito. |
+| `worktree` | texto (id de passo) | não | a pasta do projeto | Roda na worktree de um passo `agent` anterior com `worktree: true`, que precisa estar aberta. |
+| `timeout` | duração | não | `5m` | Prazo do programa, até 30 minutos (`call_limit`). Passou, a árvore de processos é encerrada e o passo falha. |
+| `max_output` | tamanho | não | `1MiB` | Teto de stdout e de stderr, cada um, até 16 MiB (`call_limit`). O que passa é descartado, com o aviso `[saída cortada em N bytes]`. |
+| `permission` | texto: `read-only`, `edit` ou `unattended` | não | `read-only` | Teto do passo. Com escrita em `effects`, precisa ser `edit` ou maior. |
+| `effects` | mapa | sim | — | O que o programa toca; veja [`effects`](#effects). |
+
+O ambiente é o do daemon sem as variáveis `AV_*` e sem as que parecem segredo (nome com `TOKEN`, `SECRET`,
+`PASSWORD`, `KEY`, `AUTH`...), mais o `env` do passo. Sem entrada (stdin vazio). Código de saída diferente de zero
+falha o passo, com a primeira parte do stderr na mensagem. As saídas fixas são `exit_code`, `stdout` e `stderr`;
+`{{ steps.<id>.output }}` é o stdout.
+
+### `effects`
+
+Obrigatório em `http` e `command` (`effects_missing`); `effects: {}` declara que o comando não toca nada fora.
+
+| Campo | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `network` | lista de hosts | vazio | Hosts que o passo alcança. No `http`, o host da URL precisa estar aqui (`effects_undeclared`); no `command`, é só declarado. |
+| `external_writes` | mapa de serviço para lista de ações | vazio | Escritas fora da máquina, como `github: [pr.comment]`. Serviço sem ações é `effects_invalid`. |
+| `files` | texto: `read` ou `write` | `read` | Só no `command`: `write` quando o programa muda arquivos da pasta onde roda. No `http`, `write` é `effects_invalid`. |
+
+Escrita externa ou `files: write` exigem `permission: edit` ou maior (`write_needs_edit`). A aprovação mostra a
+chamada ou o programa, os hosts, as escritas e os nomes dos segredos.
+
+### Segredos
+
+`{{ secrets.<nome> }}` cita um segredo do [cofre](../conceitos/seguranca.md#cofre-de-segredos), pelo nome
+(`^[A-Za-z][A-Za-z0-9_-]{0,63}$` ou `<fonte>/<app>/<nome>`), sem filtro. Só vale nos valores de `headers` do `http`
+e de `env` do `command`; em qualquer outro texto (URL, corpo, argumentos, prompt, mensagem, condição, `for_each`) é
+`secret_not_allowed`. O valor é lido do cofre só pelo daemon, na hora da chamada, e nunca vai para log, banco,
+argv ou mensagem: se a resposta, os cabeçalhos dela, o stdout ou o stderr trouxerem o valor (também escapado como
+texto JSON), ele vira `[segredo oculto: <nome>]`. Segredo que não existe falha o passo, com o nome. O panorama do
+cofre lista os workflows que citam cada segredo.
+
+### Queda do daemon
+
+Uma chamada interrompida por um reinício do daemon roda de novo se só lê (sem escrita em `effects` e, no `http`,
+método `GET`, `HEAD` ou `OPTIONS`); a que pode ter escrito falha, para não repetir o efeito. Cancelar a execução
+interrompe a chamada em andamento.
+
 ## Controle de fluxo
 
 ### `retry`
@@ -216,15 +289,17 @@ resultado da operação.
 
 ## Interpolação
 
-Textos de `prompt`, `message` e `template` (e `for_each` e `from` do `reduce`, que aceitam só uma referência sem
-filtro) aceitam `{{ ... }}`:
+Textos de `prompt`, `message` e `template`, a URL, os cabeçalhos e o corpo do `http` e os argumentos e o `env` do
+`command` (e `for_each` e `from` do `reduce`, que aceitam só uma referência sem filtro) aceitam `{{ ... }}`. No
+`http` e no `command` o valor entra cru, sem o bloco `<data>`, porque vai para uma máquina e não para um modelo:
 
 | Referência | Valor |
 | --- | --- |
 | `inputs.<id>` | O valor da entrada (já com o padrão, se houver). |
 | `steps.<id>.output` | A saída em texto do passo. |
 | `steps.<id>.json.<caminho>` | Um valor do JSON do passo, que precisa ter `output.format: json`. O caminho anda por chaves de objeto e índices de lista, separados por ponto (`steps.ler.json.achados.0.nome`). |
-| `steps.<id>.outputs.<nome>` | Uma saída tipada declarada em `outputs` (ou `result`, no `for_each` e no `reduce`); aceita ainda `.<caminho>` dentro de um valor JSON. |
+| `steps.<id>.outputs.<nome>` | Uma saída tipada declarada em `outputs` (ou `result`, no `for_each` e no `reduce`; `status`, `headers` e `body` no `http`; `exit_code`, `stdout` e `stderr` no `command`); aceita ainda `.<caminho>` dentro de um valor JSON. |
+| `secrets.<nome>` | Um segredo do cofre; só nos cabeçalhos do `http` e no `env` do `command` (veja [Segredos](#segredos)). |
 | `steps.<id>.error` | A mensagem da falha do passo; **só em condição** (`when`/`where`). |
 | `item`, `item.<caminho>`, `item_index` | O item da vez e a posição; só num passo com `for_each` (e `item` no `where` do `filter`). |
 | `run.id` | O id da execução. |
@@ -272,6 +347,8 @@ Usadas no `when` de um passo e no `where` de um `reduce filter`. Uma condição 
 | Item | Limite |
 | --- | --- |
 | Tamanho do arquivo | 256 KiB (`file_too_big`) |
+| `http`: `timeout` / `max_response` | padrão 30 s, até 10 min / padrão 4 MiB, até 16 MiB |
+| `command`: `timeout` / `max_output` | padrão 5 min, até 30 min / padrão 1 MiB, até 16 MiB (cada saída) |
 | Profundidade de mapas e listas | 24 níveis (`too_deep`) |
 | Valores no documento | 20.000 (`too_many_nodes`) |
 | Passos | 50 (`too_many_steps`) |
@@ -294,11 +371,11 @@ São recusados com `unsupported_field` (campo) ou `unsupported_value` (valor), s
 - **Entradas:** campo `secret`; tipo `number`.
 - **Limites:** `max_credits`, `stop_at_quota`, `inline_prompt_bytes`, `max_cost_usd`, `on_unknown_cost`.
 - **Saída (`output`):** `file`, `on_exists`, `pattern`, `trim_preamble`.
-- **Passos:** os tipos `http`, `command`, `mcp-tool` e `dify`; e os campos `account`, `reserva`, `isolation`,
-  `retries`, `on_denied`, `kiro`, `baseline`, `escalate_to`, `role`, `dir`, `read`, `writes`, `writes_justified`,
-  `context`, `tools`, `allowed_commands`, `limits`, `verify`, `review`, `candidates`, `mcp_tools`, `mcp`, `perfil`,
-  `on_timeout`, `effects`, `cache`, `cache_ttl`, `method`, `url`, `headers`, `body`, `expect`, `allow_private`,
-  `max_response`, `run`, `env`, `server`, `tool`, `args`, `access`, `app`, `app_version`, `key`, `inputs`.
+- **Passos:** os tipos `mcp-tool` e `dify`; e os campos `account`, `reserva`, `isolation`, `retries`, `on_denied`,
+  `kiro`, `baseline`, `escalate_to`, `role`, `dir`, `read`, `writes`, `writes_justified`, `context`, `tools`,
+  `allowed_commands`, `limits`, `verify`, `review`, `candidates`, `mcp_tools`, `mcp`, `perfil`, `on_timeout`,
+  `cache`, `cache_ttl`, `server`, `tool`, `args`, `access`, `app`, `app_version`, `key`, `inputs`,
+  `idempotency_key`.
 - **No `confirm`:** o campo `timeout` e o valor `escalate` em `on_reject`.
 - **CLIs:** `opencode` e `kiro` (`unsupported_agent`).
 - **Causas de `retry`:** `stalled`, `no_start`, `http_5xx`, `http_429`, `exit_code`.
@@ -307,7 +384,8 @@ São recusados com `unsupported_field` (campo) ou `unsupported_value` (valor), s
   repetida no mesmo mapa. `yes`, `no` e `on` são texto, não booleano; número ou booleano onde se espera texto
   precisa de aspas (`text_needs_quotes`).
 
-Regras da validação que não são campo desconhecido: `retry` e `for_each` só valem em passo `agent`; `outputs` não
+Regras da validação que não são campo desconhecido: `retry` e `for_each` só valem em passo `agent` (não no `http`
+nem no `command`); `outputs` não
 vale em passo `confirm`; `max_items`, `parallel` e `on_item_error` só valem com `for_each`; `of` fora de `list`,
 `schema` fora de `json` e `separator` fora de `concat` geram o aviso `output_hint`.
 
@@ -340,8 +418,9 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `unsupported_agent` | `opencode` ou `kiro` no campo `agent`. |
 | `unsupported_version` | Versão diferente de 2 ou 3. |
 | `invalid_duration` | Prazo sem unidade, zero ou mal escrito. |
-| `invalid_number` | Número inválido (como `max_chars` zero ou negativo). |
-| `step_without_kind` | Passo sem `agent`/`preset`/`prompt`, `message` ou `op` para dizer o tipo. |
+| `invalid_number` | Número inválido (como `max_chars` zero ou negativo, ou status de `expect` fora de 100 a 599). |
+| `invalid_size` | Tamanho (`max_response`, `max_output`) zero ou com unidade fora de `B`, `KiB` e `MiB`. |
+| `step_without_kind` | Passo sem `agent`/`preset`/`prompt`, `message`, `op`, `url` ou `run` para dizer o tipo. |
 
 ### Validação (erros, avisos e dicas)
 
@@ -362,7 +441,7 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `unknown_input` | erro | Referência a entrada não declarada. |
 | `unknown_step` | erro | Referência a passo inexistente. |
 | `step_not_before` | erro | Referência ou condição cita passo que não roda antes no grafo. |
-| `no_json` | erro | `steps.x.json...` de passo sem `output.format: json`. |
+| `no_json` | erro | `steps.x.json...` de passo sem `output.format: json` (ou de `http`/`command`, que usam `outputs`). |
 | `no_output` | erro | Referência à saída de um passo `confirm`. |
 | `no_outputs` | erro | Referência a saída tipada não declarada. |
 | `unknown_reviews` | erro | `reviews` cita passo que não é `agent` anterior e dependência. |
@@ -381,5 +460,13 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `for_each_invalid` | erro | `for_each` em passo que não é `agent`, sem `max_items` ou com `from` fora do formato; `parallel` fora de 1 a 4. |
 | `item_without_loop` | erro | `item`/`item_index` fora de um passo com `for_each` (ou do `where` de `filter`). |
 | `reduce_invalid` | erro | `reduce` sem `from` ou sem o campo que a operação pede (`path`, `template`, `where`). |
+| `effects_missing` | erro | Passo `http` ou `command` sem `effects`. |
+| `effects_undeclared` | erro | O host da URL do `http` não está em `effects.network`. |
+| `effects_invalid` | erro | `files` num `http`, ou serviço de `external_writes` sem ações. |
+| `write_needs_edit` | erro | Passo com escrita em `effects` e `permission: read-only`. |
+| `call_invalid` | erro | URL sem esquema ou host literal, `http://` sem `allow_private`, cabeçalho do daemon ou com nome inválido, programa com referência ou vazio, variável com nome inválido, `worktree` que não é passo `agent` anterior com `worktree: true`. |
+| `call_limit` | erro | `timeout`, `max_response` ou `max_output` acima do teto. |
+| `secret_not_allowed` | erro | `{{ secrets.<nome> }}` fora dos cabeçalhos do `http` e do `env` do `command`. |
+| `arg_from_step` | aviso | Argumento de `command` com texto de outro passo ou do git, que pode virar opção do programa. |
 | `name_mismatch` | erro | O `name` de dentro é diferente do nome do arquivo (conferido ao listar e ao rodar). |
 | `input_missing` / `input_unknown` / `input_invalid` | erro | Na execução: falta entrada obrigatória, entrada não declarada ou valor que a entrada não aceita. |

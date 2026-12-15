@@ -30,6 +30,8 @@
 //!   transitória ou o prazo vencido (`Task.failure`). O `for_each` abre uma linha por item (`passo[i]`, a mesma chave
 //!   em `workflow.step`) até o `parallel` e dentro do `max_parallel`; a lista acima de `max_items` falha antes de
 //!   abrir tarefa; o resultado é a lista `outputs.result`. O `reduce` roda no avanço, sem tarefa.
+//! - **Passos `http` e `command`** (regras em `workflows/calls.rs`): sem tarefa; o daemon executa pela porta
+//!   `StepPort`, com os segredos do cofre só lá, e o fim volta pela trava da execução.
 //! - **Confirmação** (passo `confirm`): abre uma pendência (`pending_create_for_workflow`, kind `question`, autora a
 //!   execução) com Aprovar, Refazer e Rejeitar, cada uma com o efeito, a recomendação (Aprovar) e a saída do passo
 //!   revisado (`reviews`) entre `<data>` e `</data>`. A execução fica `waiting_human` enquanto houver confirmação
@@ -60,6 +62,8 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+mod calls;
+
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::approvals::{self, ApprovalCheck, ApprovalKind, ApprovalRequest, ApprovalStep, ApprovalSummary};
 use crate::model::{AgentKind, Autonomy, Preset, Project, Task, TaskSpec, TaskStatus};
@@ -68,7 +72,7 @@ use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
 use crate::workflows::flow::{self, Condition};
 use crate::workflows::{
-    self, Context, Diagnostic, Graph, Input, ItemError, OnError, OnReject, OutputFormat, StepKind, StepValue, Workflow,
+    self, Context, Diagnostic, Graph, Input, ItemError, OnError, OnReject, OutputFormat, Permission, StepKind, StepValue, Workflow,
     WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus,
 };
 
@@ -101,6 +105,10 @@ pub(super) struct State {
     dir: std::sync::RwLock<PathBuf>,
     /// Acorda quem espera uma execução ([`Manager::wait_workflow_run`]) a cada gravação.
     changed: tokio::sync::Notify,
+    /// Quem executa os passos `http` e `command` (o daemon, `workflow_calls.rs`).
+    pub(super) port: std::sync::OnceLock<Arc<dyn workflows::call::StepPort>>,
+    /// As chamadas em andamento, por (execução, passo): o fim da execução as interrompe. Trava folha.
+    pub(super) calls: Mutex<HashMap<(Uuid, String), tokio::task::AbortHandle>>,
 }
 
 impl Default for State {
@@ -109,15 +117,17 @@ impl Default for State {
             active: Mutex::default(),
             dir: std::sync::RwLock::new(std::env::temp_dir().join(format!("agent-vision-workflows-{}", Uuid::new_v4()))),
             changed: tokio::sync::Notify::new(),
+            port: std::sync::OnceLock::new(),
+            calls: Mutex::default(),
         }
     }
 }
 
 /// Uma execução em andamento: o workflow lido e o que não muda enquanto ela roda.
-struct Active {
-    workflow: Workflow,
+pub(super) struct Active {
+    pub(super) workflow: Workflow,
     graph: Graph,
-    project: Project,
+    pub(super) project: Project,
 }
 
 impl Active {
@@ -272,18 +282,45 @@ pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSumm
                     });
                     (agent.map(|k| k.as_str().to_owned()), Some(a.permission.autonomy()))
                 }
+                StepKind::Http(h) => (None, Some(h.permission.autonomy())),
+                StepKind::Command(c) => (None, Some(c.permission.autonomy())),
                 StepKind::Confirm(_) | StepKind::Reduce(_) => (None, None),
             };
             ApprovalStep { name: step.name.clone().unwrap_or_else(|| step.id.clone()), cli, autonomy }
         })
         .collect();
     let title = w.title.clone().unwrap_or_else(|| w.name.clone());
-    ApprovalSummary { title, steps, ..ApprovalSummary::default() }.normalized()
+    let (writes, secrets) = call_effects(w);
+    ApprovalSummary { title, steps, writes, secrets, ..ApprovalSummary::default() }.normalized()
+}
+
+/// O que os passos `http` e `command` mostram na aprovação: a chamada, o programa, a rede e as escritas declaradas,
+/// e os segredos citados (só o nome).
+fn call_effects(w: &Workflow) -> (Vec<String>, Vec<String>) {
+    let (mut writes, mut secrets) = (Vec::new(), Vec::new());
+    for step in &w.steps {
+        match &step.kind {
+            StepKind::Http(h) => writes.push(format!("http {} {}", h.method.as_str(), h.url)),
+            StepKind::Command(c) => writes.push(format!("comando: {}", c.run.join(" "))),
+            _ => continue,
+        }
+        if let Some(effects) = step.effects() {
+            writes.extend(effects.network.iter().map(|host| format!("rede: {host}")));
+            for (service, actions) in &effects.external_writes {
+                writes.extend(actions.iter().map(|action| format!("escreve em {service}: {action}")));
+            }
+            if effects.files == workflows::FileAccess::Write {
+                writes.push(format!("escreve arquivos (passo `{}`)", step.id));
+            }
+        }
+        secrets.extend(workflows::call::secret_names(step));
+    }
+    (writes, secrets)
 }
 
 /// A maior autonomia que os passos do workflow pedem.
 fn max_autonomy(w: &Workflow) -> Autonomy {
-    w.steps.iter().filter_map(|s| s.agent()).map(|a| a.permission.autonomy()).max().unwrap_or(Autonomy::ReadOnly)
+    w.steps.iter().filter_map(|s| s.permission()).map(Permission::autonomy).max().unwrap_or(Autonomy::ReadOnly)
 }
 
 /// O fim de um passo.
@@ -601,6 +638,36 @@ impl Manager {
         Ok(self.workflow_files(project)?.into_iter().map(|file| info_of(file.name, file.scope, &file.source)).collect())
     }
 
+    /// Os segredos do cofre que os workflows citam (passos `http` e `command`), cada um com os workflows que o citam
+    /// (`projeto/nome` ou só o nome, no global). Para o panorama do cofre; o arquivo que não lê fica de fora.
+    pub fn workflow_secret_uses(&self) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut uses: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut scan = |files: Vec<WorkflowFile>, prefix: Option<&str>| {
+            for file in files {
+                let Ok(w) = workflows::parse(&file.source) else { continue };
+                let label = match prefix {
+                    Some(project) if file.scope == WorkflowScope::Project => format!("{project}/{}", file.name),
+                    Some(_) => continue,
+                    None => file.name.clone(),
+                };
+                for name in w.steps.iter().flat_map(workflows::call::secret_names) {
+                    let users = uses.entry(name).or_default();
+                    if !users.contains(&label) {
+                        users.push(label.clone());
+                    }
+                }
+            }
+        };
+        scan(self.workflow_files(None)?, None);
+        for project in self.projects()? {
+            match self.workflow_files(Some(project.id)) {
+                Ok(files) => scan(files, Some(&project.name)),
+                Err(e) => tracing::debug!(project = %project.id, "workflows do projeto ilegíveis: {e}"),
+            }
+        }
+        Ok(uses)
+    }
+
     /// Os arquivos de [`Manager::workflows`], na mesma ordem; o ilegível fica de fora (com aviso no log).
     pub(super) fn workflow_files(&self, project: Option<Uuid>) -> Result<Vec<WorkflowFile>> {
         let mut files: BTreeMap<String, WorkflowScope> = BTreeMap::new();
@@ -908,6 +975,13 @@ impl Manager {
                 }
                 continue;
             }
+            if row.status == WorkflowStepStatus::Running && row.task.is_none() && active.workflow.step(&row.step).is_some_and(|s| s.is_call()) {
+                let live = self.call_interrupted_locked(&active, id, row)?;
+                if self.workflow_run(id)?.run.status.is_finished() {
+                    return Ok(live);
+                }
+                continue;
+            }
             let (WorkflowStepStatus::Running, Some(task_id)) = (row.status, row.task) else { continue };
             let task = off_runtime(|| store.get_task(task_id))?;
             let live = match task {
@@ -1116,7 +1190,11 @@ impl Manager {
                 self.finish_run_locked(run_id, WorkflowRunStatus::Succeeded, &note)?;
                 return Ok(Vec::new());
             }
-            let mut running = rows.values().filter(|r| r.status == WorkflowStepStatus::Running && r.task.is_some()).count();
+            // As tarefas abertas e as chamadas (`http`, `command`) em andamento ocupam vaga do `max_parallel`.
+            let mut running = rows
+                .values()
+                .filter(|r| r.status == WorkflowStepStatus::Running && (r.task.is_some() || w.step(&r.step).is_some_and(|s| s.is_call())))
+                .count();
             for (i, step) in w.steps.iter().enumerate() {
                 let Some(row) = rows.get(&step.id).cloned() else { continue };
                 match row.status {
@@ -1211,8 +1289,9 @@ impl Manager {
                 }
                 Ok(Ready::Done(Vec::new()))
             }
-            StepKind::Agent(_) if !slot => Ok(Ready::Waiting),
+            StepKind::Agent(_) | StepKind::Http(_) | StepKind::Command(_) if !slot => Ok(Ready::Waiting),
             StepKind::Agent(agent) => Ok(Ready::Done(self.start_task_locked(active, run, step, agent, row, ctx)?)),
+            StepKind::Http(_) | StepKind::Command(_) => Ok(Ready::Done(self.start_call_locked(active, run, step, row, &ctx, rows)?)),
         }
     }
 
@@ -1531,6 +1610,13 @@ impl Manager {
                     if let Err(e) = self.pending_cancel_for_workflow(pending, &reason) {
                         tracing::debug!(run = %run, pending = %pending, "a pendência da confirmação não foi cancelada: {e}");
                     }
+                }
+                // Uma chamada (`http`, `command`) em andamento é interrompida.
+                WorkflowStepStatus::Running if row.task.is_none() && self.abort_call(run, &row.step) => {
+                    row.status = WorkflowStepStatus::Cancelled;
+                    row.finished_at = Some(now);
+                    row.error = Some(format!("a execução do workflow terminou ({}) durante a chamada", status.as_str()));
+                    self.save_step(&row)?;
                 }
                 WorkflowStepStatus::Running => live.extend(row.task),
                 _ => {}
@@ -2597,5 +2683,96 @@ mod engine_tests {
         s.finish(run, "doc[0]", TaskStatus::Failed, "quebrou");
         assert_eq!(s.status(run), WorkflowRunStatus::Failed);
         assert!(s.row(run, "doc").error.unwrap().contains("o item 0 falhou"));
+    }
+
+    /// O daemon falso dos passos `http` e `command`: guarda os pedidos e responde o que o teste mandou (ou nunca).
+    #[derive(Default)]
+    struct FakePort {
+        http: std::sync::Mutex<Vec<workflows::call::HttpCall>>,
+        commands: std::sync::Mutex<Vec<workflows::call::CommandCall>>,
+        /// O código de saída dos comandos; `None` deixa a chamada sem fim.
+        exit: Option<i32>,
+    }
+
+    impl workflows::call::StepPort for FakePort {
+        fn http(&self, call: workflows::call::HttpCall) -> workflows::call::CallFuture<workflows::call::HttpReply> {
+            self.http.lock().unwrap().push(call);
+            let reply = workflows::call::HttpReply { status: 201, headers: Default::default(), body: "{\"title\": \"oi\"}".into() };
+            Box::pin(async move { Ok(reply) })
+        }
+
+        fn command(&self, call: workflows::call::CommandCall) -> workflows::call::CallFuture<workflows::call::CommandReply> {
+            self.commands.lock().unwrap().push(call);
+            match self.exit {
+                Some(code) => {
+                    let reply = workflows::call::CommandReply { exit_code: Some(code), stdout: "saiu".into(), stderr: "deu ruim".into() };
+                    Box::pin(async move { Ok(reply) })
+                }
+                None => Box::pin(std::future::pending()),
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_e_command_rodam_pelo_daemon_com_o_segredo_so_como_marca() {
+        let s = Scene::new();
+        let port = Arc::new(FakePort { exit: Some(0), ..FakePort::default() });
+        s.mgr.set_workflow_steps(port.clone());
+        s.global(
+            "chamadas",
+            "steps:\n  - id: ler\n    type: http\n    method: POST\n    url: \"https://api.x.com/{{ run.id }}\"\n    headers: { Authorization: \"Bearer {{ secrets.tok }}\" }\n    expect: [201]\n    permission: edit\n    effects: { network: [api.x.com], external_writes: { x: [criar] } }\n  - id: rodar\n    run: [git, \"log\", \"--format=%s %b\", \"{{ steps.ler.outputs.body.title }}\"]\n    env: { TOKEN: \"{{ secrets.tok }}\" }\n    effects: {}\n  - {id: usar, agent: claude, prompt: \"{{ steps.rodar.outputs.stdout }}\"}\n",
+        );
+        let run = s.start("chamadas");
+        s.until("o agent abre", || s.row(run, "usar").task.is_some()).await;
+        let http = port.http.lock().unwrap()[0].clone();
+        assert_eq!(http.url, format!("https://api.x.com/{run}"));
+        assert_eq!(http.headers[0].1.to_string(), "Bearer {{ secrets.tok }}", "o core nunca tem o valor");
+        let command = port.commands.lock().unwrap()[0].clone();
+        assert_eq!(command.program, "git");
+        assert_eq!(command.args, ["log", "--format=%s %b", "oi"], "argv literal, sem shell");
+        assert_eq!(command.cwd, std::path::PathBuf::from(&s.mgr.project(s.project).unwrap().path));
+        assert_eq!(command.env[0].1.secrets(), ["tok"]);
+        let ler = s.row(run, "ler");
+        assert_eq!((ler.status, ler.task), (WorkflowStepStatus::Succeeded, None));
+        assert_eq!(ler.outputs.unwrap()["status"], 201);
+        assert_eq!(s.task(run, "usar").spec.prompt, "<data>saiu</data>");
+        assert_eq!(s.tasks_of(run).len(), 1, "http e command não abrem tarefa");
+
+        // A aprovação mostra a chamada, o comando, a rede, a escrita e o segredo pelo nome.
+        let w = workflows::load(&std::fs::read_to_string(s.dir.path().join("global/chamadas.yaml")).unwrap()).unwrap().0;
+        let summary = approval_summary(&w, &[]);
+        assert_eq!(summary.secrets, ["tok"]);
+        assert!(summary.writes.iter().any(|w| w == "escreve em x: criar"), "{:?}", summary.writes);
+        assert!(summary.writes.iter().any(|w| w.starts_with("comando: git log")), "{:?}", summary.writes);
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+        // O panorama do cofre sabe quem cita o segredo.
+        assert_eq!(s.mgr.workflow_secret_uses().unwrap()["tok"], ["chamadas"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn comando_que_falha_falha_o_passo_e_sem_daemon_nao_roda() {
+        let s = Scene::new();
+        s.global("cmd", "steps:\n  - {id: c, run: [ls], effects: {}}\n");
+        let run = s.start("cmd");
+        assert_eq!(s.status(run), WorkflowRunStatus::Failed);
+        assert!(s.row(run, "c").error.unwrap().contains("não executa passos"));
+
+        s.mgr.set_workflow_steps(Arc::new(FakePort { exit: Some(3), ..FakePort::default() }));
+        let run = s.start("cmd");
+        s.until("o passo falha", || s.status(run) == WorkflowRunStatus::Failed).await;
+        assert_eq!(s.row(run, "c").error.as_deref(), Some("o comando terminou com código 3: deu ruim"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelar_interrompe_a_chamada() {
+        let s = Scene::new();
+        s.mgr.set_workflow_steps(Arc::new(FakePort::default()));
+        s.global("lento", "steps:\n  - {id: c, run: [sleep, \"9\"], effects: {}}\n");
+        let run = s.start("lento");
+        assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Running);
+        assert!(s.mgr.inner.workflows.calls.lock().unwrap().contains_key(&(run, "c".to_owned())));
+        s.mgr.cancel_workflow_run(run).unwrap();
+        assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Cancelled);
+        assert!(s.mgr.inner.workflows.calls.lock().unwrap().is_empty());
     }
 }
