@@ -1,4 +1,4 @@
-//! O manifesto `app.yaml` (`agents-hub/app@1`, também aceito como `agent-vision/app@1`): o que o app traz
+//! O manifesto `app.yaml` (`agent-vision/app@1`): o que o app traz
 //! (`items`), do que depende (`requires`), o que pede (`permissions`, `secrets` só pelo nome, `config`) e onde
 //! instala (`scope`).
 //!
@@ -32,14 +32,15 @@ use crate::model::{AgentKind, Autonomy};
 use crate::workflows::parse::{Fields, Item, Node, Parser, Shape, describe, join, pos, read_tree, suggest};
 use crate::workflows::{Diagnostic, Pos, Rule};
 
-/// Os `schema` aceitos.
-pub const SCHEMAS: &[&str] = &["agents-hub/app@1", "agent-vision/app@1"];
+/// Os `schema` aceitos: o primeiro é o atual; o segundo é o nome antigo do mesmo formato, que os pacotes já
+/// publicados usam e continua valendo para eles instalarem sem mudança.
+pub const SCHEMAS: &[&str] = &["agent-vision/app@1", "agents-hub/app@1"];
 /// Itens de um app.
 pub const MAX_ITEMS: usize = 200;
 
 pub(crate) const NOT_A_MAP: Rule = Rule::error("not_a_map", "Escreva como `chave: valor`, um por linha.");
 pub(crate) const DUPLICATE_ITEM: Rule = Rule::error("duplicate_item", "Use um id diferente para cada item.");
-const UNSUPPORTED_SCHEMA: Rule = Rule::error("unsupported_schema", "Use `schema: agents-hub/app@1`.");
+const UNSUPPORTED_SCHEMA: Rule = Rule::error("unsupported_schema", "Use `schema: agent-vision/app@1`.");
 const UNSUPPORTED_ITEM: Rule = Rule::error("unsupported_item", "Tire o item: este tipo fica fora desta versão.");
 const UNKNOWN_VALUE: Rule = Rule::error("unknown_value", "Use um dos valores aceitos.");
 const UNSAFE_PROBE: Rule = Rule::error(
@@ -116,10 +117,10 @@ const AGENTS: &[(&str, AgentKind)] = &[
     ("agy", AgentKind::Agy),
     ("omp", AgentKind::Omp),
 ];
-/// O teto em `permissions.agents` (vocabulário do agents-hub; `unattended` é o `full` daqui).
+/// O teto em `permissions.agents` (`unattended` é o `full` daqui).
 const CEILINGS: &[(&str, Autonomy)] =
     &[("read-only", Autonomy::ReadOnly), ("edit", Autonomy::Edit), ("unattended", Autonomy::Full)];
-/// A autonomia de um preset ou modelo (a daqui, mais o `unattended` do agents-hub).
+/// A autonomia de um preset ou modelo (a daqui, mais `unattended` como apelido do `full`).
 const AUTONOMIES: &[(&str, Autonomy)] = &[
     ("read-only", Autonomy::ReadOnly),
     ("edit", Autonomy::Edit),
@@ -1493,7 +1494,7 @@ fn cross_check(p: &mut Parser, m: &AppManifest) {
 mod tests {
     use super::*;
 
-    const VALIDO: &str = r#"schema: agents-hub/app@1
+    const VALIDO: &str = r#"schema: agent-vision/app@1
 id: gh
 version: 1.2.0
 name: GitHub CLI para agentes
@@ -1581,7 +1582,7 @@ config:
     }
 
     fn minimo(items: &str) -> String {
-        format!("schema: agents-hub/app@1\nid: x1\nversion: 1.0.0\nname: X\nsummary: s\nitems:\n{items}")
+        format!("schema: agent-vision/app@1\nid: x1\nversion: 1.0.0\nname: X\nsummary: s\nitems:\n{items}")
     }
 
     #[test]
