@@ -2,7 +2,7 @@
 // tela, pelo botão Recarregar e depois de cada instalação, remoção ou mudança de fonte. O andamento da instalação vem
 // do job (`apps.install`), que o WebSocket atualiza no cache dos jobs.
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, type AppInstallRequest, type AppPlanRequest, type SourceInput } from "@/api";
+import { api, type AppInstallRequest, type AppPlanRequest, type PackageInput, type SourceInput } from "@/api";
 import { trackStartedJob } from "@/lib/jobs";
 
 export const APPS_KEY = ["apps"] as const;
@@ -88,5 +88,39 @@ export function useSetAppSourceTrusted() {
   return useMutation({
     mutationFn: ({ name, trusted }: { name: string; trusted: boolean }) => api.setAppSourceTrusted(name, trusted),
     onSettled: () => void qc.invalidateQueries({ queryKey: APPS_KEY }),
+  });
+}
+
+/** As telas dos apps instalados (`#/app-screens`). Relidas com o resto da loja depois de instalar ou remover. */
+export function useAppScreens() {
+  return useQuery({ queryKey: [...APPS_KEY, "screens"], queryFn: api.appScreens, retry: false });
+}
+
+/** Uma tela aberta: o daemon a confere de novo a cada leitura. */
+export function useAppScreen(source: string, app: string, screen: string) {
+  return useQuery({ queryKey: [...APPS_KEY, "screen", source, app, screen], queryFn: () => api.appScreen(source, app, screen), retry: false });
+}
+
+/** Confere uma tela sem gravar (a prévia de Publicar). */
+export function usePreviewAppScreen() {
+  return useMutation({ mutationFn: (input: { text: string; hosts?: string[]; items?: string[] }) => api.previewAppScreen(input) });
+}
+
+/** Confere um `app.yaml` sem gravar. */
+export function useValidateAppManifest() {
+  return useMutation({ mutationFn: (text: string) => api.validateAppManifest(text) });
+}
+
+/** Empacota um app na loja local. */
+export function usePackageApp() {
+  return useMutation({ mutationFn: (input: PackageInput) => api.packageApp(input) });
+}
+
+/** Relê só uma fonte, mesmo dentro do prazo do cache; depois relê o catálogo inteiro (que sai do cache do daemon). */
+export function useRefreshAppSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.appCatalog({ source: name, refresh: true }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: CATALOG_KEY }),
   });
 }
