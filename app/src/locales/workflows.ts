@@ -1,5 +1,7 @@
 // Workflows: a tela Workflows (Biblioteca, Execuções e Rascunhos).
+import { en as libraryEn, pt as libraryPt } from "@/locales/workflow-library";
 export const en = {
+  ...libraryEn,
   "nav.workflows": "Workflows",
   "workflows.screen.title": "Workflows",
   "workflows.screen.subtitle": "Chained steps, each on its own CLI and model. A project workflow only runs after you approve its exact content in Approvals.",
@@ -162,6 +164,7 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<string, string> = {
+  ...libraryPt,
   "nav.workflows": "Workflows",
   "workflows.screen.title": "Workflows",
   "workflows.screen.subtitle": "Passos encadeados, cada um na própria CLI e modelo. O workflow do projeto só roda depois que você aprova aquele conteúdo exato em Aprovações.",
