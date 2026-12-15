@@ -1278,6 +1278,13 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
+ * Isolamento da CLI da tarefa no sistema (seção 5.8 do roteiro do agents-hub). Desligado por padrão; com
+ * [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
+ * começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
+ */
+export type Isolation = "none" | "ai-jail";
+
+/**
  * Uma operação em segundo plano.
  */
 export type Job = { id: string, 
@@ -1775,12 +1782,16 @@ builtin?: string | null,
 /**
  * Rosto do preset nas listas. Vazio: o app sorteia uma arte pelo nome.
  */
-avatar?: Avatar | null, created_at: string, updated_at: string, };
+avatar?: Avatar | null, 
+/**
+ * Isolamento das tarefas do preset (ver [`TaskSpec::isolation`]). Desligado por padrão.
+ */
+isolation?: Isolation, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, isolation?: Isolation, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -2644,7 +2655,12 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, 
+/**
+ * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
+ * agent isolado não abre outro fora do isolamento.
+ */
+isolation?: Isolation, };
 
 /**
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
@@ -2979,7 +2995,12 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, 
+/**
+ * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
+ * agent isolado não abre outro fora do isolamento.
+ */
+isolation?: Isolation, };
 
 /**
  * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.

@@ -443,7 +443,7 @@ impl Manager {
     }
 
     /// Devolve o lugar reservado de um processo que não chegou a abrir.
-    fn live_unreserve(&self) {
+    pub(super) fn live_unreserve(&self) {
         let mut map = self.live_map();
         map.opening = map.opening.saturating_sub(1);
     }
@@ -472,6 +472,14 @@ impl Manager {
             return Ok(WarmOutcome::AlreadyOpen);
         }
         let program = self.program_for(task.spec.agent)?;
+        // Isolada: sem o ai-jail nada abre; o próximo turno falha com o motivo (falha fechada).
+        let jail = match self.jail_for(&task.spec).await {
+            Ok(jail) => jail,
+            Err(why) => {
+                tracing::warn!(task = %id, "a sessão viva não abriu para aquecer: {why}");
+                return Ok(WarmOutcome::Failed);
+            }
+        };
         if !self.live_reserve_free() {
             return Ok(WarmOutcome::NoSlot);
         }
@@ -492,7 +500,17 @@ impl Manager {
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
         let inv = adapters::claude::with_cache_ttl(session::invocation(&spec, program, &turn), ttl);
-        let cmd = self.agent_command(&spec, &inv);
+        let cmd = match self.agent_command(&spec, &inv, jail.as_ref()) {
+            Ok(cmd) => cmd,
+            Err(why) => {
+                self.live_unreserve();
+                if let Some(o) = &turn.orchestration {
+                    self.drop_task_token(id, &o.token);
+                }
+                tracing::warn!(task = %id, "a sessão viva não abriu para aquecer: {why}");
+                return Ok(WarmOutcome::Failed);
+            }
+        };
         match self.live_open(id, cmd, inv).await {
             Ok((handle, rx, claim)) => {
                 // Sem turno: o processo fica ocioso e o relógio da ociosidade começa.
