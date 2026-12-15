@@ -1,7 +1,7 @@
 // Workflows (tela Workflows): a biblioteca, as execuções e os rascunhos. O daemon não avisa pelo barramento quando uma
 // execução anda (o avanço vem do fim do turno de cada tarefa): as execuções em andamento são relidas de tempos em tempos,
 // e tudo sob `WORKFLOWS_KEY` é relido depois de cada ação. Nada aqui guarda estado fora do cache do Query.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   api,
   type WorkflowRun,
@@ -19,6 +19,8 @@ export const workflowKeys = {
   drafts: (project: string | null) => [...WORKFLOWS_KEY, "drafts", project] as const,
   runs: (query: WorkflowRunQuery) => [...WORKFLOWS_KEY, "runs", query] as const,
   run: (id: string) => [...WORKFLOWS_KEY, "run", id] as const,
+  yaml: (name: string, project: string | null) => [...WORKFLOWS_KEY, "yaml", name, project] as const,
+  validate: (name: string, source: string) => [...WORKFLOWS_KEY, "validate", name, source] as const,
 };
 
 /** Com alguma execução andando, de quanto em quanto tempo relê. */
@@ -103,5 +105,41 @@ export function useAdoptWorkflowDraft() {
     mutationFn: ({ name, scope, project }: { name: string; scope: WorkflowScope; project: string | null }) =>
       api.adoptWorkflowDraft(name, scope, project),
     onSettled: () => void invalidateWorkflows(qc),
+  });
+}
+
+/** O YAML do editor. Lido uma vez: o texto em edição é do editor, e reler no meio apagaria o que a pessoa escreve. */
+export function useWorkflowYaml(name: string, project: string | null) {
+  return useQuery({
+    queryKey: workflowKeys.yaml(name, project),
+    queryFn: () => api.workflowYaml(name, project),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** A validação do daemon sobre o texto (já com espera, feita por quem chama); mostra a anterior enquanto a nova chega. */
+export function useValidateWorkflow(name: string, source: string) {
+  return useQuery({
+    queryKey: workflowKeys.validate(name, source),
+    queryFn: () => api.validateWorkflow(source, name),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Grava o YAML; a biblioteca é relida (o conteúdo novo volta a pedir aprovação). */
+export function useSaveWorkflowYaml() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, project, scope, source }: { name: string; project: string | null; scope: WorkflowScope; source: string }) =>
+      api.saveWorkflowYaml(name, project, scope, source),
+    onSuccess: (view, { name, project }) => {
+      qc.setQueryData(workflowKeys.yaml(name, project), view);
+      void qc.invalidateQueries({ queryKey: [...WORKFLOWS_KEY, "library"] });
+      void qc.invalidateQueries({ queryKey: ["approvals"] });
+    },
   });
 }

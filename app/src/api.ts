@@ -309,6 +309,16 @@ type WorkflowInfo = {
 };
 export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval };
 export type WorkflowDraft = WorkflowInfo & { exists: boolean };
+/** O YAML de um workflow (`GET`/`PUT /api/workflows/{name}/yaml`), com os problemas e a aprovação do conteúdo. */
+export type WorkflowYaml = {
+  name: string;
+  scope: WorkflowScope;
+  subject: string;
+  source: string;
+  diagnostics: WorkflowDiagnostic[];
+  approval: WorkflowApproval;
+};
+export type WorkflowValidation = { ok: boolean; diagnostics: WorkflowDiagnostic[] };
 export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
 export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number };
 /** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
@@ -2161,6 +2171,18 @@ export const api = {
   /** Grava o pedido de aprovação do conteúdo de agora, para a pessoa aprovar na tela Aprovações. */
   requestWorkflowApproval: (name: string, project: string) =>
     request<WorkflowApproval>(`/workflows/${encodeURIComponent(name)}/approval`, { method: "POST", body: JSON.stringify({ project }) }),
+  /** O YAML do workflow (só o token mestre). */
+  workflowYaml: (name: string, project?: string | null) =>
+    request<WorkflowYaml>(`/workflows/${encodeURIComponent(name)}/yaml${projectQuery(project)}`),
+  /** Grava o YAML no lugar `scope`; o conteúdo novo precisa de aprovação de novo (o do projeto). */
+  saveWorkflowYaml: (name: string, project: string | null, scope: WorkflowScope, source: string) =>
+    request<WorkflowYaml>(`/workflows/${encodeURIComponent(name)}/yaml${projectQuery(project)}`, {
+      method: "PUT",
+      body: JSON.stringify({ source, scope }),
+    }),
+  /** Valida um texto sem gravar: os problemas com código, linha e como consertar. */
+  validateWorkflow: (source: string, name?: string) =>
+    request<WorkflowValidation>("/workflows/validate", { method: "POST", body: JSON.stringify({ source, name: name ?? null }) }),
   workflowRuns: (query: WorkflowRunQuery = {}) => {
     const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
     const text = params.toString();

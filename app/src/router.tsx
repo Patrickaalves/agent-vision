@@ -112,6 +112,7 @@ const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScre
 const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
 const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
 const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
+const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 const ApprovalsScreen = lazyScreen(() => import("@/components/approvals/ApprovalsScreen").then((m) => m.ApprovalsScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -675,6 +676,19 @@ const workflowsRoute = createRoute({
   },
 });
 
+const workflowEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/workflows/$name/edit",
+  // O projeto escolhido na Biblioteca: o YAML lido e gravado é o que ele alcança.
+  validateSearch: (search: Record<string, unknown>): { project?: string } =>
+    typeof search.project === "string" && search.project ? { project: search.project } : {},
+  component: function WorkflowEditPage() {
+    const { name } = workflowEditRoute.useParams();
+    const { project } = workflowEditRoute.useSearch();
+    return <WorkflowEditor name={name} project={project ?? null} />;
+  },
+});
+
 const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
 
 const decisionsSeriesRoute = createRoute({
@@ -724,6 +738,7 @@ const routeTree = rootRoute.addChildren([
   decisionsSeriesRoute,
   approvalsRoute,
   workflowsRoute,
+  workflowEditRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {
