@@ -625,6 +625,7 @@ pub(crate) fn router_parts(
         .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
         .route("/api/live/narration/models", post(live_narration::list_models))
         .merge(journal::routes())
+        .merge(routes::pending::routes())
         .merge(benchmarks::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())

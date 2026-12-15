@@ -19,6 +19,7 @@ pub(crate) mod approvals;
 pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
+pub(crate) mod pending;
 pub(crate) mod schedules;
 mod usage;
 mod workspaces;
@@ -870,6 +871,7 @@ impl Store {
         work::init(&conn)?;
         docbot::init(&conn)?;
         schedules::init(&conn)?;
+        pending::init(&conn)?;
         migrate_review(&conn)?;
         workspaces::init(&conn)?;
         approvals::init(&conn)?;

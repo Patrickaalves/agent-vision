@@ -261,6 +261,27 @@ import type {
   TriggerEvent,
 } from "@/bindings/core";
 export type {
+  Pending,
+  PendingAnswer,
+  PendingAnswerForm,
+  PendingAnswerInput,
+  PendingAttachment,
+  PendingCount,
+  PendingDelivery,
+  PendingFollowItem,
+  PendingFollowOutcome,
+  PendingFollowResult,
+  PendingGroup,
+  PendingKind,
+  PendingOption,
+  PendingState,
+} from "@/bindings/core";
+import type { Pending, PendingAnswerInput, PendingCount, PendingFollowItem, PendingFollowResult, PendingKind, PendingState } from "@/bindings/core";
+
+/** Filtros de `GET /pending` (só os que a tela usa; os outros ficam no daemon). */
+export type PendingQuery = { state?: PendingState; kind?: PendingKind; project?: string; group?: string };
+
+export type {
   Avatar,
   Bot,
   BotInput,
@@ -1286,6 +1307,7 @@ export class ApiError extends Error {
  * `conflict`, `internal`) dizem o que houve no próprio texto, que o daemon escreve em português.
  */
 const ERROR_CODES = new Set([
+  "pending_not_found",
   "task_not_found",
   "task_not_running",
   "task_busy",
@@ -1402,6 +1424,13 @@ async function uploadAvatar(file: Blob): Promise<{ id: string }> {
 /** A imagem de um avatar enviado (`GET /avatars/{id}`); vem com o token, por isso não vai direto no `src`. */
 async function avatarBlob(id: string): Promise<Blob> {
   const resp = await fetch(`${base()}/avatars/${encodeURIComponent(id)}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
+/** A cópia da imagem `n` de uma pendência (`GET /pending/{id}/attachments/{n}`); vem com o token. */
+async function pendingAttachmentBlob(id: string, n: number): Promise<Blob> {
+  const resp = await fetch(`${base()}/pending/${encodeURIComponent(id)}/attachments/${n}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
   return resp.blob();
 }
@@ -2086,6 +2115,23 @@ export const api = {
   setApprovalPolicy: (project: string, policy: ApprovalPolicy) =>
     request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`, { method: "PUT", body: JSON.stringify({ policy }) }),
   // Agendamentos do app (bot ou tarefa comum).
+  pendingList: (query: PendingQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null) as [string, string][]);
+    const text = params.toString();
+    return request<Pending[]>(`/pending${text ? `?${text}` : ""}`);
+  },
+  pendingCount: () => request<PendingCount>("/pending/count"),
+  pending: (id: string) => request<Pending>(`/pending/${encodeURIComponent(id)}`),
+  pendingSeries: (key: string) => request<Pending[]>(`/pending/series/${encodeURIComponent(key)}`),
+  pendingAttachmentBlob,
+  answerPending: (id: string, input: PendingAnswerInput) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify(input) }),
+  correctPending: (id: string, input: PendingAnswerInput) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/correct`, { method: "POST", body: JSON.stringify(input) }),
+  cancelPending: (id: string, reason?: string) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason: reason ?? null }) }),
+  followRecommendations: (items: PendingFollowItem[]) =>
+    request<PendingFollowResult[]>("/pending/follow-recommendations", { method: "POST", body: JSON.stringify({ items }) }),
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
   updateSchedule: (id: string, input: ScheduleInput) =>

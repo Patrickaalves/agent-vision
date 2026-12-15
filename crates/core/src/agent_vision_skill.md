@@ -47,6 +47,15 @@ e `service_logs` traz o fim do log. O serviço fica de pé entre as conversas, e
 precisa não está cadastrado, proponha com `service_propose`: o usuário revisa e salva o rascunho no app. Você não
 cadastra serviços.
 
+### Decisões da pessoa
+
+As tarefas do agent-vision pedem uma decisão durável ao usuário com `pending_create` (contexto, opções, a
+recomendação e o motivo) e cuidam dela com `pending_recommend`, `pending_status`, `pending_wait` e `pending_cancel`;
+ele responde no app, na tela Decisões, e a resposta volta à tarefa como mensagem. Nesta sessão essas ferramentas não
+existem: pergunte ao usuário na conversa. Ao delegar um trabalho que pode esbarrar numa
+escolha dele, diga no prompt que a tarefa use `pending_create` em vez de adivinhar. Nenhuma ferramenta responde por
+ele.
+
 ## Pela CLI `av`
 
 Para o que o MCP não faz. Veja `av <comando> --help`; não adivinhe opções.
