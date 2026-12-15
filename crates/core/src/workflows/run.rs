@@ -55,6 +55,10 @@ pub struct WorkflowRun {
     /// A execução que esta retoma.
     #[serde(default)]
     pub resumed_from: Option<Uuid>,
+    /// Pedida por uma tarefa isolada (ai-jail), ou retomada de uma execução assim: os passos de agent nascem
+    /// isolados, e passo `http` ou `command` não roda.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub isolated: bool,
 }
 
 impl WorkflowRun {
@@ -73,6 +77,7 @@ impl WorkflowRun {
             waited_secs: 0,
             waiting_since: None,
             resumed_from: None,
+            isolated: false,
         }
     }
 
