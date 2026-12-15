@@ -92,7 +92,8 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
     setTried(true);
     setError(null);
     if (problems.length > 0) return;
-    const input = { ...draft, name: draft.name.trim(), target: { ...draft.target, prompt: draft.target.prompt.trim() } };
+    const target = draft.target.kind === "workflow" ? draft.target : { ...draft.target, prompt: draft.target.prompt.trim() };
+    const input = { ...draft, name: draft.name.trim(), target };
     if (onSubmit) {
       onSubmit(input);
       onClose();
@@ -130,17 +131,19 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
               <p role="alert" className="text-failed text-sm">{problemText(t, recurrenceIssue)}</p>
             )}
           </section>
-          <Preview recurrence={recurrenceIssue ? null : draft.recurrence} />
+          <SchedulePreview recurrence={recurrenceIssue ? null : draft.recurrence} />
         </div>
 
         <section aria-labelledby="schedule-what" className="flex flex-col gap-3">
           <h3 id="schedule-what" className="text-sm font-semibold">{t("schedules.what.title")}</h3>
-          <TargetEditor
-            value={draft.target}
-            lockBot={lockBot}
-            problems={tried ? problems : []}
-            onChange={(target) => set({ target })}
-          />
+          {draft.target.kind !== "workflow" && (
+            <TargetEditor
+              value={draft.target}
+              lockBot={lockBot}
+              problems={tried ? problems : []}
+              onChange={(target) => set({ target })}
+            />
+          )}
         </section>
 
         <section aria-labelledby="schedule-options" className="flex flex-col gap-2">
@@ -165,7 +168,7 @@ export function ScheduleDialog({ open, editing, initial, lockBot = false, onClos
   );
 }
 
-function SwitchRow({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (value: boolean) => void }) {
+export function SwitchRow({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
     <Field>
       <div className="flex items-start justify-between gap-4">
@@ -332,7 +335,8 @@ function WeekdaysField({ value, onChange }: { value: number[]; onChange: (weekda
 }
 
 /** As próximas cinco datas, como o daemon calcula (com o fuso e o horário de verão do computador). */
-function Preview({ recurrence }: { recurrence: Recurrence | null }) {
+/** As próximas datas da recorrência em edição, calculadas pelo daemon. */
+export function SchedulePreview({ recurrence }: { recurrence: Recurrence | null }) {
   const { t } = useTranslation();
   const [debounced, setDebounced] = useState(recurrence);
   useEffect(() => {
@@ -367,8 +371,11 @@ function Preview({ recurrence }: { recurrence: Recurrence | null }) {
   );
 }
 
+/** O alvo que este diálogo edita: o agendamento de workflow tem o próprio, na tela Workflows. */
+type TaskOrBotTarget = Exclude<ScheduleTarget, { kind: "workflow" }>;
+
 function TargetEditor({ value, lockBot, problems, onChange }: {
-  value: ScheduleTarget;
+  value: TaskOrBotTarget;
   lockBot: boolean;
   problems: ScheduleProblem[];
   onChange: (value: ScheduleTarget) => void;

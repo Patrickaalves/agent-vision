@@ -12,13 +12,14 @@ import type {
   Recurrence,
   RunSource,
   ScheduleInput,
+  ScheduleTarget,
   Task,
   TriggerAction,
   TriggerEvent,
 } from "@/api";
 import { projectName } from "@/lib/docbot";
 import i18n from "@/lib/i18n";
-import { WORKDAYS, recurrenceText } from "@/lib/schedules";
+import { WORKDAYS, recurrenceText, targetPrompt } from "@/lib/schedules";
 
 /** Prefixo das consultas de vínculos no cache do Query. */
 export const LINKS_KEY = ["links"] as const;
@@ -285,7 +286,7 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
   if (on.some((tr) => !isPullEvent(tr.event)) && !reach) sentences.push(t("bots.summary.noReachWarning"));
 
   for (const schedule of ctx.schedules.filter((s) => s.enabled !== false)) {
-    const prompt = schedule.target.prompt.trim();
+    const prompt = targetPrompt(schedule.target).trim();
     const when = recurrenceText(t, schedule.recurrence);
     sentences.push(prompt ? t("bots.summary.schedulePrompt", { when, name, prompt }) : t("bots.summary.scheduleMission", { when, name }));
   }
@@ -308,8 +309,8 @@ export function triggerText(t: TFunction, trigger: BotTrigger): string {
 }
 
 /** A recorrência de um agendamento do bot, para a lista ("Dias úteis às 09:00: “Faça o relatório”"). */
-export function scheduleLine(t: TFunction, schedule: { recurrence: Recurrence; target: { prompt: string } }): string {
+export function scheduleLine(t: TFunction, schedule: { recurrence: Recurrence; target: ScheduleTarget }): string {
   const when = recurrenceText(t, schedule.recurrence);
-  const prompt = schedule.target.prompt.trim();
+  const prompt = targetPrompt(schedule.target).trim();
   return prompt ? t("bots.schedule.line", { when, prompt }) : when;
 }

@@ -88,7 +88,7 @@ export function WorkflowRunForm({ workflow, project, onStarted }: {
   );
 }
 
-function InputField({ input, value, onChange }: { input: WorkflowInput; value: string; onChange: (value: string) => void }) {
+export function InputField({ input, value, onChange }: { input: WorkflowInput; value: string; onChange: (value: string) => void }) {
   const { t } = useTranslation();
   const label = input.prompt?.trim() || input.id;
   const hint = input.required ? t("workflows.input.required") : t("workflows.input.optional");

@@ -648,7 +648,7 @@ const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sc
 
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", component: () => <ApprovalsScreen /> });
 
-const WORKFLOW_TABS = ["library", "runs", "drafts"] as const;
+const WORKFLOW_TABS = ["library", "live", "runs", "scheduled", "history", "drafts"] as const;
 type WorkflowsSearch = { tab?: (typeof WORKFLOW_TABS)[number]; project?: string; run?: string };
 
 const workflowsRoute = createRoute({

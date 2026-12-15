@@ -1,20 +1,29 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SearchIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import type { WorkflowRunStatus } from "@/api";
+import type { WorkflowRunItem } from "@/api";
 import { WorkflowRunDetail, WorkflowRunStatusBadge, runDuration } from "@/components/workflows/WorkflowRunDetail";
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { projectName } from "@/lib/docbot";
 import { relative } from "@/lib/format";
+import {
+  DEFAULT_RUN_FILTERS, RUN_ORIGINS, RUN_PERIODS, RUN_STATES, filterRuns, progressRatio, sameFilters,
+  type OriginFilter, type RunFilters, type RunPeriod, type RunState,
+} from "@/lib/workflow-runs";
 import { useNow } from "@/hooks/use-now";
 
-const STATUSES: readonly WorkflowRunStatus[] = ["running", "waiting_human", "succeeded", "failed", "cancelled", "halted_budget"];
-const ALL = "all";
+/** Quantas linhas aparecem de cada vez. */
+const PAGE = 25;
 
-
-/** Execuções: a lista (filtro por estado; o projeto vem do seletor da tela) e, ao lado, o detalhe da aberta. */
+/**
+ * Execuções: a lista com busca, os grupos de estado (com a contagem), quem pediu e o período; ao lado, o detalhe da
+ * aberta. O projeto vem do seletor da tela; sem projeto, a lista é de todos e mostra o projeto de cada uma.
+ */
 export function WorkflowRuns({ project, selected, onSelect }: {
   project: string | null;
   selected: string | null;
@@ -23,52 +32,88 @@ export function WorkflowRuns({ project, selected, onSelect }: {
   const { t } = useTranslation();
   const now = useNow(1_000);
   const projects = useProjects();
-  const [status, setStatus] = useState<WorkflowRunStatus | typeof ALL>(ALL);
-  const runs = useWorkflowRuns({ ...(project ? { project } : {}), ...(status !== ALL ? { status } : {}) });
-  const items = [{ value: ALL, label: t("workflows.runs.allStatuses") }, ...STATUSES.map((s) => ({ value: s, label: t(`workflows.status.${s}`) }))];
+  const [filters, setFilters] = useState<RunFilters>(DEFAULT_RUN_FILTERS);
+  const [page, setPage] = useState(1);
+  const runs = useWorkflowRuns(project ? { project } : {});
+  const nameOf = (id: string) => projectName(projects.data, id);
+  const patch = (next: Partial<RunFilters>) => {
+    setFilters((current) => ({ ...current, ...next }));
+    setPage(1);
+  };
+  const all = runs.data ?? [];
+  const { shown, counts } = filterRuns(all, filters, now, nameOf);
+  const filtered = !sameFilters(filters, DEFAULT_RUN_FILTERS);
+  const originItems = [
+    { value: "all", label: t("workflowRuns.origin.all") },
+    ...RUN_ORIGINS.map((o) => ({ value: o, label: t(`workflowRuns.origin.${o}`) })),
+  ];
+  const periodItems = RUN_PERIODS.map((p) => ({ value: p, label: t(`workflowRuns.period.${p}`) }));
+
+  let body;
+  if (runs.isError) body = <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
+  else if (runs.isPending) body = <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
+  else if (all.length === 0) body = <p className="text-muted-fg text-sm">{t("workflowRuns.empty")}</p>;
+  else if (shown.length === 0) {
+    body = (
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-muted-fg text-sm">{t("workflowRuns.emptyFiltered")}</p>
+        <Button onClick={() => patch(DEFAULT_RUN_FILTERS)}>{t("workflowRuns.clear")}</Button>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        <ul aria-label={t("workflows.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
+          {shown.slice(0, page * PAGE).map((run) => (
+            <RunRow key={run.id} run={run} now={now} selected={run.id === selected} project={project ? null : nameOf(run.project)}
+              onSelect={() => onSelect(run.id)} />
+          ))}
+        </ul>
+        {shown.length > page * PAGE && (
+          <Button className="self-start" onClick={() => setPage(page + 1)}>
+            {t("workflowRuns.more", { count: Math.min(PAGE, shown.length - page * PAGE) })}
+          </Button>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
       <div className="flex min-w-0 flex-col gap-3">
-        <Select value={status} items={items} onValueChange={(v) => {
-          const next = v === ALL ? ALL : STATUSES.find((s) => s === v);
-          if (next) setStatus(next);
-        }}>
-          <SelectTrigger aria-label={t("workflows.runs.filter")} title={t("workflows.runs.filter")} className="min-w-56 justify-between self-start">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        {runs.isError ? (
-          <p role="alert" className="text-failed text-sm">{runs.error.message}</p>
-        ) : runs.isPending ? (
-          <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>
-        ) : runs.data.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t("workflows.runs.empty")}</p>
-        ) : (
-          <ul aria-label={t("workflows.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
-            {runs.data.map((run) => (
-              <li key={run.id}>
-                <button type="button" aria-current={run.id === selected ? "true" : undefined}
-                  aria-label={t("workflows.runs.openLabel", { name: run.workflow, when: relative(run.started_at, now) })}
-                  onClick={() => onSelect(run.id)}
-                  className={cx("hover:bg-muted/60 flex w-full flex-col gap-0.5 p-3 text-left", run.id === selected && "bg-muted")}>
-                  <span className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="truncate font-medium">{run.workflow}</span>
-                    <WorkflowRunStatusBadge status={run.status} />
-                  </span>
-                  <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs">
-                    <span>{relative(run.started_at, now)}</span>
-                    <span>· {runDuration(run, now)}</span>
-                    {!project && <span>· {projectName(projects.data, run.project)}</span>}
-                    {run.resumed_from && <span>· {t("workflows.runs.resumed")}</span>}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div role="search" className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-48 flex-1">
+            <SearchIcon aria-hidden className="text-muted-fg pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2" />
+            <Input aria-label={t("workflowRuns.search")} placeholder={t("workflowRuns.search")} value={filters.query} maxLength={100}
+              className="w-full ps-8" onChange={(e) => patch({ query: e.currentTarget.value })} />
+          </div>
+          <Select value={filters.origin} items={originItems} onValueChange={(v) => typeof v === "string" && patch({ origin: v as OriginFilter })}>
+            <SelectTrigger aria-label={t("workflowRuns.origin.label")} className="min-w-36 justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>{originItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={filters.period} items={periodItems} onValueChange={(v) => typeof v === "string" && patch({ period: v as RunPeriod })}>
+            <SelectTrigger aria-label={t("workflowRuns.period.label")} className="min-w-32 justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>{periodItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div role="group" aria-label={t("workflowRuns.state.label")} className="flex flex-wrap gap-1">
+          {RUN_STATES.map((state: RunState) => (
+            <button key={state} type="button" aria-pressed={filters.state === state} onClick={() => patch({ state })}
+              className={cx(
+                "border-line rounded-pill flex items-center gap-1.5 border px-2.5 py-1 text-xs",
+                filters.state === state ? "bg-muted text-fg font-medium" : "text-muted-fg hover:bg-muted/60",
+              )}>
+              {t(`workflowRuns.state.${state}`)}
+              <span className="tabular-nums">{counts[state]}</span>
+            </button>
+          ))}
+          {filtered && all.length > 0 && (
+            <button type="button" className="text-muted-fg hover:text-fg px-2 text-xs underline" onClick={() => patch(DEFAULT_RUN_FILTERS)}>
+              {t("workflowRuns.clear")}
+            </button>
+          )}
+        </div>
+        {body}
       </div>
       <div className="min-w-0">
         {selected ? (
@@ -78,5 +123,56 @@ export function WorkflowRuns({ project, selected, onSelect }: {
         )}
       </div>
     </div>
+  );
+}
+
+/** Uma linha: o workflow, o estado, os passos andados, quando começou, quanto durou, quem pediu e o projeto. */
+function RunRow({ run, now, selected, project, onSelect }: {
+  run: WorkflowRunItem;
+  now: number;
+  selected: boolean;
+  /** O nome do projeto, quando a lista é de todos. */
+  project: string | null;
+  onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const { progress } = run;
+  return (
+    <li>
+      <button type="button" aria-current={selected ? "true" : undefined}
+        aria-label={t("workflows.runs.openLabel", { name: run.workflow, when: relative(run.started_at, now) })}
+        onClick={onSelect}
+        className={cx("hover:bg-muted/60 flex w-full flex-col gap-1 p-3 text-left", selected && "bg-muted")}>
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="truncate font-medium">{run.workflow}</span>
+          <WorkflowRunStatusBadge status={run.status} />
+        </span>
+        {progress.total > 0 && <ProgressBar done={progress.done} failed={progress.failed} total={progress.total} />}
+        <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs">
+          {progress.total > 0 && <span className="tabular-nums">{t("workflowRuns.steps", { done: progress.done, total: progress.total })}</span>}
+          <span>· {relative(run.started_at, now)}</span>
+          <span className="tabular-nums">· {runDuration(run, now)}</span>
+          {run.origin && <span>· {t(`workflowRuns.origin.${run.origin}`)}</span>}
+          {project && <span>· {project}</span>}
+          {run.resumed_from && <span>· {t("workflows.runs.resumed")}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** A barra dos passos: a parte andada (a falha em vermelho no fim dela). */
+export function ProgressBar({ done, failed, total }: { done: number; failed: number; total: number }) {
+  const { t } = useTranslation();
+  const ratio = progressRatio({ done, failed, total });
+  const failedShare = total > 0 ? failed / total : 0;
+  return (
+    <span role="progressbar" aria-label={t("workflowRuns.progress")} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done + failed}
+      className="bg-muted rounded-pill relative block h-1 w-full overflow-hidden">
+      <span className="bg-completed rounded-pill absolute inset-y-0 left-0" style={{ width: `${(ratio - failedShare) * 100}%` }} />
+      {failed > 0 && (
+        <span className="bg-failed absolute inset-y-0" style={{ left: `${(ratio - failedShare) * 100}%`, width: `${failedShare * 100}%` }} />
+      )}
+    </span>
   );
 }

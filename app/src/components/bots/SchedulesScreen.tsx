@@ -21,7 +21,8 @@ import { cx } from "@/lib/cx";
 import { useBots, usePresets, useProjects, useSaveSchedule, useScheduleAgenda, useScheduleRuns, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
 import { dateTime, fromNow, relative, shortTime, weekdayDay, count } from "@/lib/format";
-import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, type AgendaDay } from "@/lib/schedules";
+import { AGENDA_DAYS, agendaDays, nextRunOf, recurrenceText, scheduleInputOf, targetPrompt, type AgendaDay } from "@/lib/schedules";
+import { validateRootSearch } from "@/router-search";
 import { useNow } from "@/hooks/use-now";
 
 /** Quantas execuções o histórico de um agendamento mostra. */
@@ -36,6 +37,8 @@ export function SchedulesScreen() {
   const schedules = useSchedules();
   const list = [...(schedules.data ?? [])].sort((a, b) => sortKey(a) - sortKey(b) || a.name.localeCompare(b.name));
   const groups = groupSchedules(list);
+  // Os de workflow se editam na tela Workflows (aba Agendados): aqui só entram na agenda e no resumo.
+  const workflows = list.filter((s) => s.target.kind === "workflow").length;
   return (
     <AreaPage
       guide={<AgendaGuide />}
@@ -55,6 +58,14 @@ export function SchedulesScreen() {
         <p className="text-muted-fg text-sm">{t("schedules.screen.empty")}</p>
       ) : (
         <>
+          {workflows > 0 && (
+            <p className="text-muted-fg text-sm">
+              {t("schedules.screen.workflows", { count: workflows })}{" "}
+              <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "scheduled" })} className="text-primary underline">
+                {t("schedules.screen.openWorkflows")}
+              </Link>
+            </p>
+          )}
           <SchedulesSummary schedules={list} />
           <WeekAgenda schedules={list} />
           {groups.map(({ group, schedules: items }) => (
@@ -250,7 +261,7 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
   const projects = useProjects().data;
   const presets = usePresets().data;
   const { target } = schedule;
-  const prompt = target.prompt.trim();
+  const prompt = targetPrompt(target).trim();
   if (target.kind === "bot") {
     const bot = bots?.find((b) => b.id === target.bot_id);
     // Enquanto a lista carrega, um rótulo neutro: "não encontrado" só depois de saber.
@@ -264,6 +275,14 @@ export function ScheduleTargetLine({ schedule }: { schedule: Pick<Schedule, "tar
     );
   }
   const project = projectName(projects, target.project_id);
+  if (target.kind === "workflow") {
+    return (
+      <span className="text-muted-fg flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+        <ProjectIcon name={project} className="size-3.5" /> <span className="font-medium">{project}</span>
+        <span>· {t("schedules.row.workflow", { name: target.workflow })}</span>
+      </span>
+    );
+  }
   const preset = target.preset_id ? presets?.find((p) => p.id === target.preset_id) : undefined;
   // O preset apagado roda com o agent padrão do projeto; o aviso diz que o escolhido sumiu.
   const agent = target.preset_id === null

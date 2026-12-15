@@ -138,6 +138,9 @@ export function fromLocalInput(value: string): string {
   return value && !Number.isNaN(d.getTime()) ? d.toISOString() : "";
 }
 
+/** O pedido do bot ou da tarefa; o agendamento de workflow não tem (as entradas dele são fixas). */
+export const targetPrompt = (target: ScheduleTarget): string => (target.kind === "workflow" ? "" : target.prompt);
+
 export function emptySchedule(target?: ScheduleTarget, now = Date.now()): ScheduleInput {
   return {
     name: "",
@@ -177,7 +180,7 @@ export function scheduleProblems(input: ScheduleInput, now = Date.now(), saved?:
     if (!input.target.bot_id) problems.push({ kind: "bot" });
   } else {
     if (!input.target.project_id) problems.push({ kind: "project" });
-    if (!input.target.prompt.trim()) problems.push({ kind: "prompt" });
+    if (input.target.kind === "task" && !input.target.prompt.trim()) problems.push({ kind: "prompt" });
   }
   return problems;
 }
