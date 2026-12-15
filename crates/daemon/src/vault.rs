@@ -25,7 +25,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use av_core::connections::{Credential, CredentialSource, valid_vault_name};
-use av_core::store::VaultName;
+use av_core::store::{VaultEvent, VaultName};
 use av_core::{Manager, ManagerError};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -144,9 +144,15 @@ pub(crate) trait Names: Send + Sync {
     fn add(&self, name: &str) -> anyhow::Result<()>;
     fn remove(&self, name: &str) -> anyhow::Result<()>;
     fn list(&self) -> anyhow::Result<Vec<VaultName>>;
+    /// O histórico do nome (ação e hora), do mais novo ao mais antigo.
+    fn history(&self, name: &str) -> anyhow::Result<Vec<VaultEvent>>;
 }
 
 impl Names for av_core::Manager {
+    fn history(&self, name: &str) -> anyhow::Result<Vec<VaultEvent>> {
+        Ok(self.vault_history(name)?)
+    }
+
     fn add(&self, name: &str) -> anyhow::Result<()> {
         Ok(self.vault_add(name)?)
     }
@@ -256,6 +262,15 @@ impl Vault {
         }
     }
 
+    /// O histórico de um nome: só a ação e a hora, nunca o valor. Um nome que nunca teve registro devolve a lista vazia.
+    pub(crate) fn history(&self, name: &str) -> Result<Vec<VaultEvent>, VaultError> {
+        check_name(name)?;
+        match &self.names {
+            Some(names) => names.history(name).map_err(|e| VaultError::Names(format!("{e:#}"))),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// Se há chaveiro neste sistema.
     pub(crate) fn has_keyring(&self) -> bool {
         self.secrets.available()
@@ -264,12 +279,12 @@ impl Vault {
     /// O panorama do cofre (`GET /api/vault`): os nomes registrados e os citados em `uses`, cada um com os usos
     /// e se tem valor, e os citados que faltam. Pergunta ao chaveiro por nome, mas nunca guarda um valor.
     pub(crate) fn overview(&self, uses: &Uses) -> Result<VaultOverview, VaultError> {
-        let mut names: BTreeMap<String, Option<DateTime<Utc>>> =
-            self.list_names()?.into_iter().map(|n| (n.name, Some(n.created_at))).collect();
+        let mut names: BTreeMap<String, Option<VaultName>> =
+            self.list_names()?.into_iter().map(|n| (n.name.clone(), Some(n))).collect();
         for name in uses.keys() {
             names.entry(name.clone()).or_insert(None);
         }
-        let secrets: Vec<VaultEntry> = names.into_iter().map(|(name, created_at)| self.describe(name, created_at, uses)).collect();
+        let secrets: Vec<VaultEntry> = names.into_iter().map(|(name, registered)| self.describe(name, registered, uses)).collect();
         let missing = secrets.iter().filter(|e| !e.defined && !e.used_by.is_empty()).map(|e| e.name.clone()).collect();
         Ok(VaultOverview { keyring: self.has_keyring(), secrets, missing })
     }
@@ -277,18 +292,19 @@ impl Vault {
     /// A entrada de um nome, como no panorama.
     pub(crate) fn entry(&self, name: &str, uses: &Uses) -> Result<VaultEntry, VaultError> {
         check_name(name)?;
-        let created_at = self.list_names()?.into_iter().find(|n| n.name == name).map(|n| n.created_at);
-        Ok(self.describe(name.to_owned(), created_at, uses))
+        let registered = self.list_names()?.into_iter().find(|n| n.name == name);
+        Ok(self.describe(name.to_owned(), registered, uses))
     }
 
     /// Um erro do chaveiro ao perguntar por um nome conta como "sem valor": a lista não cai por um nome.
-    fn describe(&self, name: String, created_at: Option<DateTime<Utc>>, uses: &Uses) -> VaultEntry {
+    fn describe(&self, name: String, registered: Option<VaultName>, uses: &Uses) -> VaultEntry {
         VaultEntry {
             defined: self.exists(&name).unwrap_or(false),
             used_by: uses.get(&name).cloned().unwrap_or_default(),
             env_var: env_var(&name),
             name,
-            created_at,
+            created_at: registered.as_ref().map(|n| n.created_at),
+            changed_at: registered.and_then(|n| n.changed_at),
         }
     }
 }
@@ -324,6 +340,8 @@ pub(crate) struct VaultEntry {
     pub(crate) name: String,
     /// Quando o nome foi registrado; `None` para um nome só citado.
     pub(crate) created_at: Option<DateTime<Utc>>,
+    /// A última troca de valor; `None` se nunca foi trocado (ou é só citado).
+    pub(crate) changed_at: Option<DateTime<Utc>>,
     /// Se há valor (no chaveiro ou, sem ele, na variável).
     pub(crate) defined: bool,
     pub(crate) used_by: Vec<VaultUse>,

@@ -28,7 +28,7 @@ mod vault;
 mod workspaces;
 pub(crate) mod work;
 
-pub use vault::VaultName;
+pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};

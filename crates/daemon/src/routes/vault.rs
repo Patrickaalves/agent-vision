@@ -4,7 +4,8 @@
 //! conexões que rodam como o usuário. **Nenhuma resposta traz valor**; o corpo do `PUT` é lido à mão para
 //! nem a mensagem de um corpo malformado repetir o que veio nele. Definir exige `confirm_name` igual ao nome
 //! (a pessoa digita o nome), senão `422`. Trocar ou apagar um segredo esquece a credencial guardada e fecha o
-//! processo stdio das conexões que o usam, para o próximo uso ler o valor novo.
+//! processo stdio das conexões que o usam, para o próximo uso ler o valor novo. O histórico de cada nome
+//! (`GET /api/vault/{name}/history`) traz só a ação e a hora.
 //!
 //! Nomes escopados (`<fonte>/<app>/<nome>`) vão no caminho com as barras codificadas (`%2F`).
 
@@ -29,6 +30,14 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/vault", get(list))
         .route("/api/vault/{name}", axum::routing::put(set).delete(delete))
+        .route("/api/vault/{name}/history", get(history))
+}
+
+/// O histórico de um nome: só a ação (`created`, `changed`, `deleted`) e a hora, do mais novo ao mais antigo.
+async fn history(State(s): State<AppState>, Path(name): Path<String>) -> ApiResult {
+    let vault = s.vault.clone();
+    let events = off_runtime(move || vault.history(&name).map_err(vault_error)).await??;
+    Ok(Json(json!({ "events": events })).into_response())
 }
 
 /// Os nomes registrados e os citados, com onde cada um é usado e se tem valor.
@@ -211,5 +220,29 @@ mod tests {
         let (_, body) = call(&app, Method::GET, "/api/vault", None).await;
         assert_eq!(body["missing"], json!(["jira"]), "a conexão continua citando o nome");
         assert!(body["secrets"][0]["created_at"].is_null(), "o nome saiu do registro");
+    }
+
+    #[tokio::test]
+    async fn historico_so_com_acao_e_hora() {
+        let app = app();
+        let (status, body) = call(&app, Method::GET, "/api/vault/jira/history", None).await;
+        assert_eq!((status, body), (200, json!({ "events": [] })), "nunca definido");
+        for _ in 0..2 {
+            call(&app, Method::PUT, "/api/vault/jira", Some(json!({ "value": VALUE, "confirm_name": "jira" }))).await;
+        }
+        let (_, body) = call(&app, Method::GET, "/api/vault", None).await;
+        assert!(body["secrets"][0]["changed_at"].is_string(), "a troca aparece na lista: {body}");
+        call(&app, Method::DELETE, "/api/vault/jira", None).await;
+        let (status, body) = call(&app, Method::GET, "/api/vault/jira/history", None).await;
+        assert_eq!(status, 200, "{body}");
+        let events = body["events"].as_array().unwrap();
+        let actions: Vec<&str> = events.iter().map(|e| e["action"].as_str().unwrap()).collect();
+        assert_eq!(actions, ["deleted", "changed", "created"]);
+        assert!(events.iter().all(|e| e.as_object().unwrap().len() == 2 && e["at"].is_string()), "só a ação e a hora: {body}");
+        // Nome escopado, com as barras codificadas, e nome inválido.
+        let (status, _) = call(&app, Method::GET, "/api/vault/loja%2Fdify%2Fapi_key/history", None).await;
+        assert_eq!(status, 200);
+        let (status, _) = call(&app, Method::GET, "/api/vault/1jira/history", None).await;
+        assert_eq!(status, 400);
     }
 }

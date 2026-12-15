@@ -243,7 +243,7 @@ Decisão: [ADR 0039](../contribuir/decisoes/0039-cofre-no-chaveiro-do-sistema.md
 O cofre é o lugar de um segredo que a pessoa entrega ao agent-vision, como a chave de uma API usada por
 uma conexão. Ele **guarda o valor** no chaveiro do sistema — o Credential Manager no Windows e o Secret
 Service no Linux (GNOME Keyring, KWallet) —, sob o serviço `agent-vision`, com o nome do segredo como
-usuário da entrada. O banco guarda só os **nomes** (tabela `vault_names`): o chaveiro não sabe listar o
+usuário da entrada. O banco guarda só os **nomes** (tabela `vault_names`) e o histórico de cada nome (tabela `vault_events`: definido, trocado ou apagado, e quando): o chaveiro não sabe listar o
 que o daemon pôs nele, e é ele quem responde se um nome tem valor. Um nome citado sem valor aparece
 como faltando, e um nome na tabela cujo valor foi apagado por fora também.
 
