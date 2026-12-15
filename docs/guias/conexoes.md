@@ -16,6 +16,8 @@ decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-da
   conhecidos já preenchidos), **Testar** (fala com o servidor e lista as ferramentas, marcando as de
   leitura), **Importar das CLIs** e **Conectar minhas CLIs** (liga o Claude Code, o Codex e o Oh My Pi ao
   agent-vision).
+- **Configurações → Cofre:** os segredos pelo nome, com o que cada um usa e o que falta; é de lá que
+  sai a credencial **Cofre** de uma conexão (ver [Configurações do app](../referencia/configuracoes-do-app.md#cofre)).
 - **Configurações → Skills:** a biblioteca, com editor do `SKILL.md`, onde cada uma vale e **Importar das
   CLIs**.
 - **Presets:** cada preset escolhe conexões e skills ([Presets](presets-e-modelos.md#conexões-e-skills)).
@@ -40,12 +42,17 @@ Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome
 
 ### Credencial
 
-O daemon nunca guarda o valor do segredo: a conexão guarda **de onde ele vem** e **para onde vai**.
+O daemon não guarda o valor do segredo no banco nem em arquivo: a conexão guarda **de onde ele vem** e
+**para onde vai**.
 
 | De onde | Como |
 | ------- | ---- |
 | Variável | Uma variável de ambiente **do daemon**, lida a cada uso. |
-| Comando | Um comando que imprime o segredo: `gh auth token`, `pass show jira`, `op read op://cofre/jira/token`, `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv`. Sem shell, sem entrada, até 20 s e 64 KiB de saída; vale a saída sem os espaços das pontas. O daemon guarda o valor em memória por `AV_CREDENTIAL_TTL_SECS` (padrão 5 min, ver [Ambiente](../referencia/ambiente.md#conexões)) e roda de novo quando o servidor responde 401 ou 403. |
+| Comando | Um comando que imprime o segredo: `gh auth token`, `pass show jira`, `op read op://cofre/jira/token`, `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken -o tsv`. Sem shell, sem entrada, até 20 s e 64 KiB de saída; vale a saída sem os espaços das pontas. |
+| Cofre | Um segredo definido em **Configurações → Cofre**, escolhido pelo nome. O valor fica no chaveiro do sistema — Credential Manager no Windows, Secret Service no Linux — e a conexão guarda só o nome; o painel mostra se ele tem valor e quem o usa. Sem chaveiro, vale a variável `AV_VAULT_<NOME>` ([Ambiente](../referencia/ambiente.md)), e definir pelo app é recusado. |
+
+O valor vindo de um comando ou do cofre fica em memória por `AV_CREDENTIAL_TTL_SECS` (padrão 5 min, ver
+[Ambiente](../referencia/ambiente.md#conexões)) e é lido de novo quando o servidor responde 401 ou 403.
 
 | Para onde | Transporte |
 | --------- | ---------- |
@@ -53,8 +60,9 @@ O daemon nunca guarda o valor do segredo: a conexão guarda **de onde ele vem** 
 | Um cabeçalho com outro nome (`X-Api-Key: <segredo>`) | HTTP |
 | Uma variável de ambiente do processo (`SENTRY_ACCESS_TOKEN`) | stdio |
 
-O segredo não vai para o banco, para o log, para o argv nem para a CLI do agent. Se o comando falha, a
-mensagem traz o código de saída e só a primeira linha da saída de erro.
+O valor do segredo não vai para o banco, para o log, para o argv nem para a CLI do agent; o do cofre
+fica no chaveiro do sistema e o daemon guarda só o nome. Se o comando falha, a mensagem traz o código de
+saída e só a primeira linha da saída de erro.
 
 ### Servidores stdio
 

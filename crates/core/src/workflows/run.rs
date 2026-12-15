@@ -2,7 +2,13 @@
 //!
 //! A saída de um passo é guardada com teto ([`MAX_STEP_OUTPUT_BYTES`]): o texto é cortado numa fronteira de
 //! caractere e o JSON que passa do teto não é guardado (`truncated` diz que houve corte). O hash da saída é o do
-//! que ficou guardado, então quem retoma confere a saída pelo próprio banco.
+//! que ficou guardado, então quem retoma confere a saída pelo próprio banco ([`WorkflowStepRun::output_intact`]).
+//!
+//! - **Confirmação** (passo `confirm`): a linha guarda a pendência aberta (`pending`); enquanto alguma está aberta, a
+//!   execução fica `waiting_human`, e o tempo parado (`waited_secs`, `waiting_since`) não conta no `max_duration`.
+//! - **Refazer**: o passo revisado e os que dependem dele voltam a `pending` com `round` mais um (o `client_ref` da
+//!   tarefa nova muda com ele); o revisado leva o comentário da pessoa em `feedback`.
+//! - **Retomada**: a execução nova guarda de qual veio (`resumed_from`), e o passo reaproveitado também.
 
 use std::collections::BTreeMap;
 
@@ -40,6 +46,15 @@ pub struct WorkflowRun {
     /// Por que falhou, foi cancelada ou parou.
     #[serde(default)]
     pub error: Option<String>,
+    /// Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+    #[serde(default)]
+    pub waited_secs: u32,
+    /// Desde quando espera uma pessoa (`waiting_human`).
+    #[serde(default)]
+    pub waiting_since: Option<DateTime<Utc>>,
+    /// A execução que esta retoma.
+    #[serde(default)]
+    pub resumed_from: Option<Uuid>,
 }
 
 impl WorkflowRun {
@@ -55,7 +70,35 @@ impl WorkflowRun {
             started_at: Utc::now(),
             finished_at: None,
             error: None,
+            waited_secs: 0,
+            waiting_since: None,
+            resumed_from: None,
         }
+    }
+
+    /// Para o relógio do prazo: a execução passa a esperar uma pessoa.
+    pub fn pause(&mut self, now: DateTime<Utc>) {
+        self.status = WorkflowRunStatus::WaitingHuman;
+        self.waiting_since.get_or_insert(now);
+    }
+
+    /// Solta o relógio do prazo: o tempo parado (arredondado para cima, em segundos) vai para `waited_secs` e a
+    /// execução volta a `running`.
+    pub fn unpause(&mut self, now: DateTime<Utc>) {
+        if let Some(since) = self.waiting_since.take() {
+            let millis = (now - since).num_milliseconds().max(0) as u64;
+            let secs = millis.div_ceil(1000).min(u64::from(u32::MAX)) as u32;
+            self.waited_secs = self.waited_secs.saturating_add(secs);
+        }
+        if self.status == WorkflowRunStatus::WaitingHuman {
+            self.status = WorkflowRunStatus::Running;
+        }
+    }
+
+    /// O prazo da execução com `max_duration` segundos, sem o tempo parado esperando uma pessoa.
+    pub fn deadline(&self, max_duration: Option<u64>) -> Option<DateTime<Utc>> {
+        let max = max_duration?;
+        Some(self.started_at + chrono::Duration::seconds(max as i64 + i64::from(self.waited_secs)))
     }
 }
 
@@ -121,6 +164,25 @@ pub struct WorkflowStepRun {
     pub finished_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub error: Option<String>,
+    /// Tentativas repetidas pelo `retry` até agora (0: a primeira).
+    #[serde(default)]
+    pub attempt: u32,
+    /// As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+    #[serde(default)]
+    #[ts(type = "unknown")]
+    pub outputs: Option<serde_json::Value>,
+    /// Quantas vezes uma confirmação mandou refazer o passo (ou um anterior a ele); entra no `client_ref`.
+    #[serde(default)]
+    pub round: u32,
+    /// O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
+    #[serde(default)]
+    pub feedback: Option<String>,
+    /// No passo `confirm`: a pendência aberta para a pessoa.
+    #[serde(default)]
+    pub pending: Option<Uuid>,
+    /// A saída foi reaproveitada da execução retomada (o id dela).
+    #[serde(default)]
+    pub resumed_from: Option<Uuid>,
 }
 
 impl WorkflowStepRun {
@@ -138,6 +200,25 @@ impl WorkflowStepRun {
             started_at: None,
             finished_at: None,
             error: None,
+            attempt: 0,
+            outputs: None,
+            round: 0,
+            feedback: None,
+            pending: None,
+            resumed_from: None,
+        }
+    }
+
+    /// Volta o passo a `pending` para rodar de novo na rodada seguinte, sem a saída e a tarefa antigas.
+    pub fn reset_for_round(&mut self, feedback: Option<String>) {
+        *self = WorkflowStepRun { round: self.round + 1, feedback, ..WorkflowStepRun::pending(self.run, self.step.clone()) };
+    }
+
+    /// Se a saída guardada ainda bate com o hash gravado (a retomada só reaproveita o que confere).
+    pub fn output_intact(&self) -> bool {
+        match (&self.output, &self.output_hash) {
+            (Some(output), Some(hash)) => &output_hash(output, self.output_json.as_ref()) == hash,
+            _ => false,
         }
     }
 
@@ -158,18 +239,22 @@ impl WorkflowStepRun {
             truncated |= !fits;
             fits
         });
-        // O tamanho do texto vai antes: texto «a» com JSON «b» não colide com texto «ab» sem JSON.
-        let mut hasher = Sha256::new();
-        hasher.update((output.len() as u64).to_le_bytes());
-        hasher.update(output.as_bytes());
-        if let Some(json) = &json {
-            hasher.update(json.to_string().as_bytes());
-        }
-        self.output_hash = Some(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect());
+        self.output_hash = Some(output_hash(&output, json.as_ref()));
         self.output = Some(output);
         self.output_json = json;
         self.truncated = truncated;
     }
+}
+
+/// O hash da saída guardada. O tamanho do texto vai antes: texto «a» com JSON «b» não colide com texto «ab» sem JSON.
+fn output_hash(output: &str, json: Option<&serde_json::Value>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update((output.len() as u64).to_le_bytes());
+    hasher.update(output.as_bytes());
+    if let Some(json) = json {
+        hasher.update(json.to_string().as_bytes());
+    }
+    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
@@ -180,7 +265,7 @@ pub enum WorkflowStepStatus {
     Running,
     Succeeded,
     Failed,
-    /// Não rodou (a execução falhou ou foi retomada e o passo já estava feito).
+    /// Não rodou: condição `when` falsa ou dependência que não terminou bem.
     Skipped,
     Cancelled,
 }
@@ -212,5 +297,34 @@ mod tests {
         assert!(step.truncated);
         assert!(step.output.as_ref().unwrap().len() <= MAX_STEP_OUTPUT_BYTES);
         assert!(step.output_json.is_none(), "JSON acima do teto não é guardado");
+        assert!(step.output_intact());
+    }
+
+    #[test]
+    fn saida_mexida_nao_confere_e_a_nova_rodada_limpa_o_passo() {
+        let mut step = WorkflowStepRun::pending(Uuid::new_v4(), "a");
+        assert!(!step.output_intact(), "sem saída não há o que conferir");
+        step.set_output("ok", None);
+        step.task = Some(Uuid::new_v4());
+        assert!(step.output_intact());
+        step.output = Some("outra".into());
+        assert!(!step.output_intact());
+        step.reset_for_round(Some("mais curto".into()));
+        assert_eq!((step.round, step.status, step.task, step.output.as_deref()), (1, WorkflowStepStatus::Pending, None, None));
+        assert_eq!(step.feedback.as_deref(), Some("mais curto"));
+    }
+
+    #[test]
+    fn o_prazo_nao_conta_o_tempo_parado() {
+        let mut run = WorkflowRun::new("w", "x", Uuid::new_v4(), BTreeMap::new());
+        let start = run.started_at;
+        assert_eq!(run.deadline(None), None);
+        assert_eq!(run.deadline(Some(60)), Some(start + chrono::Duration::seconds(60)));
+        run.pause(start);
+        assert_eq!(run.status, WorkflowRunStatus::WaitingHuman);
+        run.pause(start + chrono::Duration::seconds(5));
+        run.unpause(start + chrono::Duration::seconds(30));
+        assert_eq!((run.status, run.waited_secs, run.waiting_since), (WorkflowRunStatus::Running, 30, None));
+        assert_eq!(run.deadline(Some(60)), Some(start + chrono::Duration::seconds(90)));
     }
 }

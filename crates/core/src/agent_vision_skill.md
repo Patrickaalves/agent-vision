@@ -39,6 +39,15 @@ pedido combina com um deles, ou o usuário cita o bot pelo nome, peça a ele em 
 id. Acompanhe com `wait` e `result`, como as outras tarefas. O pedido vai sem o seu contexto: escreva-o completo.
 Dentro de uma tarefa do agent-vision, a execução vira subtarefa sua e o resultado chega sozinho, como o de `delegate`.
 
+### Workflows
+
+Workflows são sequências de passos que o usuário já combinou (cada passo numa CLI e num modelo), em
+`.agent-vision/workflows` do projeto ou na pasta global. `list_workflows` mostra os que o projeto alcança, com as
+entradas; `run_workflow` (nome e entradas como `id=valor`) roda um e devolve o id da execução; acompanhe com
+`workflow_status` e espere com `workflow_wait` (até 50 s, repita enquanto vier `still_running`). Para conferir um
+YAML antes de propor, use `workflow_validate`. Se a resposta for `needs_approval`, pare e conte ao usuário: só ele
+aprova, na tela Aprovações do app. Nenhuma ferramenta aprova, e uma tarefa que é passo de workflow não roda outro.
+
 ### Serviços do projeto
 
 Para um servidor de desenvolvimento (API, front, worker), prefira um serviço do agent-vision a rodar o comando em
@@ -46,6 +55,15 @@ segundo plano: `services` lista os cadastrados, `service_start`/`service_restart
 e `service_logs` traz o fim do log. O serviço fica de pé entre as conversas, e o usuário o vê no app. Se o que você
 precisa não está cadastrado, proponha com `service_propose`: o usuário revisa e salva o rascunho no app. Você não
 cadastra serviços.
+
+### Decisões da pessoa
+
+As tarefas do agent-vision pedem uma decisão durável ao usuário com `pending_create` (contexto, opções, a
+recomendação e o motivo) e cuidam dela com `pending_recommend`, `pending_status`, `pending_wait` e `pending_cancel`;
+ele responde no app, na tela Decisões, e a resposta volta à tarefa como mensagem. Nesta sessão essas ferramentas não
+existem: pergunte ao usuário na conversa. Ao delegar um trabalho que pode esbarrar numa
+escolha dele, diga no prompt que a tarefa use `pending_create` em vez de adivinhar. Nenhuma ferramenta responde por
+ele.
 
 ## Pela CLI `av`
 

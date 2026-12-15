@@ -773,7 +773,7 @@ pub fn parse_manifest(src: &str) -> Result<(AppManifest, Vec<Diagnostic>), Vec<D
 }
 
 fn shape<'a>(accepted: &'a [&'a str], unsupported: &'a [&'a [&'a str]]) -> Shape<'a> {
-    Shape { accepted, unsupported, foreign: None, extensions: true }
+    Shape { accepted, unsupported, foreign: &[], extensions: true }
 }
 
 fn at(p: &Parser, path: &str) -> Pos {
@@ -1297,12 +1297,12 @@ fn read_bundle_ref(p: &mut Parser, item: &Item, path: &str) -> Option<BundleRef>
 fn read_permissions(p: &mut Parser, item: &Item) -> Permissions {
     let mut perms = Permissions::default();
     // Vocabulário fechado: aqui nem `x-...` passa (não dá para consentir com o que não se entende).
-    let shape = Shape { accepted: PERMISSION_FIELDS, unsupported: &[], foreign: None, extensions: false };
+    let shape = Shape { accepted: PERMISSION_FIELDS, unsupported: &[], foreign: &[], extensions: false };
     let Some(f) = p.fields(item, "permissions", &shape) else { return perms };
     if let Some(v) = f.get("agents") {
         let mut keys: Vec<&str> = vec!["default"];
         keys.extend(CLIS);
-        let strict = Shape { accepted: &keys, unsupported: &[], foreign: None, extensions: false };
+        let strict = Shape { accepted: &keys, unsupported: &[], foreign: &[], extensions: false };
         if let Some(a) = p.fields(v, "permissions.agents", &strict) {
             for (key, value) in &a.entries {
                 let at = join("permissions.agents", key);
@@ -1316,7 +1316,7 @@ fn read_permissions(p: &mut Parser, item: &Item) -> Permissions {
             }
         }
     }
-    let strict = |accepted: &'static [&'static str]| Shape { accepted, unsupported: &[], foreign: None, extensions: false };
+    let strict = |accepted: &'static [&'static str]| Shape { accepted, unsupported: &[], foreign: &[], extensions: false };
     if let Some(v) = f.get("folders") {
         perms.folders = p.list(v, "permissions.folders", |p, it, at| {
             let g = p.fields(it, at, &strict(PATH_GRANT_FIELDS))?;
@@ -1377,7 +1377,7 @@ fn valid_secret_id(id: &str) -> bool {
 }
 
 fn read_secret(p: &mut Parser, item: &Item, path: &str) -> Option<SecretDecl> {
-    let shape = Shape { accepted: SECRET_FIELDS, unsupported: &[], foreign: None, extensions: false };
+    let shape = Shape { accepted: SECRET_FIELDS, unsupported: &[], foreign: &[], extensions: false };
     let f = p.fields(item, path, &shape)?;
     p.require(&f, path, &["id"]);
     let mut s = SecretDecl {

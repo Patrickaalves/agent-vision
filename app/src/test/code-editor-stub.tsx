@@ -1,6 +1,6 @@
 // O Monaco precisa de layout, canvas e workers que o jsdom não tem. Nos testes, o editor vira
 // um campo de texto com a mesma interface; o diff mostra o original e o modificado.
-import { useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import type { CodeEditorHandle } from "@/components/CodeEditor";
 
 interface Common {
@@ -13,8 +13,18 @@ interface Common {
   ref?: Ref<CodeEditorHandle>;
 }
 
-function Field({ label, value, readOnly, onChange, onSave, ask, ref }: Omit<Common, "uri"> & { value: string }) {
+type Goto = { line: number; at: number };
+
+function Field({ label, value, readOnly, onChange, onSave, ask, goto, ref }: Omit<Common, "uri"> & { value: string; goto?: Goto }) {
   const area = useRef<HTMLTextAreaElement>(null);
+  // Ir para a linha: o cursor vai para o começo dela, como no Monaco.
+  useEffect(() => {
+    const el = area.current;
+    if (!el || !goto) return;
+    const start = el.value.split("\n").slice(0, goto.line - 1).reduce((n, line) => n + line.length + 1, 0);
+    el.focus();
+    el.setSelectionRange(start, start);
+  }, [goto?.line, goto?.at]);
   useImperativeHandle(ref, () => ({
     selectedLines() {
       const el = area.current;
@@ -53,7 +63,7 @@ function Field({ label, value, readOnly, onChange, onSave, ask, ref }: Omit<Comm
   );
 }
 
-export function CodeEditor({ uri: _uri, ...props }: Common & { value: string }) {
+export function CodeEditor({ uri: _uri, ...props }: Common & { value: string; goto?: Goto }) {
   return <Field {...props} />;
 }
 

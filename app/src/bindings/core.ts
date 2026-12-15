@@ -650,7 +650,7 @@ default_on: boolean, why?: string, };
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "pending_created", "data": PendingRef } | { "kind": "pending_answered", "data": PendingRef } | { "kind": "pending_cancelled", "data": PendingRef } | { "kind": "pending_updated", "data": PendingRef };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1008,7 +1008,7 @@ export type Credential = { source: CredentialSource, target: CredentialTarget, }
 /**
  * De onde vem o segredo.
  */
-export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, };
+export type CredentialSource = { "from": "env", var: string, } | { "from": "command", command: Array<string>, } | { "from": "vault", name: string, };
 
 /**
  * Para onde vai o segredo.
@@ -1490,6 +1490,13 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
+ * Isolamento da CLI da tarefa no sistema (seção 5.8 do roteiro do agents-hub). Desligado por padrão; com
+ * [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
+ * começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
+ */
+export type Isolation = "none" | "ai-jail";
+
+/**
  * Uma operação em segundo plano.
  */
 export type Job = { id: string, 
@@ -1887,6 +1894,160 @@ export type OverviewFormat = "standup" | "changelog" | "report";
 export type PathGrant = { path: string, why: string, };
 
 /**
+ * Uma decisão pedida à pessoa.
+ */
+export type Pending = { 
+/**
+ * O número mostrado como `#12`, crescente; vem da coluna do banco.
+ */
+seq: number, id: string, 
+/**
+ * O projeto da pasta da tarefa que criou (`None`: fora de projetos).
+ */
+project_id: string | null, 
+/**
+ * A tarefa que criou, provada pelo token dela.
+ */
+task_id: string, kind: PendingKind, state: PendingState, title: string, context: string, options: Array<PendingOption>, recommendation_reason: string | null, 
+/**
+ * A pergunta aceita «Outra» em texto livre.
+ */
+allow_other: boolean, attachments: Array<PendingAttachment>, 
+/**
+ * Prazo do agent; passado, a pendência vence.
+ */
+due_at: string | null, 
+/**
+ * Idempotência: com a mesma chave aberta no projeto, criar devolve a existente.
+ */
+dedupe_key: string | null, 
+/**
+ * O número da rodada anterior (já fechada) que esta substitui.
+ */
+replaces: number | null, group: PendingGroup | null, answer: PendingAnswer | null, 
+/**
+ * Calculado pelo daemon ao gravar a resposta, nunca aceito do cliente.
+ */
+followed_recommendation: boolean | null, 
+/**
+ * As respostas anteriores, quando a pessoa corrige.
+ */
+answer_history: Array<PendingAnswer>, 
+/**
+ * O que a criação cortou, deixou de fora ou acha que falta, cada um com o que fazer.
+ */
+warnings: Array<string>, cancelled: PendingCancel | null, delivery: PendingDelivery | null, 
+/**
+ * A primeira vez que a tarefa leu a resposta (`pending_status`).
+ */
+read_at: string | null, created_at: string, updated_at: string, };
+
+export type PendingActor = "agent" | "user";
+
+/**
+ * A resposta da pessoa.
+ */
+export type PendingAnswer = { form: PendingAnswerForm, 
+/**
+ * A letra, na forma `option`.
+ */
+option: string | null, 
+/**
+ * O texto livre de `other` e `adjust`, ou o comentário que acompanha a opção.
+ */
+text: string | null, 
+/**
+ * Por onde a pessoa respondeu (`app`).
+ */
+by: string, at: string, };
+
+export type PendingAnswerForm = "option" | "other" | "adjust";
+
+/**
+ * A resposta como a pessoa manda (`POST /api/pending/{id}/answer` e `/correct`). Quem responde e se seguiu a
+ * recomendação o daemon calcula.
+ */
+export type PendingAnswerInput = { form: PendingAnswerForm, option: string | null, text: string | null, };
+
+/**
+ * A cópia de uma imagem anexada, guardada pelo daemon como `<n>.png` na pasta da pendência.
+ */
+export type PendingAttachment = { 
+/**
+ * O caminho de origem, como o agent mandou: só informa a pessoa, nunca é aberto de novo.
+ */
+source: string, caption: string | null, 
+/**
+ * SHA-256 da cópia, em hexadecimal.
+ */
+sha256: string, bytes: number, };
+
+export type PendingCancel = { by: PendingActor, reason: string | null, at: string, };
+
+/**
+ * O que a tela mostra no contador e no cartão «Precisa de você».
+ */
+export type PendingCount = { 
+/**
+ * Abertas, contando as vencidas.
+ */
+open: number, expired: number, questions: number, designs: number, };
+
+/**
+ * Como a resposta chegou à tarefa que perguntou.
+ */
+export type PendingDelivery = { outcome: PendingDeliveryOutcome, reason: string | null, at: string, };
+
+export type PendingDeliveryOutcome = "sent" | "queued" | "failed";
+
+/**
+ * Um item de «Seguir todas as recomendações»: a letra que a tela mostrou, para o daemon conferir.
+ */
+export type PendingFollowItem = { id: string, option: string, };
+
+export type PendingFollowOutcome = "answered" | "already_closed" | "no_recommendation" | "recommendation_changed";
+
+export type PendingFollowResult = { id: string, outcome: PendingFollowOutcome, };
+
+/**
+ * O rótulo que junta várias pendências do mesmo assunto, para a pessoa responder em série.
+ */
+export type PendingGroup = { 
+/**
+ * `[a-z0-9-]`, até [`MAX_GROUP_KEY`].
+ */
+key: string, 
+/**
+ * Vale o título da primeira pendência do grupo.
+ */
+title: string, 
+/**
+ * A posição na série; empate se resolve pelo número (`seq`).
+ */
+order: number, };
+
+/**
+ * O que a pendência pede.
+ */
+export type PendingKind = "question" | "design";
+
+/**
+ * Uma opção; a letra é a posição (A é a primeira).
+ */
+export type PendingOption = { label: string, 
+/**
+ * O efeito da opção, para a pessoa decidir.
+ */
+detail: string | null, recommended: boolean, };
+
+/**
+ * A pendência citada num aviso do barramento: só os números, o cliente relê.
+ */
+export type PendingRef = { id: string, seq: number, task_id: string, };
+
+export type PendingState = "open" | "answered" | "cancelled" | "expired";
+
+/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
@@ -2081,12 +2242,16 @@ builtin?: string | null,
 /**
  * Rosto do preset nas listas. Vazio: o app sorteia uma arte pelo nome.
  */
-avatar?: Avatar | null, created_at: string, updated_at: string, };
+avatar?: Avatar | null, 
+/**
+ * Isolamento das tarefas do preset (ver [`TaskSpec::isolation`]). Desligado por padrão.
+ */
+isolation?: Isolation, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, isolation?: Isolation, };
 
 /**
  * Um preset próprio do agent-vision.
@@ -3067,7 +3232,12 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, 
+/**
+ * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
+ * agent isolado não abre outro fora do isolamento.
+ */
+isolation?: Isolation, };
 
 /**
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
@@ -3402,7 +3572,12 @@ skills?: Array<string> | null,
  * Conta do Claude Code que roda a tarefa: o nome da pasta de configuração (`claude-work` para
  * `~/.claude-work`, ver [`crate::sessions::claude_account`]). Vazio: a conta do daemon.
  */
-account?: string | null, };
+account?: string | null, 
+/**
+ * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
+ * agent isolado não abre outro fora do isolamento.
+ */
+isolation?: Isolation, };
 
 /**
  * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
@@ -3972,7 +4147,19 @@ inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: stri
 /**
  * Por que falhou, foi cancelada ou parou.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, };
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
 
@@ -4003,7 +4190,31 @@ output_hash: string | null,
 /**
  * A saída passou do teto e foi cortada.
  */
-truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, };
+truncated: boolean, started_at: string | null, finished_at: string | null, error: string | null, 
+/**
+ * Tentativas repetidas pelo `retry` até agora (0: a primeira).
+ */
+attempt: number, 
+/**
+ * As saídas tipadas (`outputs`), um objeto pelo nome; no laço e no `reduce`, também `result`.
+ */
+outputs: unknown, 
+/**
+ * Quantas vezes uma confirmação mandou refazer o passo (ou um anterior a ele); entra no `client_ref`.
+ */
+round: number, 
+/**
+ * O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
+ */
+feedback: string | null, 
+/**
+ * No passo `confirm`: a pendência aberta para a pessoa.
+ */
+pending: string | null, 
+/**
+ * A saída foi reaproveitada da execução retomada (o id dela).
+ */
+resumed_from: string | null, };
 
 export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 

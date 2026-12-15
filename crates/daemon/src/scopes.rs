@@ -8,8 +8,8 @@
 //! - [`Caller::External`] (token com escopo, de um sistema externo) e [`Caller::Plugin`] só alcançam as
 //!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
 //!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
-//!   em serviços, terminais, configurações do daemon, tokens, plugins ou no sistema fica de fora de
-//!   propósito: só o mestre alcança.
+//!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
+//!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -38,6 +38,9 @@ pub const ALL: &[(&str, &str)] = &[
     ("work_items:read", "Ler as fontes, a lista e o detalhe dos work items de um projeto"),
     ("work_items:write", "Comentar na issue ou work item de origem de uma tarefa e mudar o estado de um item"),
     ("stats:read", "Ler uso, estatísticas, limites das contas e as sessões locais das CLIs"),
+    ("pending:read", "Ler as decisões pedidas à pessoa: lista, contagem, detalhe, imagens e séries (responder é só do token mestre)"),
+    ("workflows:read", "Ler os workflows (com o estado de aprovação), as execuções e os rascunhos, e validar um texto"),
+    ("workflows:run", "Rodar, cancelar e retomar workflows (executa código; nada roda sem a aprovação do conteúdo)"),
 ];
 
 /// Se `scope` está em [`ALL`].
@@ -163,9 +166,30 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/sessions/{agent}/{id}/stats", "stats:read"),
     ("GET", "/api/sessions/{agent}/{id}/comms", "stats:read"),
     ("GET", "/api/sessions/{agent}/{id}/info", "stats:read"),
+    // pending:read; responder, corrigir, cancelar e seguir as recomendações são da pessoa: só o mestre.
+    ("GET", "/api/pending", "pending:read"),
+    ("GET", "/api/pending/count", "pending:read"),
+    ("GET", "/api/pending/series/{key}", "pending:read"),
+    ("GET", "/api/pending/{id}", "pending:read"),
+    ("GET", "/api/pending/{id}/attachments/{n}", "pending:read"),
     ("GET", "/api/comms/tree", "stats:read"),
     ("GET", "/api/comms/pending", "stats:read"),
+    // `GET /api/ai-jail/status` fica só do mestre: o daemon abre o ai-jail e o bwrap para a sonda.
+    // workflows:read. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho mexem em arquivos (e o rascunho
+    // global adotado vira confiável): só o mestre, sem linha.
+    ("GET", "/api/workflows", "workflows:read"),
+    ("POST", "/api/workflows/validate", "workflows:read"),
+    ("GET", "/api/workflow-runs", "workflows:read"),
+    ("GET", "/api/workflow-runs/{id}", "workflows:read"),
+    ("GET", "/api/workflow-drafts", "workflows:read"),
+    // workflows:run: passa pelo portão de aprovação, que nada aqui contorna.
+    ("POST", "/api/workflows/{name}/run", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/cancel", "workflows:run"),
+    ("POST", "/api/workflow-runs/{id}/resume", "workflows:run"),
 ];
+
+// Fora da tabela e só do token mestre: `/api/ai-memory/*` e `/api/projects/{id}/ai-memory-marker`,
+// que ligam hooks/MCP nas CLIs, mexem no Docker e gravam o marcador do projeto.
 
 /// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
 /// [`is_public`]).
@@ -303,5 +327,16 @@ mod tests {
         assert!(!plugin.allows(&get, "/api/tasks"));
         assert_eq!(plugin.meta_namespace(), Some("workflow"));
         assert_eq!(leitor.meta_namespace(), None);
+    }
+
+    #[test]
+    fn cofre_e_so_do_mestre() {
+        assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/vault")));
+        let todos = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: ALL.iter().map(|(s, _)| (*s).to_owned()).collect() };
+        for method in [Method::GET, Method::PUT, Method::DELETE] {
+            assert!(!todos.allows(&method, "/api/vault"), "{method}");
+            assert!(!todos.allows(&method, "/api/vault/{name}"), "{method}");
+        }
+        assert!(Caller::Master.allows(&Method::PUT, "/api/vault/{name}"));
     }
 }

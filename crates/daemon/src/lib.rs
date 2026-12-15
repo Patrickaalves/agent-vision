@@ -4,7 +4,11 @@
 //! então fechar a UI não interrompe nada.
 
 mod agent_cli;
+mod ai_jail;
 mod ai_memory;
+mod ai_memory_handoff;
+mod ai_memory_setup;
+mod ai_memory_status;
 mod apps;
 mod benchmarks;
 mod code_index;
@@ -36,6 +40,7 @@ mod task_pulls;
 pub mod token;
 mod tool_sources;
 mod usage;
+mod vault;
 mod webhook;
 mod work_watch;
 
@@ -264,6 +269,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
+    // Handoff do ai-memory no fim da tarefa (ADR 0045): assina o barramento antes de religar as tarefas.
+    let ai_memory_handoff = ai_memory_handoff::spawn(manager.clone(), ai_memory::bin());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = docbot::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
@@ -281,6 +288,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
+    // Depois das interrompidas: o passo que `resume_interrupted` já continuou não é continuado de novo.
+    match manager.reconcile_workflows() {
+        0 => {}
+        n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
+    }
     match manager.docbot_interrupt_running() {
         Ok(0) => {}
         Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
@@ -325,7 +337,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures)].into_iter().flatten() {
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff)]
+            .into_iter()
+            .flatten()
+        {
             watch.abort();
             let _ = watch.await;
         }
@@ -433,6 +448,12 @@ struct AppState {
     code_index: std::sync::Arc<code_index::CodeIndex>,
     /// Catálogo da CLI do ai-memory, para as tarefas cujo preset o liga (`ai_memory.rs`).
     ai_memory: std::sync::Arc<ai_memory::AiMemory>,
+    /// Sonda do ai-jail (`ai_jail.rs`): só Linux; no Windows responde `unsupported`.
+    ai_jail: std::sync::Arc<ai_jail::Probe>,
+    /// Sonda do estado do ai-memory (`ai_memory_status.rs`), com o binário e a URL do ambiente.
+    ai_memory_probe: ai_memory_status::Probe,
+    /// Ligação nas CLIs, Docker e marcador do ai-memory (`ai_memory_setup.rs`).
+    ai_memory_setup: ai_memory_setup::Setup,
     /// Cliente e cache dos servidores MCP dos presets (`tool_sources.rs`).
     mcp_servers: std::sync::Arc<tool_sources::McpServers>,
     /// Conexões: servidores HTTP e stdio do usuário, credenciais (`connections.rs`).
@@ -460,6 +481,8 @@ struct AppState {
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
     /// Loja de apps (`apps/`): quem busca nas fontes e a pasta de dados onde a instalação grava.
     apps: apps::install::Apps,
+    /// O cofre de segredos com o registro dos nomes (`vault.rs`, rotas em `routes/vault.rs`).
+    vault: std::sync::Arc<vault::Vault>,
 }
 
 struct SystemStatic {
@@ -544,11 +567,17 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         &config.db_path,
     ));
+    let vault = std::sync::Arc::new(
+        vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
+    );
     let apps = apps_for(&manager, config);
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
         ai_memory: std::sync::Arc::default(),
+        ai_jail: std::sync::Arc::new(ai_jail::Probe::from_env()),
+        ai_memory_probe: ai_memory_status::Probe::from_env(),
+        ai_memory_setup: ai_memory_setup::Setup::from_env(),
         mcp_servers: std::sync::Arc::default(),
         connections: connections.clone(),
         manager,
@@ -597,7 +626,10 @@ pub(crate) fn router_parts(
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
         apps,
+        vault,
     };
+    // A tarefa isolada pergunta à sonda a cada turno; sem esta ligação, ela não começa.
+    ai_jail::install(&state.manager, state.ai_jail.clone());
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()
@@ -617,6 +649,7 @@ pub(crate) fn router_parts(
 
     let app = app
         .merge(routes::system::routes())
+        .merge(routes::ai_jail::routes())
         .merge(routes::tasks::routes())
         .merge(routes::stats::routes())
         .merge(routes::settings::routes())
@@ -637,14 +670,18 @@ pub(crate) fn router_parts(
         .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
         .route("/api/live/narration/models", post(live_narration::list_models))
         .merge(journal::routes())
+        .merge(routes::pending::routes())
         .merge(benchmarks::routes())
         .merge(routes::changes::routes())
         .merge(routes::tokens::routes())
         .merge(routes::plugins::routes())
         .merge(routes::connections::routes())
+        .merge(routes::vault::routes())
         .merge(routes::docbot::routes())
+        .merge(routes::ai_memory::routes())
         .merge(routes::schedules::routes())
         .merge(routes::approvals::routes())
+        .merge(routes::workflows::routes())
         .merge(routes::apps::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
@@ -3606,12 +3643,12 @@ esac"#
         let body = |client_ref: &str| {
             json!({
                 "agent": "claude_code", "prompt": "oi", "cwd": cwd, "autonomy": "read_only",
-                "meta": { "ci.run": "42", "workflow.step": "revisar" }, "client_ref": client_ref
+                "meta": { "ci.run": "42", "pipeline.step": "revisar" }, "client_ref": client_ref
             })
         };
         let (status, first) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
         assert_eq!(status, StatusCode::CREATED, "{first}");
-        assert_eq!(first["meta"], json!({ "ci.run": "42", "workflow.step": "revisar" }));
+        assert_eq!(first["meta"], json!({ "ci.run": "42", "pipeline.step": "revisar" }));
         assert_eq!(first["client_ref"], "ci:42");
         let (status, again) = call_with(&app, Method::POST, "/api/tasks", Some(body("ci:42")), Some(&writer)).await;
         assert_eq!((status, &again["id"]), (StatusCode::OK, &first["id"]));
@@ -3636,10 +3673,10 @@ esac"#
             }
         };
         let id = first["id"].clone();
-        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar".into()).await, vec![id.clone()]);
-        assert_eq!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=42&agent=claude_code".into()).await, vec![id.clone()]);
-        assert!(ids("/api/tasks?meta.workflow.step=revisar&meta.ci.run=43".into()).await.is_empty());
-        assert!(ids("/api/tasks?meta.workflow.step=revisar&agent=codex".into()).await.is_empty());
+        assert_eq!(ids("/api/tasks?meta.pipeline.step=revisar".into()).await, vec![id.clone()]);
+        assert_eq!(ids("/api/tasks?meta.pipeline.step=revisar&meta.ci.run=42&agent=claude_code".into()).await, vec![id.clone()]);
+        assert!(ids("/api/tasks?meta.pipeline.step=revisar&meta.ci.run=43".into()).await.is_empty());
+        assert!(ids("/api/tasks?meta.pipeline.step=revisar&agent=codex".into()).await.is_empty());
         assert_eq!(ids("/api/tasks?client_ref=ci:42".into()).await, vec![id.clone()]);
         assert!(ids("/api/tasks?client_ref=ci:43".into()).await.is_empty());
         assert_eq!(ids("/api/tasks".into()).await.len(), 2);
@@ -3647,10 +3684,10 @@ esac"#
 
         // PUT meta: grava e apaga numa operação; chave em set e unset é erro; tarefa desconhecida 404.
         let uri = format!("/api/tasks/{}/meta", id.as_str().unwrap());
-        let change = json!({ "set": { "workflow.step": "mesclar", "ci.status": "ok" }, "unset": ["ci.run"] });
+        let change = json!({ "set": { "pipeline.step": "mesclar", "ci.status": "ok" }, "unset": ["ci.run"] });
         let (status, task) = call_with(&app, Method::PUT, &uri, Some(change), Some(&writer)).await;
         assert_eq!(status, StatusCode::OK, "{task}");
-        assert_eq!(task["meta"], json!({ "ci.status": "ok", "workflow.step": "mesclar" }));
+        assert_eq!(task["meta"], json!({ "ci.status": "ok", "pipeline.step": "mesclar" }));
         let both = json!({ "set": { "ci.status": "x" }, "unset": ["ci.status"] });
         assert_eq!(call(&app, Method::PUT, &uri, Some(both)).await.0, StatusCode::BAD_REQUEST);
         let missing = format!("/api/tasks/{}/meta", Uuid::new_v4());
@@ -3670,17 +3707,17 @@ esac"#
                 .body(axum::body::Body::from(body.to_string()))
                 .unwrap();
             req.extensions_mut().insert(scopes::Caller::Plugin {
-                id: "workflow".into(),
+                id: "pipeline".into(),
                 scopes: vec!["tasks:write".into()],
                 max_autonomy: av_core::Autonomy::ReadOnly,
             });
             app.clone().oneshot(req)
         };
-        let own = plugin_put(json!({ "set": { "workflow.step": "feito" } })).await.unwrap();
+        let own = plugin_put(json!({ "set": { "pipeline.step": "feito" } })).await.unwrap();
         assert_eq!(own.status(), StatusCode::OK);
         let other = plugin_put(json!({ "set": { "ci.status": "x" } })).await.unwrap();
         assert_eq!(other.status(), StatusCode::FORBIDDEN);
-        assert_eq!(manager.get_task(id.as_str().unwrap().parse().unwrap()).unwrap().meta["workflow.step"], "feito");
+        assert_eq!(manager.get_task(id.as_str().unwrap().parse().unwrap()).unwrap().meta["pipeline.step"], "feito");
     }
 
     #[tokio::test]

@@ -36,6 +36,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Conexões e skills](guias/conexoes.md): servidores MCP e skills cadastrados uma vez no agent-vision, para
   as tarefas e para as sessões do terminal (`av mcp`).
 - [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.
+- [Workflows](guias/workflows.md): passos encadeados em YAML, cada um numa CLI e num modelo, com aprovação,
+  confirmação humana, execuções e ferramentas MCP.
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)
@@ -57,6 +59,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
   [Atalhos](referencia/atalhos.md) *(gerada)*
 - [API REST](referencia/api-rest.md) · [WebSocket](referencia/websocket.md)
+- [Workflows](referencia/workflows.md): todos os campos aceitos no YAML, tipos, padrões, limites, códigos de
+  problema e o que ainda não é suportado.
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
   eventos, ferramentas e limites.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)

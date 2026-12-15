@@ -186,6 +186,8 @@ import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, T
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
 export type { CacheTtl, WarmOutcome };
+import type { Isolation } from "@/bindings/core";
+export type { Isolation };
 import type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder } from "@/bindings/core";
 export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder };
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
@@ -266,6 +268,96 @@ import type {
   TriggerAction,
   TriggerEvent,
 } from "@/bindings/core";
+export type {
+  Pending,
+  PendingAnswer,
+  PendingAnswerForm,
+  PendingAnswerInput,
+  PendingAttachment,
+  PendingCount,
+  PendingDelivery,
+  PendingFollowItem,
+  PendingFollowOutcome,
+  PendingFollowResult,
+  PendingGroup,
+  PendingKind,
+  PendingOption,
+  PendingState,
+} from "@/bindings/core";
+import type { Pending, PendingAnswerInput, PendingCount, PendingFollowItem, PendingFollowResult, PendingKind, PendingState } from "@/bindings/core";
+
+/** Filtros de `GET /pending` (só os que a tela usa; os outros ficam no daemon). */
+export type PendingQuery = { state?: PendingState; kind?: PendingKind; project?: string; group?: string };
+
+// Workflows (`routes/workflows.rs`). Os tipos da lista, dos rascunhos e da validação são do daemon (à mão); a execução e
+// os passos são gerados.
+import type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus } from "@/bindings/core";
+export type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus };
+
+export type WorkflowScope = "project" | "global";
+export type WorkflowInputKind = "string" | "text" | "path" | "choice" | "bool";
+export type WorkflowInput = { id: string; prompt?: string; type: WorkflowInputKind; required: boolean; default?: string; choices?: string[] };
+export type WorkflowDiagnostic = {
+  code: string;
+  severity: "error" | "warning" | "hint";
+  message: string;
+  fix: string;
+  path: string;
+  line: number;
+  col: number;
+};
+export type WorkflowApprovalState = "approved" | "pending" | "needs_approval" | "refused";
+export type WorkflowApproval = { state: WorkflowApprovalState; approval?: string; hash: string };
+type WorkflowInfo = {
+  name: string;
+  scope: WorkflowScope;
+  title?: string;
+  description?: string;
+  inputs: WorkflowInput[];
+  steps: number;
+  errors: WorkflowDiagnostic[];
+};
+export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval };
+export type WorkflowDraft = WorkflowInfo & { exists: boolean };
+/** O YAML de um workflow (`GET`/`PUT /api/workflows/{name}/yaml`), com os problemas e a aprovação do conteúdo. */
+export type WorkflowYaml = {
+  name: string;
+  scope: WorkflowScope;
+  subject: string;
+  source: string;
+  diagnostics: WorkflowDiagnostic[];
+  approval: WorkflowApproval;
+};
+export type WorkflowValidation = { ok: boolean; diagnostics: WorkflowDiagnostic[] };
+export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
+export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number };
+/** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
+export type WorkflowStart =
+  | { status: "started"; run: WorkflowRun }
+  | { status: "needs_approval"; approval: string; summary: ApprovalSummary };
+
+/** `POST` que pode voltar `409` `needs_approval` com o pedido: isso não é erro, é a resposta do portão. */
+async function startWorkflow(path: string, body?: unknown): Promise<WorkflowStart> {
+  const resp = await fetch(`${base()}${path}`, {
+    method: "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(await authHeaders()) },
+  });
+  const raw = await resp.text().catch(() => "");
+  if (resp.status === 409) {
+    try {
+      const parsed = JSON.parse(raw) as { code?: string };
+      if (parsed.code === "needs_approval") return parsed as WorkflowStart;
+    } catch {
+      // Cai no erro comum abaixo.
+    }
+  }
+  if (!resp.ok) throw apiError(raw, resp.status);
+  return JSON.parse(raw) as WorkflowStart;
+}
+
+const projectQuery = (project?: string | null) => (project ? `?project=${encodeURIComponent(project)}` : "");
+
 export type {
   Avatar,
   Bot,
@@ -696,6 +788,32 @@ export interface ConnectionUsage {
   running: string[];
 }
 
+/** Quem cita um nome do cofre (`kind` `connection`: a credencial da conexão `name`). */
+export interface VaultUse {
+  kind: string;
+  name: string;
+}
+
+/** Um nome do cofre. O valor nunca vem do daemon. */
+export interface VaultEntry {
+  name: string;
+  /** Quando o nome foi registrado; `null` para um nome só citado. */
+  created_at: string | null;
+  /** Se há valor (no chaveiro ou, sem ele, na variável `env_var`). */
+  defined: boolean;
+  used_by: VaultUse[];
+  /** A variável do daemon que faz as vezes do chaveiro (só o nome). */
+  env_var: string;
+}
+
+/** `GET /vault`: os nomes registrados e os citados, e os citados que faltam. */
+export interface VaultOverview {
+  /** Sem chaveiro, definir pelo app não funciona: o valor vem da variável. */
+  keyring: boolean;
+  secrets: VaultEntry[];
+  missing: string[];
+}
+
 /** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
 function accountQuery(account?: string | null) {
   return account ? `?account=${encodeURIComponent(account)}` : "";
@@ -889,6 +1007,22 @@ export interface SystemTools {
   editor: { command: string; path: string | null };
 }
 
+/** O que a sonda do daemon sabe do ai-jail, do menos ao mais disponível (`GET /api/ai-jail/status`). */
+export type AiJailState = "unsupported" | "not_installed" | "no_bwrap" | "blocked" | "ready";
+
+export interface AiJailStatus {
+  state: AiJailState;
+  /** O executável achado; `null` quando não instalado ou sem suporte ao sistema. */
+  path: string | null;
+  exe: string | null;
+  /** Vazia se não foi possível ler. */
+  version: string;
+  /** As opções longas que o `--help` lista. */
+  flags: string[];
+  /** Por que não está `ready`, em português e com o que fazer. */
+  problem: string | null;
+}
+
 /** Estado de execução de um serviço (só na memória do daemon). */
 export type ServiceStatus = "stopped" | "preparing" | "starting" | "running" | "ready" | "stopping" | "exited";
 
@@ -990,6 +1124,83 @@ export interface CodeIndexSettings {
   url: string;
 }
 
+export type AiMemoryState = "off" | "not_installed" | "server_down" | "needs_token" | "ready";
+
+export interface AiMemoryCounts {
+  sessions: number;
+  observations: number;
+  pages_latest: number;
+}
+
+/** Resultado da sonda do ai-memory (`GET /ai-memory/status`). */
+export interface AiMemoryStatus {
+  state: AiMemoryState;
+  path?: string;
+  version?: string;
+  server_version?: string;
+  counts?: AiMemoryCounts;
+  url: string;
+  /** O que fazer quando o estado não é `ready`; vazio em `ready`. */
+  problem: string;
+}
+
+/** Preferências do ai-memory guardadas no daemon (`GET/PUT /ai-memory/settings`). */
+export interface AiMemorySettings {
+  enabled: boolean;
+  handoff: boolean;
+}
+
+export type AiMemoryKind = "hooks" | "mcp";
+
+export interface AiMemoryAgentWiring {
+  agent: AgentKind;
+  label: string;
+  /** Nome do agente para o ai-memory; ausente quando não há suporte. */
+  name?: string;
+  supported: boolean;
+  hooks: boolean;
+  mcp: boolean;
+  problem?: string;
+}
+
+/** Matriz de ligação por CLI (`GET /ai-memory/wiring`). */
+export interface AiMemoryWiring {
+  agents: AiMemoryAgentWiring[];
+  problem?: string;
+}
+
+/** Prévia ou aplicação da ligação (`POST /ai-memory/cli/preview` e `/cli/apply`). */
+export interface AiMemoryInstallOutput {
+  agent: AgentKind;
+  kind: AiMemoryKind;
+  command: string;
+  stdout: string;
+  stderr: string;
+  applied: boolean;
+}
+
+export interface AiMemoryContainer {
+  running: boolean;
+  status: string;
+  restart: string;
+  image: string;
+  /** Se usa exatamente a imagem fixada por digest. */
+  pinned: boolean;
+}
+
+/** Estado do Docker e do contêiner do servidor (`GET /ai-memory/docker`). */
+export interface AiMemoryDockerState {
+  installed: boolean;
+  running: boolean;
+  server_os?: string;
+  version?: string;
+  container?: AiMemoryContainer;
+  /** Por que o Docker ou o contêiner não está pronto; vazio quando está. */
+  problem: string;
+}
+
+export type AiMemoryDockerAction = "start" | "stop";
+
 export interface LiveNarrationSettings {
   base_url: string;
   model: string;
@@ -1004,7 +1215,7 @@ export interface LiveNarrationSettings {
   /** Esforço de raciocínio (`reasoning_effort`); `null` não manda o campo e, no llama-swap, desliga o raciocínio. */
   effort?: string | null;
   /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-  credential?: CredentialSource | { from: "stored" } | null;
+  credential?: ApiCredential | null;
 }
 
 export interface LiveNarrationConfiguration {
@@ -1014,8 +1225,11 @@ export interface LiveNarrationConfiguration {
   key?: { host: string } | null;
 }
 
-/** De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-export type ApiCredential = CredentialSource | { from: "stored" };
+/**
+ * De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. O cofre
+ * vale só nas conexões: a narração e o resumo não o aceitam.
+ */
+export type ApiCredential = Exclude<CredentialSource, { from: "vault" }> | { from: "stored" };
 
 /** Provedor do modelo de resumo do diário (decisão 0014). */
 export type SummaryProvider =
@@ -1341,6 +1555,7 @@ export interface AppInstallRequest extends AppPlanRequest {
 }
 
 const ERROR_CODES = new Set([
+  "pending_not_found",
   "task_not_found",
   "task_not_running",
   "task_busy",
@@ -1462,6 +1677,13 @@ async function avatarBlob(id: string): Promise<Blob> {
   return resp.blob();
 }
 
+/** A cópia da imagem `n` de uma pendência (`GET /pending/{id}/attachments/{n}`); vem com o token. */
+async function pendingAttachmentBlob(id: string, n: number): Promise<Blob> {
+  const resp = await fetch(`${base()}/pending/${encodeURIComponent(id)}/attachments/${n}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
 async function attachmentBlob(id: string, name: string): Promise<Blob> {
   const resp = await fetch(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
@@ -1530,6 +1752,8 @@ export const api = {
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
   systemTools: () => request<SystemTools>("/system/tools"),
+  /** Estado do ai-jail; com `smoke`, roda também o teste real (até 15 s). */
+  aiJailStatus: (smoke = false) => request<AiJailStatus>(`/ai-jail/status${smoke ? "?smoke=true" : ""}`),
   system: () => request<SystemInfo>("/system"),
   presets: () => request<Preset[]>("/presets"),
   activity: () => request<TaskActivity[]>("/tasks/activity"),
@@ -1651,6 +1875,12 @@ export const api = {
     request<ConnectionTestResult>("/connections/test", { method: "POST", body: JSON.stringify(input) }),
   connectionCandidates: () => request<ConnectionCandidate[]>("/connections/import"),
   connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
+  vault: () => request<VaultOverview>("/vault"),
+  /** Define ou troca o valor; `confirmName` é o nome digitado pela pessoa (o daemon recusa se não conferir). */
+  setVaultSecret: (name: string, value: string, confirmName: string) =>
+    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
+  deleteVaultSecret: (name: string) =>
+    request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skills: () => request<Skill[]>("/skills"),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
@@ -1703,6 +1933,18 @@ export const api = {
   testWebhook: (settings: WebhookSettings) =>
     request<{ ok: boolean }>("/webhook/test", { method: "POST", body: JSON.stringify(settings) }),
   codeIndex: () => request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index"),
+  aiMemoryStatus: () => request<AiMemoryStatus>("/ai-memory/status"),
+  aiMemorySettings: () => request<AiMemorySettings>("/ai-memory/settings"),
+  saveAiMemorySettings: (settings: AiMemorySettings) =>
+    request<AiMemorySettings>("/ai-memory/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  aiMemoryWiring: () => request<AiMemoryWiring>("/ai-memory/wiring"),
+  previewAiMemoryCli: (input: { agent: AgentKind; kind: AiMemoryKind }) =>
+    request<AiMemoryInstallOutput>("/ai-memory/cli/preview", { method: "POST", body: JSON.stringify(input) }),
+  applyAiMemoryCli: (input: { agent: AgentKind; kind: AiMemoryKind; confirm: boolean }) =>
+    request<Job>("/ai-memory/cli/apply", { method: "POST", body: JSON.stringify(input) }),
+  aiMemoryDocker: () => request<AiMemoryDockerState>("/ai-memory/docker"),
+  aiMemoryDockerAction: (action: AiMemoryDockerAction) =>
+    request<Job>("/ai-memory/docker", { method: "POST", body: JSON.stringify({ action }) }),
   liveNarrationSettings: () => request<LiveNarrationConfiguration>("/live/narration/settings"),
   saveLiveNarrationSettings: (settings: LiveNarrationSettings) =>
     request<LiveNarrationConfiguration>("/live/narration/settings", { method: "PUT", body: JSON.stringify(settings) }),
@@ -2158,7 +2400,59 @@ export const api = {
   approvalPolicy: (project: string) => request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`),
   setApprovalPolicy: (project: string, policy: ApprovalPolicy) =>
     request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`, { method: "PUT", body: JSON.stringify({ policy }) }),
+  // Workflows: a biblioteca (com o estado de aprovação), as execuções e os rascunhos. Nada aqui aprova.
+  workflows: (project?: string | null) => request<WorkflowEntry[]>(`/workflows${projectQuery(project)}`),
+  /** Roda; sem aprovação, volta `needs_approval` com o pedido e o resumo (nada rodou). */
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
+    startWorkflow(`/workflows/${encodeURIComponent(name)}/run`, { project, inputs }),
+  /** Grava o pedido de aprovação do conteúdo de agora, para a pessoa aprovar na tela Aprovações. */
+  requestWorkflowApproval: (name: string, project: string) =>
+    request<WorkflowApproval>(`/workflows/${encodeURIComponent(name)}/approval`, { method: "POST", body: JSON.stringify({ project }) }),
+  /** O YAML do workflow (só o token mestre). */
+  workflowYaml: (name: string, project?: string | null) =>
+    request<WorkflowYaml>(`/workflows/${encodeURIComponent(name)}/yaml${projectQuery(project)}`),
+  /** Grava o YAML no lugar `scope`; o conteúdo novo precisa de aprovação de novo (o do projeto). */
+  saveWorkflowYaml: (name: string, project: string | null, scope: WorkflowScope, source: string) =>
+    request<WorkflowYaml>(`/workflows/${encodeURIComponent(name)}/yaml${projectQuery(project)}`, {
+      method: "PUT",
+      body: JSON.stringify({ source, scope }),
+    }),
+  /** Valida um texto sem gravar: os problemas com código, linha e como consertar. */
+  validateWorkflow: (source: string, name?: string) =>
+    request<WorkflowValidation>("/workflows/validate", { method: "POST", body: JSON.stringify({ source, name: name ?? null }) }),
+  workflowRuns: (query: WorkflowRunQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    const text = params.toString();
+    return request<WorkflowRun[]>(`/workflow-runs${text ? `?${text}` : ""}`);
+  },
+  workflowRun: (id: string) => request<WorkflowRunDetail>(`/workflow-runs/${id}`),
+  cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
+  /** Retoma pelo mesmo portão: pode voltar `needs_approval` se o conteúdo deixou de estar aprovado. */
+  resumeWorkflowRun: (id: string) => startWorkflow(`/workflow-runs/${id}/resume`),
+  workflowDrafts: (project?: string | null) => request<WorkflowDraft[]>(`/workflow-drafts${projectQuery(project)}`),
+  adoptWorkflowDraft: (name: string, scope: WorkflowScope, project?: string | null) =>
+    request<unknown>(`/workflow-drafts/${encodeURIComponent(name)}/adopt`, {
+      method: "POST",
+      body: JSON.stringify({ scope, project: project ?? null }),
+    }),
   // Agendamentos do app (bot ou tarefa comum).
+  pendingList: (query: PendingQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null) as [string, string][]);
+    const text = params.toString();
+    return request<Pending[]>(`/pending${text ? `?${text}` : ""}`);
+  },
+  pendingCount: () => request<PendingCount>("/pending/count"),
+  pending: (id: string) => request<Pending>(`/pending/${encodeURIComponent(id)}`),
+  pendingSeries: (key: string) => request<Pending[]>(`/pending/series/${encodeURIComponent(key)}`),
+  pendingAttachmentBlob,
+  answerPending: (id: string, input: PendingAnswerInput) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify(input) }),
+  correctPending: (id: string, input: PendingAnswerInput) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/correct`, { method: "POST", body: JSON.stringify(input) }),
+  cancelPending: (id: string, reason?: string) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason: reason ?? null }) }),
+  followRecommendations: (items: PendingFollowItem[]) =>
+    request<PendingFollowResult[]>("/pending/follow-recommendations", { method: "POST", body: JSON.stringify({ items }) }),
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
   updateSchedule: (id: string, input: ScheduleInput) =>

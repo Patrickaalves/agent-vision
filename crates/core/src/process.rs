@@ -41,6 +41,20 @@
 //!   [`spawn_error`] explica a recusa; **essa recusa não é afrouxada**. O PTY (`portable-pty`) não tem essa
 //!   proteção: [`check_pty_args`] só deixa argumentos simples chegarem a um `.cmd`/`.bat` ali. Quem abre fora
 //!   do [`spawn`] usa [`no_window`] para não abrir janela de console.
+//! - **ai-jail** ([`jail_command`], preset com `isolation: ai-jail`): a CLI da tarefa abre como
+//!   `ai-jail <opções> -- <cli> <args>` pelo mesmo [`spawn_agent`], então o grupo (e a marca `adapters::TASK_ENV`)
+//!   continuam valendo para o ai-jail, que com `--exec` vira o próprio bubblewrap. As regras:
+//!   - **Só opções que o `--help` lista** ([`Jail::flags`], da sonda do daemon); faltou uma proteção
+//!     (`--no-save-config`, `--private-home`, `--agent-state`, `--exec`, `--mask`), o embrulho recusa com o motivo.
+//!   - Pasta pessoal privada, rede no padrão do ai-jail (só a API do agent; nenhuma opção de rede), `.env`,
+//!     `.env.*`, `*.pem` e `*.key` mascarados e o que um `~/.ai-jail` ligaria desligado com `--no-<x>`.
+//!   - **Variáveis só por nome** (`--env`), e nunca as que parecem segredo ([`jail_secret_env`]); essas saem
+//!     também do ambiente do ai-jail. A exceção é o token do MCP da tarefa, que só abre as ferramentas dela.
+//!   - **Falha fechada:** quem pede e não consegue isolar não abre a CLI (o `Runner` falha o turno com o motivo).
+//!   - Só no Linux. No Windows a tarefa isolada recusa com «indisponível» (PENDENTE: usar o WSL).
+//!   - [a medir num ai-jail real] Que o encerramento pelo grupo alcance a CLI dentro do sandbox depende do ai-jail
+//!     passar `--die-with-parent` ao bubblewrap; e que o MCP da tarefa em `127.0.0.1` responda com a rede só para
+//!     a API depende de o proxy do ai-jail deixar o loopback do computador à vista.
 
 use std::time::Duration;
 
@@ -423,6 +437,156 @@ pub fn parent_process() -> Option<(u32, u64)> {
     win::parent_process()
 }
 
+// ------------------------------------------------------------------------------------------------- ai-jail
+
+/// O ai-jail que a sonda do daemon achou pronto (`av-daemon`, `ai_jail.rs`): o executável e as opções que o
+/// `--help` dele lista. Só a sonda cria; o embrulho ([`jail_command`]) nunca usa uma opção fora de `flags`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jail {
+    pub exe: std::path::PathBuf,
+    pub version: String,
+    pub flags: Vec<String>,
+}
+
+impl Jail {
+    fn has(&self, flag: &str) -> bool {
+        self.flags.iter().any(|f| f == flag)
+    }
+}
+
+/// Arquivos do projeto que a CLI isolada vê vazios (`--mask`). Só valem para os que existem quando a CLI abre.
+pub const JAIL_MASKS: [&str; 4] = [".env", ".env.*", "*.pem", "*.key"];
+
+/// As proteções sem as quais não se isola, com o porquê: faltou uma no `--help`, o embrulho recusa.
+const JAIL_REQUIRED: [(&str, &str); 5] = [
+    ("--no-save-config", "ele gravaria um .ai-jail dentro do projeto"),
+    ("--private-home", "a CLI veria a sua pasta pessoal inteira"),
+    ("--agent-state", "a CLI não acharia o próprio login"),
+    ("--exec", "ele ficaria entre a CLI e o daemon, no meio da conversa em JSON"),
+    ("--mask", "a CLI veria os arquivos de segredo do projeto"),
+];
+
+/// O que um `~/.ai-jail` da pessoa poderia ligar e o embrulho desliga de forma explícita, quando o `--help` lista.
+const JAIL_OFF: [&str; 15] = [
+    "--no-github", "--no-aws", "--no-kube", "--no-gcloud", "--no-docker-config", "--no-ssh", "--no-docker",
+    "--no-worktree", "--no-gpu", "--no-display", "--no-x11", "--no-audio", "--no-kvm", "--no-systemd-user",
+    "--no-host-shm",
+];
+
+/// Pedaços de nome que marcam uma variável como segredo (sem diferenciar maiúsculas).
+const SECRET_WORDS: [&str; 11] =
+    ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL", "AUTH", "KEY", "BEARER", "COOKIE", "PRIVATE"];
+
+/// A variável parece guardar um segredo (`ANTHROPIC_API_KEY`, `GH_TOKEN`, `SSH_AUTH_SOCK`...). A exceção é o token
+/// do MCP da própria tarefa ([`crate::adapters::MCP_TOKEN_ENV`]): ele só abre as ferramentas dessa tarefa, que o
+/// agent já recebe de qualquer jeito, e sem ele o MCP da tarefa não funciona isolado.
+pub fn jail_secret_env(name: &str) -> bool {
+    if name == crate::adapters::MCP_TOKEN_ENV {
+        return false;
+    }
+    let upper = name.to_ascii_uppercase();
+    SECRET_WORDS.iter().any(|w| upper.contains(w))
+}
+
+/// A CLI embrulhada pelo ai-jail ([`jail_command`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JailedCommand {
+    /// O ai-jail.
+    pub program: std::path::PathBuf,
+    /// As opções, o `--` e a CLI com os argumentos dela.
+    pub args: Vec<std::ffi::OsString>,
+    /// As variáveis que vão para dentro pelo nome (`--env`), em ordem.
+    pub forwarded: Vec<String>,
+    /// As que parecem segredo: quem abre tira do ambiente do ai-jail (`env_remove`), para nem ele nem a CLI as verem.
+    pub remove: Vec<String>,
+}
+
+/// Confere se o ai-jail tem tudo o que o isolamento precisa: as proteções de [`JAIL_REQUIRED`] e, com a pasta de
+/// uma conta (`account_dir`), o `--claude-dir`. `Err` com o motivo, em português.
+pub fn jail_check(jail: &Jail, account_dir: Option<&std::path::Path>) -> Result<(), String> {
+    for (flag, why) in JAIL_REQUIRED {
+        if !jail.has(flag) {
+            return Err(format!("o ai-jail {} não tem {flag}, e sem ela {why}; atualize o ai-jail", jail.version));
+        }
+    }
+    if let Some(dir) = account_dir {
+        if !jail.has("--claude-dir") {
+            return Err(format!(
+                "o ai-jail {} não tem --claude-dir, e sem ele a conta da tarefa não seria achada dentro do isolamento",
+                jail.version
+            ));
+        }
+        if !jail_mount_ok(dir) {
+            return Err(format!("a pasta da conta ({}) não serve ao ai-jail: precisa ser absoluta, sem \"..\" nem \":\"", dir.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Um caminho que o ai-jail monta: absoluto, sem `..`, sem `:` (separador das montagens dele no Linux) e sem
+/// caracteres de controle.
+fn jail_mount_ok(path: &std::path::Path) -> bool {
+    let Some(text) = path.to_str() else { return false };
+    path.is_absolute()
+        && !path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        && !text.chars().any(char::is_control)
+        && (cfg!(windows) || !text.contains(':'))
+}
+
+fn env_name_ok(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_') && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Embrulha a CLI de uma tarefa no ai-jail, para abrir pelos pipes (o `Runner` e a sessão viva):
+///
+/// `ai-jail --no-save-config --private-home --agent-state --exec [--no-<x>...] --mask .env --mask .env.* --mask
+/// *.pem --mask *.key [--claude-dir <conta>] [--env NOME...] -- <cli> <args>`
+///
+/// - A rede fica no padrão do ai-jail, o proxy que só libera a API do agent: nenhuma opção de rede é passada.
+/// - `env` são os nomes que o daemon definiu para a CLI; vão por `--env` só os que não parecem segredo
+///   ([`jail_secret_env`]). `inherited` são os nomes do ambiente do daemon: os que parecem segredo, e os de
+///   `env` também, saem em `remove`.
+/// - `account_dir` é a pasta da conta da tarefa (`CLAUDE_CONFIG_DIR`), montada por `--claude-dir`.
+///
+/// Recusa (`Err`, com o motivo) quando falta uma proteção ([`jail_check`]); nunca afrouxa em silêncio.
+pub fn jail_command<A: AsRef<std::ffi::OsStr>>(
+    jail: &Jail,
+    program: &std::path::Path,
+    args: &[A],
+    env: &[&str],
+    inherited: impl IntoIterator<Item = String>,
+    account_dir: Option<&std::path::Path>,
+) -> Result<JailedCommand, String> {
+    jail_check(jail, account_dir)?;
+    let mut out: Vec<std::ffi::OsString> = ["--no-save-config", "--private-home", "--agent-state", "--exec"].map(Into::into).into();
+    out.extend(JAIL_OFF.iter().filter(|f| jail.has(f)).map(Into::into));
+    for mask in JAIL_MASKS {
+        out.extend(["--mask".into(), mask.into()]);
+    }
+    if let Some(dir) = account_dir {
+        out.extend(["--claude-dir".into(), dir.as_os_str().to_owned()]);
+    }
+    let mut forwarded: Vec<String> =
+        env.iter().filter(|n| env_name_ok(n) && !jail_secret_env(n)).map(|n| (*n).to_owned()).collect();
+    forwarded.sort();
+    forwarded.dedup();
+    if !forwarded.is_empty() && !jail.has("--env") {
+        return Err(format!("o ai-jail {} não tem --env, e sem ele a CLI perderia as variáveis da tarefa", jail.version));
+    }
+    for name in &forwarded {
+        out.extend(["--env".into(), name.into()]);
+    }
+    out.push("--".into());
+    out.push(program.as_os_str().to_owned());
+    out.extend(args.iter().map(|a| a.as_ref().to_owned()));
+    let mut remove: Vec<String> =
+        inherited.into_iter().chain(env.iter().map(|n| (*n).to_owned())).filter(|n| jail_secret_env(n)).collect();
+    remove.sort();
+    remove.dedup();
+    Ok(JailedCommand { program: jail.exe.clone(), args: out, forwarded, remove })
+}
+
 #[cfg(windows)]
 mod win {
     //! As chamadas do Windows: Job Objects, a thread principal do filho suspenso e o pai do processo.
@@ -729,5 +893,73 @@ mod tests {
         let status = child.wait().await.unwrap();
         assert!(!status.success());
         assert!(inicio.elapsed() >= Duration::from_millis(300));
+    }
+
+    fn jail(flags: &[&str]) -> Jail {
+        Jail { exe: "/usr/bin/ai-jail".into(), version: "2.8.1".into(), flags: flags.iter().map(|f| (*f).to_owned()).collect() }
+    }
+
+    const FLAGS: [&str; 8] =
+        ["--no-save-config", "--private-home", "--agent-state", "--exec", "--mask", "--env", "--no-github", "--claude-dir"];
+
+    fn texts(args: &[std::ffi::OsString]) -> Vec<String> {
+        args.iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn o_embrulho_mascara_os_segredos_e_nao_passa_variavel_de_segredo() {
+        let env = ["AV_MCP_TOKEN", "AV_TASK", "AV_MCP_URL", "GH_TOKEN", "nome inválido"];
+        let inherited = ["PATH", "ANTHROPIC_API_KEY", "SSH_AUTH_SOCK", "HOME", "Db_Password"].map(String::from);
+        let wrapped = jail_command(&jail(&FLAGS), std::path::Path::new("/bin/claude"), &["-p", "--verbose"], &env, inherited, None).unwrap();
+        assert_eq!(wrapped.program, std::path::PathBuf::from("/usr/bin/ai-jail"));
+        let args = texts(&wrapped.args);
+        assert_eq!(
+            args,
+            [
+                "--no-save-config", "--private-home", "--agent-state", "--exec", "--no-github",
+                "--mask", ".env", "--mask", ".env.*", "--mask", "*.pem", "--mask", "*.key",
+                "--env", "AV_MCP_TOKEN", "--env", "AV_MCP_URL", "--env", "AV_TASK",
+                "--", "/bin/claude", "-p", "--verbose",
+            ]
+        );
+        // Nenhuma opção de rede: fica o padrão do ai-jail, só a API do agent.
+        assert!(!args.iter().any(|a| a.contains("network")));
+        // O token da tarefa passa; os segredos não, nem por nome, e saem do ambiente do ai-jail.
+        assert_eq!(wrapped.forwarded, ["AV_MCP_TOKEN", "AV_MCP_URL", "AV_TASK"]);
+        assert_eq!(wrapped.remove, ["ANTHROPIC_API_KEY", "Db_Password", "GH_TOKEN", "SSH_AUTH_SOCK"]);
+        assert!(!jail_secret_env("AV_MCP_TOKEN") && jail_secret_env("CLAUDE_CODE_OAUTH_TOKEN") && !jail_secret_env("PATH"));
+    }
+
+    #[test]
+    fn protecao_ausente_no_help_recusa_o_embrulho() {
+        for missing in ["--no-save-config", "--private-home", "--agent-state", "--exec", "--mask"] {
+            let flags: Vec<&str> = FLAGS.iter().copied().filter(|f| *f != missing).collect();
+            let err = jail_command(&jail(&flags), std::path::Path::new("/bin/claude"), &["-p"], &[], Vec::new(), None).unwrap_err();
+            assert!(err.contains(missing) && err.contains("2.8.1"), "{err}");
+        }
+        // Sem --env, só recusa quando há variável para passar.
+        let flags: Vec<&str> = FLAGS.iter().copied().filter(|f| *f != "--env").collect();
+        let no_env: &[&str] = &[];
+        assert!(jail_command(&jail(&flags), std::path::Path::new("/bin/claude"), no_env, &[], Vec::new(), None).is_ok());
+        let err = jail_command(&jail(&flags), std::path::Path::new("/bin/claude"), no_env, &["AV_TASK"], Vec::new(), None).unwrap_err();
+        assert!(err.contains("--env"), "{err}");
+    }
+
+    #[test]
+    fn a_conta_da_tarefa_vai_por_claude_dir_ou_recusa() {
+        let dir = std::env::temp_dir().join("conta-claude");
+        let no_args: &[&str] = &[];
+        let wrapped = jail_command(&jail(&FLAGS), std::path::Path::new("/bin/claude"), no_args, &["CLAUDE_CONFIG_DIR"], Vec::new(), Some(&dir)).unwrap();
+        let args = texts(&wrapped.args);
+        let at = args.iter().position(|a| a == "--claude-dir").expect("--claude-dir");
+        assert_eq!(args[at + 1], dir.to_string_lossy());
+        assert!(wrapped.forwarded.contains(&"CLAUDE_CONFIG_DIR".to_owned()));
+
+        let flags: Vec<&str> = FLAGS.iter().copied().filter(|f| *f != "--claude-dir").collect();
+        let err = jail_command(&jail(&flags), std::path::Path::new("/bin/claude"), no_args, &[], Vec::new(), Some(&dir)).unwrap_err();
+        assert!(err.contains("--claude-dir"), "{err}");
+        let relative = std::path::Path::new("conta");
+        assert!(jail_check(&jail(&FLAGS), Some(relative)).is_err());
+        assert!(jail_check(&jail(&FLAGS), Some(&dir.join("..").join("x"))).is_err());
     }
 }

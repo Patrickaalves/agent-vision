@@ -564,6 +564,7 @@ mod tests {
             connections: None,
             skills: None,
             account: None,
+            isolation: Default::default(),
         };
         let specs = also_specs(&base, &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp, AgentKind::Codex]);
         let agents: Vec<AgentKind> = specs.iter().map(|s| s.agent).collect();

@@ -212,7 +212,7 @@ pub(super) fn finish<T>(mut p: Parser, value: T) -> Result<(T, Vec<Diagnostic>),
 }
 
 fn shape(accepted: &'static [&'static str]) -> Shape<'static> {
-    Shape { accepted, unsupported: &[], foreign: None, extensions: true }
+    Shape { accepted, unsupported: &[], foreign: &[], extensions: true }
 }
 
 fn read_index(p: &mut Parser, root: &Item) -> StoreIndex {
