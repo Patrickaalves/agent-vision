@@ -13,6 +13,7 @@ import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
 import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
+import { MemoryPanel } from "@/components/settings/MemoryPanel";
 import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
@@ -99,6 +100,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
   codeIndex: () => <CodeIndexSettings />,
+  memory: () => <MemoryPanel />,
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
