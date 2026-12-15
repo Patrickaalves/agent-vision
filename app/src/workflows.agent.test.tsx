@@ -100,7 +100,7 @@ function setupDaemon(library: WorkflowEntry[] = [revisar, novo, quebrado]) {
   vi.spyOn(api, "approvalPolicy").mockResolvedValue({ policy: "ask" });
   vi.spyOn(api, "workflows").mockResolvedValue(library);
   vi.spyOn(api, "workflowDrafts").mockResolvedValue([draft]);
-  vi.spyOn(api, "workflowRuns").mockResolvedValue([run]);
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([{ ...run, progress: { total: 3, done: 1, failed: 0, running: ["ok"] } }]);
   vi.spyOn(api, "workflowRun").mockResolvedValue({ run, steps });
   vi.stubGlobal("WebSocket", class {
     onopen?: () => void;

@@ -224,3 +224,17 @@ test("o menu da agenda desativa apenas o agendamento escolhido", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Desativar" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith("s1", expect.objectContaining({ enabled: false })));
 });
+
+test("o agendamento de workflow fica fora das listas e aponta para a tela Workflows", async () => {
+  const workflow: Schedule = {
+    ...schedule,
+    id: "s-wf",
+    name: "Revisão diária",
+    target: { kind: "workflow", project_id: "p-api", workflow: "revisar", inputs: {}, approved_hash: `sha256:${"ab".repeat(32)}` },
+  };
+  setupDaemon([schedule, workflow]);
+  renderApp("/schedules");
+  expect(await screen.findByText("1 agendamento de workflow fica na tela Workflows.")).toBeTruthy();
+  expect(screen.queryByRole("listitem", { name: "Revisão diária" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Abrir Agendados" }).getAttribute("href")).toContain("tab=scheduled");
+});
