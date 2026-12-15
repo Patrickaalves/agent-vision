@@ -85,6 +85,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod apps;
 mod approvals;
 mod avatars;
 mod bots;

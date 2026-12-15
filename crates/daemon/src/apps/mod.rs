@@ -5,6 +5,7 @@
 //!   pelo nome.
 //! - [`fetch`]: a busca do índice e dos arquivos, com cache por hash e `ETag`, tetos, conferência do SHA-256 de cada
 //!   arquivo antes de gravar e o cabeçalho de autenticação só na origem da base.
+//! - [`install`]: o plano (com o `plan_hash`), a instalação como job e a remoção que só apaga o que não foi editado.
 //!
 //! Regras:
 //!
@@ -17,4 +18,5 @@
 #![allow(dead_code, reason = "as rotas da loja chegam no LO-4")]
 
 pub(crate) mod fetch;
+pub(crate) mod install;
 pub(crate) mod sources;

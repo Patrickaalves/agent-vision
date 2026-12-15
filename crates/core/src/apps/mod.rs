@@ -3,7 +3,7 @@
 //!
 //! - [`index`]: o `index.yaml` de uma fonte (contrato 1): a loja, os apps, as versões e o SHA-256 de cada arquivo.
 //! - [`manifest`]: o `app.yaml` (`agents-hub/app@1`), com o mapeamento de cada tipo de item.
-//! - `installed` (LO-3): o plano que a pessoa confirma (com o `plan_hash`) e o registro do que
+//! - [`installed`]: o plano que a pessoa confirma ([`installed::AppPlan`], com o `plan_hash`) e o registro do que
 //!   ficou instalado (`installed_apps`, em `store/apps.rs`).
 //! - Aqui: as fontes ([`AppSource`]), as regras de id, caminho e hash, e a SemVer ([`SemVer`], [`VersionReq`]).
 //!
@@ -23,6 +23,7 @@
 //! - Os códigos dos diagnósticos são estáveis, como os dos workflows ([`crate::workflows::Rule`]).
 
 pub mod index;
+pub mod installed;
 pub mod manifest;
 
 use std::cmp::Ordering;

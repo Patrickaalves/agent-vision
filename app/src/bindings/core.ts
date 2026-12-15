@@ -222,6 +222,23 @@ secrets: Array<SecretDecl>,
 config: Array<ConfigField>, };
 
 /**
+ * O plano de instalação: o que vem, o que pede e o hash que amarra a confirmação.
+ */
+export type AppPlan = { plan_hash: string, 
+/**
+ * O id que a pessoa digita para confirmar (o do app pedido).
+ */
+typed_id: string, source: string, app: string, version: string, project?: string, 
+/**
+ * Na ordem de instalação: as dependências primeiro, o app pedido por último.
+ */
+apps: Array<PlannedApp>, 
+/**
+ * Avisos (versão reescrita, item que fica de fora); não entram no hash.
+ */
+warnings: Array<string>, };
+
+/**
  * Uma fonte de apps cadastrada (em `settings`, chave `app_sources`).
  */
 export type AppSource = { 
@@ -956,6 +973,36 @@ export type CoverageState = "needs_update" | "covered" | "consulted_silent" | "n
  */
 export type CoveredFinding = { subject: string, citation: Citation, };
 
+/**
+ * Algo que a instalação criou.
+ */
+export type CreatedItem = { kind: CreatedKind, 
+/**
+ * O item do manifesto (`skill/gh-pr`).
+ */
+item: string, 
+/**
+ * Como achar o objeto: o nome da skill ou da conexão, o id do preset ou do modelo, o caminho do workflow.
+ */
+target: string, 
+/**
+ * O nome para mostrar (o do preset, o do modelo, o caminho do workflow).
+ */
+label: string, 
+/**
+ * O hash do objeto como a instalação o deixou ([`object_hash`], ou o da pasta da skill e o do arquivo).
+ */
+sha256: string, 
+/**
+ * A aprovação pedida para o workflow, revogada na remoção.
+ */
+approval?: string, };
+
+/**
+ * O que a instalação cria no agent-vision.
+ */
+export type CreatedKind = "skill" | "preset" | "connection" | "template" | "workflow";
+
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
 
 /**
@@ -1364,6 +1411,40 @@ export type InstallScope = "project" | "user";
 export type InstallStep = { id?: string, via: string, package?: string, version?: string, bucket?: string, cask: boolean, url?: string, path?: string, sha256?: string, command_text?: string, runtime?: ProgramReq, needs: Array<string>, note?: string, };
 
 /**
+ * Um app instalado.
+ */
+export type InstalledApp = { id: string, source: string, app: string, version: string, name: string, 
+/**
+ * SHA-256 do `app.yaml`, como no índice.
+ */
+manifest_sha256: string, 
+/**
+ * O nível da fonte na hora de instalar.
+ */
+trust: TrustLevel, 
+/**
+ * O projeto onde os workflows foram gravados; `None` na pasta de dados.
+ */
+project?: string, 
+/**
+ * O app que pediu este (`requires` ou pacote); `None` quando foi a pessoa.
+ */
+required_by?: string, plan_hash: string, installed_at: string, created: Array<CreatedItem>, files: Array<InstalledFile>, 
+/**
+ * O consentimento do app gravado nas aprovações (`kind: app`), revogado na remoção.
+ */
+approval?: string, };
+
+/**
+ * Um arquivo do app, com o hash conferido contra o índice.
+ */
+export type InstalledFile = { 
+/**
+ * Relativo à base da fonte.
+ */
+path: string, sha256: string, };
+
+/**
  * Uma fonte de itens disponível para um projeto, para a UI.
  */
 export type IntegrationInfo = { provider: IntegrationProvider, 
@@ -1500,6 +1581,15 @@ export type JournalLevel = "speech" | "chunk" | "summary" | "overview";
  * De que trata uma entrada.
  */
 export type JournalTarget = { "kind": "task", task_id: string, } | { "kind": "session", agent: AgentKind, session_id: string, } | { "kind": "project", project_id: string, from: string, to: string, };
+
+/**
+ * Algo que a remoção deixou no lugar.
+ */
+export type KeptItem = { item: CreatedItem, 
+/**
+ * `edited` (mudou depois de instalar) ou `missing` (já não existe).
+ */
+reason: string, };
 
 /**
  * Uma etiqueta em uso e quantas tarefas a têm (`GET /api/labels`).
@@ -1827,6 +1917,54 @@ export type PlanItem = { text: string, status: PlanStatus, };
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
 
+/**
+ * Um app do plano.
+ */
+export type PlannedApp = { source: string, app: string, version: string, name: string, summary: string, trust: TrustLevel, manifest_sha256: string, required_by?: string, items: Array<PlannedItem>, 
+/**
+ * O que o app pede.
+ */
+permissions: Permissions, 
+/**
+ * O teto de autonomia dos presets e modelos do app.
+ */
+ceiling: Autonomy, secrets: Array<PlannedSecret>, config: Array<ConfigField>, files: Array<InstalledFile>, };
+
+/**
+ * O que um item do manifesto vai virar.
+ */
+export type PlannedItem = { 
+/**
+ * `<tipo>/<id>` do manifesto.
+ */
+item: string, 
+/**
+ * O que é criado; `None` para o que só é mostrado (guia de ferramenta, plugin, pacote).
+ */
+becomes?: CreatedKind, 
+/**
+ * O nome ou o caminho que o objeto vai ter.
+ */
+target: string, 
+/**
+ * Como ele chega, em dado (não texto de tela): `off` (conexão desligada), `unmarked` (skill sem valer),
+ * `capped` (autonomia limitada ao teto), `needs_approval` (workflow), `guide` (ferramenta), `plugin`.
+ */
+state: string, 
+/**
+ * A autonomia com que o preset ou o modelo chega, já no teto.
+ */
+autonomy?: Autonomy, };
+
+/**
+ * Um segredo pedido, só pelo nome (o valor vai ao cofre, fora do plano).
+ */
+export type PlannedSecret = { id: string, label: string, 
+/**
+ * O nome no cofre: `<fonte>/<app>/<id>`.
+ */
+vault: string, required: boolean, };
+
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
@@ -2134,6 +2272,27 @@ cost_usd: number | null, api_equivalent_usd: number | null, cost_estimated: bool
 export type Recurrence = { "every": "once", at: string, } | { "every": "interval", minutes: number, } | { "every": "daily", time: string, weekdays: Array<number>, } | { "every": "monthly", day: number, time: string, };
 
 export type RejectedCitation = { citation: Citation, reason: string, };
+
+/**
+ * O resultado da remoção.
+ */
+export type RemoveReport = { source: string, app: string, 
+/**
+ * O que foi apagado.
+ */
+removed: Array<CreatedItem>, 
+/**
+ * O que ficou porque a pessoa editou (ou já tinha apagado), com o motivo em `reason`.
+ */
+kept: Array<KeptItem>, 
+/**
+ * As conexões que ficaram e foram desligadas.
+ */
+disabled: Array<string>, 
+/**
+ * Aprovações revogadas.
+ */
+revoked: number, };
 
 /**
  * Resumo de um repositório GitHub associado a um projeto do av.
