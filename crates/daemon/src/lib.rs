@@ -458,6 +458,8 @@ struct AppState {
     work_sync: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Vigia dos work items (`work_watch.rs`).
     work_watch: std::sync::Arc<work_watch::WorkWatch>,
+    /// Loja de apps (`apps/`): quem busca nas fontes e a pasta de dados onde a instalação grava.
+    apps: apps::install::Apps,
 }
 
 struct SystemStatic {
@@ -480,6 +482,20 @@ struct SystemStatic {
 pub fn router(manager: Manager, config: &Config) -> Router {
     let services = services_for(&manager, config);
     router_parts(manager, config, services, plugins::host::HostOptions::default()).0
+}
+
+/// A loja de apps: a pasta de dados é a do banco (`<dados>`), com o cache em `<dados>/apps/cache`. Sem banco em
+/// arquivo (testes), uma pasta temporária por processo.
+fn apps_for(manager: &Manager, config: &Config) -> apps::install::Apps {
+    let data_dir = config
+        .db_path
+        .parent()
+        .filter(|_| !config.db_path.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("av-apps-{}", std::process::id())));
+    // PENDENTE: cofre — com a frente do cofre na base, trocar `NoVault` pelo resolvedor do cofre (`apps/sources.rs`).
+    let fetcher = apps::fetch::Fetcher::new(data_dir.join("apps").join("cache"), std::sync::Arc::new(apps::sources::NoVault));
+    apps::install::Apps { manager: manager.clone(), fetcher, data_dir }
 }
 
 fn services_for(manager: &Manager, config: &Config) -> Services {
@@ -528,6 +544,7 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         &config.db_path,
     ));
+    let apps = apps_for(&manager, config);
     let state = AppState {
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
@@ -579,6 +596,7 @@ pub(crate) fn router_parts(
         api_stop: api_stop.clone(),
         work_sync: std::sync::Arc::default(),
         work_watch: std::sync::Arc::new(work_watch::WorkWatch::new(config.work_watch_secs)),
+        apps,
     };
     let origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -627,6 +645,7 @@ pub(crate) fn router_parts(
         .merge(routes::docbot::routes())
         .merge(routes::schedules::routes())
         .merge(routes::approvals::routes())
+        .merge(routes::apps::routes())
         // Handlers que moram nos próprios módulos (editor, integrações, webhook, code-index e MCP).
         .route("/api/github/status", get(integrations::github_status))
         .route("/api/tasks/{id}/open-editor", post(editor::open_task))

@@ -25,6 +25,11 @@ pub(crate) fn list(manager: &Manager) -> Result<Vec<AppSource>> {
     manager.load_setting(SOURCES_KEY)
 }
 
+/// Todas as fontes que a loja mostra: as cadastradas, na ordem em que entraram.
+pub(crate) fn all(manager: &Manager) -> Result<Vec<AppSource>> {
+    list(manager)
+}
+
 /// A fonte pelo apelido.
 pub(crate) fn get(manager: &Manager, name: &str) -> Result<AppSource> {
     list(manager)?
@@ -83,6 +88,8 @@ pub(crate) fn set_trust(manager: &Manager, name: &str, trust: TrustLevel) -> Res
 pub(crate) struct SourceSecret(String);
 
 impl SourceSecret {
+    // PENDENTE: cofre — quem cria o valor é o resolvedor do cofre; até lá, só os testes.
+    #[cfg_attr(not(test), allow(dead_code, reason = "o resolvedor do cofre ainda não está na base"))]
     pub(crate) fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }

@@ -12,10 +12,8 @@
 //! - **HTTP de saída só aqui** (o core não tem rede, ADR 0005), com prazo e teto de tamanho em todo pedido.
 //! - **Tudo o que vem da fonte é não confiável**: passa pela leitura estrita do core e pela conferência do hash
 //!   antes de ser lido ou gravado.
-//! - Cadastrar, remover e confiar numa fonte é do token mestre (as rotas chegam no LO-4).
-
-// As rotas e o estado do daemon que usam este módulo chegam no LO-4; até lá, só os testes o chamam.
-#![allow(dead_code, reason = "as rotas da loja chegam no LO-4")]
+//! - Cadastrar, remover e confiar numa fonte, planejar, instalar e remover são do token mestre (`routes/apps.rs`,
+//!   sem linha em `scopes.rs`).
 
 pub(crate) mod fetch;
 pub(crate) mod install;

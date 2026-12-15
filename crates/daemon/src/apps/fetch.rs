@@ -150,10 +150,6 @@ impl Fetcher {
         self
     }
 
-    pub(crate) fn cache_dir(&self) -> &Path {
-        &self.cache
-    }
-
     /// O índice da fonte. `refresh` pergunta à fonte mesmo dentro do prazo.
     pub(crate) async fn index(&self, source: &AppSource, refresh: bool) -> Result<FetchedIndex> {
         let location = apps::source_location(&source.location).map_err(FetchError::Invalid)?;
@@ -225,6 +221,8 @@ impl Fetcher {
     }
 
     /// Aceita o conteúdo novo de uma versão reescrita: o hash `sha256` passa a ser o visto.
+    // PENDENTE: aceitar a versão reescrita ainda não tem rota nem botão; até lá, a versão fica recusada no plano.
+    #[cfg_attr(not(test), allow(dead_code, reason = "aceitar a versão reescrita ainda não tem rota"))]
     pub(crate) fn accept_rewrite(&self, source: &str, app: &str, version: &str, sha256: &str) -> Result<()> {
         let (meta_path, _) = self.index_paths(source)?;
         let mut meta: IndexMeta = std::fs::read(&meta_path)
