@@ -3,6 +3,8 @@
 //!
 //! - [`index`]: o `index.yaml` de uma fonte (contrato 1): a loja, os apps, as versões e o SHA-256 de cada arquivo.
 //! - [`manifest`]: o `app.yaml` (`agent-vision/app@1`), com o mapeamento de cada tipo de item.
+//! - [`package`]: empacotar um app a partir do que já existe aqui e o `index.yaml` da loja local.
+//! - [`screen`]: a tela declarativa (`agent-vision/screen@1`) de um item `screen`, com o vocabulário fechado.
 //! - [`installed`]: o plano que a pessoa confirma ([`installed::AppPlan`], com o `plan_hash`) e o registro do que
 //!   ficou instalado (`installed_apps`, em `store/apps.rs`).
 //! - Aqui: as fontes ([`AppSource`]), as regras de id, caminho e hash, e a SemVer ([`SemVer`], [`VersionReq`]).
@@ -15,7 +17,7 @@
 //!   profundidade e valores; sem âncora, alias, tag nem mesclagem). Caminho só relativo, com `/`, sem `..`, sem `\`,
 //!   sem `:` e sem segmento vazio ([`safe_path`]); quem grava ainda confina o destino à pasta.
 //! - **Nada é ignorado em silêncio**, como nos workflows: campo desconhecido é erro com a sugestão do nome mais
-//!   parecido, e item de tipo fora da v1 (`screen`, `connector`, `adapter`) é recusado com o motivo. Só os campos
+//!   parecido, e item de tipo fora da v1 (`connector`, `adapter`) é recusado com o motivo. Só os campos
 //!   `x-...` são livres e ficam de fora sem aviso.
 //! - **SHA-256 por arquivo é obrigatório** no índice: o do manifesto e o de cada arquivo da versão.
 //! - **Segredo nunca entra** no manifesto, no plano, no banco ou na resposta: só o nome (`secrets`), e a fonte se
@@ -25,6 +27,8 @@
 pub mod index;
 pub mod installed;
 pub mod manifest;
+pub mod package;
+pub mod screen;
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
