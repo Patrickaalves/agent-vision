@@ -12,11 +12,14 @@ import type { WorkflowDraft } from "@/api";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { WorkflowLibrary } from "@/components/workflows/WorkflowLibrary";
 import { Problems } from "@/components/workflows/WorkflowProblems";
+import { WorkflowHistory } from "@/components/workflows/WorkflowHistory";
+import { WorkflowLive } from "@/components/workflows/WorkflowLive";
 import { WorkflowRuns } from "@/components/workflows/WorkflowRuns";
+import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules";
 import { useProjects } from "@/lib/daemon";
 import { useAdoptWorkflowDraft, useWorkflowDrafts } from "@/lib/daemon/workflows";
 
-export type WorkflowsTab = "library" | "runs" | "drafts";
+export type WorkflowsTab = "library" | "live" | "runs" | "scheduled" | "history" | "drafts";
 export type WorkflowsNavigation = { tab?: WorkflowsTab; project?: string | null; run?: string | null };
 
 /** O valor do seletor para «só os globais» (sem projeto). */
@@ -24,8 +27,9 @@ const GLOBAL = "__global__";
 
 /**
  * `#/workflows`: a Biblioteca (os workflows que o projeto alcança, com o estado de aprovação e o formulário de execução),
- * as Execuções (lista e detalhe com a linha do tempo por passo) e os Rascunhos (adotar). Aprovar é na tela Aprovações:
- * daqui só se pede. A aba, o projeto e a execução aberta ficam na URL.
+ * Ao vivo (o que roda agora), as Execuções (lista e detalhe com a linha do tempo por passo), os Agendados (horários com
+ * entradas fixas), o Histórico (aprovações, execuções e confirmações) e os Rascunhos (adotar). Aprovar é na tela
+ * Aprovações: daqui só se pede. A aba, o projeto e a execução aberta ficam na URL.
  */
 export function WorkflowsScreen({ tab, project, run, onNavigate }: {
   tab: WorkflowsTab;
@@ -55,14 +59,29 @@ export function WorkflowsScreen({ tab, project, run, onNavigate }: {
       <Tabs value={tab} onValueChange={(value) => onNavigate({ tab: value as WorkflowsTab })} className="flex min-h-0 flex-col">
         <TabsList aria-label={t("workflows.tabs")} className="mb-3 shrink-0">
           <TabsTab value="library">{t("workflows.tab.library")}</TabsTab>
+          <TabsTab value="live">{t("workflowRuns.tab.live")}</TabsTab>
           <TabsTab value="runs">{t("workflows.tab.runs")}</TabsTab>
+          <TabsTab value="scheduled">{t("workflowRuns.tab.scheduled")}</TabsTab>
+          <TabsTab value="history">{t("workflowRuns.tab.history")}</TabsTab>
           <TabsTab value="drafts">{t("workflows.tab.drafts")}</TabsTab>
         </TabsList>
         <TabsPanel value="library">
           {tab === "library" && <WorkflowLibrary project={project} onStarted={(id) => onNavigate({ tab: "runs", run: id })} />}
         </TabsPanel>
+        <TabsPanel value="live">
+          {tab === "live" && (
+            <WorkflowLive project={project} selected={run} onSelect={(id) => onNavigate({ run: id })}
+              onLibrary={() => onNavigate({ tab: "library", run: null })} />
+          )}
+        </TabsPanel>
         <TabsPanel value="runs">
           {tab === "runs" && <WorkflowRuns project={project} selected={run} onSelect={(id) => onNavigate({ run: id })} />}
+        </TabsPanel>
+        <TabsPanel value="scheduled">
+          {tab === "scheduled" && <WorkflowSchedules project={project} onOpenRun={(id) => onNavigate({ tab: "runs", run: id })} />}
+        </TabsPanel>
+        <TabsPanel value="history">
+          {tab === "history" && <WorkflowHistory project={project} onOpenRun={(id) => onNavigate({ tab: "runs", run: id })} />}
         </TabsPanel>
         <TabsPanel value="drafts">
           {tab === "drafts" && <Drafts project={project} />}

@@ -293,8 +293,30 @@ export type PendingQuery = { state?: PendingState; kind?: PendingKind; project?:
 
 // Workflows (`routes/workflows.rs`). Os tipos da lista, dos rascunhos e da validação são do daemon (à mão); a execução e
 // os passos são gerados.
-import type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus } from "@/bindings/core";
-export type { WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus };
+import type {
+  ScheduleWorkflowCheck,
+  WorkflowHistoryEvent,
+  WorkflowHistoryKind,
+  WorkflowProgress,
+  WorkflowRun,
+  WorkflowRunItem,
+  WorkflowRunOrigin,
+  WorkflowRunStatus,
+  WorkflowStepRun,
+  WorkflowStepStatus,
+} from "@/bindings/core";
+export type {
+  ScheduleWorkflowCheck,
+  WorkflowHistoryEvent,
+  WorkflowHistoryKind,
+  WorkflowProgress,
+  WorkflowRun,
+  WorkflowRunItem,
+  WorkflowRunOrigin,
+  WorkflowRunStatus,
+  WorkflowStepRun,
+  WorkflowStepStatus,
+};
 
 export type WorkflowScope = "project" | "global";
 export type WorkflowInputKind = "string" | "text" | "path" | "choice" | "bool";
@@ -344,7 +366,9 @@ export type WorkflowTemplate = {
 /** O pedido de criar: um modelo (`template`) ou um texto (`source`, ao duplicar); nunca substitui um que existe. */
 export type WorkflowCreate = { name: string; scope: WorkflowScope; project: string | null; template?: string; source?: string };
 export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
-export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number };
+export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number; schedule?: string };
+/** O histórico dos workflows (`GET /api/workflow-history`). */
+export type WorkflowHistoryQuery = { project?: string; since?: string; limit?: number };
 /** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
 export type WorkflowStart =
   | { status: "started"; run: WorkflowRun }
@@ -2654,7 +2678,12 @@ export const api = {
   workflowRuns: (query: WorkflowRunQuery = {}) => {
     const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
     const text = params.toString();
-    return request<WorkflowRun[]>(`/workflow-runs${text ? `?${text}` : ""}`);
+    return request<WorkflowRunItem[]>(`/workflow-runs${text ? `?${text}` : ""}`);
+  },
+  workflowHistory: (query: WorkflowHistoryQuery = {}) => {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    const text = params.toString();
+    return request<WorkflowHistoryEvent[]>(`/workflow-history${text ? `?${text}` : ""}`);
   },
   workflowRun: (id: string) => request<WorkflowRunDetail>(`/workflow-runs/${id}`),
   cancelWorkflowRun: (id: string) => request<WorkflowRun>(`/workflow-runs/${id}/cancel`, { method: "POST" }),
@@ -2699,7 +2728,11 @@ export const api = {
   updateSchedule: (id: string, input: ScheduleInput) =>
     request<Schedule>(`/schedules/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteSchedule: (id: string) => request<void>(`/schedules/${id}`, { method: "DELETE" }),
-  runScheduleNow: (id: string) => request<Task>(`/schedules/${id}/run`, { method: "POST" }),
+  /** "Rodar agora": a tarefa aberta, ou a execução no agendamento de workflow. */
+  runScheduleNow: (id: string) => request<Task | WorkflowRun>(`/schedules/${id}/run`, { method: "POST" }),
+  /** Reconfirma o conteúdo do workflow do projeto que mudou (o hash que a pessoa viu). */
+  reconfirmSchedule: (id: string, hash: string) =>
+    request<Schedule>(`/schedules/${id}/reconfirm`, { method: "POST", body: JSON.stringify({ hash }) }),
   scheduleRuns: (id: string, limit?: number) => request<Task[]>(`/schedules/${id}/runs${limit ? `?limit=${limit}` : ""}`),
   /** As execuções dos agendamentos ligados nos próximos `days` dias (a linha do tempo da Agenda). */
   scheduleAgenda: (days: number) => request<AgendaEntry[]>(`/schedules/agenda?days=${days}`),

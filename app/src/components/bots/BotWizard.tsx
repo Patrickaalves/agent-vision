@@ -47,7 +47,7 @@ import { cx } from "@/lib/cx";
 import { api } from "@/api";
 import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedules } from "@/lib/daemon";
 import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/docbot";
-import { emptySchedule, scheduleProblems, targetsBot } from "@/lib/schedules";
+import { emptySchedule, scheduleProblems, targetPrompt, targetsBot } from "@/lib/schedules";
 import { useQueryClient } from "@tanstack/react-query";
 
 const NONE = "none";
@@ -201,7 +201,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
       const saved = await save.mutateAsync({ id: current?.id ?? null, input });
       if (!bot) setSavedBot(saved);
       for (const { key, ...schedule } of drafts) {
-        await api.createSchedule({ ...schedule, target: { kind: "bot", bot_id: saved.id, prompt: schedule.target.prompt } });
+        await api.createSchedule({ ...schedule, target: { kind: "bot", bot_id: saved.id, prompt: targetPrompt(schedule.target) } });
         // Já criado: uma nova tentativa só manda o que faltou.
         setDrafts((list) => list.filter((d) => d.key !== key));
       }
@@ -364,7 +364,7 @@ function customized(t: TFunction, template: BotTemplateId, draft: BotInput, draf
   const fresh = templateDraft(t, template);
   const triggers = (list: BotInput["triggers"]) =>
     JSON.stringify((list ?? []).map(({ event, action, prompt, enabled }) => [event, action, prompt, enabled !== false]));
-  const schedules = (list: ScheduleDraft[]) => JSON.stringify(list.map(({ name, recurrence, target }) => [name, recurrence, target.prompt]));
+  const schedules = (list: ScheduleDraft[]) => JSON.stringify(list.map(({ name, recurrence, target }) => [name, recurrence, targetPrompt(target)]));
   return triggers(draft.triggers) !== triggers(fresh.input.triggers) || schedules(drafts) !== schedules(fresh.schedules);
 }
 

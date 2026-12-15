@@ -1,16 +1,21 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CheckIcon, CircleDashedIcon, CircleDotIcon, HandIcon, MinusIcon, RotateCcwIcon, SkipForwardIcon, SquareIcon, XIcon, type LucideIcon } from "lucide-react";
+import {
+  CheckIcon, CircleDashedIcon, CircleDotIcon, CopyIcon, HandIcon, MinusIcon, RotateCcwIcon, SkipForwardIcon, SquareIcon, XIcon,
+  type LucideIcon,
+} from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import type { ApprovalSummary as Summary, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus } from "@/api";
+import type { ApprovalSummary as Summary, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus } from "@/api";
 import { ApprovalSummary } from "@/components/approvals/ApprovalSummary";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
+import { useProjects, useSchedules } from "@/lib/daemon";
+import { projectName } from "@/lib/docbot";
 import { canResume, isActive, useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, waitsDecision } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -61,6 +66,15 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
   if (detail.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
   const { run, steps } = detail.data;
   const inputs = Object.entries(run.inputs);
+  const main = steps.filter((s) => !s.step.includes("["));
+  const finished = main.filter((s) => s.status === "succeeded" || s.status === "skipped").length;
+  const runningNow = main.filter((s) => s.status === "running").map((s) => s.step);
+  const copyId = () => {
+    void navigator.clipboard?.writeText(run.id).then(
+      () => toast.success(t("workflowRuns.detail.copied")),
+      () => toast.error(t("workflowRuns.detail.copyFailed")),
+    );
+  };
 
   const doResume = () => {
     setNeedsApproval(undefined);
@@ -86,6 +100,10 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
             <span>· {t("workflows.detail.started", { when: dateTime(run.started_at) })}</span>
             <span>· {runDuration(run, now)}</span>
             <span title={run.id}>· {shortId(run.id)}</span>
+            <button type="button" aria-label={t("workflowRuns.detail.copyId")} title={t("workflowRuns.detail.copyId")}
+              className="hover:text-fg" onClick={copyId}>
+              <CopyIcon aria-hidden className="size-3.5" />
+            </button>
           </span>
           {run.resumed_from && (
             <button type="button" className="text-muted-fg self-start text-xs underline" onClick={() => onOpen(run.resumed_from!)}>
@@ -108,6 +126,13 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
           )}
         </div>
       </header>
+      <RunSummary project={run.project} origin={run.origin ?? null} schedule={run.schedule ?? null} done={finished} total={main.length} />
+      {runningNow.length > 0 && (
+        <p className="text-sm">
+          <span className="text-muted-fg">{t("workflowRuns.detail.now")}</span>{" "}
+          <span className="text-running font-medium">{runningNow.join(", ")}</span>
+        </p>
+      )}
       {run.error && <p className={cx("text-sm break-words", run.status === "succeeded" ? "text-waiting" : "text-failed")}>{run.error}</p>}
       {run.status === "waiting_human" && (
         <p className="text-waiting flex items-center gap-1.5 text-sm">
@@ -158,12 +183,53 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
   );
 }
 
+/** O resumo: o projeto, quem pediu (e o agendamento) e quantos passos já andaram. */
+function RunSummary({ project, origin, schedule, done, total }: {
+  project: string;
+  origin: WorkflowRunOrigin | null;
+  schedule: string | null;
+  done: number;
+  total: number;
+}) {
+  const { t } = useTranslation();
+  const projects = useProjects();
+  const schedules = useSchedules(Boolean(schedule));
+  const scheduleName = schedule ? schedules.data?.find((s) => s.id === schedule)?.name : undefined;
+  return (
+    <dl aria-label={t("workflowRuns.detail.summary")} className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-0.5 text-xs">
+      <dt className="text-muted-fg">{t("workflowRuns.detail.project")}</dt>
+      <dd>{projectName(projects.data, project)}</dd>
+      {origin && (
+        <>
+          <dt className="text-muted-fg">{t("workflowRuns.origin.label")}</dt>
+          <dd>{t(`workflowRuns.origin.${origin}`)}{scheduleName && <span className="text-muted-fg"> · {scheduleName}</span>}</dd>
+        </>
+      )}
+      <dt className="text-muted-fg">{t("workflowRuns.detail.steps")}</dt>
+      <dd className="tabular-nums">{t("workflowRuns.steps", { done, total })}</dd>
+    </dl>
+  );
+}
+
+/** A saída em JSON, com recuo; o texto quando não há JSON. */
+function outputText(step: WorkflowStepRun): string | undefined {
+  if (step.output_json != null) {
+    try {
+      return JSON.stringify(step.output_json, null, 2);
+    } catch {
+      // Cai no texto.
+    }
+  }
+  return step.output?.trim() || undefined;
+}
+
 function StepRow({ step, now }: { step: WorkflowStepRun; now: number }) {
   const { t } = useTranslation();
   const waiting = waitsDecision(step);
   const { Icon, text } = waiting ? { Icon: HandIcon, text: "text-waiting" } : STEP_LOOK[step.status];
   const label = waiting ? t("workflows.step.waitingDecision") : t(`workflows.step.${step.status}`);
-  const output = step.output?.trim();
+  const output = outputText(step);
+  const typed = step.outputs != null && typeof step.outputs === "object" ? Object.entries(step.outputs as Record<string, unknown>) : [];
   return (
     <li aria-label={step.step} className="border-line flex flex-col gap-1 border-l-2 pl-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -186,7 +252,19 @@ function StepRow({ step, now }: { step: WorkflowStepRun; now: number }) {
         )}
       </div>
       {step.feedback && <p className="text-muted-fg text-xs">{t("workflows.step.feedback", { text: step.feedback })}</p>}
-      {step.error && <p className="text-failed text-sm break-words">{step.error}</p>}
+      {step.error && <p className={cx("text-sm break-words", step.status === "failed" ? "text-failed" : "text-waiting")}>{step.error}</p>}
+      {typed.length > 0 && (
+        <dl aria-label={t("workflowRuns.detail.outputs", { step: step.step })} className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs">
+          {typed.map(([key, value]) => (
+            <div key={key} className="contents">
+              <dt className="text-muted-fg font-mono">{key}</dt>
+              <dd className="truncate font-mono" title={typeof value === "string" ? value : JSON.stringify(value)}>
+                {typeof value === "string" ? value : JSON.stringify(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {output && (
         <details className="text-sm">
           <summary className="text-muted-fg cursor-pointer text-xs">
