@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PlusIcon, ShieldCheckIcon, StoreIcon, Trash2Icon } from "lucide-react";
+import { AlertTriangleIcon, PlusIcon, RefreshCwIcon, ShieldCheckIcon, StoreIcon, Trash2Icon } from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import type { AppSource, SourceInput, TrustLevel } from "@/api";
+import type { AppSource, AppSourceState, SourceInput, TrustLevel } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
-import { useAddAppSource, useAppSources, useRemoveAppSource, useSetAppSourceTrusted } from "@/lib/daemon/apps";
+import { appsPerSource } from "@/lib/app-store";
+import { useAddAppSource, useAppCatalog, useAppSources, useRefreshAppSource, useRemoveAppSource, useSetAppSourceTrusted } from "@/lib/daemon/apps";
 import { cx } from "@/lib/cx";
+import { relative } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
 
 /** O nível da fonte, com a cor do tema: `official` em destaque, `community` neutro. */
 export function TrustPill({ trust }: { trust: TrustLevel }) {
@@ -36,8 +39,14 @@ export function AppSources() {
   const sources = useAppSources();
   const trusted = useSetAppSourceTrusted();
   const remove = useRemoveAppSource();
+  const reread = useRefreshAppSource();
+  const catalog = useAppCatalog();
+  const now = useNow(60_000);
   const [removing, setRemoving] = useState<AppSource>();
+  const [trusting, setTrusting] = useState<AppSource>();
   const list = sources.data ?? [];
+  const counts = appsPerSource(catalog.data?.apps ?? []);
+  const stateOf = (name: string): AppSourceState | undefined => catalog.data?.sources.find((s) => s.name === name);
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,13 +72,20 @@ export function AppSources() {
                     {official ? t("apps.origin.builtin") : source.location}
                     {source.auth && ` · ${t("apps.sources.authBy", { vault: source.auth.vault })}`}
                   </span>
+                  <SourceStatus state={stateOf(source.name)} apps={counts[source.name] ?? 0} now={now} />
                 </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button aria-label={t("apps.sources.readNowLabel", { name: source.name })} disabled={reread.isPending && reread.variables === source.name}
+                    onClick={() => reread.mutate(source.name)}>
+                    <RefreshCwIcon aria-hidden className={cx("size-4", reread.isPending && reread.variables === source.name && "animate-spin motion-reduce:animate-none")} />
+                    <span>{t("apps.sources.readNow")}</span>
+                  </Button>
                 {!official && (
-                  <div className="flex shrink-0 gap-2">
+                  <>
                     <Button
                       aria-label={t(source.trust === "trusted" ? "apps.sources.untrustLabel" : "apps.sources.trustLabel", { name: source.name })}
                       disabled={trusted.isPending}
-                      onClick={() => trusted.mutate({ name: source.name, trusted: source.trust !== "trusted" })}
+                      onClick={() => setTrusting(source)}
                     >
                       <ShieldCheckIcon aria-hidden className="size-4" />
                       <span>{t(source.trust === "trusted" ? "apps.sources.untrust" : "apps.sources.trust")}</span>
@@ -77,15 +93,21 @@ export function AppSources() {
                     <Button aria-label={t("apps.sources.removeLabel", { name: source.name })} className="text-failed" onClick={() => setRemoving(source)}>
                       <Trash2Icon aria-hidden className="size-4" /> <span>{t("apps.remove")}</span>
                     </Button>
-                  </div>
+                  </>
                 )}
+                </div>
               </li>
             );
           })}
         </ul>
       )}
-      {(trusted.isError || remove.isError) && (
-        <p role="alert" className="text-failed text-sm">{(trusted.error ?? remove.error)?.message}</p>
+      {(trusted.isError || remove.isError || reread.isError) && (
+        <p role="alert" className="text-failed text-sm">{(trusted.error ?? remove.error ?? reread.error)?.message}</p>
+      )}
+      <p className="text-muted-fg text-xs">{t("apps.sources.footnote")}</p>
+      {trusting && (
+        <TrustDialog source={trusting} apps={counts[trusting.name] ?? 0} onClose={() => setTrusting(undefined)}
+          onConfirm={() => trusted.mutate({ name: trusting.name, trusted: trusting.trust !== "trusted" })} />
       )}
       <AddSource />
       {removing && (
@@ -106,6 +128,62 @@ export function AppSources() {
         </AlertDialog>
       )}
     </div>
+  );
+}
+
+/** Como a fonte respondeu na última leitura do catálogo. */
+function SourceStatus({ state, apps, now }: { state?: AppSourceState; apps: number; now: number }) {
+  const { t } = useTranslation();
+  if (!state) return <span className="text-muted-fg text-xs">{t("apps.sources.notRead")}</span>;
+  if (state.error) {
+    return (
+      <span className="text-failed flex items-start gap-1 text-xs break-words">
+        <AlertTriangleIcon aria-hidden className="mt-0.5 size-3 shrink-0" /> {t("apps.sources.down", { error: state.error })}
+      </span>
+    );
+  }
+  return (
+    <span className="text-muted-fg text-xs">
+      {t("apps.sources.apps", { count: apps })}
+      {state.store?.name && ` · ${state.store.name}`}
+      {state.fetched_at && ` · ${t("apps.sources.readAt", { when: relative(state.fetched_at, now) })}`}
+      {state.from_cache && ` · ${t("apps.sources.cached")}`}
+      {state.warnings.length > 0 && ` · ${t("apps.sources.warnings", { count: state.warnings.length })}`}
+    </span>
+  );
+}
+
+/** Confiar ou voltar para comunidade: diz o que muda e, para confiar, pede o nome da fonte digitado. */
+function TrustDialog({ source, apps, onConfirm, onClose }: { source: AppSource; apps: number; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState("");
+  const trusting = source.trust !== "trusted";
+  return (
+    <AlertDialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <div className="space-y-2">
+          <AlertDialogTitle className="text-lg font-semibold">
+            {t(trusting ? "apps.sources.trustTitle" : "apps.sources.untrustTitle", { name: source.name })}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm">
+            {t(trusting ? "apps.sources.trustDescription" : "apps.sources.untrustDescription", { count: apps })}
+          </AlertDialogDescription>
+          {trusting && (
+            <Field>
+              <FieldLabel>{t("apps.sources.typeName", { name: source.name })}</FieldLabel>
+              <Input value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.currentTarget.value)} />
+            </Field>
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <AlertDialogClose>{t("apps.cancel")}</AlertDialogClose>
+          <AlertDialogClose value="confirm" disabled={trusting && typed.trim() !== source.name} onClick={onConfirm}>
+            {t(trusting ? "apps.sources.trustConfirm" : "apps.sources.untrust")}
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

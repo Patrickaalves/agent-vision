@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
 import { BlocksIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon, WorkflowIcon } from "lucide-react";
+import { LayoutPanelTopIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -115,6 +116,8 @@ const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSerie
 const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 const AppsScreen = lazyScreen(() => import("@/components/apps/AppsScreen").then((m) => m.AppsScreen));
+const AppScreensScreen = lazyScreen(() => import("@/components/apps/AppScreensScreen").then((m) => m.AppScreensScreen));
+const AppScreenPage = lazyScreen(() => import("@/components/apps/AppScreensScreen").then((m) => m.AppScreenPage));
 const DifyScreen = lazyScreen(() => import("@/components/dify/DifyScreen").then((m) => m.DifyScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -324,6 +327,7 @@ const DESTINATIONS = [
   ["/schedules", "nav.agenda", CalendarClockIcon],
   ["/workflows", "nav.workflows", WorkflowIcon],
   ["/apps", "nav.apps", BlocksIcon],
+  ["/app-screens", "nav.appScreens", LayoutPanelTopIcon],
   ["/approvals", "nav.approvals", ShieldCheckIcon],
   ["/dify", "nav.dify", WorkflowIcon],
   ["/decisions", "nav.decisions", SignpostIcon],
@@ -729,6 +733,17 @@ const decisionsSeriesRoute = createRoute({
 
 const appsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/apps", component: () => <AppsScreen /> });
 
+// As telas declarativas dos apps instalados: o seletor e a moldura de uma tela.
+const appScreensRoute = createRoute({ getParentRoute: () => rootRoute, path: "/app-screens", component: () => <AppScreensScreen /> });
+const appScreenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/app-screens/$source/$app/$screen",
+  component: function AppScreenRoutePage() {
+    const { source, app, screen } = appScreenRoute.useParams();
+    return <AppScreenPage key={`${source}/${app}/${screen}`} source={source} app={app} screen={screen} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newChatRoute,
@@ -759,6 +774,8 @@ const routeTree = rootRoute.addChildren([
   workflowsRoute,
   workflowEditRoute,
   appsRoute,
+  appScreensRoute,
+  appScreenRoute,
   difyRoute,
 ]);
 

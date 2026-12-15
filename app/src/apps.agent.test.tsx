@@ -228,9 +228,20 @@ test("fontes: a oficial fica, a cadastrada pode ser confiável, e adicionar entr
   const list = within(await screen.findByRole("list", { name: "Fontes" }));
   const officialRow = within(list.getByRole("listitem", { name: "official" }));
   expect(officialRow.getByText("Embutido no agent-vision (sem rede)")).toBeTruthy();
-  expect(officialRow.queryByRole("button")).toBeNull();
+  // A oficial só pode ser lida de novo: não se confia, não se remove.
+  expect(officialRow.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Ler a fonte official agora"]);
+  expect(officialRow.getByText(/1 app/)).toBeTruthy();
+  const empresaRow = within(list.getByRole("listitem", { name: "empresa" }));
+  expect(empresaRow.getByText(/1 app/)).toBeTruthy();
 
-  fireEvent.click(within(list.getByRole("listitem", { name: "empresa" })).getByRole("button", { name: "Confiar em empresa" }));
+  // Confiar pede o nome digitado e diz que não aprova nada.
+  fireEvent.click(empresaRow.getByRole("button", { name: "Confiar em empresa" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/Não aprova nada/)).toBeTruthy();
+  const confirm = dialog.getByRole("button", { name: "Confiar" });
+  expect(confirm.hasAttribute("disabled") || confirm.getAttribute("aria-disabled") === "true").toBe(true);
+  fireEvent.change(dialog.getByLabelText("Digite empresa para confirmar"), { target: { value: "empresa" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Confiar" }));
   await waitFor(() => expect(trust).toHaveBeenCalledWith("empresa", true));
 
   const form = within(screen.getByRole("form", { name: "Adicionar fonte" }));
@@ -238,4 +249,60 @@ test("fontes: a oficial fica, a cadastrada pode ser confiável, e adicionar entr
   fireEvent.change(form.getByLabelText("Endereço ou pasta"), { target: { value: "https://lojas.time/" } });
   fireEvent.click(form.getByRole("button", { name: "Adicionar" }));
   await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "time", location: "https://lojas.time/" }));
+});
+
+test("descobrir: ordem, filtro de confiança, lista e limpar filtros", async () => {
+  setupDaemon();
+  renderApp();
+  const grid = within(await screen.findByRole("list", { name: "Catálogo" }));
+  expect(screen.getByText(/2 apps de 3 fontes/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+  expect(grid.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["exemplo", "relatorios"]);
+  fireEvent.change(screen.getByRole("textbox", { name: "Buscar apps" }), { target: { value: "nada" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Limpar filtros" }));
+  expect(await screen.findByRole("list", { name: "Catálogo" })).toBeTruthy();
+});
+
+test("instalados: versão nova aparece e Atualizar abre o plano de atualização", async () => {
+  setupDaemon();
+  vi.spyOn(api, "appCatalog").mockResolvedValue({
+    ...catalog,
+    apps: catalog.apps.map((a) => (a.app === "relatorios" ? { ...a, latest: "2.1.0", versions: ["2.1.0", "2.0.0"] } : a)),
+  });
+  const planned = vi.spyOn(api, "appPlan").mockResolvedValue({ ...plan, app: "relatorios", typed_id: "relatorios", version: "2.1.0", replaces: "2.0.0" });
+  renderApp();
+  fireEvent.click(await screen.findByRole("tab", { name: /Instalados/ }));
+  const row = within(await screen.findByRole("listitem", { name: "Relatórios" }));
+  expect(await row.findByText("2.1.0 disponível")).toBeTruthy();
+  fireEvent.click(row.getByRole("button", { name: "Atualizar Relatórios para 2.1.0" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Atualizar relatorios" }));
+  await waitFor(() => expect(planned).toHaveBeenCalledWith({ source: "empresa", app: "relatorios", version: "2.1.0", project: null, update: true }));
+  expect(await dialog.findByText("Troca a versão 2.0.0 pela 2.1.0.")).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Atualizar" })).toBeTruthy();
+});
+
+test("publicar: empacota o que foi escolhido e oferece a loja local como fonte", async () => {
+  setupDaemon();
+  vi.spyOn(api, "skills").mockResolvedValue([{ name: "revisar", description: "Revisa", everywhere: false } as never]);
+  vi.spyOn(api, "templates").mockResolvedValue([]);
+  vi.spyOn(api, "workflows").mockResolvedValue([]);
+  const pack = vi.spyOn(api, "packageApp").mockResolvedValue({
+    location: "/dados/apps/local", app: "meu-app", version: "1.0.0", manifest: "schema: agent-vision/app@1\n", files: ["skills/revisar/SKILL.md"], warnings: [],
+  });
+  const add = vi.spyOn(api, "addAppSource").mockResolvedValue({ name: "local", location: "/dados/apps/local", trust: "community", added_at: now });
+  renderApp();
+  fireEvent.click(await screen.findByRole("tab", { name: "Publicar" }));
+  const form = within(await screen.findByRole("region", { name: "Empacotar um app" }));
+  fireEvent.change(form.getByLabelText("Id do app"), { target: { value: "meu-app" } });
+  fireEvent.change(form.getByLabelText("Nome"), { target: { value: "Meu app" } });
+  fireEvent.change(form.getByLabelText("Resumo"), { target: { value: "Revisão" } });
+  const confirm = form.getByRole("button", { name: "Empacotar" }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(await form.findByRole("checkbox", { name: "revisar" }));
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(pack).toHaveBeenCalledWith(expect.objectContaining({ id: "meu-app", version: "1.0.0", skills: ["revisar"] })));
+  expect(await form.findByText("meu-app 1.0.0 empacotado.")).toBeTruthy();
+  fireEvent.click(form.getByRole("button", { name: "Adicionar a loja local como fonte" }));
+  await waitFor(() => expect(add).toHaveBeenCalledWith({ name: "local", location: "/dados/apps/local" }));
 });

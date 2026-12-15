@@ -184,6 +184,8 @@ export type {
   AppItem, AppManifest, AppPlan, AppSource, CatalogApp, ConfigField, CreatedItem, CreatedKind, IndexVersion, InstalledApp,
   Permissions, PlannedApp, PlannedItem, PlannedSecret, RemoveReport, SourceAuth, SourceInput, StoreInfo, TrustLevel,
 };
+import type { KvRow, PackageInput, PackageWorkflow, ScreenDoc, ScreenNode, ScreenStep, ScreenTab, TableColumn, Tone } from "@/bindings/core";
+export type { KvRow, PackageInput, PackageWorkflow, ScreenDoc, ScreenNode, ScreenStep, ScreenTab, TableColumn, Tone };
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
@@ -1773,6 +1775,67 @@ export interface AppPlanRequest {
   app: string;
   version?: string;
   project?: string | null;
+  /** Troca a versão instalada por esta (o plano diz qual em `replaces`). */
+  update?: boolean;
+}
+
+/** Uma tela de app instalado (`GET /api/apps/screens`). `error` diz por que ela não abre. */
+export interface AppScreenEntry {
+  installed: string;
+  source: string;
+  app: string;
+  app_name: string;
+  version: string;
+  trust: TrustLevel;
+  id: string;
+  title: string;
+  summary?: string;
+  order: number;
+  error?: string;
+}
+
+/** Um objeto que o app criou, como a tela o vê. */
+export interface AppScreenItem {
+  item: string;
+  kind: CreatedKind;
+  label: string;
+  target: string;
+}
+
+/** Uma tela aberta: a tela conferida pelo daemon, as outras do app, os hosts que os links podem abrir e os dados. */
+export interface AppScreenView {
+  entry: AppScreenEntry;
+  screen: ScreenDoc;
+  screens: AppScreenEntry[];
+  hosts: string[];
+  context: { app: Record<string, unknown>; config: Record<string, string>; items: AppScreenItem[] };
+}
+
+/** Um problema de leitura (`app.yaml`, tela), com o caminho do campo e a posição. */
+export interface ReadDiagnostic {
+  code: string;
+  severity: "error" | "warning" | "hint";
+  message: string;
+  fix: string;
+  path: string;
+  line: number;
+  col: number;
+}
+
+/** O texto conferido: o valor lido, quando passou, e os problemas. */
+export interface Checked<T> {
+  value?: T;
+  diagnostics: ReadDiagnostic[];
+}
+
+/** O que o empacotar gravou na loja local. */
+export interface PackageResult {
+  location: string;
+  app: string;
+  version: string;
+  manifest: string;
+  files: string[];
+  warnings: string[];
 }
 
 export interface AppInstallRequest extends AppPlanRequest {
@@ -2637,6 +2700,13 @@ export const api = {
   /** Confere o id digitado e o `plan_hash` antes do job: diferente é `400`; plano mudado, `409` `conflict`. */
   installApp: (input: AppInstallRequest) => request<Job>("/apps/install", { method: "POST", body: JSON.stringify(input) }),
   removeApp: (id: string) => request<RemoveReport>(`/apps/${id}/remove`, { method: "POST" }),
+  appScreens: () => request<AppScreenEntry[]>("/apps/screens"),
+  appScreen: (source: string, app: string, screen: string) =>
+    request<AppScreenView>(`/apps/screens/${encodeURIComponent(source)}/${encodeURIComponent(app)}/${encodeURIComponent(screen)}`),
+  previewAppScreen: (input: { text: string; hosts?: string[]; items?: string[] }) =>
+    request<Checked<ScreenDoc>>("/apps/screens/preview", { method: "POST", body: JSON.stringify(input) }),
+  validateAppManifest: (text: string) => request<Checked<AppManifest>>("/apps/validate", { method: "POST", body: JSON.stringify({ text }) }),
+  packageApp: (input: PackageInput) => request<PackageResult>("/apps/package", { method: "POST", body: JSON.stringify(input) }),
   appSources: () => request<AppSource[]>("/apps/sources"),
   addAppSource: (input: SourceInput) => request<AppSource>("/apps/sources", { method: "POST", body: JSON.stringify(input) }),
   removeAppSource: (name: string) => request<void>(`/apps/sources?name=${encodeURIComponent(name)}`, { method: "DELETE" }),

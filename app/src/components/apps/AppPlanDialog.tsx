@@ -20,18 +20,27 @@ const NO_PROJECT = "none";
  * O plano de instalação: o que vem (dependências primeiro), o que pede e os valores pedidos. Instalar exige digitar o
  * id do app; o daemon confere esse id e o `plan_hash` antes de abrir o job, e o andamento vem do job.
  */
-export function AppPlanDialog({ source, app, version, onClose }: { source: string; app: string; version?: string; onClose: () => void }) {
+export function AppPlanDialog({ source, app, version, update = false, project: initialProject, onClose }: {
+  source: string;
+  app: string;
+  version?: string;
+  /** Atualizar o app instalado: o plano troca a versão instalada por esta. */
+  update?: boolean;
+  /** O projeto em que o app foi instalado (na atualização, o mesmo). */
+  project?: string | null;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const projects = useProjects();
   const planning = useAppPlan();
   const install = useInstallApp();
-  const [project, setProject] = useState<string>(NO_PROJECT);
+  const [project, setProject] = useState<string>(initialProject ?? NO_PROJECT);
   const [typed, setTyped] = useState("");
   const [config, setConfig] = useState<Record<string, string>>({});
   const [started, setStarted] = useState<Job>();
   const plan = planning.data;
-  const request = { source, app, version, project: project === NO_PROJECT ? null : project };
+  const request = { source, app, version, project: project === NO_PROJECT ? null : project, ...(update ? { update: true } : {}) };
 
   // O plano é refeito quando o projeto muda: a pasta dos workflows (e o hash) depende dele.
   useEffect(() => {
@@ -39,7 +48,7 @@ export function AppPlanDialog({ source, app, version, onClose }: { source: strin
     setTyped("");
     // `planning.mutate` muda a cada render; só a troca do pedido importa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, app, version, project]);
+  }, [source, app, version, project, update]);
 
   // O job no cache (o WebSocket o atualiza); antes da primeira mudança, o que a rota devolveu.
   const jobs = useJobs();
@@ -48,7 +57,7 @@ export function AppPlanDialog({ source, app, version, onClose }: { source: strin
   useEffect(() => {
     if (!job || !finished) return;
     invalidateApps(qc);
-    if (job.status === "done") toast.success(t("apps.plan.installed", { name: plan?.app ?? app }));
+    if (job.status === "done") toast.success(t(update ? "apps.plan.updated" : "apps.plan.installed", { name: plan?.app ?? app }));
   }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const root = plan?.apps.at(-1);
@@ -72,13 +81,16 @@ export function AppPlanDialog({ source, app, version, onClose }: { source: strin
       <DialogContent className="modal-md">
         <div className="flex max-h-[80vh] flex-col gap-4 overflow-y-auto">
           <div className="space-y-1">
-            <DialogTitle className="text-lg font-semibold">{t("apps.plan.title", { app })}</DialogTitle>
-            <DialogDescription className="text-muted-fg text-sm">{t("apps.plan.description")}</DialogDescription>
+            <DialogTitle className="text-lg font-semibold">{t(update ? "apps.plan.updateTitle" : "apps.plan.title", { app })}</DialogTitle>
+            <DialogDescription className="text-muted-fg text-sm">{t(update ? "apps.plan.updateDescription" : "apps.plan.description")}</DialogDescription>
+            {plan?.replaces && (
+              <p className="text-sm">{t("apps.plan.replaces", { from: plan.replaces, to: plan.version })}</p>
+            )}
           </div>
 
           <Field>
             <FieldLabel>{t("apps.plan.project")}</FieldLabel>
-            <Select value={project} items={projectItems} disabled={!!started} onValueChange={(next) => setProject(String(next ?? NO_PROJECT))}>
+            <Select value={project} items={projectItems} disabled={!!started || update} onValueChange={(next) => setProject(String(next ?? NO_PROJECT))}>
               <SelectTrigger aria-label={t("apps.plan.project")} className="min-w-56 justify-between"><SelectValue /></SelectTrigger>
               <SelectContent>{projectItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
             </Select>
@@ -108,7 +120,7 @@ export function AppPlanDialog({ source, app, version, onClose }: { source: strin
             <DialogClose>{finished ? t("apps.close") : t("apps.cancel")}</DialogClose>
             {!started && (
               <Button className={PRIMARY} disabled={!canInstall} onClick={confirm}>
-                {t("apps.plan.confirm")}
+                {t(update ? "apps.plan.confirmUpdate" : "apps.plan.confirm")}
               </Button>
             )}
           </div>
@@ -138,6 +150,7 @@ function PlanBody({ plan, config, onConfig, disabled }: {
         </ul>
       )}
       {plan.apps.map((planned) => <PlannedAppView key={`${planned.source}/${planned.app}`} planned={planned} />)}
+      <WorkflowNote plan={plan} />
       {root && root.config.length > 0 && (
         <fieldset className="border-line flex flex-col gap-2 rounded-lg border p-3 text-sm">
           <legend className="px-1 font-medium">{t("apps.asks.config")}</legend>
@@ -188,6 +201,20 @@ function PlannedAppView({ planned }: { planned: PlannedApp }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Quantos workflows o plano grava e como cada um chega: pedindo aprovação (projeto) ou aprovado por este plano. */
+function WorkflowNote({ plan }: { plan: AppPlan }) {
+  const { t } = useTranslation();
+  const items = plan.apps.flatMap((a) => a.items).filter((i) => i.becomes === "workflow");
+  if (items.length === 0) return null;
+  const asks = items.filter((i) => i.state === "needs_approval").length;
+  return (
+    <p className="text-muted-fg flex items-start gap-1.5 text-xs">
+      <AlertTriangleIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span>{asks > 0 ? t("apps.plan.workflowsAsk", { count: asks }) : t("apps.plan.workflowsApproved", { count: items.length })}</span>
+    </p>
   );
 }
 
