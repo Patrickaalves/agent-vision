@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod approvals;
+pub mod apps;
 pub mod benchmarks;
 pub mod bundle;
 mod cache;

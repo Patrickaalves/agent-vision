@@ -192,6 +192,54 @@ rejected: Array<RejectedCitation>, error: string | null, agent: AgentKind | null
 export type AnalysisStatus = "running" | "done" | "failed" | "interrupted" | "cancelled";
 
 /**
+ * Um item do app, pelo `type`.
+ */
+export type AppItem = { "type": "skill", id: string, path: string, } | { "type": "workflow", id: string, path: string, } | { "type": "role", id: string, path: string, } | { "type": "preset" } & PresetItem | { "type": "template" } & TemplateItem | { "type": "mcp" } & McpItem | { "type": "tool" } & ToolItem | { "type": "bundle", id: string, apps: Array<BundleRef>, } | { "type": "plugin", id: string, };
+
+/**
+ * O manifesto lido, com os padrões aplicados.
+ */
+export type AppManifest = { schema: string, id: string, version: string, name: string, summary: string, description?: string, owner?: string, contact?: string, license?: string, homepage?: string, 
+/**
+ * Caminho relativo ao manifesto.
+ */
+icon?: string, 
+/**
+ * O Markdown da aba Sobre, relativo ao manifesto.
+ */
+docs?: string, tags: Array<string>, compat: Compat, 
+/**
+ * Onde pode instalar; sem o campo, `[project]`.
+ */
+scope: Array<InstallScope>, requires: Array<Requirement>, items: Array<AppItem>, permissions: Permissions, 
+/**
+ * Segredos pedidos, só pelo nome.
+ */
+secrets: Array<SecretDecl>, 
+/**
+ * Valores comuns (não secretos) pedidos no plano.
+ */
+config: Array<ConfigField>, };
+
+/**
+ * Uma fonte de apps cadastrada (em `settings`, chave `app_sources`).
+ */
+export type AppSource = { 
+/**
+ * O apelido: o nome completo de um app é `<apelido>/<app>`.
+ */
+name: string, 
+/**
+ * A base `https://...` (com `/` no fim) ou uma pasta local ou de rede (caminho absoluto).
+ */
+location: string, trust: TrustLevel, auth?: SourceAuth, added_at: string, };
+
+/**
+ * Uma conferência do programa instalado, para a pessoa rodar.
+ */
+export type AppToolCheck = { id?: string, title?: string, program: string, args: Array<string>, exit: number, on_fail?: string, };
+
+/**
  * Uma aprovação (ou um pedido dela), como fica gravada e como a API devolve.
  */
 export type Approval = { id: string, kind: ApprovalKind, 
@@ -574,6 +622,15 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 export type BuiltinProvider = "github" | "azure_devops";
 
 /**
+ * Um app de um pacote.
+ */
+export type BundleRef = { app: string, version: string, optional: boolean, 
+/**
+ * Num opcional, se vem marcado (`default: on`, o padrão).
+ */
+default_on: boolean, why?: string, };
+
+/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "journal_changed", "data": { target: string, level: JournalLevel, } } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } };
@@ -588,6 +645,15 @@ export type CacheTtl = "5m" | "1h";
  * Uma candidata comparada com a biblioteca.
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
+
+/**
+ * Um app no índice, com as versões publicadas.
+ */
+export type CatalogApp = { summary: string, tags: Array<string>, 
+/**
+ * Os tipos de item, para o filtro sem baixar o manifesto.
+ */
+types: Array<string>, latest?: string, provides: Array<string>, platforms: Array<string>, versions: Array<IndexVersion>, };
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -707,6 +773,11 @@ export type CliStatus = { provider: BuiltinProvider, binary: string,
 path: string | null, };
 
 /**
+ * Um programa que os itens rodam: por prefixo de argumentos (`program`) ou argv exato (`argv`).
+ */
+export type CommandGrant = { program?: string, args_prefix: Array<string>, argv: Array<string>, risk?: string, };
+
+/**
  * Como a ligação entre as pontas foi feita.
  */
 export type CommsConfidence = "exact" | "inferred" | "unresolved";
@@ -746,6 +817,26 @@ export type CommsView = { node: NodeRef, parents: Array<AgentLink>, children: Ar
  * Enviadas e recebidas, por horário.
  */
 messages: Array<AgentMessage>, };
+
+/**
+ * Onde o app roda.
+ */
+export type Compat = { 
+/**
+ * Faixa de versões do hub de origem; guardada, não conferida aqui.
+ */
+hub?: string, 
+/**
+ * `windows`, `linux`, `darwin`; vazio vale em qualquer um.
+ */
+os: Array<string>, arch: Array<string>, clis: Array<string>, requires_programs: Array<ProgramReq>, };
+
+/**
+ * Um valor comum pedido no plano (nunca segredo).
+ */
+export type ConfigField = { id: string, label: string, type: ConfigKind, default?: string, required: boolean, };
+
+export type ConfigKind = "string" | "bool" | "int" | "path" | "url";
 
 /**
  * Um servidor MCP do usuário.
@@ -1184,6 +1275,11 @@ enabled: boolean,
  */
 assigned_to_me: boolean, };
 
+/**
+ * Um passo que é da pessoa: login, VPN, permissão.
+ */
+export type GuideStep = { id?: string, kind?: string, title: string, who?: string, needs: Array<string>, text?: string, command_text?: string, verify?: string, };
+
 export type HealthDay = { 
 /**
  * Dia no fuso pedido, `AAAA-MM-DD`.
@@ -1209,6 +1305,8 @@ avg_cost: number | null,
  */
 median_duration: number | null, };
 
+export type HostGrant = { host: string, why: string, };
+
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
  * ou, nas sessões locais, sessões que tiveram uso nela.
@@ -1231,6 +1329,39 @@ schedules_created: number, schedules_updated: number,
  * Avisos (projeto que não existe aqui, preset desconhecido...).
  */
 warnings: Array<string>, };
+
+/**
+ * Um arquivo de uma versão.
+ */
+export type IndexFile = { 
+/**
+ * Relativo à base da fonte.
+ */
+path: string, sha256: string, size?: number, };
+
+/**
+ * Uma versão publicada: o manifesto e os arquivos, com o hash de cada um.
+ */
+export type IndexVersion = { version: string, 
+/**
+ * O `app.yaml`, relativo à base; a pasta dele é a base dos caminhos do manifesto.
+ */
+manifest: string, 
+/**
+ * SHA-256 do manifesto, em 64 hex.
+ */
+sha256: string, size?: number, released?: string, files: Array<IndexFile>, 
+/**
+ * O motivo, quando a versão não deve mais ser instalada.
+ */
+deprecated?: string, };
+
+export type InstallScope = "project" | "user";
+
+/**
+ * Um passo do guia de instalação, com o `via` do vocabulário fechado. Mostrado, nunca executado.
+ */
+export type InstallStep = { id?: string, via: string, package?: string, version?: string, bucket?: string, cask: boolean, url?: string, path?: string, sha256?: string, command_text?: string, runtime?: ProgramReq, needs: Array<string>, note?: string, };
 
 /**
  * Uma fonte de itens disponível para um projeto, para a UI.
@@ -1420,6 +1551,26 @@ export type LoginMethod = "subscription" | "api_key" | "other";
 export type LoginState = "logged_in" | "logged_out" | "unknown";
 
 /**
+ * O valor de uma variável do servidor: texto comum, um segredo (pelo id em `secrets`) ou um valor de `config`.
+ */
+export type McpEnv = { "text": string } | { "secret": string } | { "config": string };
+
+export type McpGrant = { server: string, access: string, };
+
+/**
+ * Um servidor MCP; vira conexão desligada.
+ */
+export type McpItem = { id: string, transport: McpTransport, 
+/**
+ * O programa (stdio). Ou `tool`: o programa de um item `tool` do app.
+ */
+program?: string, tool?: string, args: Array<string>, 
+/**
+ * O endereço (http).
+ */
+url?: string, env: { [key in string]: McpEnv }, clis: Array<string>, };
+
+/**
  * Um servidor MCP HTTP (Streamable HTTP) que o daemon consulta em nome das tarefas do preset. As
  * ferramentas dele chegam ao agent pelo MCP do daemon, com o nome `<name>__<ferramenta>`.
  */
@@ -1437,6 +1588,8 @@ url: string,
  * cada pedido. O valor nunca é guardado.
  */
 token_env?: string | null, };
+
+export type McpTransport = "stdio" | "http";
 
 /**
  * O que aconteceria se a worktree de uma tarefa fosse mesclada agora ([`merge_check`]).
@@ -1641,6 +1794,8 @@ export type OverviewFailure = { target: JournalTarget, title: string, error: str
  */
 export type OverviewFormat = "standup" | "changelog" | "report";
 
+export type PathGrant = { path: string, why: string, };
+
 /**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
@@ -1651,6 +1806,19 @@ export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
  * `.claude/settings*.json` (ADR 0028). O app mostra cada uma e devolve o índice.
  */
 export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>, behavior: RuleBehavior, } | { "type": "set_mode", mode: SuggestedMode, } | { "type": "add_directories", directories: Array<string>, };
+
+/**
+ * O que o app pede. Vocabulário fechado: campo desconhecido recusa o manifesto.
+ */
+export type Permissions = { 
+/**
+ * O teto de autonomia de qualquer CLI (`agents.default`); sem ele, só leitura.
+ */
+agents_default?: Autonomy, 
+/**
+ * O teto por CLI, quando difere.
+ */
+agents: { [key in string]: Autonomy }, folders: Array<PathGrant>, commands: Array<CommandGrant>, network: Array<HostGrant>, external_writes: { [key in string]: Array<string> }, mcp: Array<McpGrant>, env_pass: Array<string>, };
 
 /**
  * Um passo do plano do agent ([`EventKind::Plan`]).
@@ -1783,6 +1951,27 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
 export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, max_cost_usd: number | null, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
 
 /**
+ * Um preset próprio do agent-vision.
+ */
+export type PresetItem = { id: string, 
+/**
+ * O nome do preset; sem ele, o id.
+ */
+name?: string, description: string, 
+/**
+ * Sem ela, o Claude Code.
+ */
+agent?: AgentKind, model?: string, effort?: string, 
+/**
+ * Pedida pelo app; fica no teto ([`AppManifest::ceiling`]).
+ */
+autonomy?: Autonomy, 
+/**
+ * As instruções, num Markdown relativo ao manifesto.
+ */
+path?: string, };
+
+/**
  * Uso de um preset num período (`GET /api/stats/presets`).
  */
 export type PresetUsage = { preset_id: string, tasks: number, failed: number, cost_usd: number, 
@@ -1801,6 +1990,11 @@ export type ProfileInfo = { id: string, label: string, stack_frame: StackFramePa
  * nenhum obrigatório. O app colore cada grupo e, no modo compacto, tira a thread e o contexto vazio.
  */
 log_lines: Array<string>, };
+
+/**
+ * Um programa e a versão mínima.
+ */
+export type ProgramReq = { program: string, minimum?: string, };
 
 /**
  * Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -1974,6 +2168,19 @@ analyses: Array<Analysis>, gaps: Array<Gap>, };
 
 export type RequestState = "open" | "merged" | "released" | "closed_unmerged";
 
+/**
+ * Outro app de que este depende.
+ */
+export type Requirement = { 
+/**
+ * `<id>` (mesma fonte) ou `<fonte>/<id>`.
+ */
+app: string, 
+/**
+ * Faixa de versões (`^1.0`); vazia aceita qualquer uma.
+ */
+version: string, why?: string, };
+
 export type RuleBehavior = "allow" | "deny" | "ask";
 
 /**
@@ -2041,6 +2248,23 @@ snippet: string, };
  * Uma tarefa encontrada pela busca (`GET /api/search`), com os trechos que casaram.
  */
 export type SearchResult = { task: Task, hits: Array<SearchHit>, };
+
+/**
+ * Um segredo que o app pede, só pelo nome; o valor vai ao cofre.
+ */
+export type SecretDecl = { id: string, label: string, 
+/**
+ * Os itens que o usam (`mcp/github`).
+ */
+used_by: Array<string>, 
+/**
+ * `env` ou `header`.
+ */
+delivery?: string, 
+/**
+ * A variável ou o cabeçalho que leva o segredo.
+ */
+name?: string, required: boolean, help?: string, };
 
 /**
  * Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
@@ -2334,6 +2558,28 @@ hash: string, imported_at: string, };
 export type SkillState = "missing" | "current" | "outdated" | "foreign";
 
 /**
+ * Como a fonte se autentica: um cabeçalho com o segredo do cofre, pelo nome. O valor nunca fica aqui.
+ */
+export type SourceAuth = { 
+/**
+ * O cabeçalho (`Authorization`, `PRIVATE-TOKEN`, `X-JFrog-Art-Api`).
+ */
+header: string, 
+/**
+ * O esquema antes do segredo (`Bearer`); sem ele, o cabeçalho leva só o segredo.
+ */
+scheme?: string, 
+/**
+ * O nome do segredo no cofre ([`valid_vault_name`]).
+ */
+vault: string, };
+
+/**
+ * O que a pessoa informa ao adicionar uma fonte. Não tem nível: fonte nova é sempre `community`.
+ */
+export type SourceInput = { name: string, location: string, auth?: SourceAuth, };
+
+/**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
  * a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
  */
@@ -2353,6 +2599,24 @@ export type StatuslineState = "none" | "other" | "installed";
  * Por que um turno parou antes de acabar.
  */
 export type StopReason = "budget" | "max_turns" | "aborted" | "error";
+
+/**
+ * O índice de uma fonte.
+ */
+export type StoreIndex = { contract: number, store: StoreInfo, generated?: string, generator?: string, 
+/**
+ * Os apps, pelo id.
+ */
+apps: { [key in string]: CatalogApp }, };
+
+/**
+ * A loja, como o índice a descreve.
+ */
+export type StoreInfo = { id: string, name: string, description: string, owner: string, contact: string, homepage: string, 
+/**
+ * Caminho relativo à base.
+ */
+icon?: string, };
 
 /**
  * Os modos de permissão que uma sugestão liga: os que não mudam a autonomia da tarefa.
@@ -3041,6 +3305,19 @@ export type TemplateInput = { name: string, agent: AgentKind, prompt: string,
 project_id: string | null, preset_id: string | null, role: string | null, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, };
 
 /**
+ * Um modelo de tarefa.
+ */
+export type TemplateItem = { id: string, name?: string, agent?: AgentKind, 
+/**
+ * O prompt no próprio manifesto; ou `path`, num arquivo.
+ */
+prompt?: string, path?: string, 
+/**
+ * O id de um item `preset` ou `role` deste app.
+ */
+preset?: string, model?: string, effort?: string, autonomy?: Autonomy, isolated: boolean, };
+
+/**
  * A sessão do terminal de onde uma tarefa saiu.
  */
 export type TerminalOrigin = { session: string, 
@@ -3080,6 +3357,15 @@ account: string | null,
 extension: string | null, error: string | null, };
 
 /**
+ * Como achar o programa: pelo nome no `PATH` e, se pedir, a versão por uma sonda de lista fechada.
+ */
+export type ToolDetect = { programs: Array<string>, 
+/**
+ * Uma das [`VERSION_PROBES`].
+ */
+version_args: Array<string>, version_regex?: string, minimum?: string, tested?: string, };
+
+/**
  * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
  * bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
  */
@@ -3092,6 +3378,19 @@ name: string,
  * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
  */
 mime: string, };
+
+/**
+ * Uma ferramenta externa: só o guia e a sonda de versão. O daemon nunca baixa nem executa instalador.
+ */
+export type ToolItem = { id: string, detect: ToolDetect, 
+/**
+ * Passos por sistema: `all`, `windows`, `linux`, `darwin`.
+ */
+install: { [key in string]: Array<InstallStep> }, guide: Array<GuideStep>, 
+/**
+ * Conferências para mostrar à pessoa (o programa e os argumentos); a loja não as executa.
+ */
+checks: Array<AppToolCheck>, };
 
 /**
  * Uma regra de permissão: a ferramenta e, se houver, o conteúdo (`npm test` em `Bash(npm test)`).
@@ -3116,6 +3415,11 @@ export type TriggerAction = "run" | "docs_review";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+
+/**
+ * O nível de confiança de uma fonte, mostrado no app. Fonte nova entra como `community`; só o token mestre muda.
+ */
+export type TrustLevel = "community" | "trusted" | "official";
 
 /**
  * Um tipo desconhecido e quantas linhas dele apareceram.
