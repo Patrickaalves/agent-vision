@@ -120,6 +120,7 @@ mod tasks;
 mod terminal;
 mod vault;
 mod work;
+mod workflow_history;
 mod workflows;
 mod workflow_library;
 mod workflow_uses;
@@ -135,6 +136,8 @@ pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
+pub use schedules::ScheduleLaunch;
+pub use workflow_history::WorkflowHistoryFilter;
 pub use workflow_uses::WorkflowAppUse;
 pub use workflow_library::{DRAFTS_DIR as WORKFLOW_DRAFTS_DIR, WorkflowApproval, WorkflowApprovalState, WorkflowDraft, WorkflowEntry, check_workflow};
 pub use workflows::{

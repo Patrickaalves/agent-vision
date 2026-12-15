@@ -312,6 +312,22 @@ pub enum WorkflowOrigin {
     Terminal(Autonomy),
     /// Um gatilho de entrada `on: dify` (ADR 0044), com o teto `max_permission` dele: passo acima recusa o disparo.
     Trigger(Autonomy),
+    /// Um agendamento do app (ADR 0034), que a pessoa configurou com o conteúdo confirmado: sem teto além do
+    /// `permission` de cada passo, como o pedido dela.
+    Schedule(Uuid),
+}
+
+impl WorkflowOrigin {
+    /// Como a execução guarda quem pediu.
+    fn recorded(self) -> workflows::WorkflowRunOrigin {
+        match self {
+            WorkflowOrigin::User => workflows::WorkflowRunOrigin::User,
+            WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
+            WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
+            WorkflowOrigin::Trigger(_) => workflows::WorkflowRunOrigin::Trigger,
+            WorkflowOrigin::Schedule(_) => workflows::WorkflowRunOrigin::Schedule,
+        }
+    }
 }
 
 /// O pedido de execução.
@@ -1079,7 +1095,7 @@ impl Manager {
     /// O portão e o começo de uma execução; com `previous`, a retomada dela.
     fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowStart> {
         let ceiling = match request.origin {
-            WorkflowOrigin::User => None,
+            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
             WorkflowOrigin::Task(task) => {
                 if let Some(run) = self.workflow_of_task(task)? {
                     return Err(invalid(format!(
@@ -1154,6 +1170,10 @@ impl Manager {
         let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
         run.resumed_from = previous.map(|p| p.run.id);
         run.isolated = isolated;
+        run.origin = Some(request.origin.recorded());
+        if let WorkflowOrigin::Schedule(schedule) = request.origin {
+            run.schedule = Some(schedule);
+        }
         let graph = Graph::build(&workflow);
         let reused = previous.map(|p| reusable(&workflow, &graph, p)).unwrap_or_default();
         let store = &self.inner.store;
@@ -1190,6 +1210,21 @@ impl Manager {
     /// As execuções do filtro, das mais recentes para as mais antigas.
     pub fn workflow_runs(&self, filter: &WorkflowRunFilter) -> Result<Vec<WorkflowRun>> {
         Ok(off_runtime(|| self.inner.store.workflow_runs(filter))?)
+    }
+
+    /// As execuções do filtro com o andamento dos passos de cada uma (a lista do app).
+    pub fn workflow_run_items(&self, filter: &WorkflowRunFilter) -> Result<Vec<workflows::WorkflowRunItem>> {
+        let store = &self.inner.store;
+        let runs = off_runtime(|| store.workflow_runs(filter))?;
+        let ids: Vec<Uuid> = runs.iter().map(|r| r.id).collect();
+        let mut progress = off_runtime(|| store.workflow_progress(&ids))?;
+        Ok(runs
+            .into_iter()
+            .map(|run| {
+                let progress = progress.remove(&run.id).unwrap_or_default();
+                workflows::WorkflowRunItem { run, progress }
+            })
+            .collect())
     }
 
     /// Cancela a execução: os passos pendentes ficam `cancelled` e as tarefas vivas são canceladas.
@@ -3382,5 +3417,87 @@ mod engine_tests {
         s.finish(run, "a", TaskStatus::Failed, "quebrou");
         let error = s.mgr.workflow_run(run).unwrap().run.error.unwrap();
         assert!(error.contains("aviso: ") && error.contains("sem servidor") && error.contains("quebrou"), "{error}");
+    }
+
+    /// O agendamento de um workflow do projeto: roda com as entradas fixas e a origem gravada; o arquivo mudou, o
+    /// disparo não abre nada e pede reconfirmação; reconfirmar com o hash de agora volta a rodar. O histórico vê o
+    /// pedido de aprovação, a aprovação, as execuções e o cancelamento.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn agendamento_de_workflow_pede_reconfirmacao_quando_o_arquivo_muda() {
+        use crate::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+        let s = Scene::new();
+        let folder = s.dir.path().join("projeto").join(".agent-vision").join("workflows");
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = "version: 3\nname: agendado\ninputs:\n  - {id: alvo, type: string, required: true}\nsteps:\n  - {id: a, agent: claude, prompt: \"leia {{ inputs.alvo }}\", permission: read-only}\n";
+        std::fs::write(folder.join("agendado.yaml"), source).unwrap();
+        let subject = ".agent-vision/workflows/agendado.yaml";
+        let request = WorkflowRequest { inputs: HashMap::from([("alvo".into(), "x".into())]), ..s.request("agendado") };
+        assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::NeedsApproval { .. }));
+        let hash = approvals::content_hash(source.as_bytes());
+        let decision = |sha256: String| ApprovalDecision { kind: ApprovalKind::Workflow, subject: subject.into(), project: Some(s.project), sha256 };
+        s.mgr.approve(decision(hash.clone())).unwrap();
+
+        let input = |approved_hash: String, inputs: BTreeMap<String, String>| ScheduleInput {
+            name: "Toda hora".into(),
+            enabled: None,
+            recurrence: Recurrence::Interval { minutes: 60 },
+            target: ScheduleTarget::Workflow { project_id: s.project, workflow: "agendado".into(), inputs, approved_hash },
+            catch_up: None,
+            skip_if_running: None,
+        };
+        let fixed = BTreeMap::from([("alvo".to_owned(), "README.md".to_owned())]);
+        let err = s.mgr.save_schedule(None, input(hash.clone(), BTreeMap::new())).unwrap_err();
+        assert!(err.to_string().contains("entradas inválidas"), "{err}");
+        let err = s.mgr.save_schedule(None, input("sha256:".to_owned() + &"0".repeat(64), fixed.clone())).unwrap_err();
+        assert!(matches!(err, ManagerError::Conflict(_)), "hash diferente do de agora: {err}");
+        let schedule = s.mgr.save_schedule(None, input(hash.clone(), fixed.clone())).unwrap();
+        let check = schedule.workflow_check.clone().unwrap();
+        assert!(check.project_scope && !check.needs_reconfirm && check.problem.is_none(), "{check:?}");
+
+        let run = s.mgr.run_schedule_now(schedule.id).unwrap().workflow_run().expect("abriu a execução");
+        assert_eq!(run.inputs.get("alvo").map(String::as_str), Some("README.md"));
+        assert_eq!((run.origin, run.schedule), (Some(workflows::WorkflowRunOrigin::Schedule), Some(schedule.id)));
+        let read = s.mgr.schedule(schedule.id).unwrap();
+        assert_eq!((read.last_workflow_run, read.last_workflow_status), (Some(run.id), Some(WorkflowRunStatus::Running)));
+        let filter = WorkflowRunFilter { schedule: Some(schedule.id), ..WorkflowRunFilter::default() };
+        let items = s.mgr.workflow_run_items(&filter).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].progress.total, items[0].progress.running.clone()), (1, vec!["a".to_owned()]));
+        s.mgr.cancel_workflow_run(run.id).unwrap();
+
+        // O arquivo mudou (e até foi aprovado de novo): o agendamento não roda até a pessoa reconfirmar.
+        let changed = source.replace("leia", "releia");
+        std::fs::write(folder.join("agendado.yaml"), &changed).unwrap();
+        let new_hash = approvals::content_hash(changed.as_bytes());
+        let request = WorkflowRequest { inputs: HashMap::from([("alvo".into(), "x".into())]), ..s.request("agendado") };
+        assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::NeedsApproval { .. }));
+        s.mgr.approve(decision(new_hash.clone())).unwrap();
+        let check = s.mgr.schedule(schedule.id).unwrap().workflow_check.unwrap();
+        assert!(check.needs_reconfirm);
+        assert_eq!(check.current_hash.as_deref(), Some(new_hash.as_str()));
+        let err = s.mgr.run_schedule_now(schedule.id).unwrap_err();
+        assert_eq!(err.to_string(), super::super::schedules::RECONFIRM);
+        let due = s.mgr.schedule(schedule.id).unwrap().next_run.unwrap();
+        assert!(s.mgr.fire_schedule(schedule.id, due).unwrap().is_none(), "o disparo marcado também não roda");
+        assert_eq!(s.mgr.schedule(schedule.id).unwrap().last_error.as_deref(), Some(super::super::schedules::RECONFIRM));
+        // Ligar e desligar com o hash antigo não reconfirma, mas não é recusado.
+        let off = ScheduleInput { enabled: Some(false), ..input(hash.clone(), fixed.clone()) };
+        assert!(!s.mgr.save_schedule(Some(schedule.id), off).unwrap().enabled);
+
+        assert!(matches!(s.mgr.reconfirm_schedule(schedule.id, &hash), Err(ManagerError::Conflict(_))), "hash velho");
+        let again = s.mgr.reconfirm_schedule(schedule.id, &new_hash).unwrap();
+        assert!(!again.workflow_check.unwrap().needs_reconfirm);
+        assert_eq!(again.last_error, None);
+        let second = s.mgr.run_schedule_now(schedule.id).unwrap().workflow_run().unwrap();
+        s.mgr.cancel_workflow_run(second.id).unwrap();
+
+        let history = s.mgr.workflow_history(&super::super::WorkflowHistoryFilter { project: Some(s.project), ..Default::default() }).unwrap();
+        let kinds: Vec<_> = history.iter().map(|e| e.kind).collect();
+        use workflows::history::WorkflowHistoryKind as K;
+        for kind in [K::ApprovalRequested, K::Approved, K::RunStarted, K::RunCancelled] {
+            assert!(kinds.contains(&kind), "falta {kind:?} em {kinds:?}");
+        }
+        assert!(history.windows(2).all(|w| w[0].at >= w[1].at), "da mais nova para a mais antiga");
+        assert!(history.iter().filter(|e| e.kind == K::RunStarted).all(|e| e.origin == Some(workflows::WorkflowRunOrigin::Schedule)));
     }
 }

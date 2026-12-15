@@ -395,6 +395,8 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
                 ScheduleTarget::Task { project_id, preset_id, prompt } => {
                     BundleScheduleTarget::Task { project_path: path_of(project_id)?, preset: preset_name(preset_id), prompt }
                 }
+                // O agendamento de workflow fica de fora: a confirmação vale para o conteúdo desta máquina.
+                ScheduleTarget::Workflow { .. } => return None,
             };
             Some(BundleSchedule {
                 name: s.name,

@@ -211,6 +211,18 @@ impl Store {
             .transpose()
     }
 
+    /// As confirmações de workflow (a chave `workflow:<execução>:<passo>:<rodada>` que o motor põe), das mais novas,
+    /// de um projeto ou de todos: o histórico dos workflows.
+    pub(crate) fn workflow_pending(&self, project: Option<Uuid>, limit: usize, now: DateTime<Utc>) -> anyhow::Result<Vec<Pending>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT seq, data FROM pending WHERE dedupe_key LIKE 'workflow:%' AND (?1 IS NULL OR project_id = ?1)
+             ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![project.map(|p| p.to_string()), limit as i64], read_row)?;
+        rows.map(|row| decode(row?, now)).collect()
+    }
+
     /// A lista com os filtros, vencidas primeiro ([`sort`]). Aberta e vencida saem da mesma coluna e se separam
     /// depois do cálculo.
     pub(crate) fn list_pending(&self, filter: &PendingFilter, now: DateTime<Utc>) -> anyhow::Result<Vec<Pending>> {

@@ -13,6 +13,8 @@
 //! - [`Recurrence::normalized`] confere e deixa a recorrência na forma guardada (hora `HH:MM`, dias da semana em
 //!   ordem, sem repetição); o cálculo devolve `None` para o que não passaria por ela.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Datelike, Days, Duration, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -64,8 +66,31 @@ pub struct Schedule {
     /// Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
     #[serde(default)]
     pub last_error: Option<String>,
+    /// A execução de workflow aberta da última vez (alvo `workflow`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_workflow_run: Option<Uuid>,
+    /// O estado de `last_workflow_run` agora. Preenchido na leitura pelo `Manager`; nunca gravado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_workflow_status: Option<crate::workflows::WorkflowRunStatus>,
+    /// No alvo `workflow`: o arquivo de agora comparado com o confirmado. Preenchido na leitura; nunca gravado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_check: Option<ScheduleWorkflowCheck>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// O arquivo do workflow de um agendamento, como está agora (`Schedule::workflow_check`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ScheduleWorkflowCheck {
+    /// O hash do arquivo agora (`sha256:<hex>`); `None` quando o arquivo sumiu ou não lê.
+    pub current_hash: Option<String>,
+    /// O arquivo é do projeto: mudou, o agendamento para e pede reconfirmação. O global é do próprio usuário.
+    pub project_scope: bool,
+    /// O conteúdo do projeto mudou desde a confirmação: não roda até a pessoa reconfirmar.
+    pub needs_reconfirm: bool,
+    /// O que impede de rodar (arquivo sumido, com erros), em frase para a pessoa.
+    pub problem: Option<String>,
 }
 
 /// Quando um agendamento roda.
@@ -105,12 +130,24 @@ pub enum ScheduleTarget {
         preset_id: Option<Uuid>,
         prompt: String,
     },
+    /// Um workflow (ADR 0042) num projeto, com as entradas fixas. `approved_hash` é o conteúdo (`sha256:<hex>`) que a
+    /// pessoa confirmou ao salvar ou reconfirmar: o arquivo do projeto que mudou não roda até ela reconfirmar.
+    Workflow {
+        project_id: Uuid,
+        workflow: String,
+        #[serde(default)]
+        inputs: BTreeMap<String, String>,
+        #[serde(default)]
+        approved_hash: String,
+    },
 }
 
 impl ScheduleTarget {
+    /// O pedido do bot ou da tarefa; o workflow não tem (as entradas dele são fixas).
     pub fn prompt(&self) -> &str {
         match self {
             Self::Bot { prompt, .. } | Self::Task { prompt, .. } => prompt,
+            Self::Workflow { .. } => "",
         }
     }
 }
@@ -320,6 +357,9 @@ mod tests {
             last_task: None,
             last_status: None,
             last_error: None,
+            last_workflow_run: None,
+            last_workflow_status: None,
+            workflow_check: None,
             created_at: now,
             updated_at: now,
         };

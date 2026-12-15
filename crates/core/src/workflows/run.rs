@@ -59,6 +59,29 @@ pub struct WorkflowRun {
     /// isolados, e passo `http`, `command` ou `dify` não roda.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub isolated: bool,
+    /// Quem pediu a execução; `None` nas gravadas antes deste campo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<WorkflowRunOrigin>,
+    /// O agendamento que disparou a execução (`origin` `schedule`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Uuid>,
+}
+
+/// Quem pediu uma execução, para a lista e o histórico mostrarem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowRunOrigin {
+    /// A pessoa, pelo app ou por um token dela.
+    User,
+    /// Uma tarefa, pelo MCP.
+    Task,
+    /// Uma sessão do terminal ou um plugin.
+    Terminal,
+    /// Um gatilho de entrada (`on: dify`).
+    Trigger,
+    /// Um agendamento.
+    Schedule,
 }
 
 impl WorkflowRun {
@@ -78,6 +101,8 @@ impl WorkflowRun {
             waiting_since: None,
             resumed_from: None,
             isolated: false,
+            origin: None,
+            schedule: None,
         }
     }
 
@@ -137,6 +162,48 @@ impl WorkflowRunStatus {
     pub fn is_finished(self) -> bool {
         !matches!(self, WorkflowRunStatus::Running | WorkflowRunStatus::WaitingHuman)
     }
+}
+
+/// O andamento dos passos de uma execução, para a lista: os itens de um laço (`passo[i]`) contam pelo passo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowProgress {
+    /// Quantos passos a execução tem.
+    pub total: u32,
+    /// Os que terminaram bem ou foram pulados.
+    pub done: u32,
+    /// Os que falharam.
+    pub failed: u32,
+    /// Os passos rodando agora (também a confirmação que espera uma pessoa), na ordem do workflow.
+    pub running: Vec<String>,
+}
+
+impl WorkflowProgress {
+    /// Soma uma linha de `workflow_step_runs` (o item de um laço só conta pelo passo, uma vez).
+    pub fn add(&mut self, step: &str, status: WorkflowStepStatus) {
+        if let Some((id, _)) = step.split_once('[') {
+            if status == WorkflowStepStatus::Running && !self.running.iter().any(|s| s == id) {
+                self.running.push(id.to_owned());
+            }
+            return;
+        }
+        self.total += 1;
+        match status {
+            WorkflowStepStatus::Succeeded | WorkflowStepStatus::Skipped => self.done += 1,
+            WorkflowStepStatus::Failed => self.failed += 1,
+            WorkflowStepStatus::Running if !self.running.iter().any(|s| s == step) => self.running.push(step.to_owned()),
+            _ => {}
+        }
+    }
+}
+
+/// Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct WorkflowRunItem {
+    #[serde(flatten)]
+    pub run: WorkflowRun,
+    pub progress: WorkflowProgress,
 }
 
 /// Um passo dentro de uma execução. A chave é (`run`, `step`): gravar de novo o mesmo passo substitui.

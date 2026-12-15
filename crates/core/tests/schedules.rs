@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use av_core::manager::ScheduleLaunch;
 use av_core::schedules::{Recurrence, Schedule, ScheduleInput, ScheduleTarget};
 use av_core::{AgentKind, Autonomy, Manager, ManagerError, Project, Store, TaskStatus};
 use chrono::Utc;
@@ -11,6 +12,16 @@ use uuid::Uuid;
 
 const TARGET_DELETED: &str = "o alvo foi apagado: escolha outro bot ou projeto para religar";
 const MISSED: &str = "perdido: a hora passou com o daemon desligado ou o computador suspenso";
+
+/// O disparo marcado, com a tarefa que abriu (os alvos daqui são bot e tarefa).
+fn fire(mgr: &Manager, id: Uuid, now: chrono::DateTime<Utc>) -> Result<Option<av_core::Task>, ManagerError> {
+    mgr.fire_schedule(id, now).map(|launch| launch.and_then(ScheduleLaunch::task))
+}
+
+/// "Rodar agora", com a tarefa que abriu.
+fn run_now(mgr: &Manager, id: Uuid) -> Result<av_core::Task, ManagerError> {
+    mgr.run_schedule_now(id).map(|launch| launch.task().expect("abriu uma tarefa"))
+}
 
 fn fake_claude(body: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("av-test-{}", Uuid::new_v4()));
@@ -136,11 +147,11 @@ async fn disparo_abre_a_tarefa_no_projeto_com_meta_e_avanca_pela_grade() {
 
     // Antes da hora não dispara.
     assert!(mgr.due_schedules(due - chrono::Duration::seconds(1)).unwrap().is_empty());
-    assert!(mgr.fire_schedule(schedule.id, due - chrono::Duration::seconds(1)).unwrap().is_none());
+    assert!(fire(&mgr, schedule.id, due - chrono::Duration::seconds(1)).unwrap().is_none());
 
     let now = due + chrono::Duration::seconds(12);
     assert_eq!(mgr.due_schedules(now).unwrap().len(), 1);
-    let task = mgr.fire_schedule(schedule.id, now).unwrap().expect("abriu a tarefa");
+    let task = fire(&mgr, schedule.id, now).unwrap().expect("abriu a tarefa");
     assert_eq!(task.spec.cwd, portal.path);
     assert_eq!(task.spec.prompt, "Resuma as mudanças de ontem.");
     assert_eq!(task.meta.get("schedule.id"), Some(&schedule.id.to_string()));
@@ -155,7 +166,7 @@ async fn disparo_abre_a_tarefa_no_projeto_com_meta_e_avanca_pela_grade() {
     // A próxima segue a grade da hora marcada, não a hora em que rodou.
     assert_eq!(saved.next_run, Some(due + chrono::Duration::minutes(60)));
     // Já disparado: a mesma volta não abre outra.
-    assert!(mgr.fire_schedule(schedule.id, now).unwrap().is_none());
+    assert!(fire(&mgr, schedule.id, now).unwrap().is_none());
     // O estado da última tarefa vem da tarefa, na leitura: nasce na fila (ou rodando) e acompanha o fim.
     assert!(matches!(saved.last_status, Some(TaskStatus::Queued | TaskStatus::Running)), "{:?}", saved.last_status);
     wait_settled(&mgr, task.id).await;
@@ -175,10 +186,10 @@ async fn com_a_anterior_rodando_pula_e_avisa_sem_skip_abre_outra() {
     let portal = project(&mgr);
     let schedule = mgr.save_schedule(None, input("Varredura", Recurrence::Interval { minutes: 15 }, task_target(&portal))).unwrap();
     let first_due = schedule.next_run.unwrap();
-    let first = mgr.fire_schedule(schedule.id, first_due).unwrap().unwrap();
+    let first = fire(&mgr, schedule.id, first_due).unwrap().unwrap();
 
     let second_due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
-    assert!(mgr.fire_schedule(schedule.id, second_due).unwrap().is_none(), "a anterior ainda roda");
+    assert!(fire(&mgr, schedule.id, second_due).unwrap().is_none(), "a anterior ainda roda");
     let skipped = mgr.schedule(schedule.id).unwrap();
     assert_eq!(skipped.last_error.as_deref(), Some("pulado: a anterior ainda roda"));
     assert_eq!(skipped.last_task, Some(first.id));
@@ -187,7 +198,7 @@ async fn com_a_anterior_rodando_pula_e_avisa_sem_skip_abre_outra() {
     let free = ScheduleInput { skip_if_running: Some(false), ..input("Varredura", Recurrence::Interval { minutes: 15 }, task_target(&portal)) };
     let edited = mgr.save_schedule(Some(schedule.id), free).unwrap();
     assert_eq!(edited.last_run, Some(first_due), "editar não apaga o resultado da última vez");
-    let second = mgr.fire_schedule(schedule.id, edited.next_run.unwrap()).unwrap().expect("sem skip abre outra");
+    let second = fire(&mgr, schedule.id, edited.next_run.unwrap()).unwrap().expect("sem skip abre outra");
     assert_ne!(second.id, first.id);
     wait_settled(&mgr, first.id).await;
     wait_settled(&mgr, second.id).await;
@@ -201,7 +212,7 @@ async fn uma_vez_se_desliga_depois_de_rodar() {
     let at = Utc::now() + chrono::Duration::hours(2);
     let schedule = mgr.save_schedule(None, input("Uma vez", Recurrence::Once { at }, task_target(&portal))).unwrap();
     assert_eq!(schedule.next_run, Some(at));
-    let task = mgr.fire_schedule(schedule.id, at).unwrap().unwrap();
+    let task = fire(&mgr, schedule.id, at).unwrap().unwrap();
     let saved = mgr.schedule(schedule.id).unwrap();
     assert!(!saved.enabled && saved.next_run.is_none());
     assert!(mgr.due_schedules(at + chrono::Duration::days(1)).unwrap().is_empty());
@@ -219,7 +230,7 @@ async fn projeto_apagado_desliga_na_hora_e_ainda_da_para_desligar_editar_e_apaga
     assert!(!saved.enabled && saved.next_run.is_none());
     assert_eq!(saved.last_error.as_deref(), Some(TARGET_DELETED));
     assert_eq!(mgr.schedules().unwrap().len(), 1);
-    assert!(mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().is_none());
+    assert!(fire(&mgr, schedule.id, schedule.next_run.unwrap()).unwrap().is_none());
 
     // Desligar (como o `av schedule off`, que manda o alvo de volta) funciona.
     let off = ScheduleInput { enabled: Some(false), ..input("Relatório", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
@@ -257,7 +268,7 @@ async fn preset_apagado_vira_sem_preset_e_o_agendamento_segue_ligado() {
     let saved = mgr.schedule(schedule.id).unwrap();
     assert_eq!(saved.target, ScheduleTarget::Task { project_id: portal.id, preset_id: None, prompt: "Resuma.".into() });
     assert!(saved.enabled && saved.next_run == schedule.next_run && saved.last_error.is_none());
-    let task = mgr.fire_schedule(schedule.id, schedule.next_run.unwrap()).unwrap().expect("roda sem preset");
+    let task = fire(&mgr, schedule.id, schedule.next_run.unwrap()).unwrap().expect("roda sem preset");
     assert_eq!(task.spec.preset_id, None);
     wait_settled(&mgr, task.id).await;
 }
@@ -268,13 +279,13 @@ async fn rodar_agora_vale_desligado_e_nao_mexe_na_proxima_data() {
     let portal = project(&mgr);
     let off = ScheduleInput { enabled: Some(false), ..input("Manual", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
     let schedule = mgr.save_schedule(None, off).unwrap();
-    let task = mgr.run_schedule_now(schedule.id).unwrap();
+    let task = run_now(&mgr, schedule.id).unwrap();
     assert_eq!(task.meta.get("schedule.id"), Some(&schedule.id.to_string()));
     let saved = mgr.schedule(schedule.id).unwrap();
     assert_eq!(saved.last_task, Some(task.id));
     assert!(!saved.enabled && saved.next_run.is_none());
     wait_settled(&mgr, task.id).await;
-    assert!(matches!(mgr.run_schedule_now(Uuid::new_v4()), Err(ManagerError::ScheduleNotFound(_))));
+    assert!(matches!(run_now(&mgr, Uuid::new_v4()), Err(ManagerError::ScheduleNotFound(_))));
 }
 
 #[test]
@@ -323,7 +334,7 @@ async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     let schedule = mgr.save_schedule(None, input("Resumo do bot", Recurrence::Interval { minutes: 60 }, target)).unwrap();
 
     let due = schedule.next_run.unwrap();
-    let task = mgr.fire_schedule(schedule.id, due).unwrap();
+    let task = fire(&mgr, schedule.id, due).unwrap();
     let task = task.unwrap_or_else(|| panic!("não abriu: {:?}", mgr.schedule(schedule.id).unwrap().last_error));
     assert_eq!(task.spec.cwd, portal.path);
     assert_eq!(task.meta.get("bot.id"), Some(&bot.id.to_string()));
@@ -335,7 +346,7 @@ async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     // Bot pausado: a vez fica com o erro, e o agendamento continua ligado.
     mgr.save_bot(Some(bot.id), bot_input(true)).unwrap();
     let due = mgr.schedule(schedule.id).unwrap().next_run.unwrap();
-    assert!(mgr.fire_schedule(schedule.id, due).unwrap().is_none());
+    assert!(fire(&mgr, schedule.id, due).unwrap().is_none());
     let paused = mgr.schedule(schedule.id).unwrap();
     assert!(paused.enabled && paused.next_run.is_some());
     assert!(paused.last_error.as_deref().unwrap_or_default().contains("pausado"), "{:?}", paused.last_error);
@@ -345,7 +356,7 @@ async fn alvo_bot_abre_a_execucao_do_bot_e_o_bot_pausado_recusa() {
     let gone = mgr.schedule(schedule.id).unwrap();
     assert!(!gone.enabled && gone.next_run.is_none());
     assert_eq!(gone.last_error.as_deref(), Some(TARGET_DELETED));
-    assert!(mgr.fire_schedule(schedule.id, paused.next_run.unwrap()).unwrap().is_none());
+    assert!(fire(&mgr, schedule.id, paused.next_run.unwrap()).unwrap().is_none());
     // Desligar e apagar continuam funcionando; religar com o bot apagado é recusado com o motivo.
     let bot_target = || ScheduleTarget::Bot { bot_id: bot.id, prompt: String::new() };
     let off = ScheduleInput { enabled: Some(false), ..input("Resumo do bot", Recurrence::Interval { minutes: 60 }, bot_target()) };
@@ -364,22 +375,22 @@ async fn relogio_atrasado_depois_de_suspender_so_recupera_com_catch_up() {
     let due = plain.next_run.unwrap();
     // O computador dormiu 3 h com o daemon de pé: a vez marcada não roda, só ganha a próxima da grade.
     let now = due + chrono::Duration::minutes(180);
-    assert!(mgr.fire_schedule(plain.id, now).unwrap().is_none());
+    assert!(fire(&mgr, plain.id, now).unwrap().is_none());
     let saved = mgr.schedule(plain.id).unwrap();
     assert_eq!(saved.next_run, Some(due + chrono::Duration::minutes(240)));
     assert_eq!(saved.last_error.as_deref(), Some(MISSED));
     assert_eq!((saved.last_run, saved.last_task), (None, None));
     // Dentro da folga ainda roda.
     let late = saved.next_run.unwrap() + chrono::Duration::seconds(90);
-    let task = mgr.fire_schedule(plain.id, late).unwrap().expect("atraso pequeno ainda roda");
+    let task = fire(&mgr, plain.id, late).unwrap().expect("atraso pequeno ainda roda");
     wait_settled(&mgr, task.id).await;
 
     // Com `catch_up`, a vez atrasada roda uma vez.
     let catch_up = ScheduleInput { catch_up: Some(true), ..input("Recupera", Recurrence::Interval { minutes: 60 }, task_target(&portal)) };
     let catch_up = mgr.save_schedule(None, catch_up).unwrap();
     let now = catch_up.next_run.unwrap() + chrono::Duration::minutes(180);
-    let task = mgr.fire_schedule(catch_up.id, now).unwrap().expect("recupera a vez atrasada");
-    assert!(mgr.fire_schedule(catch_up.id, now).unwrap().is_none(), "só uma vez");
+    let task = fire(&mgr, catch_up.id, now).unwrap().expect("recupera a vez atrasada");
+    assert!(fire(&mgr, catch_up.id, now).unwrap().is_none(), "só uma vez");
     wait_settled(&mgr, task.id).await;
 }
 
@@ -389,7 +400,7 @@ async fn renomear_o_once_que_ja_rodou_nao_o_religa() {
     let portal = project(&mgr);
     let at = Utc::now() + chrono::Duration::hours(1);
     let once = mgr.save_schedule(None, input("Uma vez", Recurrence::Once { at }, task_target(&portal))).unwrap();
-    let task = mgr.fire_schedule(once.id, at).unwrap().unwrap();
+    let task = fire(&mgr, once.id, at).unwrap().unwrap();
     // O usuário renomeia sem mandar `enabled`: vale o estado de agora (desligado), sem erro de data no passado.
     let renamed = mgr.save_schedule(Some(once.id), input("Renomeado", Recurrence::Once { at }, task_target(&portal))).unwrap();
     assert_eq!(renamed.name, "Renomeado");
@@ -416,7 +427,7 @@ async fn disparo_e_edicao_ao_mesmo_tempo_nao_desfazem_a_edicao() {
         let mut handles = Vec::new();
         for (schedule, due) in [(a.id, a.next_run.unwrap()), (b.id, b.next_run.unwrap()), (c.id, at)] {
             let m = mgr.clone();
-            handles.push(tokio::task::spawn_blocking(move || m.fire_schedule(schedule, due).unwrap()));
+            handles.push(tokio::task::spawn_blocking(move || fire(&m, schedule, due).unwrap()));
         }
         let edits = [
             (a.id, input("Relatório", Recurrence::Once { at: tomorrow }, task_target(&portal))),

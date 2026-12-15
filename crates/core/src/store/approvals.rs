@@ -78,6 +78,11 @@ impl Store {
         read_rows(&self.read(), "SELECT data FROM approvals WHERE revoked_at IS NULL", [])
     }
 
+    /// Todas as de um tipo, também as revogadas (o histórico dos workflows).
+    pub(crate) fn approvals_of_kind(&self, kind: ApprovalKind) -> anyhow::Result<Vec<Approval>> {
+        read_rows(&self.read(), "SELECT data FROM approvals WHERE kind = ?1", [kind.as_str()])
+    }
+
     pub(crate) fn approval(&self, id: Uuid) -> anyhow::Result<Option<Approval>> {
         let data = self
             .read()
