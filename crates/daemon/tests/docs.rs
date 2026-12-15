@@ -15,6 +15,8 @@ const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     "AV_TASK",
     // O daemon define para o roteiro dos serviços no Windows (os passos em JSON); ninguém configura.
     "AV_SERVICE_RUN",
+    // Só nos testes (feature `test-job` do av-core): o nome do job das tarefas do processo de teste no Windows.
+    "AV_AGENTS_JOB",
 ];
 
 fn raiz() -> PathBuf {

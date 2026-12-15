@@ -41,6 +41,13 @@ rustix = { version = "1", features = ["fs"] }
 # Job Objects para encerrar a árvore de processos e reconhecer as CLIs das tarefas (`process.rs`).
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
+[features]
+# Só nos testes, ligada pelos `[dev-dependencies]`: no Windows, o job das tarefas ganha um nome próprio do processo
+# de teste (ver o `//!` de `process.rs`). Nenhum build de produção a liga; no Unix não muda nada.
+test-job = []
+
 [dev-dependencies]
+# Ele mesmo com `test-job`, para os testes de integração (`tests/`), que não veem o `cfg(test)` da lib.
+av-core = { path = ".", features = ["test-job"] }
 av-fake-cli = { workspace = true }
 tempfile = "3"
