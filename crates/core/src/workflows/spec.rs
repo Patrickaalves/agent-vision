@@ -1,6 +1,12 @@
 //! Os tipos de um workflow, no subconjunto aceito hoje: `version` 2 ou 3, `name`, `title`, `description`, `inputs`,
-//! `limits`, os passos `agent`, `confirm`, `reduce`, `http` e `command` e o controle de fluxo da etapa 4b, comum a
-//! todo passo (`when`, `retry`, `on_error` com `defaults`, `outputs` tipadas e `for_each`).
+//! `limits`, os gatilhos de entrada `on: dify`, os passos `agent`, `confirm`, `reduce`, `dify` (ADR 0044), `http` e
+//! `command` e o controle de fluxo da etapa 4b, comum a todo passo (`when`, `retry`, `on_error` com `defaults`,
+//! `outputs` tipadas e `for_each`).
+//!
+//! O passo `dify`, os passos `http` e `command` e o gatilho `on: dify` só são **descritos** aqui: o core não tem
+//! rede. Quem chama o Dify e executa `http` e `command` é o daemon (`crates/daemon/src/dify/` e
+//! `workflow_steps.rs`), pela porta [`crate::manager::WorkflowSteps`], e quem ouve os gatilhos também
+//! (`crates/daemon/src/dify/hooks.rs`), que usa [`DifyTrigger::map`] para montar as entradas.
 //!
 //! Os valores já vêm com os padrões aplicados pelo parser (`permission` só leitura, `output.format` texto,
 //! `on_reject` falha, `method` GET). Durações ficam em segundos e tamanhos em bytes. A posição de cada valor no
@@ -45,6 +51,20 @@ pub const COMMAND_MAX_TIMEOUT_SECS: u64 = 1800;
 /// Teto padrão e maior teto da saída (stdout e stderr, cada um) de um passo `command`, em bytes.
 pub const COMMAND_DEFAULT_MAX_OUTPUT: u64 = 1024 * 1024;
 pub const COMMAND_MAX_OUTPUT: u64 = 16 * 1024 * 1024;
+/// O prazo de um passo `dify` sem `timeout`, em segundos.
+pub const DEFAULT_DIFY_TIMEOUT_SECS: u64 = 120;
+/// O maior `timeout` de um passo `dify`, em segundos.
+pub const MAX_DIFY_TIMEOUT_SECS: u64 = 3600;
+/// Entradas de um passo `dify`.
+pub const MAX_DIFY_INPUTS: usize = 50;
+/// O maior id de app do Dify (o mesmo teto da configuração do daemon).
+pub const MAX_DIFY_APP_ID: usize = 60;
+/// Gatilhos de entrada num workflow.
+pub const MAX_TRIGGERS: usize = 8;
+/// A maior espera (`wait`) de um gatilho, em segundos.
+pub const MAX_TRIGGER_WAIT_SECS: u64 = 300;
+/// O maior texto que um campo do evento vira numa entrada, em bytes.
+pub const MAX_EVENT_VALUE_BYTES: usize = 64 * 1024;
 
 /// Posição no arquivo, a partir de 1. Linha 0 = desconhecida.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -68,6 +88,9 @@ pub struct Workflow {
     pub description: Option<String>,
     pub inputs: Vec<Input>,
     pub limits: Limits,
+    /// Os gatilhos de entrada (`on: dify`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<DifyTrigger>,
     pub steps: Vec<Step>,
     /// Onde está cada valor, pelo caminho do campo.
     #[serde(skip)]
@@ -100,6 +123,75 @@ impl Workflow {
 
     pub fn input(&self, id: &str) -> Option<&Input> {
         self.inputs.iter().find(|i| i.id == id)
+    }
+
+    pub fn trigger(&self, id: &str) -> Option<&DifyTrigger> {
+        self.triggers.iter().find(|t| t.id == id)
+    }
+
+    /// O maior teto de autonomia que os passos pedem (agent, `http` e `command`).
+    pub fn max_permission(&self) -> Permission {
+        self.steps.iter().filter_map(Step::permission).max().unwrap_or_default()
+    }
+}
+
+/// Um gatilho de entrada `on: dify` (ADR 0044): o Dify chama `POST /hooks/v1/<id>` no listener do daemon com um
+/// evento JSON, que vira as `inputs` pelo mapa.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DifyTrigger {
+    /// O id do gatilho, que vai na URL: minúsculas, dígitos e hífen, até 64.
+    pub id: String,
+    /// O mapa: a entrada do workflow e a referência ao evento (`{{ event.<caminho> }}`), na ordem do arquivo.
+    pub inputs: Vec<(String, String)>,
+    /// Quanto o disparo espera a execução terminar antes de responder, em segundos. Sem ele, responde logo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_secs: Option<u64>,
+    /// O teto de autonomia: um passo acima dele faz o disparo ser recusado.
+    pub max_permission: Permission,
+}
+
+impl DifyTrigger {
+    /// O caminho no evento de uma referência `{{ event.a.b }}` (`["a", "b"]`), ou o motivo da recusa. Cada pedaço tem
+    /// só letras, dígitos, `_` e `-` (um número anda numa lista).
+    pub fn event_path(expr: &str) -> Result<Vec<String>, String> {
+        let inner = expr
+            .trim()
+            .strip_prefix("{{")
+            .and_then(|rest| rest.strip_suffix("}}"))
+            .map(str::trim)
+            .ok_or_else(|| format!("escreva uma referência só, como `{{{{ event.campo }}}}` (veio `{}`)", expr.trim()))?;
+        let path = inner.strip_prefix("event.").ok_or_else(|| format!("`{inner}` não começa com `event.`"))?;
+        let segs: Vec<String> = path.split('.').map(str::to_owned).collect();
+        let valid = |s: &String| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if segs.len() > 16 || !segs.iter().all(valid) {
+            return Err(format!("`{inner}` não é um caminho simples do evento (letras, dígitos, `_` e `-`, separados por `.`)"));
+        }
+        Ok(segs)
+    }
+
+    /// As entradas da execução a partir do evento (dado de fora, não confiável): só as entradas declaradas que não
+    /// são caminho; texto entra como está, número e booleano como texto, lista e objeto em JSON; `null`, campo que
+    /// falta ou valor acima de [`MAX_EVENT_VALUE_BYTES`] é recusado com o motivo.
+    pub fn map(&self, workflow: &Workflow, event: &serde_json::Value) -> Result<HashMap<String, String>, String> {
+        let mut out = HashMap::new();
+        for (target, expr) in &self.inputs {
+            let input = workflow.input(target).ok_or_else(|| format!("a entrada `{target}` não existe no workflow"))?;
+            if input.kind == InputKind::Path {
+                return Err(format!("a entrada `{target}` é um caminho e não vem de evento"));
+            }
+            let path = Self::event_path(expr)?;
+            let value = super::interp::walk(event, &path).map_err(|_| format!("o evento não tem `event.{}`", path.join(".")))?;
+            let text = match value {
+                serde_json::Value::Null => return Err(format!("`event.{}` é nulo", path.join("."))),
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            if text.len() > MAX_EVENT_VALUE_BYTES {
+                return Err(format!("`event.{}` passa de {} KiB", path.join("."), MAX_EVENT_VALUE_BYTES / 1024));
+            }
+            out.insert(target.clone(), text);
+        }
+        Ok(out)
     }
 }
 
@@ -356,6 +448,13 @@ impl Step {
         }
     }
 
+    pub fn dify(&self) -> Option<&DifyStep> {
+        match &self.kind {
+            StepKind::Dify(d) => Some(d),
+            _ => None,
+        }
+    }
+
     pub fn command(&self) -> Option<&CommandStep> {
         match &self.kind {
             StepKind::Command(c) => Some(c),
@@ -368,14 +467,19 @@ impl Step {
         matches!(self.kind, StepKind::Http(_) | StepKind::Command(_))
     }
 
-    /// O teto de autonomia que o passo declara (agent, http e command); confirmação e redutor não têm.
+    /// O teto de autonomia que o passo declara (agent, http e command); confirmação, redutor e dify não têm.
     pub fn permission(&self) -> Option<Permission> {
         match &self.kind {
             StepKind::Agent(a) => Some(a.permission),
             StepKind::Http(h) => Some(h.permission),
             StepKind::Command(c) => Some(c.permission),
-            StepKind::Confirm(_) | StepKind::Reduce(_) => None,
+            StepKind::Confirm(_) | StepKind::Reduce(_) | StepKind::Dify(_) => None,
         }
+    }
+
+    /// Se o passo roda no daemon, fora de qualquer isolamento de tarefa (`http`, `command` e `dify`).
+    pub fn runs_in_daemon(&self) -> bool {
+        matches!(self.kind, StepKind::Http(_) | StepKind::Command(_) | StepKind::Dify(_))
     }
 
     /// Os efeitos declarados de um passo `http` ou `command`.
@@ -430,6 +534,8 @@ pub enum StepKind {
     Http(HttpStep),
     /// Um programa com argv literal, sem shell, aberto pelo daemon.
     Command(CommandStep),
+    /// Roda um app do Dify (no daemon, que tem rede).
+    Dify(DifyStep),
 }
 
 /// O passo `type: http`.
@@ -570,6 +676,42 @@ pub enum FileAccess {
     Write,
 }
 
+/// O passo `type: dify`: roda o app publicado `app` pela Service API, com as `inputs`, e entrega as saídas do app em
+/// `outputs` (`from: outputs.<campo>`). A saída guardada é o JSON `{ "outputs": {...}, "app_version": ... }`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DifyStep {
+    /// O id do app no Dify.
+    pub app: String,
+    /// A versão publicada exigida (o id do workflow publicado do app): outra versão falha o passo. Sem ela, o passo só
+    /// avisa quando o app foi republicado desde a última execução.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
+    /// As entradas do app, pelo nome da variável no Dify. Um texto é montado com as referências `{{ ... }}`; uma
+    /// referência sozinha (`"{{ steps.x.outputs.y }}"`) entra com o tipo do valor; número e booleano entram como estão.
+    pub inputs: Vec<(String, serde_json::Value)>,
+    /// O prazo da chamada, em segundos; sem ele, [`DEFAULT_DIFY_TIMEOUT_SECS`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+impl DifyStep {
+    /// O prazo da chamada, dentro do teto.
+    pub fn timeout(&self) -> u64 {
+        self.timeout_secs.unwrap_or(DEFAULT_DIFY_TIMEOUT_SECS).clamp(1, MAX_DIFY_TIMEOUT_SECS)
+    }
+}
+
+/// O caminho de uma saída do passo `dify` no JSON guardado: o `from` escrito (`outputs.<campo>`) ou, sem ele,
+/// `outputs.<nome>`.
+pub fn dify_output_path(decl: &OutputDecl) -> String {
+    decl.from.clone().unwrap_or_else(|| format!("outputs.{}", decl.name))
+}
+
+/// Id de app do Dify: `[A-Za-z0-9_-]`, de 1 a [`MAX_DIFY_APP_ID`].
+pub fn valid_dify_app(app: &str) -> bool {
+    (1..=MAX_DIFY_APP_ID).contains(&app.len()) && app.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
 /// O passo `type: reduce`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ReduceStep {
@@ -646,6 +788,15 @@ pub enum Permission {
 }
 
 impl Permission {
+    /// Como o arquivo escreve.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Permission::ReadOnly => "read-only",
+            Permission::Edit => "edit",
+            Permission::Unattended => "unattended",
+        }
+    }
+
     pub fn autonomy(self) -> Autonomy {
         match self {
             Permission::ReadOnly => Autonomy::ReadOnly,

@@ -14,9 +14,11 @@ use crate::AppState;
 pub(super) mod approvals;
 pub(super) mod ai_jail;
 pub(super) mod ai_memory;
+pub(super) mod apps;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
+pub(super) mod dify;
 pub(super) mod docbot;
 pub(super) mod jobs;
 pub(super) mod pending;
@@ -136,6 +138,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::DocbotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
         | ManagerError::ApprovalNotFound(_)
+        | ManagerError::StoreNotFound(_)
         | ManagerError::PendingNotFound(_) => {
             StatusCode::NOT_FOUND
         }

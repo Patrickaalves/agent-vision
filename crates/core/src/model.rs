@@ -106,7 +106,7 @@ impl std::str::FromStr for Autonomy {
     }
 }
 
-/// Isolamento da CLI da tarefa no sistema (seção 5.8 do roteiro do agents-hub). Desligado por padrão; com
+/// Isolamento da CLI da tarefa no sistema (ADR 0045). Desligado por padrão; com
 /// [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
 /// começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]

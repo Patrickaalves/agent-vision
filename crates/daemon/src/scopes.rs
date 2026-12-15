@@ -9,7 +9,9 @@
 //!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
 //!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
 //!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
-//!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
+//!   os valores viram credencial das conexões), no Dify (`/api/dify/*`: configura a saída de rede, grava chaves no
+//!   cofre e liga os gatilhos de entrada, que mostram o token uma vez, ADR 0044) ou no sistema fica de fora de
+//!   propósito: só o mestre alcança.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -118,6 +120,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/pause", "projects:write"),
     // Aprovações (`/api/approvals*`) e a política de aprovação do projeto (`/api/projects/{id}/approval-policy`) são
     // decisão do usuário: só o mestre, sem linha (nem leitura, que mostraria o que falta aprovar).
+    // Loja de apps (`/api/apps*`): só o mestre, sem linha. Ler o catálogo e o detalhe vai à rede das fontes (com o
+    // segredo do cofre), e planejar, instalar, remover e mexer nas fontes são decisões do usuário.
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),
@@ -336,5 +340,30 @@ mod tests {
             assert!(!todos.allows(&method, "/api/vault/{name}"), "{method}");
         }
         assert!(Caller::Master.allows(&Method::PUT, "/api/vault/{name}"));
+    }
+
+    /// As rotas do Dify configuram a saída de rede e gravam chaves no cofre, e as dos gatilhos ligam o listener e
+    /// mostram o token (ADR 0044): fora da tabela.
+    #[test]
+    fn dify_e_so_do_mestre() {
+        assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/dify")));
+        let todos = Caller::External { id: Uuid::nil(), name: "x".into(), scopes: ALL.iter().map(|(s, _)| (*s).to_owned()).collect() };
+        let plugin = Caller::Plugin { id: "p".into(), scopes: ALL.iter().map(|(s, _)| (*s).to_owned()).collect(), max_autonomy: Autonomy::Full };
+        let routes = [
+            (Method::GET, "/api/dify/status"),
+            (Method::PUT, "/api/dify/connection"),
+            (Method::POST, "/api/dify/connection/test"),
+            (Method::GET, "/api/dify/apps"),
+            (Method::GET, "/api/dify/apps/{id}"),
+            (Method::POST, "/api/dify/apps/{id}/use"),
+            (Method::GET, "/api/dify/triggers"),
+            (Method::POST, "/api/dify/triggers/{id}/enable"),
+            (Method::POST, "/api/dify/triggers/{id}/rotate"),
+            (Method::POST, "/api/dify/triggers/{id}/disable"),
+        ];
+        for (method, pattern) in routes {
+            assert!(!todos.allows(&method, pattern) && !plugin.allows(&method, pattern), "{method} {pattern}");
+            assert!(Caller::Master.allows(&method, pattern));
+        }
     }
 }

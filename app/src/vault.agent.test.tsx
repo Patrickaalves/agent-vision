@@ -61,6 +61,21 @@ const overview = (secrets: VaultEntry[], keyring = true): VaultOverview => ({
   missing: secrets.filter((s) => !s.defined && s.used_by.length > 0).map((s) => s.name),
 });
 
+test("cofre: mostra os usos da loja de apps (fonte e app instalado)", async () => {
+  setupDaemon();
+  const gh: VaultEntry = {
+    name: "plataforma/gh/token",
+    created_at: now,
+    defined: true,
+    used_by: [{ kind: "app_source", name: "plataforma" }, { kind: "app", name: "plataforma/gh" }],
+    env_var: "AV_VAULT_PLATAFORMA_GH_TOKEN",
+  };
+  vi.spyOn(api, "vault").mockResolvedValue(overview([gh]));
+  const dialog = await openSection("Cofre");
+  const item = await within(dialog).findByRole("listitem", { name: "plataforma/gh/token" });
+  expect(within(item).getByText(/Usado por: fonte da loja plataforma, app plataforma\/gh/)).toBeTruthy();
+});
+
 test("cofre: lista sem valor, define com o nome digitado e apaga mostrando os usos", async () => {
   setupDaemon();
   const list = vi.spyOn(api, "vault").mockResolvedValue(overview([jira, dify]));

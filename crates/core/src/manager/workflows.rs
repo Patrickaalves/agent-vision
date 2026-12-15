@@ -10,7 +10,8 @@
 //!   `workflow.run`): é a trava contra laço. Quem pede de uma tarefa ou do terminal não roda workflow com passo acima
 //!   da própria autonomia. **Quem está isolado não sai do isolamento:** pedida por uma tarefa isolada no ai-jail (ou
 //!   por quem a delegou), a execução fica `isolated` (a retomada herda), todo passo `agent` nasce com
-//!   `Isolation::AiJail` mesmo que o preset não peça, e o workflow com passo `http` ou `command` é recusado.
+//!   `Isolation::AiJail` mesmo que o preset não peça, e o workflow com passo `http`, `command`
+//!   ou `dify` (rodam no daemon) é recusado.
 //! - **Cada passo `agent` é uma tarefa comum** (`submit_with`), com `meta` `workflow.run`, `workflow.step` e
 //!   `workflow.name` (namespace só do daemon) e `client_ref` `workflow:<execução>:<passo>`: repetir o envio (subida,
 //!   avanço duplicado) devolve a mesma tarefa. A autonomia é a do preset (sem `ask`: ninguém aprova) limitada ao
@@ -32,8 +33,17 @@
 //!   transitória ou o prazo vencido (`Task.failure`). O `for_each` abre uma linha por item (`passo[i]`, a mesma chave
 //!   em `workflow.step`) até o `parallel` e dentro do `max_parallel`; a lista acima de `max_items` falha antes de
 //!   abrir tarefa; o resultado é a lista `outputs.result`. O `reduce` roda no avanço, sem tarefa.
-//! - **Passos `http` e `command`** (regras em `workflows/calls.rs`): sem tarefa; o daemon executa pela porta
-//!   `StepPort`, com os segredos do cofre só lá, e o fim volta pela trava da execução.
+//! - **Passo `dify`** (ADR 0044): o core não tem rede, então o passo roda pela porta [`WorkflowSteps`], que o daemon
+//!   entrega ao `Manager` ([`Manager::set_workflow_steps`]). Pronto, o passo monta as entradas, fica `running` sem
+//!   tarefa e pede ao daemon ([`WorkflowSteps::start`], que não bloqueia); o fim volta por
+//!   [`Manager::workflow_step_finished`], com a trava da execução, e só vale para a linha que ainda espera (mesma
+//!   rodada). Com `app_version`, outra versão falha o passo; sem ele, a versão diferente da última execução bem
+//!   sucedida do mesmo passo fica como aviso no `error` do passo concluído. A execução que acaba (cancelada, falha,
+//!   prazo) cancela o passo e avisa o daemon ([`WorkflowSteps::cancel`]); a subida falha o passo que o reinício
+//!   interrompeu (a chamada ao Dify não é repetida às cegas).
+//! - **Passos `http` e `command`** (regras em `workflows/calls.rs`): pela mesma porta [`WorkflowSteps`], como o
+//!   `dify`; o core monta o pedido (`workflows::call`) e o daemon executa, com os segredos do cofre só lá. Ocupam
+//!   vaga do `max_parallel`. A subida roda de novo a chamada interrompida que só lê e falha a que pode ter escrito.
 //! - **Confirmação** (passo `confirm`): abre uma pendência (`pending_create_for_workflow`, kind `question`, autora a
 //!   execução) com Aprovar, Refazer e Rejeitar, cada uma com o efeito, a recomendação (Aprovar) e a saída do passo
 //!   revisado (`reviews`) entre `<data>` e `</data>`. A execução fica `waiting_human` enquanto houver confirmação
@@ -84,6 +94,50 @@ pub const META_STEP: &str = "workflow.step";
 pub const META_NAME: &str = "workflow.name";
 /// A pasta dos workflows de um projeto, a partir da raiz dele.
 pub const PROJECT_WORKFLOWS: [&str; 2] = [".agent-vision", "workflows"];
+/// Um passo que roda fora do core, no daemon (hoje o `dify`, que fala com a rede).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExternalStep {
+    pub run: Uuid,
+    /// O id do passo.
+    pub step: String,
+    /// A rodada da linha (muda com um Refazer): o fim de uma rodada velha é ignorado.
+    pub round: u32,
+    pub request: ExternalRequest,
+}
+
+/// O que o daemon executa.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExternalRequest {
+    /// Rodar o app do Dify com as entradas já montadas, até o prazo.
+    Dify { app: String, inputs: serde_json::Map<String, serde_json::Value>, timeout_secs: u64 },
+    /// Uma chamada HTTP (`workflows::call`), com os segredos ainda como marca.
+    Http(workflows::call::HttpCall),
+    /// Um programa com argv literal, sem shell, com os segredos do `env` ainda como marca.
+    Command(workflows::call::CommandCall),
+}
+
+/// O fim de um passo externo, como o daemon o entrega.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExternalResult {
+    /// O app terminou bem: as saídas dele, a versão publicada que rodou (`workflow_id`) e o id da execução no Dify.
+    Dify { outputs: serde_json::Map<String, serde_json::Value>, version: Option<String>, run_id: Option<String> },
+    /// A resposta do `http`, já sem os valores dos segredos.
+    Http(workflows::call::HttpReply),
+    /// O fim do `command`, já sem os valores dos segredos.
+    Command(workflows::call::CommandReply),
+    /// Falhou, com o motivo (sem segredo).
+    Failed(String),
+}
+
+/// A porta dos passos que rodam no daemon. O core chama com a trava da execução na mão: **nenhum método bloqueia nem
+/// chama o `Manager` de volta na mesma pilha**; o fim chega depois por [`Manager::workflow_step_finished`].
+pub trait WorkflowSteps: Send + Sync {
+    /// Começa o passo.
+    fn start(&self, step: ExternalStep);
+    /// A execução acabou: o que ainda roda dela pode parar (o fim que chegar depois é ignorado).
+    fn cancel(&self, run: Uuid);
+}
+
 /// O maior prazo de `workflow_wait`.
 pub const MAX_WAIT_SECS: u64 = 50;
 /// As opções da confirmação, nesta ordem (Refazer só quando há passo revisado que ainda não foi refeito).
@@ -107,10 +161,8 @@ pub(super) struct State {
     dir: std::sync::RwLock<PathBuf>,
     /// Acorda quem espera uma execução ([`Manager::wait_workflow_run`]) a cada gravação.
     changed: tokio::sync::Notify,
-    /// Quem executa os passos `http` e `command` (o daemon, `workflow_calls.rs`).
-    pub(super) port: std::sync::OnceLock<Arc<dyn workflows::call::StepPort>>,
-    /// As chamadas em andamento, por (execução, passo): o fim da execução as interrompe. Trava folha.
-    pub(super) calls: Mutex<HashMap<(Uuid, String), tokio::task::AbortHandle>>,
+    /// Quem roda os passos externos (o daemon); sem ela, o passo `dify` falha dizendo isso.
+    steps: std::sync::RwLock<Option<Arc<dyn WorkflowSteps>>>,
 }
 
 impl Default for State {
@@ -119,8 +171,7 @@ impl Default for State {
             active: Mutex::default(),
             dir: std::sync::RwLock::new(std::env::temp_dir().join(format!("agent-vision-workflows-{}", Uuid::new_v4()))),
             changed: tokio::sync::Notify::new(),
-            port: std::sync::OnceLock::new(),
-            calls: Mutex::default(),
+            steps: std::sync::RwLock::new(None),
         }
     }
 }
@@ -183,6 +234,8 @@ pub enum WorkflowOrigin {
     Task(Uuid),
     /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
     Terminal(Autonomy),
+    /// Um gatilho de entrada `on: dify` (ADR 0044), com o teto `max_permission` dele: passo acima recusa o disparo.
+    Trigger(Autonomy),
 }
 
 /// O pedido de execução.
@@ -286,38 +339,18 @@ pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSumm
                 }
                 StepKind::Http(h) => (None, Some(h.permission.autonomy())),
                 StepKind::Command(c) => (None, Some(c.permission.autonomy())),
+                StepKind::Dify(_) => (Some("dify".to_owned()), None),
                 StepKind::Confirm(_) | StepKind::Reduce(_) => (None, None),
             };
             ApprovalStep { name: step.name.clone().unwrap_or_else(|| step.id.clone()), cli, autonomy }
         })
         .collect();
+    // Os destinos fora da máquina: os apps do Dify que os passos chamam.
+    let mut writes: Vec<String> = w.steps.iter().filter_map(|s| s.dify()).map(|d| format!("app do Dify {}", d.app)).collect();
     let title = w.title.clone().unwrap_or_else(|| w.name.clone());
-    let (writes, secrets) = call_effects(w);
+    let (calls, secrets) = workflows::call::approval_effects(w);
+    writes.extend(calls);
     ApprovalSummary { title, steps, writes, secrets, ..ApprovalSummary::default() }.normalized()
-}
-
-/// O que os passos `http` e `command` mostram na aprovação: a chamada, o programa, a rede e as escritas declaradas,
-/// e os segredos citados (só o nome).
-fn call_effects(w: &Workflow) -> (Vec<String>, Vec<String>) {
-    let (mut writes, mut secrets) = (Vec::new(), Vec::new());
-    for step in &w.steps {
-        match &step.kind {
-            StepKind::Http(h) => writes.push(format!("http {} {}", h.method.as_str(), h.url)),
-            StepKind::Command(c) => writes.push(format!("comando: {}", c.run.join(" "))),
-            _ => continue,
-        }
-        if let Some(effects) = step.effects() {
-            writes.extend(effects.network.iter().map(|host| format!("rede: {host}")));
-            for (service, actions) in &effects.external_writes {
-                writes.extend(actions.iter().map(|action| format!("escreve em {service}: {action}")));
-            }
-            if effects.files == workflows::FileAccess::Write {
-                writes.push(format!("escreve arquivos (passo `{}`)", step.id));
-            }
-        }
-        secrets.extend(workflows::call::secret_names(step));
-    }
-    (writes, secrets)
 }
 
 /// A maior autonomia que os passos do workflow pedem.
@@ -610,6 +643,69 @@ fn outcome(step: &workflows::Step, agent: &workflows::AgentStep, task: &Task) ->
     }
 }
 
+/// As entradas do passo `dify`: o texto com referências é montado; a referência sozinha entra com o tipo do valor;
+/// número e booleano entram como estão.
+fn dify_inputs(dify: &workflows::DifyStep, ctx: &Context) -> std::result::Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut out = serde_json::Map::new();
+    for (name, value) in &dify.inputs {
+        let value = match value {
+            serde_json::Value::String(text) => match flow::single_ref(text) {
+                Ok(reference) => ctx.value(&reference).map_err(|e| format!("entrada `{name}`: {e}"))?,
+                Err(_) => serde_json::Value::String(workflows::interpolate(text, ctx).map_err(|e| format!("entrada `{name}`: {e}"))?),
+            },
+            other => other.clone(),
+        };
+        out.insert(name.clone(), value);
+    }
+    Ok(out)
+}
+
+/// O fim do passo `dify` pelo resultado do daemon: confere a versão exigida, guarda `{ outputs, app_version, dify_run }`
+/// e lê as saídas declaradas de `outputs.<campo>`. Devolve também o aviso de app republicado (sem `app_version`, a
+/// versão difere da `previous`, a da última execução bem sucedida do passo).
+fn dify_outcome(step: &workflows::Step, dify: &workflows::DifyStep, result: ExternalResult, previous: Option<&str>) -> (Outcome, Option<String>) {
+    let (outputs, version, run_id) = match result {
+        ExternalResult::Failed(error) => return (Outcome::Failed(error), None),
+        ExternalResult::Dify { outputs, version, run_id } => (outputs, version, run_id),
+        ExternalResult::Http(_) | ExternalResult::Command(_) => {
+            return (Outcome::Failed("o daemon devolveu a resposta de outro tipo de passo".into()), None);
+        }
+    };
+    if let Some(wanted) = &dify.app_version {
+        match &version {
+            None => {
+                let error = format!("o Dify não informou a versão publicada do app {}, e o passo exige `app_version: {wanted}`", dify.app);
+                return (Outcome::Failed(error), None);
+            }
+            Some(ran) if ran != wanted => {
+                let error = format!("o app {} do Dify mudou de versão: o passo exige `{wanted}` e rodou `{ran}`", dify.app);
+                return (Outcome::Failed(error), None);
+            }
+            Some(_) => {}
+        }
+    }
+    let note = match (&dify.app_version, previous, &version) {
+        (None, Some(before), Some(now)) if before != now => Some(format!(
+            "aviso: o app {} do Dify foi republicado desde a última execução (versão `{before}` → `{now}`); para exigir uma versão, escreva `app_version: {now}`",
+            dify.app
+        )),
+        _ => None,
+    };
+    let text = serde_json::Value::Object(outputs.clone()).to_string();
+    let json = serde_json::json!({ "outputs": outputs, "app_version": version, "dify_run": run_id });
+    let typed = if step.outputs.is_empty() {
+        None
+    } else {
+        let decls: Vec<workflows::OutputDecl> =
+            step.outputs.iter().map(|d| workflows::OutputDecl { from: Some(workflows::dify_output_path(d)), ..d.clone() }).collect();
+        match flow::read_outputs(&decls, &text, Some(&json)) {
+            Ok(typed) => Some(serde_json::Value::Object(typed)),
+            Err(e) => return (Outcome::Failed(format!("saída inválida do app {}: {e}", dify.app)), None),
+        }
+    };
+    (Outcome::Succeeded { text, json: Some(json), outputs: typed }, note)
+}
+
 /// A autonomia como o JSON a escreve (`read_only`, `edit`...).
 fn autonomy_name(autonomy: Autonomy) -> String {
     serde_json::to_value(autonomy).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
@@ -632,6 +728,79 @@ impl Manager {
 
     pub fn set_workflows_dir(&self, dir: PathBuf) {
         *self.inner.workflows.dir.write().unwrap() = dir;
+    }
+
+    /// Liga quem roda os passos externos (o daemon, para o passo `dify`).
+    pub fn set_workflow_steps(&self, steps: Arc<dyn WorkflowSteps>) {
+        *self.inner.workflows.steps.write().unwrap() = Some(steps);
+    }
+
+    fn workflow_steps(&self) -> Option<Arc<dyn WorkflowSteps>> {
+        self.inner.workflows.steps.read().unwrap().clone()
+    }
+
+    /// O fim de um passo externo (veja o `//!`): grava, aplica o `on_error` e avança. Um fim que não serve mais (a
+    /// execução acabou, o passo já terminou ou é de outra rodada) é ignorado.
+    pub fn workflow_step_finished(&self, run: Uuid, step: &str, round: u32, result: ExternalResult) {
+        let live = {
+            let _claim = self.inner.claims.lock(run);
+            self.external_finished_locked(run, step, round, result).unwrap_or_else(|e| {
+                tracing::warn!(run = %run, step = %step, "não deu para gravar o fim do passo: {e}");
+                Vec::new()
+            })
+        };
+        self.cancel_step_tasks(&live);
+    }
+
+    fn external_finished_locked(&self, run_id: Uuid, key: &str, round: u32, result: ExternalResult) -> Result<Vec<Uuid>> {
+        let run = self.workflow_run(run_id)?.run;
+        if run.status.is_finished() {
+            return Ok(Vec::new());
+        }
+        let Some(row) = self.rows(run_id)?.remove(key) else { return Ok(Vec::new()) };
+        if row.status != WorkflowStepStatus::Running || row.round != round || row.task.is_some() || row.pending.is_some() {
+            return Ok(Vec::new());
+        }
+        let active = match self.active(&run) {
+            Ok(active) => active,
+            Err(reason) => return self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &reason),
+        };
+        let Some(step) = active.workflow.step(key) else { return Ok(Vec::new()) };
+        if step.is_call() {
+            return self.call_finished_locked(&active, run_id, step, row, result);
+        }
+        let Some(dify) = step.dify() else { return Ok(Vec::new()) };
+        let previous = if dify.app_version.is_none() { self.last_dify_version(&run, key) } else { None };
+        let (outcome, note) = dify_outcome(step, dify, result, previous.as_deref());
+        let live = self.record_locked(&active, run_id, row, outcome)?;
+        if let Some(note) = note
+            && let Some(mut row) = self.rows(run_id)?.remove(key)
+        {
+            tracing::warn!(run = %run_id, step = %key, "{note}");
+            row.error = Some(note);
+            self.save_step(&row)?;
+        }
+        if !live.is_empty() || self.workflow_run(run_id)?.run.status.is_finished() {
+            return Ok(live);
+        }
+        self.advance_locked(&active, run_id)
+    }
+
+    /// A versão do app com que o passo `key` terminou bem na execução anterior mais recente do mesmo workflow no projeto.
+    fn last_dify_version(&self, run: &WorkflowRun, key: &str) -> Option<String> {
+        let filter = WorkflowRunFilter { project: Some(run.project), limit: Some(20), ..WorkflowRunFilter::default() };
+        let runs = off_runtime(|| self.inner.store.workflow_runs(&filter)).ok()?;
+        for previous in runs.iter().filter(|r| r.id != run.id && r.workflow == run.workflow) {
+            let Ok(steps) = off_runtime(|| self.inner.store.workflow_steps(previous.id)) else { continue };
+            let version = steps
+                .iter()
+                .find(|r| r.step == key && r.status == WorkflowStepStatus::Succeeded)
+                .and_then(|r| r.output_json.as_ref()?.get("app_version")?.as_str().map(str::to_owned));
+            if version.is_some() {
+                return version;
+            }
+        }
+        None
     }
 
     /// Os workflows que o projeto alcança (os dele e os globais; o do projeto esconde o global de mesmo nome), em
@@ -795,6 +964,7 @@ impl Manager {
                 Some(self.get_task(task)?.spec.autonomy.unattended())
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
+            WorkflowOrigin::Trigger(ceiling) => Some(ceiling),
         };
         // Quem está isolado não sai do isolamento por um workflow: a execução herda (também na retomada).
         let isolated = match request.origin {
@@ -822,15 +992,22 @@ impl Manager {
         if let Some(ceiling) = ceiling
             && wanted > ceiling
         {
+            if matches!(request.origin, WorkflowOrigin::Trigger(_)) {
+                return Err(invalid(format!(
+                    "o workflow pede autonomia {}, acima do `max_permission` do gatilho ({})",
+                    autonomy_name(wanted),
+                    autonomy_name(ceiling)
+                )));
+            }
             return Err(invalid(format!(
                 "o workflow pede autonomia {}, acima da de quem pediu ({}); rode pelo app",
                 autonomy_name(wanted),
                 autonomy_name(ceiling)
             )));
         }
-        if isolated && let Some(step) = workflow.steps.iter().find(|s| s.is_call()) {
+        if isolated && let Some(step) = workflow.steps.iter().find(|s| s.runs_in_daemon()) {
             return Err(invalid(format!(
-                "quem está isolado (ai-jail) não roda workflow com passo `http` ou `command` (`{}`): ele rodaria fora do isolamento",
+                "quem está isolado (ai-jail) não roda workflow com passo `http`, `command` ou `dify` (`{}`): ele rodaria fora do isolamento",
                 step.id
             )));
         }
@@ -1005,6 +1182,18 @@ impl Manager {
             }
             if row.status == WorkflowStepStatus::Running && row.task.is_none() && active.workflow.step(&row.step).is_some_and(|s| s.is_call()) {
                 let live = self.call_interrupted_locked(&active, id, row)?;
+                if self.workflow_run(id)?.run.status.is_finished() {
+                    return Ok(live);
+                }
+                continue;
+            }
+            // O passo externo que o reinício interrompeu: a chamada não é repetida às cegas.
+            if row.status == WorkflowStepStatus::Running
+                && row.task.is_none()
+                && active.workflow.step(&row.step).is_some_and(|s| s.dify().is_some())
+            {
+                let why = "a chamada ao Dify foi interrompida pelo reinício do daemon; rode o workflow de novo ou retome a execução".to_owned();
+                let live = self.record_locked(&active, id, row, Outcome::Failed(why))?;
                 if self.workflow_run(id)?.run.status.is_finished() {
                     return Ok(live);
                 }
@@ -1291,6 +1480,22 @@ impl Manager {
             StepKind::Reduce(reduce) => {
                 let outcome = run_reduce(step, reduce, ctx);
                 self.done(active, run.id, row, outcome)
+            }
+            StepKind::Dify(dify) => {
+                let inputs = match dify_inputs(dify, &ctx) {
+                    Ok(inputs) => inputs,
+                    Err(e) => return self.done(active, run.id, row, Outcome::Failed(format!("as entradas do app não puderam ser montadas: {e}"))),
+                };
+                let Some(port) = self.workflow_steps() else {
+                    let why = "o passo `dify` roda no daemon, e não há quem o execute aqui".to_owned();
+                    return self.done(active, run.id, row, Outcome::Failed(why));
+                };
+                row.status = WorkflowStepStatus::Running;
+                self.save_step(&row)?;
+                let request = ExternalRequest::Dify { app: dify.app.clone(), inputs, timeout_secs: dify.timeout() };
+                port.start(ExternalStep { run: run.id, step: step.id.clone(), round: row.round, request });
+                tracing::info!(run = %run.id, step = %step.id, app = %dify.app, "passo dify começou");
+                Ok(Ready::Done(Vec::new()))
             }
             StepKind::Agent(_) if step.for_each.is_some() => {
                 // O laço abre: os itens viram linhas próprias (`passo[i]`), e o passo fica rodando sem tarefa.
@@ -1622,6 +1827,11 @@ impl Manager {
         })?;
         let Some((_, true)) = updated else { return Ok(Vec::new()) };
         let mut live = Vec::new();
+        // Os passos externos (`dify`, `http`, `command`) da definição em memória: os que rodam param junto com a execução.
+        let external: Vec<String> = self.inner.workflows.active.lock().unwrap().get(&run).map_or_else(Vec::new, |a| {
+            a.workflow.steps.iter().filter(|s| s.runs_in_daemon()).map(|s| s.id.clone()).collect()
+        });
+        let mut external_stopped = false;
         for mut row in off_runtime(|| store.workflow_steps(run))? {
             match row.status {
                 WorkflowStepStatus::Pending => {
@@ -1640,16 +1850,19 @@ impl Manager {
                         tracing::debug!(run = %run, pending = %pending, "a pendência da confirmação não foi cancelada: {e}");
                     }
                 }
-                // Uma chamada (`http`, `command`) em andamento é interrompida.
-                WorkflowStepStatus::Running if row.task.is_none() && self.abort_call(run, &row.step) => {
+                WorkflowStepStatus::Running if row.task.is_none() && external.contains(&row.step) => {
                     row.status = WorkflowStepStatus::Cancelled;
                     row.finished_at = Some(now);
-                    row.error = Some(format!("a execução do workflow terminou ({}) durante a chamada", status.as_str()));
+                    row.error = Some(format!("a execução do workflow terminou ({}) antes do fim do passo", status.as_str()));
                     self.save_step(&row)?;
+                    external_stopped = true;
                 }
                 WorkflowStepStatus::Running => live.extend(row.task),
                 _ => {}
             }
+        }
+        if external_stopped && let Some(port) = self.workflow_steps() {
+            port.cancel(run);
         }
         self.inner.workflows.active.lock().unwrap().remove(&run);
         self.inner.workflows.changed.notify_waiters();
@@ -2005,6 +2218,29 @@ mod tests {
         assert!(crate::model::valid_client_ref(&r).is_ok(), "{r}");
         assert_eq!(workflow_stem(OsStr::new("revisar.yml")).as_deref(), Some("revisar"));
         assert_eq!(workflow_stem(OsStr::new("revisar.json")), None);
+    }
+
+    #[test]
+    fn dify_saidas_vem_de_outputs_e_a_versao_exigida_e_conferida() {
+        let w = workflows::parse(
+            "version: 3\nname: x\nsteps:\n  - id: r\n    app: app-1\n    outputs:\n      resumo: {type: text}\n      n: {type: number, from: outputs.meta.n}\n",
+        )
+        .unwrap();
+        let step = &w.steps[0];
+        let mut dify = step.dify().unwrap().clone();
+        let result = || {
+            let outputs = serde_json::json!({ "resumo": "ok", "meta": { "n": "4" } }).as_object().unwrap().clone();
+            ExternalResult::Dify { outputs, version: Some("wf-1".into()), run_id: None }
+        };
+        let (Outcome::Succeeded { outputs, .. }, None) = dify_outcome(step, &dify, result(), Some("wf-1")) else { panic!() };
+        assert_eq!(outputs, Some(serde_json::json!({ "resumo": "ok", "n": 4.0 })));
+        let (_, note) = dify_outcome(step, &dify, result(), Some("wf-0"));
+        assert!(note.unwrap().contains("`wf-0` → `wf-1`"));
+        dify.app_version = Some("wf-2".into());
+        let (Outcome::Failed(error), _) = dify_outcome(step, &dify, result(), None) else { panic!() };
+        assert!(error.contains("exige `wf-2` e rodou `wf-1`"), "{error}");
+        let summary = approval_summary(&w, &[]);
+        assert_eq!((summary.clis.clone(), summary.writes.clone()), (vec!["dify".to_owned()], vec!["app do Dify app-1".to_owned()]));
     }
 
     #[test]
@@ -2714,53 +2950,33 @@ mod engine_tests {
         assert!(s.row(run, "doc").error.unwrap().contains("o item 0 falhou"));
     }
 
-    /// O daemon falso dos passos `http` e `command`: guarda os pedidos e responde o que o teste mandou (ou nunca).
-    #[derive(Default)]
-    struct FakePort {
-        http: std::sync::Mutex<Vec<workflows::call::HttpCall>>,
-        commands: std::sync::Mutex<Vec<workflows::call::CommandCall>>,
-        /// O código de saída dos comandos; `None` deixa a chamada sem fim.
-        exit: Option<i32>,
-    }
-
-    impl workflows::call::StepPort for FakePort {
-        fn http(&self, call: workflows::call::HttpCall) -> workflows::call::CallFuture<workflows::call::HttpReply> {
-            self.http.lock().unwrap().push(call);
-            let reply = workflows::call::HttpReply { status: 201, headers: Default::default(), body: "{\"title\": \"oi\"}".into() };
-            Box::pin(async move { Ok(reply) })
-        }
-
-        fn command(&self, call: workflows::call::CommandCall) -> workflows::call::CallFuture<workflows::call::CommandReply> {
-            self.commands.lock().unwrap().push(call);
-            match self.exit {
-                Some(code) => {
-                    let reply = workflows::call::CommandReply { exit_code: Some(code), stdout: "saiu".into(), stderr: "deu ruim".into() };
-                    Box::pin(async move { Ok(reply) })
-                }
-                None => Box::pin(std::future::pending()),
-            }
-        }
+    /// O pedido de um passo `http`/`command` que o daemon de mentira recebeu.
+    fn started(port: &Port, step: &str) -> ExternalRequest {
+        port.started.lock().unwrap().iter().find(|s| s.step == step).map(|s| s.request.clone()).expect("o passo pediu ao daemon")
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn http_e_command_rodam_pelo_daemon_com_o_segredo_so_como_marca() {
         let s = Scene::new();
-        let port = Arc::new(FakePort { exit: Some(0), ..FakePort::default() });
+        let port = Arc::new(Port::default());
         s.mgr.set_workflow_steps(port.clone());
         s.global(
             "chamadas",
             "steps:\n  - id: ler\n    type: http\n    method: POST\n    url: \"https://api.x.com/{{ run.id }}\"\n    headers: { Authorization: \"Bearer {{ secrets.tok }}\" }\n    expect: [201]\n    permission: edit\n    effects: { network: [api.x.com], external_writes: { x: [criar] } }\n  - id: rodar\n    run: [git, \"log\", \"--format=%s %b\", \"{{ steps.ler.outputs.body.title }}\"]\n    env: { TOKEN: \"{{ secrets.tok }}\" }\n    effects: {}\n  - {id: usar, agent: claude, prompt: \"{{ steps.rodar.outputs.stdout }}\"}\n",
         );
         let run = s.start("chamadas");
-        s.until("o agent abre", || s.row(run, "usar").task.is_some()).await;
-        let http = port.http.lock().unwrap()[0].clone();
+        let ExternalRequest::Http(http) = started(&port, "ler") else { panic!("não é http") };
         assert_eq!(http.url, format!("https://api.x.com/{run}"));
         assert_eq!(http.headers[0].1.to_string(), "Bearer {{ secrets.tok }}", "o core nunca tem o valor");
-        let command = port.commands.lock().unwrap()[0].clone();
+        let reply = workflows::call::HttpReply { status: 201, headers: Default::default(), body: "{\"title\": \"oi\"}".into() };
+        s.mgr.workflow_step_finished(run, "ler", 0, ExternalResult::Http(reply));
+        let ExternalRequest::Command(command) = started(&port, "rodar") else { panic!("não é command") };
         assert_eq!(command.program, "git");
         assert_eq!(command.args, ["log", "--format=%s %b", "oi"], "argv literal, sem shell");
         assert_eq!(command.cwd, std::path::PathBuf::from(&s.mgr.project(s.project).unwrap().path));
         assert_eq!(command.env[0].1.secrets(), ["tok"]);
+        let reply = workflows::call::CommandReply { exit_code: Some(0), stdout: "saiu".into(), stderr: String::new() };
+        s.mgr.workflow_step_finished(run, "rodar", 0, ExternalResult::Command(reply));
         let ler = s.row(run, "ler");
         assert_eq!((ler.status, ler.task), (WorkflowStepStatus::Succeeded, None));
         assert_eq!(ler.outputs.unwrap()["status"], 201);
@@ -2786,21 +3002,24 @@ mod engine_tests {
         assert_eq!(s.status(run), WorkflowRunStatus::Failed);
         assert!(s.row(run, "c").error.unwrap().contains("não executa passos"));
 
-        s.mgr.set_workflow_steps(Arc::new(FakePort { exit: Some(3), ..FakePort::default() }));
+        s.mgr.set_workflow_steps(Arc::new(Port::default()));
         let run = s.start("cmd");
-        s.until("o passo falha", || s.status(run) == WorkflowRunStatus::Failed).await;
+        let reply = workflows::call::CommandReply { exit_code: Some(3), stdout: "saiu".into(), stderr: "deu ruim".into() };
+        s.mgr.workflow_step_finished(run, "c", 0, ExternalResult::Command(reply));
+        assert_eq!(s.status(run), WorkflowRunStatus::Failed);
         assert_eq!(s.row(run, "c").error.as_deref(), Some("o comando terminou com código 3: deu ruim"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn tarefa_isolada_nao_sai_do_isolamento_por_um_workflow() {
         let s = Scene::new();
-        s.mgr.set_workflow_steps(Arc::new(FakePort { exit: Some(0), ..FakePort::default() }));
+        s.mgr.set_workflow_steps(Arc::new(Port::default()));
         let preset: crate::model::PresetInput =
             serde_json::from_value(serde_json::json!({ "name": "solto", "agent": "claude_code" })).unwrap();
         s.mgr.create_preset(preset).unwrap();
         s.global("iso", "steps:\n  - {id: a, preset: solto, prompt: um}\n  - {id: b, agent: claude, prompt: dois}\n");
         s.global("iso-chamada", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: c, run: [ls], effects: {}}\n");
+        s.global("iso-dify", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: r, type: dify, app: app-1}\n");
 
         // Uma tarefa comum, e outra isolada no ai-jail (com uma subtarefa) que pede os workflows.
         let livre = s.start("iso");
@@ -2831,24 +3050,128 @@ mod engine_tests {
             s.mgr.cancel_workflow_run(again.id).unwrap();
         }
 
-        // `http`/`command` rodariam fora do ai-jail: a tarefa isolada não roda esse workflow; a comum roda.
-        let request = WorkflowRequest { origin: WorkflowOrigin::Task(isolada.id), ..s.request("iso-chamada") };
-        let err = s.mgr.run_workflow(request).unwrap_err();
-        assert!(err.to_string().contains("fora do isolamento"), "{err}");
-        assert!(s.mgr.workflow_runs(&Default::default()).unwrap().iter().all(|r| r.workflow != "iso-chamada"));
-        s.start("iso-chamada");
+        // `http`, `command` e `dify` rodam no daemon, fora do ai-jail: a tarefa isolada não roda esses workflows; a
+        // comum roda.
+        for name in ["iso-chamada", "iso-dify"] {
+            let request = WorkflowRequest { origin: WorkflowOrigin::Task(isolada.id), ..s.request(name) };
+            let err = s.mgr.run_workflow(request).unwrap_err();
+            assert!(err.to_string().contains("fora do isolamento"), "{name}: {err}");
+            assert!(s.mgr.workflow_runs(&Default::default()).unwrap().iter().all(|r| r.workflow != name));
+            s.start(name);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn cancelar_interrompe_a_chamada() {
+    async fn cancelar_avisa_o_daemon_e_ignora_o_fim_atrasado() {
         let s = Scene::new();
-        s.mgr.set_workflow_steps(Arc::new(FakePort::default()));
+        let port = Arc::new(Port::default());
+        s.mgr.set_workflow_steps(port.clone());
         s.global("lento", "steps:\n  - {id: c, run: [sleep, \"9\"], effects: {}}\n");
         let run = s.start("lento");
         assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Running);
-        assert!(s.mgr.inner.workflows.calls.lock().unwrap().contains_key(&(run, "c".to_owned())));
         s.mgr.cancel_workflow_run(run).unwrap();
         assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Cancelled);
-        assert!(s.mgr.inner.workflows.calls.lock().unwrap().is_empty());
+        assert_eq!(*port.cancelled.lock().unwrap(), [run]);
+        let reply = workflows::call::CommandReply { exit_code: Some(0), ..Default::default() };
+        s.mgr.workflow_step_finished(run, "c", 0, ExternalResult::Command(reply));
+        assert_eq!(s.row(run, "c").status, WorkflowStepStatus::Cancelled, "o fim depois do cancelamento é ignorado");
+    }
+
+    /// O daemon de mentira do passo `dify`: guarda os pedidos e as execuções canceladas.
+    #[derive(Default)]
+    struct Port {
+        started: Mutex<Vec<ExternalStep>>,
+        cancelled: Mutex<Vec<Uuid>>,
+    }
+
+    impl WorkflowSteps for Port {
+        fn start(&self, step: ExternalStep) {
+            self.started.lock().unwrap().push(step);
+        }
+
+        fn cancel(&self, run: Uuid) {
+            self.cancelled.lock().unwrap().push(run);
+        }
+    }
+
+    const DIFY: &str = "inputs:\n  - {id: t, default: oi}\nsteps:\n  - id: r\n    type: dify\n    app: app-1\n    inputs: {texto: \"{{ inputs.t }}\", n: 3}\n    outputs:\n      resumo: {type: text, from: outputs.resumo}\n  - {id: b, type: reduce, op: template, template: \"resumo {{ steps.r.outputs.resumo }}\"}\n";
+
+    fn dify_result(resumo: &str, version: &str) -> ExternalResult {
+        let outputs = serde_json::json!({ "resumo": resumo }).as_object().unwrap().clone();
+        ExternalResult::Dify { outputs, version: Some(version.into()), run_id: Some("dr-1".into()) }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dify_espera_o_daemon_e_passa_a_saida_adiante() {
+        let s = Scene::new();
+        let port = Arc::new(Port::default());
+        s.mgr.set_workflow_steps(port.clone());
+        s.global("dify", DIFY);
+        let run = s.start("dify");
+        let started = port.started.lock().unwrap().clone();
+        assert_eq!(started.len(), 1);
+        assert_eq!((started[0].run, started[0].step.as_str(), started[0].round), (run, "r", 0));
+        let ExternalRequest::Dify { app, inputs, timeout_secs } = &started[0].request else { panic!("não é dify") };
+        assert_eq!((app.as_str(), *timeout_secs), ("app-1", workflows::DEFAULT_DIFY_TIMEOUT_SECS));
+        assert_eq!(serde_json::Value::Object(inputs.clone()), serde_json::json!({ "texto": "oi", "n": 3 }), "a referência sozinha não leva <data>");
+        assert_eq!((s.row(run, "r").status, s.row(run, "r").task), (WorkflowStepStatus::Running, None));
+        assert_eq!(s.status(run), WorkflowRunStatus::Running);
+
+        // Um fim de outra rodada não vale.
+        s.mgr.workflow_step_finished(run, "r", 1, dify_result("X", "wf-1"));
+        assert_eq!(s.row(run, "r").status, WorkflowStepStatus::Running);
+        s.mgr.workflow_step_finished(run, "r", 0, dify_result("OI", "wf-1"));
+        let r = s.row(run, "r");
+        assert_eq!((r.status, r.outputs.clone()), (WorkflowStepStatus::Succeeded, Some(serde_json::json!({ "resumo": "OI" }))));
+        assert_eq!(r.output_json.as_ref().unwrap()["app_version"], "wf-1");
+        assert_eq!(s.row(run, "b").output.as_deref(), Some("resumo <data>OI</data>"));
+        assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+        assert!(s.tasks_of(run).is_empty(), "o passo dify não abre tarefa");
+        // Um fim repetido depois do fim não muda nada.
+        s.mgr.workflow_step_finished(run, "r", 0, ExternalResult::Failed("tarde".into()));
+        assert_eq!(s.row(run, "r").status, WorkflowStepStatus::Succeeded);
+
+        // Republicado: sem `app_version`, só o aviso.
+        let again = s.start("dify");
+        s.mgr.workflow_step_finished(again, "r", 0, dify_result("OI", "wf-2"));
+        assert_eq!(s.status(again), WorkflowRunStatus::Succeeded);
+        assert!(s.row(again, "r").error.unwrap().contains("republicado"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gatilho_recusa_passo_acima_do_teto() {
+        let s = Scene::new();
+        s.global("acima", "steps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
+        let mut request = s.request("acima");
+        request.origin = WorkflowOrigin::Trigger(Autonomy::ReadOnly);
+        let error = s.mgr.run_workflow(request).unwrap_err().to_string();
+        assert!(error.contains("`max_permission` do gatilho"), "{error}");
+        let mut request = s.request("acima");
+        request.origin = WorkflowOrigin::Trigger(Autonomy::Edit);
+        assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::Started { .. }));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dify_versao_falha_ou_sem_daemon_e_cancelar_avisa() {
+        let s = Scene::new();
+        s.global("dify", DIFY);
+        let run = s.start("dify");
+        assert_eq!(s.status(run), WorkflowRunStatus::Failed);
+        assert!(s.row(run, "r").error.unwrap().contains("roda no daemon"), "sem porta, o passo diz por quê");
+
+        let port = Arc::new(Port::default());
+        s.mgr.set_workflow_steps(port.clone());
+        s.global("fixo", &DIFY.replace("    app: app-1\n", "    app: app-1\n    app_version: wf-1\n"));
+        let run = s.start("fixo");
+        s.mgr.workflow_step_finished(run, "r", 0, dify_result("OI", "wf-2"));
+        assert_eq!(s.status(run), WorkflowRunStatus::Failed);
+        assert!(s.row(run, "r").error.unwrap().contains("mudou de versão"));
+
+        let run = s.start("fixo");
+        s.mgr.cancel_workflow_run(run).unwrap();
+        assert_eq!(s.row(run, "r").status, WorkflowStepStatus::Cancelled);
+        assert_eq!(*port.cancelled.lock().unwrap(), [run]);
+        s.mgr.workflow_step_finished(run, "r", 0, dify_result("OI", "wf-1"));
+        assert_eq!(s.row(run, "r").status, WorkflowStepStatus::Cancelled, "o fim depois do cancelamento é ignorado");
     }
 }

@@ -85,6 +85,7 @@
 //!   `resume_interrupted` (manda `RESUME_MESSAGE` pela sessão).
 
 mod accounts;
+mod apps;
 mod approvals;
 mod avatars;
 mod bots;
@@ -135,8 +136,9 @@ pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 pub use workflow_library::{DRAFTS_DIR as WORKFLOW_DRAFTS_DIR, WorkflowApproval, WorkflowApprovalState, WorkflowDraft, WorkflowEntry, check_workflow};
 pub use workflows::{
-    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS, WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest,
-    WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowWait, step_client_ref as workflow_step_client_ref,
+    CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, ExternalRequest, ExternalResult, ExternalStep, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS,
+    WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowSteps, WorkflowWait,
+    step_client_ref as workflow_step_client_ref,
 };
 
 use std::collections::HashMap;
@@ -193,6 +195,9 @@ pub enum ManagerError {
     /// Pendência que não existe (`crate::pending`); o texto é o número ou o id pedido.
     #[error("pendência não encontrada: {0}")]
     PendingNotFound(String),
+    /// Fonte ou app da loja que não existe (`crate::apps`).
+    #[error("não encontrado na loja: {0}")]
+    StoreNotFound(String),
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
@@ -237,6 +242,7 @@ impl ManagerError {
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
             ManagerError::ApprovalNotFound(_) => "approval_not_found",
             ManagerError::PendingNotFound(_) => "pending_not_found",
+            ManagerError::StoreNotFound(_) => "store_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",

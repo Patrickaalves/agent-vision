@@ -30,6 +30,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_PLUGINS_DIR` | `plugins` ao lado do banco | Pasta dos plugins, uma subpasta por plugin (ver [Plugins](../guias/plugins.md)). | sim |
 | `AV_SKILLS_DIR` | `skills` ao lado do banco | Biblioteca de [skills](../guias/conexoes.md#skills), uma subpasta por skill com o `SKILL.md` (`skills_dir` de `GET /api/system`). | sim |
 | `AV_LIMITS_DIR` | `limits` ao lado do banco | Onde o statusline do Claude Code deixa os limites de cada conta, em `claude_code/<conta>.json` (ver [Statusline](../guias/statusline.md)). | sim |
+| `AV_DIFY_HOOKS_ADDR` | `127.0.0.1:7318` | Endereço do listener dos [gatilhos de entrada do Dify](#listener-dos-gatilhos-do-dify) (`on: dify`), um servidor à parte da API. Só aceita loopback ou IP privado (10/8, 172.16/12, 192.168/16, `::1`, `fc00::/7`), nunca `0.0.0.0` nem a porta da API; fora disso o listener não sobe e a tela Dify mostra o erro. Valor que não é `IP:porta` impede a subida do daemon. | sim (`dify_hooks_addr`) |
 
 ### Orquestração, fila e custos
 
@@ -139,6 +140,33 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | -------- | --------- |
 | `AV_REAL_PROJECT` | Usada só num teste do core (`service_profiles/java.rs`) que confere a detecção de serviços num projeto real, só lendo: `AV_REAL_PROJECT=/caminho cargo test -p av-core ...`. Sem ela, o teste não faz nada. |
 | `AV_REQUIRE_SANDBOX` | Lida só nos testes do sandbox e do hospedeiro de plugins (`cargo test -p av-daemon sandbox`, `cargo test -p av-daemon plugins`, ver [Desenvolvimento](../contribuir/desenvolvimento.md)). Com `1`, um sandbox indisponível (ou o plugin de exemplo não compilado) faz os testes falharem em vez de pular; o CI usa. |
+
+### Listener dos gatilhos do Dify
+
+Decisão 0044: o Dify em contêiner não alcança o `127.0.0.1:7317` da
+API, e a API não se abre para a rede: os gatilhos `on: dify` de um workflow chegam por um servidor separado
+(`crates/daemon/src/dify/hooks.rs`), em `AV_DIFY_HOOKS_ADDR`.
+
+- **Desligado por padrão:** só sobe com ao menos um gatilho ligado na tela Dify e cai quando o último é desligado.
+- **Uma rota só:** `POST /hooks/v1/<id>`, com `Authorization: Bearer <token do gatilho>` e corpo `application/json`
+  (um objeto, até 1 MiB). O resto responde 404; o token mestre não vale ali.
+- **Token por gatilho:** gerado ao ligar, guardado no cofre (`dify/hook-<hash>/token`) e mostrado uma vez, ao ligar
+  ou trocar. Desligar apaga o token.
+- **Recusas:** origem fora de loopback ou rede privada e pedido com `Origin` (navegador) → 403; mais de 30 pedidos
+  por hora do mesmo IP ou 300 no total → 429; `Content-Type` que não é JSON → 415; corpo acima de 1 MiB → 413;
+  token errado, ausente ou de gatilho desconhecido → 401; evento sem o campo mapeado → 400; workflow sem a
+  aprovação do conteúdo atual ou com passo acima do `max_permission` do gatilho → 403.
+- **Resposta:** sem `wait`, `202 {run_id, status}`; com `wait`, `200 {run_id, status, error?, output?}` quando a
+  execução termina (`output` é a saída do último passo que terminou bem, com o filtro de segredos e até 8000
+  caracteres) ou `202` com o estado de agora quando o prazo vence ou ela para numa confirmação. A execução segue.
+- **Prazos:** cabeçalhos em 5 s, corpo em 10 s, até 32 conexões ao mesmo tempo e uma requisição por conexão.
+- **Do Dify em Docker:** no Windows (Docker Desktop), `http://host.docker.internal:7318/hooks/v1/<id>` alcança o
+  listener no loopback. No Linux o contêiner não alcança o loopback: ponha `AV_DIFY_HOOKS_ADDR` no IP da rede do
+  Docker (em geral `172.17.0.1:7318`) ou use `extra_hosts: ["host.docker.internal:host-gateway"]` no compose do
+  Dify com o listener nesse IP.
+
+Cada disparo fica registrado (gatilho, IP, hora, código e a execução ou o motivo da recusa) e aparece em
+`GET /api/dify/triggers` (ver [API REST](api-rest.md#dify)).
 
 ## Outras variáveis
 

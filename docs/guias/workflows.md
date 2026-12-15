@@ -164,8 +164,8 @@ Aprovar, Refazer ou Rejeitar. Todos os passos usam a permissão padrão, só lei
   fazer. Sem preset, a autonomia é o próprio teto.
 - **Isolamento herdado:** um workflow pedido por uma tarefa isolada no ai-jail (ou por uma subtarefa dela) roda
   isolado: todo passo `agent` nasce dentro do ai-jail, mesmo que o preset não peça, e a retomada da execução continua
-  assim. Os passos `http` e `command` rodariam fora do isolamento, então esse pedido recusa o workflow que tem algum
-  deles. Um agent isolado não sai do isolamento disparando um workflow.
+  assim. Os passos `http`, `command` e `dify` rodam no daemon, fora do isolamento, então esse pedido recusa o
+  workflow que tem algum deles. Um agent isolado não sai do isolamento disparando um workflow.
 - **Prazos:** `timeout` é o tempo máximo da tarefa do passo (até 24 h). `limits.max_duration` é o prazo da execução
   inteira e não corre enquanto ela espera uma pessoa.
 - **Saída:** `output.format: json` pede à CLI uma resposta só em JSON, extrai o JSON da resposta e o confere contra

@@ -1,0 +1,282 @@
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { AlertTriangleIcon, BlocksIcon, PackageCheckIcon, RefreshCwIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import {
+  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
+import { Button } from "@ui-sdk/react/button";
+import { Input } from "@ui-sdk/react/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { toast } from "@ui-sdk/react/toast";
+import type { AppCatalogEntry, InstalledApp, RemoveReport } from "@/api";
+import { AppDetail } from "@/components/apps/AppDetail";
+import { AppSources, TrustPill } from "@/components/apps/AppSources";
+import { AreaPage } from "@/components/bots/BotsArea";
+import { PluginCatalog } from "@/components/settings/PluginCatalog";
+import { useAppCatalog, useInstalledApps, useRefreshAppCatalog, useRemoveApp } from "@/lib/daemon/apps";
+import { cx } from "@/lib/cx";
+import { count, relative } from "@/lib/format";
+import { usePlugins } from "@/lib/plugins";
+import { useNow } from "@/hooks/use-now";
+
+/** Os tipos de item que o filtro oferece (os do `app.yaml` que a v1 aceita). */
+const ITEM_TYPES = ["skill", "preset", "role", "template", "mcp", "workflow", "tool", "bundle", "plugin"] as const;
+const ALL = "all";
+
+type Selected = { source: string; app: string };
+
+/**
+ * `#/apps`: a loja de apps declarativos (skills, presets, conexões, modelos, workflows e guias de ferramenta). Abas
+ * Descobrir (catálogo de todas as fontes, com busca e filtros, e o catálogo oficial de plugins), Instalados e
+ * Fontes. O detalhe de um app abre no lugar das abas; instalar passa pelo plano, com o id digitado.
+ */
+export function AppsScreen() {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<Selected>();
+  const [tab, setTab] = useState<string>("discover");
+  const installed = useInstalledApps();
+
+  if (selected) {
+    return (
+      <AreaPage title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}>
+        <AppDetail source={selected.source} app={selected.app} onBack={() => setSelected(undefined)} />
+      </AreaPage>
+    );
+  }
+  const installedCount = installed.data?.length ?? 0;
+  return (
+    <AreaPage title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}>
+      <Tabs value={tab} onValueChange={(next) => setTab(String(next))} className="flex flex-col">
+        <TabsList aria-label={t("apps.tabs")} className="mb-3 shrink-0">
+          <TabsTab value="discover">{t("apps.tab.discover")}</TabsTab>
+          <TabsTab value="installed">
+            {t("apps.tab.installed")}
+            {installedCount > 0 && <span className="text-muted-fg ml-1 tabular-nums">{count(installedCount)}</span>}
+          </TabsTab>
+          <TabsTab value="sources">{t("apps.tab.sources")}</TabsTab>
+        </TabsList>
+        <TabsPanel value="discover" className="flex flex-col gap-6">
+          <Discover onOpen={setSelected} />
+          <OfficialPlugins />
+        </TabsPanel>
+        <TabsPanel value="installed">
+          <Installed onOpen={setSelected} />
+        </TabsPanel>
+        <TabsPanel value="sources">
+          <AppSources />
+        </TabsPanel>
+      </Tabs>
+    </AreaPage>
+  );
+}
+
+function Discover({ onOpen }: { onOpen: (selected: Selected) => void }) {
+  const { t } = useTranslation();
+  const catalog = useAppCatalog();
+  const refresh = useRefreshAppCatalog();
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<string>(ALL);
+  const [source, setSource] = useState<string>(ALL);
+  const sources = catalog.data?.sources ?? [];
+  const failed = sources.filter((s) => s.error);
+  const apps = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return (catalog.data?.apps ?? []).filter((entry) =>
+      (!needle || entry.app.includes(needle) || entry.summary.toLowerCase().includes(needle)
+        || entry.tags.some((tag) => tag.toLowerCase().includes(needle)))
+      && (type === ALL || entry.types.includes(type))
+      && (source === ALL || entry.source === source));
+  }, [catalog.data, query, type, source]);
+  const typeItems = [{ value: ALL, label: t("apps.filter.allTypes") }, ...ITEM_TYPES.map((value) => ({ value, label: t(`apps.itemType.${value}`) }))];
+  const sourceItems = [{ value: ALL, label: t("apps.filter.allSources") }, ...sources.map((s) => ({ value: s.name, label: s.name }))];
+
+  return (
+    <section aria-labelledby="apps-discover" className="flex flex-col gap-3">
+      <h2 id="apps-discover" className="sr-only">{t("apps.tab.discover")}</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-56 flex-1">
+          <SearchIcon aria-hidden className="text-muted-fg pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2" />
+          <Input
+            aria-label={t("apps.search")}
+            placeholder={t("apps.searchPlaceholder")}
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            className="w-full pl-8"
+          />
+        </div>
+        <Select value={type} items={typeItems} onValueChange={(next) => setType(String(next ?? ALL))}>
+          <SelectTrigger aria-label={t("apps.filter.type")} className="min-w-40 justify-between"><SelectValue /></SelectTrigger>
+          <SelectContent>{typeItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={source} items={sourceItems} onValueChange={(next) => setSource(String(next ?? ALL))}>
+          <SelectTrigger aria-label={t("apps.filter.source")} className="min-w-40 justify-between"><SelectValue /></SelectTrigger>
+          <SelectContent>{sourceItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+        </Select>
+        <Button aria-label={t("apps.refresh")} title={t("apps.refresh")} disabled={refresh.isPending || catalog.isFetching} onClick={() => refresh.mutate()}>
+          <RefreshCwIcon aria-hidden className={cx("size-4", refresh.isPending && "animate-spin motion-reduce:animate-none")} />
+        </Button>
+      </div>
+
+      {failed.map((s) => (
+        <p key={s.name} role="alert" className="text-failed flex items-start gap-1.5 text-sm">
+          <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span className="break-words">{t("apps.sourceFailed", { source: s.name, error: s.error })}</span>
+        </p>
+      ))}
+      {refresh.isError && <p role="alert" className="text-failed text-sm">{refresh.error.message}</p>}
+
+      {catalog.isError ? (
+        <p role="alert" className="text-failed text-sm">{catalog.error.message}</p>
+      ) : catalog.isPending ? (
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("apps.loading")}</p>
+      ) : apps.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t(catalog.data.apps.length === 0 ? "apps.discover.empty" : "apps.discover.noMatch")}</p>
+      ) : (
+        <ul aria-label={t("apps.catalog")} className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+          {apps.map((entry) => <AppCard key={`${entry.source}/${entry.app}`} entry={entry} onOpen={onOpen} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AppCard({ entry, onOpen }: { entry: AppCatalogEntry; onOpen: (selected: Selected) => void }) {
+  const { t } = useTranslation();
+  return (
+    <li aria-label={entry.app} className="border-line flex flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <BlocksIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-medium">{entry.app}</span>
+        {entry.latest && <span className="text-muted-fg text-xs tabular-nums">{entry.latest}</span>}
+      </div>
+      <p className="text-muted-fg line-clamp-3 text-sm">{entry.summary || t("apps.noSummary")}</p>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="text-muted-fg">{entry.source}</span>
+        <TrustPill trust={entry.trust} />
+        {entry.installed && (
+          <span className="text-primary inline-flex items-center gap-1">
+            <PackageCheckIcon aria-hidden className="size-3.5" /> {t("apps.installedVersion", { version: entry.installed.version })}
+          </span>
+        )}
+      </div>
+      {entry.types.length > 0 && (
+        <p className="text-muted-fg text-xs">{entry.types.map((type) => t(`apps.itemType.${type}`, { defaultValue: type })).join(" · ")}</p>
+      )}
+      <div className="mt-auto flex justify-end">
+        <Button aria-label={t("apps.openLabel", { app: entry.app })} onClick={() => onOpen({ source: entry.source, app: entry.app })}>
+          {t("apps.open")}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** O catálogo oficial de plugins, com o mesmo fluxo das Configurações: instalar desligado, aprovar e ligar. */
+function OfficialPlugins() {
+  const { t } = useTranslation();
+  const plugins = usePlugins();
+  return (
+    <section aria-labelledby="apps-plugins" className="flex flex-col gap-2">
+      <h2 id="apps-plugins" className="text-muted-fg text-xs font-semibold tracking-wide uppercase">{t("apps.plugins.title")}</h2>
+      <p className="text-muted-fg text-sm">{t("apps.plugins.hint")}</p>
+      <PluginCatalog installed={plugins.data ?? []} embedded />
+    </section>
+  );
+}
+
+function Installed({ onOpen }: { onOpen: (selected: Selected) => void }) {
+  const { t } = useTranslation();
+  const installed = useInstalledApps();
+  const remove = useRemoveApp();
+  const [confirming, setConfirming] = useState<InstalledApp>();
+  const [report, setReport] = useState<RemoveReport>();
+  const now = useNow(60_000);
+  const list = installed.data ?? [];
+
+  const confirmRemove = (app: InstalledApp) => {
+    setReport(undefined);
+    remove.mutate(app.id, {
+      onSuccess: (result) => {
+        setReport(result);
+        toast.success(t("apps.removed", { name: app.name }));
+      },
+    });
+  };
+
+  if (installed.isError) return <p role="alert" className="text-failed text-sm">{installed.error.message}</p>;
+  if (installed.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("apps.loading")}</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {remove.isError && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
+      {report && <RemoveSummary report={report} />}
+      {list.length === 0 ? (
+        <p className="text-muted-fg text-sm">{t("apps.installed.empty")}</p>
+      ) : (
+        <ul aria-label={t("apps.tab.installed")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
+          {list.map((app) => (
+            <li key={app.id} aria-label={app.name} className="flex flex-wrap items-start justify-between gap-2 p-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2 font-medium">
+                  <BlocksIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+                  <span className="truncate">{app.name}</span>
+                  <span className="text-muted-fg text-xs tabular-nums">{app.version}</span>
+                </span>
+                <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs">
+                  <span>{app.source}/{app.app}</span>
+                  <TrustPill trust={app.trust} />
+                  <span>· {t("apps.installedAt", { when: relative(app.installed_at, now) })}</span>
+                  <span>· {t("apps.created", { count: app.created.length })}</span>
+                  {app.required_by && <span>· {t("apps.requiredBy", { app: app.required_by })}</span>}
+                </span>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <Button aria-label={t("apps.openLabel", { app: app.app })} onClick={() => onOpen({ source: app.source, app: app.app })}>
+                  {t("apps.open")}
+                </Button>
+                <Button aria-label={t("apps.removeLabel", { name: app.name })} className="text-failed" disabled={remove.isPending}
+                  onClick={() => setConfirming(app)}>
+                  <Trash2Icon aria-hidden className="size-4" /> <span>{t("apps.remove")}</span>
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {confirming && (
+        <AlertDialog open onOpenChange={(open) => { if (!open) setConfirming(undefined); }}>
+          <AlertDialogBackdrop />
+          <AlertDialogContent className="modal-confirm">
+            <div className="space-y-1">
+              <AlertDialogTitle className="text-lg font-semibold">{t("apps.removeTitle", { name: confirming.name })}</AlertDialogTitle>
+              <AlertDialogDescription className="text-muted-fg text-sm">{t("apps.removeDescription")}</AlertDialogDescription>
+            </div>
+            <div className="flex justify-end gap-2">
+              <AlertDialogClose>{t("apps.cancel")}</AlertDialogClose>
+              <AlertDialogClose value="confirm" className="text-failed" onClick={() => confirmRemove(confirming)}>
+                {t("apps.removeConfirm")}
+              </AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </div>
+  );
+}
+
+/** O que a remoção fez: o que ficou porque a pessoa editou, e as conexões desligadas. */
+function RemoveSummary({ report }: { report: RemoveReport }) {
+  const { t } = useTranslation();
+  if (report.kept.length === 0 && report.disabled.length === 0) return null;
+  return (
+    <div role="status" className="border-line flex flex-col gap-1 rounded-lg border p-3 text-sm">
+      <p>{t("apps.kept.title", { app: report.app })}</p>
+      <ul className="text-muted-fg list-disc pl-5">
+        {report.kept.map((kept) => (
+          <li key={`${kept.item.kind}:${kept.item.target}`}>{t(`apps.kept.${kept.reason}`, { name: kept.item.label, defaultValue: kept.item.label })}</li>
+        ))}
+        {report.disabled.map((name) => <li key={`off:${name}`}>{t("apps.kept.disabled", { name })}</li>)}
+      </ul>
+    </div>
+  );
+}

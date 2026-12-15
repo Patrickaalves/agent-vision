@@ -19,6 +19,9 @@
 //! - **Imagens anexadas** são copiadas uma vez, na criação, de dentro da pasta da tarefa (a da worktree ou a
 //!   `cwd`), sem seguir link (`nofollow`), só PNG conferido pela assinatura; servir usa só a cópia
 //!   (`<anexos>/decisions/<id>/<n>.png`, nome montado aqui). O anexo que falha fica de fora com aviso.
+//! - **A ação do daemon** ([`PendingAction`]) só nasce por [`Manager::pending_create_with_action`], chamado pelo
+//!   daemon. Responder não a executa aqui: quem a executa (o daemon) acha as devidas em
+//!   [`Manager::pending_actions_due`] e grava o resultado uma vez, por [`Manager::pending_action_result`].
 //! - Toda mudança publica um aviso no barramento só com os números (`BusMessage::Pending*`).
 
 use std::io::Read;
@@ -34,7 +37,7 @@ use super::{Manager, ManagerError, Result};
 use crate::model::{BusMessage, Task};
 use crate::pending::{
     self, CORRECT_WINDOW_SECS, KEEP_CLOSED_DAYS, MAX_ANSWER_TEXT, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS,
-    MAX_ATTACHMENTS_TOTAL, MAX_CAPTION, MAX_FOLLOW, MAX_REASON, Pending, PendingActor, PendingAnswer,
+    MAX_ATTACHMENTS_TOTAL, MAX_CAPTION, MAX_FOLLOW, MAX_REASON, Pending, PendingAction, PendingActionResult, PendingActor, PendingAnswer,
     PendingAnswerForm, PendingAnswerInput, PendingAttachment, PendingAttachmentInput, PendingCancel, PendingCount,
     PendingDelivery, PendingDeliveryOutcome, PendingFilter, PendingFollowItem, PendingFollowOutcome,
     PendingFollowResult, PendingInput, PendingKind, PendingRef, PendingState,
@@ -67,6 +70,8 @@ pub enum PendingWaitOutcome {
 
 /// Quem responde pelo app.
 const BY_APP: &str = "app";
+/// Maior texto do resultado de uma ação do daemon.
+const MAX_ACTION_TEXT: usize = 2_000;
 
 impl Manager {
     /// A pasta das cópias das imagens, ao lado dos anexos das mensagens.
@@ -132,10 +137,27 @@ impl Manager {
     /// `pending_create`: a tarefa `task` pede uma decisão. Corta e avisa; recusa só o que `pending::build` e os
     /// limites do banco recusam.
     pub fn pending_create(&self, task: Uuid, input: PendingInput) -> Result<PendingCreated> {
+        self.create_pending(task, input, None)
+    }
+
+    /// Como [`Manager::pending_create`], com uma ação do daemon presa à pendência ([`PendingAction`]): a resposta com
+    /// a letra dela dispara o trabalho. Só o daemon chama (a proposta de importação do Dify); nenhuma ferramenta MCP
+    /// escolhe a ação. A letra precisa existir entre as opções.
+    pub fn pending_create_with_action(&self, task: Uuid, input: PendingInput, action: PendingAction) -> Result<PendingCreated> {
+        self.create_pending(task, input, Some(action))
+    }
+
+    fn create_pending(&self, task: Uuid, input: PendingInput, action: Option<PendingAction>) -> Result<PendingCreated> {
         let task = self.get_task(task)?;
         let now = Utc::now();
         let project = self.project_for_dir(&task.spec.cwd)?.map(|p| p.id);
         let mut pending = pending::build(&input, task.id, project, now).map_err(ManagerError::Invalid)?;
+        if let Some(action) = action {
+            if action.result.is_some() || pending::option_index(&action.on).is_none_or(|i| i >= pending.options.len()) {
+                return Err(ManagerError::Invalid(format!("a ação da pendência aponta para a opção {:?}, que não existe", action.on)));
+            }
+            pending.action = Some(action);
+        }
         self.link_previous_round(&mut pending, project, now)?;
         if let Some(group) = pending.group.as_mut()
             && let Some(title) = self.inner.store.pending_group_title(&group.key, project)?
@@ -440,6 +462,38 @@ impl Manager {
             results.push(PendingFollowResult { id: item.id, outcome });
         }
         Ok(results)
+    }
+
+    /// As pendências respondidas cuja ação do tipo `kind` ainda não tem resultado: o trabalho que o daemon deve (ou
+    /// que ficou pela metade com ele parado).
+    pub fn pending_actions_due(&self, kind: &str) -> Result<Vec<Pending>> {
+        let filter = PendingFilter { state: Some(PendingState::Answered), limit: Some(pending::MAX_LIST), ..Default::default() };
+        Ok(self
+            .pending_list(&filter)?
+            .into_iter()
+            .filter(|p| p.action.as_ref().is_some_and(|a| a.kind == kind && a.result.is_none()))
+            .collect())
+    }
+
+    /// Grava o resultado da ação da pendência, uma vez: a que não tem ação ou já tem resultado é conflito. O texto é
+    /// do daemon (limpo e cortado como o motivo de uma recomendação, mas multilinha).
+    pub fn pending_action_result(&self, id: Uuid, done: bool, text: &str) -> Result<Pending> {
+        let (text, _) = pending::clean_text(text, MAX_ACTION_TEXT, true);
+        let now = Utc::now();
+        let updated = self.inner.store.update_pending(id, now, |p| {
+            let Some(action) = p.action.as_mut() else {
+                return Err(ManagerError::Conflict(format!("a #{} não tem ação do daemon", p.seq)));
+            };
+            if action.result.is_some() {
+                return Err(ManagerError::Conflict(format!("a ação da #{} já tem resultado", p.seq)));
+            }
+            action.result = Some(PendingActionResult { done, text: text.clone(), at: now });
+            p.updated_at = now;
+            Ok(())
+        });
+        let pending = unwrap_update(updated, id)?;
+        self.publish_pending(&pending, BusMessage::PendingUpdated);
+        Ok(pending)
     }
 
     /// Leva a resposta a quem perguntou e grava como foi: a tarefa recebe uma mensagem; a execução de workflow, o
@@ -803,6 +857,33 @@ mod tests {
         let again = mgr.pending_create(author.id, keyed).unwrap();
         assert!(again.already_existed && again.pending.id == first.pending.id);
         assert_eq!(mgr.pending_find(&format!("#{}", first.pending.seq)).unwrap().id, first.pending.id);
+    }
+
+    #[tokio::test]
+    async fn acao_do_daemon_fica_devida_ate_o_resultado_gravado_uma_vez() {
+        let mgr = manager();
+        let author = task(&mgr, TaskStatus::Completed);
+        let action = |on: &str| PendingAction { kind: "dify_import".into(), reference: "app-abc.yml".into(), on: on.into(), result: None };
+        assert!(mgr.pending_create_with_action(author.id, question(), action("C")).is_err(), "a letra precisa existir");
+        let p = mgr.pending_create_with_action(author.id, question(), action("A")).unwrap().pending;
+        assert_eq!(p.action.as_ref().unwrap().on, "A");
+        assert!(mgr.pending_actions_due("dify_import").unwrap().is_empty(), "aberta ainda não deve nada");
+        // Uma pendência comum não ganha ação.
+        let plain = mgr.pending_create(author.id, question()).unwrap().pending;
+        assert!(plain.action.is_none());
+        assert!(matches!(mgr.pending_action_result(plain.id, true, "x"), Err(ManagerError::Conflict(_))));
+
+        mgr.pending_answer(p.id, &pick("A")).unwrap();
+        mgr.pending_answer(plain.id, &pick("A")).unwrap();
+        let due = mgr.pending_actions_due("dify_import").unwrap();
+        assert_eq!(due.iter().map(|d| d.id).collect::<Vec<_>>(), [p.id]);
+        assert!(mgr.pending_actions_due("outro").unwrap().is_empty());
+
+        let done = mgr.pending_action_result(p.id, true, "importado\u{7} como app-novo").unwrap();
+        let result = done.action.unwrap().result.unwrap();
+        assert!(result.done && result.text == "importado como app-novo");
+        assert!(matches!(mgr.pending_action_result(p.id, false, "de novo"), Err(ManagerError::Conflict(_))));
+        assert!(mgr.pending_actions_due("dify_import").unwrap().is_empty());
     }
 
     #[tokio::test]

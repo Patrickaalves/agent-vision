@@ -174,6 +174,14 @@ import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary } from "@/bindings/core";
 export type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary };
+import type {
+  AppItem, AppManifest, AppPlan, AppSource, CatalogApp, ConfigField, CreatedItem, CreatedKind, IndexVersion, InstalledApp,
+  Permissions, PlannedApp, PlannedItem, PlannedSecret, RemoveReport, SourceAuth, SourceInput, StoreInfo, TrustLevel,
+} from "@/bindings/core";
+export type {
+  AppItem, AppManifest, AppPlan, AppSource, CatalogApp, ConfigField, CreatedItem, CreatedKind, IndexVersion, InstalledApp,
+  Permissions, PlannedApp, PlannedItem, PlannedSecret, RemoveReport, SourceAuth, SourceInput, StoreInfo, TrustLevel,
+};
 import type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule } from "@/bindings/core";
 export type { PermissionBy, PermissionSuggestion, RuleBehavior, SuggestedMode, ToolRule };
 import type { CacheTtl, WarmOutcome } from "@/bindings/core";
@@ -670,6 +678,8 @@ export interface SystemInfo {
   };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
+  /** Endereço configurado do listener dos gatilhos do Dify (opcional: um daemon mais antigo não manda). */
+  dify_hooks_addr?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
   spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
@@ -780,7 +790,8 @@ export interface ConnectionUsage {
   running: string[];
 }
 
-/** Quem cita um nome do cofre (`kind` `connection`: a credencial da conexão `name`). */
+/** Quem cita um nome do cofre: `kind` `connection` (a credencial da conexão `name`), `app_source` (a autenticação
+ * da fonte da loja `name`) ou `app` (o app instalado `name`, `<fonte>/<app>`). */
 export interface VaultUse {
   kind: string;
   name: string;
@@ -804,6 +815,129 @@ export interface VaultOverview {
   keyring: boolean;
   secrets: VaultEntry[];
   missing: string[];
+}
+
+/** Um app do Dify e o nome, no cofre, da chave da Service API dele (nunca o valor). */
+export interface DifyAppKey {
+  app: string;
+  key: string;
+}
+
+/** Os nomes, no cofre, do e-mail e da senha do console do Dify. */
+export interface DifyConsoleLogin {
+  email: string;
+  password: string;
+}
+
+/** A ligação com o Dify, como `PUT /dify/connection` recebe. Só nomes do cofre. */
+export interface DifyConnection {
+  enabled: boolean;
+  base_url: string;
+  apps: DifyAppKey[];
+  console: DifyConsoleLogin | null;
+}
+
+/** `GET /dify/status`: a ligação gravada, se está pronta e quais nomes do cofre têm valor. */
+export interface DifyStatus extends DifyConnection {
+  /** Ligado e com endereço: as ferramentas MCP `dify_*` aparecem. */
+  ready: boolean;
+  /** `used_by`: `app:<id>` ou `console`. */
+  secrets: { name: string; used_by: string; defined: boolean }[];
+}
+
+/** `POST /dify/connection/test`. */
+export interface DifyTestReport {
+  reachable: boolean;
+  error?: string | null;
+  apps: { app: string; ok: boolean; name?: string | null; error?: string | null }[];
+  /** `null`: sem login do console configurado. */
+  console: { ok: boolean; apps?: number | null; error?: string | null } | null;
+}
+
+export interface DifyAppSummary {
+  id: string;
+  name: string;
+  mode: string | null;
+  description: string | null;
+  /** Há chave da Service API: dá para rodar. */
+  has_key: boolean;
+}
+
+/** `GET /dify/apps`. */
+export interface DifyAppList {
+  apps: DifyAppSummary[];
+  /** Todos os apps do console, ou só os que têm chave. */
+  from_console: boolean;
+  notes: string[];
+}
+
+/** `GET /dify/apps/{id}`: entradas (pela chave) e saídas e versão (pelo console). */
+export interface DifyAppDetail {
+  id: string;
+  has_key: boolean;
+  info: { name: string; description: string | null; mode: string | null; tags: string[]; author: string | null } | null;
+  inputs: { variable: string; label: string | null; kind: string; required: boolean; options?: string[]; max_length?: number }[];
+  outputs: { variable: string; kind: string | null }[];
+  /** O id do workflow publicado, que muda a cada publicação. */
+  version: string | null;
+  notes: string[];
+}
+
+export type DifyTriggerPermission = "read-only" | "edit" | "unattended";
+
+/** Um gatilho declarado num workflow, que o Dify chama pelo listener do daemon. */
+export interface DifyTrigger {
+  id: string;
+  project: string;
+  project_name: string;
+  workflow: string;
+  inputs: { input: string; event: string }[];
+  wait_secs: number | null;
+  max_permission: DifyTriggerPermission;
+  enabled: boolean;
+  enabled_at: string | null;
+  url: string | null;
+  docker_url: string | null;
+  /** Por que não dá para ligar (id repetido em outro projeto...). */
+  problem: string | null;
+  /** Ligado, mas o workflow não tem mais o gatilho: só dá para desligar (o que apaga o token). */
+  orphan: boolean;
+}
+
+/** Um disparo recebido pelo listener. */
+export interface DifyTriggerFire {
+  at: string;
+  trigger: string;
+  ip: string;
+  status: number;
+  run: string | null;
+  reason: string | null;
+}
+
+/** `GET /dify/triggers`. */
+export interface DifyTriggers {
+  listener: {
+    /** O endereço configurado. */
+    addr: string;
+    /** O endereço em que está ouvindo de fato. */
+    bound: string | null;
+    running: boolean;
+    error: string | null;
+    docker_host: string | null;
+    docker_hint: string | null;
+  };
+  triggers: DifyTrigger[];
+  fires: DifyTriggerFire[];
+  /** Disparos recusados pelo limite. */
+  refused: number;
+}
+
+/** O token de um gatilho, que o daemon só devolve ao ligar e ao trocar. A tela o mostra uma vez e esquece. */
+export interface DifyTriggerToken {
+  id: string;
+  token: string;
+  url: string | null;
+  docker_url: string | null;
 }
 
 /** `?account=` das rotas das CLIs: a conta do Claude Code, ou nada. */
@@ -1481,6 +1615,71 @@ export class ApiError extends Error {
  * Erros do daemon cujo texto é sempre o mesmo, traduzidos pelo `code`. Os outros (`invalid`,
  * `conflict`, `internal`) dizem o que houve no próprio texto, que o daemon escreve em português.
  */
+/** Um app no catálogo agregado da loja (`GET /api/apps`). */
+export interface AppCatalogEntry {
+  source: string;
+  trust: TrustLevel;
+  app: string;
+  summary: string;
+  tags: string[];
+  types: string[];
+  /** A versão que o plano escolhe sem pedido. */
+  latest?: string;
+  versions: string[];
+  installed?: { id: string; version: string };
+}
+
+/** Como cada fonte respondeu ao catálogo: a falha de uma não derruba as outras. */
+export interface AppSourceState {
+  name: string;
+  trust: TrustLevel;
+  store?: StoreInfo;
+  error?: string;
+  warnings: string[];
+  fetched_at?: string;
+  from_cache: boolean;
+}
+
+export interface AppCatalog {
+  apps: AppCatalogEntry[];
+  sources: AppSourceState[];
+}
+
+export interface AppCatalogFilters {
+  q?: string;
+  type?: string;
+  source?: string;
+  trust?: TrustLevel;
+  refresh?: boolean;
+}
+
+/** O detalhe de um app (`GET /api/apps/{source}/{app}`): o índice e o manifesto da versão mostrada. */
+export interface StoreAppDetail {
+  source: AppSource;
+  store: StoreInfo;
+  app: string;
+  entry: CatalogApp;
+  version: string;
+  manifest?: AppManifest;
+  manifest_sha256?: string;
+  manifest_error?: string;
+  installed?: InstalledApp;
+  warnings: string[];
+}
+
+export interface AppPlanRequest {
+  source: string;
+  app: string;
+  version?: string;
+  project?: string | null;
+}
+
+export interface AppInstallRequest extends AppPlanRequest {
+  plan_hash: string;
+  typed_id: string;
+  config?: Record<string, string>;
+}
+
 const ERROR_CODES = new Set([
   "pending_not_found",
   "task_not_found",
@@ -1500,6 +1699,7 @@ const ERROR_CODES = new Set([
   "docbot_not_found",
   "schedule_not_found",
   "approval_not_found",
+  "store_not_found",
   "link_in_use",
   "model_blocked",
 ]);
@@ -1807,7 +2007,24 @@ export const api = {
     request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
   deleteVaultSecret: (name: string) =>
     request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  skills: () => request<Skill[]>("/skills"),
+  // Dify: só o token mestre; nenhuma resposta traz valor de segredo, a não ser o token de um gatilho ao ligar ou trocar.
+  difyStatus: () => request<DifyStatus>("/dify/status"),
+  saveDifyConnection: (connection: DifyConnection) =>
+    request<DifyStatus>("/dify/connection", { method: "PUT", body: JSON.stringify(connection) }),
+  /** Testa a ligação mostrada, sem gravar. */
+  testDifyConnection: (connection: DifyConnection) =>
+    request<DifyTestReport>("/dify/connection/test", { method: "POST", body: JSON.stringify(connection) }),
+  difyApps: () => request<DifyAppList>("/dify/apps"),
+  difyApp: (id: string) => request<DifyAppDetail>(`/dify/apps/${encodeURIComponent(id)}`),
+  /** Cria a chave do app pelo console e a guarda no cofre; responde o nome, nunca o valor. */
+  useDifyApp: (id: string) => request<DifyAppKey>(`/dify/apps/${encodeURIComponent(id)}/use`, { method: "POST" }),
+  difyTriggers: () => request<DifyTriggers>("/dify/triggers"),
+  enableDifyTrigger: (id: string, project: string) =>
+    request<DifyTriggerToken>(`/dify/triggers/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify({ project }) }),
+  rotateDifyTrigger: (id: string) => request<DifyTriggerToken>(`/dify/triggers/${encodeURIComponent(id)}/rotate`, { method: "POST" }),
+  disableDifyTrigger: (id: string) =>
+    request<{ id: string; enabled: false }>(`/dify/triggers/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  skills:() => request<Skill[]>("/skills"),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
     request<Skill>("/skills", { method: "POST", body: JSON.stringify(body) }),
@@ -2294,6 +2511,25 @@ export const api = {
   createLink: (input: BotLinkInput) => request<BotLink>("/links", { method: "POST", body: JSON.stringify(input) }),
   updateLink: (id: string, input: BotLinkInput) => request<BotLink>(`/links/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteLink: (id: string) => request<void>(`/links/${id}`, { method: "DELETE" }),
+  // Loja de apps (`/api/apps*`): só o token mestre. Instalar responde `202` com o job `apps.install`.
+  appCatalog: (filters: AppCatalogFilters = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== "" && value !== false) params.set(key, String(value));
+    const query = params.toString();
+    return request<AppCatalog>(`/apps${query ? `?${query}` : ""}`);
+  },
+  appDetail: (source: string, app: string, version?: string) =>
+    request<StoreAppDetail>(`/apps/${encodeURIComponent(source)}/${encodeURIComponent(app)}${version ? `?version=${encodeURIComponent(version)}` : ""}`),
+  installedApps: () => request<InstalledApp[]>("/apps/installed"),
+  appPlan: (input: AppPlanRequest) => request<AppPlan>("/apps/plan", { method: "POST", body: JSON.stringify(input) }),
+  /** Confere o id digitado e o `plan_hash` antes do job: diferente é `400`; plano mudado, `409` `conflict`. */
+  installApp: (input: AppInstallRequest) => request<Job>("/apps/install", { method: "POST", body: JSON.stringify(input) }),
+  removeApp: (id: string) => request<RemoveReport>(`/apps/${id}/remove`, { method: "POST" }),
+  appSources: () => request<AppSource[]>("/apps/sources"),
+  addAppSource: (input: SourceInput) => request<AppSource>("/apps/sources", { method: "POST", body: JSON.stringify(input) }),
+  removeAppSource: (name: string) => request<void>(`/apps/sources?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
+  setAppSourceTrusted: (name: string, trusted: boolean) =>
+    request<AppSource>(`/apps/sources/${encodeURIComponent(name)}/trusted`, { method: "POST", body: JSON.stringify({ trusted }) }),
   // Aprovação por conteúdo (workflows, apps e fontes): só o token mestre decide.
   approvals: () => request<Approval[]>("/approvals"),
   approvalSummary: (id: string) => request<ApprovalSummary>(`/approvals/${id}/summary`),
