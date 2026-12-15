@@ -45,6 +45,10 @@ impl Manager {
         rows: &HashMap<String, WorkflowStepRun>,
     ) -> Result<Vec<Uuid>> {
         let fail = |mgr: &Manager, row: WorkflowStepRun, why: String| mgr.record_locked(active, run.id, row, Outcome::Failed(why));
+        // O portão já recusa; isto segura uma execução isolada que chegasse aqui por outro caminho.
+        if run.isolated {
+            return fail(self, row, "a execução é isolada (ai-jail) e a chamada rodaria fora do isolamento".into());
+        }
         let Some(port) = self.inner.workflows.port.get().cloned() else {
             return fail(self, row, "este daemon não executa passos `http` e `command`".into());
         };

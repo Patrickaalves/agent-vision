@@ -3696,7 +3696,12 @@ waiting_since: string | null,
 /**
  * A execução que esta retoma.
  */
-resumed_from: string | null, };
+resumed_from: string | null, 
+/**
+ * Pedida por uma tarefa isolada (ai-jail), ou retomada de uma execução assim: os passos de agent nascem
+ * isolados, e passo `http` ou `command` não roda.
+ */
+isolated?: boolean, };
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
 

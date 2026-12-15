@@ -8,7 +8,9 @@
 //!   (`approval_check`) com o resumo; sem aprovação devolve [`WorkflowStart::NeedsApproval`] e nada roda. Quem pede
 //!   de dentro de uma tarefa não roda workflow se ela (ou quem a delegou) já é passo de workflow (`meta`
 //!   `workflow.run`): é a trava contra laço. Quem pede de uma tarefa ou do terminal não roda workflow com passo acima
-//!   da própria autonomia.
+//!   da própria autonomia. **Quem está isolado não sai do isolamento:** pedida por uma tarefa isolada no ai-jail (ou
+//!   por quem a delegou), a execução fica `isolated` (a retomada herda), todo passo `agent` nasce com
+//!   `Isolation::AiJail` mesmo que o preset não peça, e o workflow com passo `http` ou `command` é recusado.
 //! - **Cada passo `agent` é uma tarefa comum** (`submit_with`), com `meta` `workflow.run`, `workflow.step` e
 //!   `workflow.name` (namespace só do daemon) e `client_ref` `workflow:<execução>:<passo>`: repetir o envio (subida,
 //!   avanço duplicado) devolve a mesma tarefa. A autonomia é a do preset (sem `ask`: ninguém aprova) limitada ao
@@ -66,7 +68,7 @@ mod calls;
 
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::approvals::{self, ApprovalCheck, ApprovalKind, ApprovalRequest, ApprovalStep, ApprovalSummary};
-use crate::model::{AgentKind, Autonomy, Preset, Project, Task, TaskSpec, TaskStatus};
+use crate::model::{AgentKind, Autonomy, Isolation, Preset, Project, Task, TaskSpec, TaskStatus};
 use crate::pending::{Pending, PendingInput, PendingOptionInput, PendingState};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
@@ -794,6 +796,11 @@ impl Manager {
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
         };
+        // Quem está isolado não sai do isolamento por um workflow: a execução herda (também na retomada).
+        let isolated = match request.origin {
+            WorkflowOrigin::Task(task) => self.task_isolated(task)?,
+            _ => false,
+        } || previous.is_some_and(|p| p.run.isolated);
         let project = self.project(request.project)?;
         let file = self.workflow_file(project.id, &request.name)?;
         if let Some(previous) = previous
@@ -821,6 +828,12 @@ impl Manager {
                 autonomy_name(ceiling)
             )));
         }
+        if isolated && let Some(step) = workflow.steps.iter().find(|s| s.is_call()) {
+            return Err(invalid(format!(
+                "quem está isolado (ai-jail) não roda workflow com passo `http` ou `command` (`{}`): ele rodaria fora do isolamento",
+                step.id
+            )));
+        }
         let summary = approval_summary(&workflow, &self.presets()?);
         let gate = ApprovalRequest {
             kind: ApprovalKind::Workflow,
@@ -838,6 +851,7 @@ impl Manager {
         }
         let mut run = WorkflowRun::new(&workflow.name, &file.source, project.id, inputs.into_iter().collect());
         run.resumed_from = previous.map(|p| p.run.id);
+        run.isolated = isolated;
         let graph = Graph::build(&workflow);
         let reused = previous.map(|p| reusable(&workflow, &graph, p)).unwrap_or_default();
         let store = &self.inner.store;
@@ -913,6 +927,20 @@ impl Manager {
                 _ = tokio::time::sleep_until(deadline) => {}
             }
         }
+    }
+
+    /// Se a tarefa (ou quem a delegou) roda isolada no ai-jail.
+    fn task_isolated(&self, task: Uuid) -> Result<bool> {
+        let mut current = Some(task);
+        for _ in 0..MAX_ANCESTORS {
+            let Some(id) = current else { break };
+            let Some(task) = off_runtime(|| self.inner.store.get_task(id))? else { break };
+            if task.spec.isolation.is_ai_jail() {
+                return Ok(true);
+            }
+            current = task.parent_id;
+        }
+        Ok(false)
     }
 
     /// A execução de workflow de que a tarefa (ou quem a delegou) é passo.
@@ -1386,7 +1414,7 @@ impl Manager {
         if let Some(feedback) = &row.feedback {
             prompt.push_str(&redo_note(feedback));
         }
-        let spec = match self.step_spec(active, step, agent, prompt) {
+        let spec = match self.step_spec(active, step, agent, prompt, run.isolated) {
             Ok(spec) => spec,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
         };
@@ -1480,7 +1508,8 @@ impl Manager {
     }
 
     /// A tarefa de um passo `agent` (veja o `//!`).
-    fn step_spec(&self, active: &Active, step: &workflows::Step, agent: &workflows::AgentStep, prompt: String) -> Result<TaskSpec> {
+    /// `isolated`: a execução veio de uma tarefa isolada, e o passo nasce isolado mesmo que o preset não peça.
+    fn step_spec(&self, active: &Active, step: &workflows::Step, agent: &workflows::AgentStep, prompt: String, isolated: bool) -> Result<TaskSpec> {
         let preset = match &agent.preset {
             Some(name) => Some(
                 self.presets()?
@@ -1510,7 +1539,7 @@ impl Manager {
             effort: agent.effort.clone().or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
             autonomy,
             isolated: agent.worktree,
-            isolation: preset.as_ref().map(|p| p.isolation).unwrap_or_default(),
+            isolation: if isolated { Isolation::AiJail } else { preset.as_ref().map(|p| p.isolation).unwrap_or_default() },
             source: None,
             related: Vec::new(),
             preset_id: preset.as_ref().map(|p| p.id),
@@ -2761,6 +2790,53 @@ mod engine_tests {
         let run = s.start("cmd");
         s.until("o passo falha", || s.status(run) == WorkflowRunStatus::Failed).await;
         assert_eq!(s.row(run, "c").error.as_deref(), Some("o comando terminou com código 3: deu ruim"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tarefa_isolada_nao_sai_do_isolamento_por_um_workflow() {
+        let s = Scene::new();
+        s.mgr.set_workflow_steps(Arc::new(FakePort { exit: Some(0), ..FakePort::default() }));
+        let preset: crate::model::PresetInput =
+            serde_json::from_value(serde_json::json!({ "name": "solto", "agent": "claude_code" })).unwrap();
+        s.mgr.create_preset(preset).unwrap();
+        s.global("iso", "steps:\n  - {id: a, preset: solto, prompt: um}\n  - {id: b, agent: claude, prompt: dois}\n");
+        s.global("iso-chamada", "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: c, run: [ls], effects: {}}\n");
+
+        // Uma tarefa comum, e outra isolada no ai-jail (com uma subtarefa) que pede os workflows.
+        let livre = s.start("iso");
+        assert!(!s.mgr.workflow_run(livre).unwrap().run.isolated);
+        assert_eq!(s.task(livre, "a").spec.isolation, Isolation::None);
+        let base = s.task(livre, "a").spec;
+        let isolada = s.mgr.submit(TaskSpec { isolation: Isolation::AiJail, instructions: None, ..base.clone() }).unwrap();
+        let filha = s.mgr.submit(TaskSpec { instructions: None, ..base }).unwrap();
+        s.parked(filha.id);
+        let mut filha = s.mgr.get_task(filha.id).unwrap();
+        filha.parent_id = Some(isolada.id);
+        s.mgr.inner.store.save_task(&filha).unwrap();
+
+        for origin in [isolada.id, filha.id] {
+            let request = WorkflowRequest { origin: WorkflowOrigin::Task(origin), ..s.request("iso") };
+            let WorkflowStart::Started { run } = s.mgr.run_workflow(request).unwrap() else { panic!("não começou") };
+            assert!(run.isolated, "a execução herda o isolamento");
+            assert_eq!(s.task(run.id, "a").spec.isolation, Isolation::AiJail, "o preset não pede, mas o passo nasce isolado");
+            s.finish(run.id, "a", TaskStatus::Completed, "A");
+            assert_eq!(s.task(run.id, "b").spec.isolation, Isolation::AiJail, "passo sem preset também");
+            s.mgr.cancel_workflow_run(run.id).unwrap();
+            // Retomar pelo app continua isolado.
+            let WorkflowStart::Started { run: again } = s.mgr.resume_workflow_run(run.id, WorkflowOrigin::User).unwrap() else {
+                panic!("não retomou")
+            };
+            assert!(again.isolated);
+            assert_eq!(s.task(again.id, "b").spec.isolation, Isolation::AiJail);
+            s.mgr.cancel_workflow_run(again.id).unwrap();
+        }
+
+        // `http`/`command` rodariam fora do ai-jail: a tarefa isolada não roda esse workflow; a comum roda.
+        let request = WorkflowRequest { origin: WorkflowOrigin::Task(isolada.id), ..s.request("iso-chamada") };
+        let err = s.mgr.run_workflow(request).unwrap_err();
+        assert!(err.to_string().contains("fora do isolamento"), "{err}");
+        assert!(s.mgr.workflow_runs(&Default::default()).unwrap().iter().all(|r| r.workflow != "iso-chamada"));
+        s.start("iso-chamada");
     }
 
     #[tokio::test(flavor = "multi_thread")]
