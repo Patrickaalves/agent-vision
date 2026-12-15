@@ -27,6 +27,7 @@
 
 pub mod call;
 pub mod flow;
+pub mod history;
 pub mod interp;
 pub(crate) mod parse;
 pub mod run;
@@ -39,7 +40,7 @@ use serde::Serialize;
 
 pub use interp::{Context, InterpError, SecretText, StepValue, Template, interpolate};
 pub use parse::{MAX_DEPTH, MAX_FILE_BYTES, MAX_NODES, parse, parse_size};
-pub use run::{WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
+pub use run::{WorkflowProgress, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 pub use spec::*;
 pub use validate::{Graph, MAX_INPUTS, MAX_STEPS, check_inputs, validate};
 

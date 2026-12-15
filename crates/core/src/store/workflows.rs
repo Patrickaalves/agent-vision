@@ -6,11 +6,13 @@
 //! - `workflow_step_runs`: uma linha por (execução, passo). Gravar o mesmo passo de novo substitui a linha: a
 //!   retomada depois de uma queda do daemon nunca duplica o passo.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::Store;
-use crate::workflows::run::{WorkflowRun, WorkflowRunStatus, WorkflowStepRun};
+use crate::workflows::run::{WorkflowProgress, WorkflowRun, WorkflowRunStatus, WorkflowStepRun, WorkflowStepStatus};
 
 /// A listagem padrão (e a maior) de execuções.
 pub const MAX_WORKFLOW_RUNS: usize = 500;
@@ -43,6 +45,8 @@ pub struct WorkflowRunFilter {
     pub status: Option<WorkflowRunStatus>,
     /// Quantas, das mais recentes; até [`MAX_WORKFLOW_RUNS`].
     pub limit: Option<usize>,
+    /// Só as que o agendamento disparou (`schedule` gravado na execução).
+    pub schedule: Option<Uuid>,
 }
 
 fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
@@ -103,11 +107,13 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT data FROM workflow_runs
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR status = ?2)
+               AND (?4 IS NULL OR json_extract(data, '$.schedule') = ?4)
              ORDER BY started_at DESC, rowid DESC LIMIT ?3",
         )?;
         let project = filter.project.map(|p| p.to_string());
         let status = filter.status.map(WorkflowRunStatus::as_str);
-        let rows = stmt.query_map(params![project, status, limit as i64], |r| r.get::<_, String>(0))?;
+        let schedule = filter.schedule.map(|s| s.to_string());
+        let rows = stmt.query_map(params![project, status, limit as i64, schedule], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
@@ -119,6 +125,30 @@ impl Store {
             params![step.run.to_string(), step.step, serde_json::to_string(step)?],
         )?;
         Ok(())
+    }
+
+    /// O andamento dos passos de cada execução de `runs`, numa consulta só (a ordem é a da primeira gravação).
+    pub fn workflow_progress(&self, runs: &[Uuid]) -> anyhow::Result<HashMap<Uuid, WorkflowProgress>> {
+        let mut out: HashMap<Uuid, WorkflowProgress> = HashMap::new();
+        if runs.is_empty() {
+            return Ok(out);
+        }
+        let conn = self.read();
+        let marks = vec!["?"; runs.len()].join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT run, step, json_extract(data, '$.status') FROM workflow_step_runs WHERE run IN ({marks}) ORDER BY rowid"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(runs.iter().map(Uuid::to_string)), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        })?;
+        for row in rows {
+            let (run, step, status) = row?;
+            let Some(status) = status.and_then(|s| serde_json::from_value::<WorkflowStepStatus>(serde_json::Value::String(s)).ok()) else {
+                continue;
+            };
+            out.entry(run.parse()?).or_default().add(&step, status);
+        }
+        Ok(out)
     }
 
     /// Os passos da execução, na ordem em que foram gravados pela primeira vez.
@@ -203,9 +233,41 @@ mod tests {
         let waiting = WorkflowRunFilter { status: Some(WorkflowRunStatus::WaitingHuman), ..Default::default() };
         assert_eq!(ids(waiting), [new.id]);
         let running_p2 =
-            WorkflowRunFilter { project: Some(p2), status: Some(WorkflowRunStatus::Running), limit: Some(1) };
+            WorkflowRunFilter { project: Some(p2), status: Some(WorkflowRunStatus::Running), limit: Some(1), ..Default::default() };
         assert_eq!(ids(running_p2), [other.id]);
         assert_eq!(ids(WorkflowRunFilter { limit: Some(1), ..Default::default() }), [new.id]);
+    }
+
+    #[test]
+    fn filtra_pelo_agendamento_e_conta_o_andamento() {
+        let store = Store::in_memory().unwrap();
+        let schedule = Uuid::new_v4();
+        let mut scheduled = run(Uuid::new_v4(), 1);
+        scheduled.schedule = Some(schedule);
+        let plain = run(scheduled.project, 2);
+        store.save_workflow_run(&scheduled).unwrap();
+        store.save_workflow_run(&plain).unwrap();
+        let only = WorkflowRunFilter { schedule: Some(schedule), ..Default::default() };
+        let ids: Vec<Uuid> = store.workflow_runs(&only).unwrap().into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, [scheduled.id]);
+
+        let row = |step: &str, status: WorkflowStepStatus| WorkflowStepRun { status, ..WorkflowStepRun::pending(scheduled.id, step) };
+        for r in [
+            row("ler", WorkflowStepStatus::Succeeded),
+            row("doc", WorkflowStepStatus::Running),
+            row("doc[0]", WorkflowStepStatus::Succeeded),
+            row("doc[1]", WorkflowStepStatus::Running),
+            row("pulado", WorkflowStepStatus::Skipped),
+            row("quebrou", WorkflowStepStatus::Failed),
+            row("fim", WorkflowStepStatus::Pending),
+        ] {
+            store.save_workflow_step(&r).unwrap();
+        }
+        let progress = store.workflow_progress(&[scheduled.id, plain.id]).unwrap();
+        let p = &progress[&scheduled.id];
+        assert_eq!((p.total, p.done, p.failed), (5, 2, 1), "os itens do laço contam pelo passo");
+        assert_eq!(p.running, ["doc"]);
+        assert!(!progress.contains_key(&plain.id), "sem passos gravados, sem andamento");
     }
 
     #[test]

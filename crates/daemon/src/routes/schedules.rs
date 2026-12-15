@@ -6,6 +6,9 @@
 //!   computador, sem gravar nada, para a tela mostrar "próximas execuções" enquanto o usuário edita.
 //! - `GET /api/schedules/agenda?days=N` (1 a [`MAX_AGENDA_DAYS`], padrão 7) devolve as execuções dos agendamentos
 //!   ligados nos próximos N dias, para a linha do tempo da Agenda.
+//! - "Rodar agora" devolve o que abriu: a tarefa, ou a execução no alvo `workflow`.
+//! - `POST /api/schedules/{id}/reconfirm` (corpo `{ hash }`, o `workflow_check.current_hash` que a pessoa viu)
+//!   reconfirma o conteúdo do workflow do projeto que mudou; outro hash é `409`.
 
 use av_core::ManagerError;
 use av_core::schedules::{AgendaEntry, MAX_AGENDA_DAYS, PREVIEW_COUNT, Recurrence, Schedule, ScheduleInput};
@@ -33,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/schedules/{id}", get(detail).put(update).delete(remove))
         .route("/api/schedules/{id}/run", post(run_now))
         .route("/api/schedules/{id}/runs", get(runs))
+        .route("/api/schedules/{id}/reconfirm", post(reconfirm))
 }
 
 async fn list(State(s): State<AppState>) -> ApiResult<Json<Vec<Schedule>>> {
@@ -57,10 +61,21 @@ async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// "Rodar agora": abre a execução já e devolve a tarefa (`201`).
+/// "Rodar agora": abre a execução já e devolve a tarefa, ou a execução do workflow (`201`).
 async fn run_now(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    let task = blocking(&s.manager, move |m| m.run_schedule_now(id)).await?;
-    Ok((StatusCode::CREATED, Json(task)).into_response())
+    let launch = blocking(&s.manager, move |m| m.run_schedule_now(id)).await?;
+    Ok((StatusCode::CREATED, Json(launch)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReconfirmBody {
+    hash: String,
+}
+
+/// Reconfirma o conteúdo do workflow agendado (o hash que a pessoa viu).
+async fn reconfirm(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<ReconfirmBody>) -> ApiResult<Json<Schedule>> {
+    Ok(Json(blocking(&s.manager, move |m| m.reconfirm_schedule(id, &body.hash)).await?))
 }
 
 #[derive(Deserialize)]
@@ -173,6 +188,10 @@ mod tests {
         assert_eq!((status, body["code"].as_str()), (404, Some("schedule_not_found")));
         let (status, body) = call(&app, Method::POST, &format!("/api/schedules/{missing}/run"), None).await;
         assert_eq!((status, body["code"].as_str()), (404, Some("schedule_not_found")));
+        let (status, body) = call(&app, Method::POST, &format!("/api/schedules/{missing}/reconfirm"), Some(json!({ "hash": "x" }))).await;
+        assert_eq!((status, body["code"].as_str()), (404, Some("schedule_not_found")));
+        let (status, body) = call(&app, Method::POST, &format!("/api/schedules/{id}/reconfirm"), Some(json!({ "hash": "x" }))).await;
+        assert_eq!((status, body["code"].as_str()), (400, Some("invalid")), "a tarefa agendada não se reconfirma");
         let no_project = json!({ "name": "X", "recurrence": { "every": "interval", "minutes": 60 }, "target": { "kind": "task", "project_id": missing, "prompt": "oi" } });
         let (status, body) = call(&app, Method::POST, "/api/schedules", Some(no_project)).await;
         assert_eq!((status, body["code"].as_str()), (404, Some("project_not_found")));

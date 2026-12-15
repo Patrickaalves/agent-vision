@@ -2582,7 +2582,19 @@ last_status: TaskStatus | null,
 /**
  * Por que a última vez não abriu a tarefa (erro do alvo, ou pulada porque a anterior ainda roda).
  */
-last_error: string | null, created_at: string, updated_at: string, };
+last_error: string | null, 
+/**
+ * A execução de workflow aberta da última vez (alvo `workflow`).
+ */
+last_workflow_run?: string | null, 
+/**
+ * O estado de `last_workflow_run` agora. Preenchido na leitura pelo `Manager`; nunca gravado.
+ */
+last_workflow_status?: WorkflowRunStatus | null, 
+/**
+ * No alvo `workflow`: o arquivo de agora comparado com o confirmado. Preenchido na leitura; nunca gravado.
+ */
+workflow_check?: ScheduleWorkflowCheck | null, created_at: string, updated_at: string, };
 
 /**
  * O que o usuário manda ao criar ou editar um agendamento. Sem `enabled`, `catch_up` ou `skip_if_running`, vale o
@@ -2593,7 +2605,28 @@ export type ScheduleInput = { name: string, enabled?: boolean, recurrence: Recur
 /**
  * O que um agendamento abre.
  */
-export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } | { "kind": "task", project_id: string, preset_id: string | null, prompt: string, };
+export type ScheduleTarget = { "kind": "bot", bot_id: string, prompt: string, } | { "kind": "task", project_id: string, preset_id: string | null, prompt: string, } | { "kind": "workflow", project_id: string, workflow: string, inputs: { [key in string]: string }, approved_hash: string, };
+
+/**
+ * O arquivo do workflow de um agendamento, como está agora (`Schedule::workflow_check`).
+ */
+export type ScheduleWorkflowCheck = { 
+/**
+ * O hash do arquivo agora (`sha256:<hex>`); `None` quando o arquivo sumiu ou não lê.
+ */
+current_hash: string | null, 
+/**
+ * O arquivo é do projeto: mudou, o agendamento para e pede reconfirmação. O global é do próprio usuário.
+ */
+project_scope: boolean, 
+/**
+ * O conteúdo do projeto mudou desde a confirmação: não roda até a pessoa reconfirmar.
+ */
+needs_reconfirm: boolean, 
+/**
+ * O que impede de rodar (arquivo sumido, com erros), em frase para a pessoa.
+ */
+problem: string | null, };
 
 export type SearchHit = { 
 /**
@@ -4183,6 +4216,65 @@ project: string | null, project_name: string | null, workflow: string,
 step: string, };
 
 /**
+ * Um acontecimento do histórico.
+ */
+export type WorkflowHistoryEvent = { at: string, kind: WorkflowHistoryKind, 
+/**
+ * O nome do workflow.
+ */
+workflow: string, project?: string, 
+/**
+ * A execução a que se refere.
+ */
+run?: string, 
+/**
+ * A aprovação (ou o pedido) a que se refere.
+ */
+approval?: string, 
+/**
+ * O número da pendência da confirmação (`#12`).
+ */
+pending?: number, 
+/**
+ * O passo da confirmação.
+ */
+step?: string, 
+/**
+ * Quem pediu a execução (no começo dela).
+ */
+origin?: WorkflowRunOrigin, 
+/**
+ * O motivo, o erro ou o comentário da pessoa.
+ */
+detail?: string, };
+
+/**
+ * O que aconteceu.
+ */
+export type WorkflowHistoryKind = "approval_requested" | "approved" | "refused" | "revoked" | "run_started" | "run_succeeded" | "run_failed" | "run_cancelled" | "run_halted" | "confirm_approved" | "confirm_redo" | "confirm_rejected" | "confirm_cancelled";
+
+/**
+ * O andamento dos passos de uma execução, para a lista: os itens de um laço (`passo[i]`) contam pelo passo.
+ */
+export type WorkflowProgress = { 
+/**
+ * Quantos passos a execução tem.
+ */
+total: number, 
+/**
+ * Os que terminaram bem ou foram pulados.
+ */
+done: number, 
+/**
+ * Os que falharam.
+ */
+failed: number, 
+/**
+ * Os passos rodando agora (também a confirmação que espera uma pessoa), na ordem do workflow.
+ */
+running: Array<string>, };
+
+/**
  * Uma execução de workflow.
  */
 export type WorkflowRun = { id: string, 
@@ -4222,7 +4314,70 @@ resumed_from: string | null,
  * Pedida por uma tarefa isolada (ai-jail), ou retomada de uma execução assim: os passos de agent nascem
  * isolados, e passo `http`, `command` ou `dify` não roda.
  */
-isolated?: boolean, };
+isolated?: boolean, 
+/**
+ * Quem pediu a execução; `None` nas gravadas antes deste campo.
+ */
+origin?: WorkflowRunOrigin | null, 
+/**
+ * O agendamento que disparou a execução (`origin` `schedule`).
+ */
+schedule?: string | null, };
+
+/**
+ * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
+ */
+export type WorkflowRunItem = { progress: WorkflowProgress, id: string, 
+/**
+ * O `name` do workflow.
+ */
+workflow: string, 
+/**
+ * SHA-256 do YAML que rodou: a retomada recusa se o arquivo mudou.
+ */
+hash: string, 
+/**
+ * O projeto em cuja pasta a execução roda.
+ */
+project: string, 
+/**
+ * As entradas, já com os padrões.
+ */
+inputs: { [key in string]: string }, status: WorkflowRunStatus, started_at: string, finished_at: string | null, 
+/**
+ * Por que falhou, foi cancelada ou parou.
+ */
+error: string | null, 
+/**
+ * Segundos em que a execução ficou parada esperando uma pessoa (não contam no `max_duration`).
+ */
+waited_secs: number, 
+/**
+ * Desde quando espera uma pessoa (`waiting_human`).
+ */
+waiting_since: string | null, 
+/**
+ * A execução que esta retoma.
+ */
+resumed_from: string | null, 
+/**
+ * Pedida por uma tarefa isolada (ai-jail), ou retomada de uma execução assim: os passos de agent nascem
+ * isolados, e passo `http`, `command` ou `dify` não roda.
+ */
+isolated?: boolean, 
+/**
+ * Quem pediu a execução; `None` nas gravadas antes deste campo.
+ */
+origin?: WorkflowRunOrigin | null, 
+/**
+ * O agendamento que disparou a execução (`origin` `schedule`).
+ */
+schedule?: string | null, };
+
+/**
+ * Quem pediu uma execução, para a lista e o histórico mostrarem.
+ */
+export type WorkflowRunOrigin = "user" | "task" | "terminal" | "trigger" | "schedule";
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
 

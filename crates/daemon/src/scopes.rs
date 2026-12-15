@@ -185,6 +185,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/workflow-runs", "workflows:read"),
     ("GET", "/api/workflow-runs/{id}", "workflows:read"),
     ("GET", "/api/workflow-drafts", "workflows:read"),
+    ("GET", "/api/workflow-history", "workflows:read"),
     // workflows:run: passa pelo portão de aprovação, que nada aqui contorna.
     ("POST", "/api/workflows/{name}/run", "workflows:run"),
     ("POST", "/api/workflow-runs/{id}/cancel", "workflows:run"),

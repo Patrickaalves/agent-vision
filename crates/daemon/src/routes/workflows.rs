@@ -14,12 +14,13 @@
 use std::collections::HashMap;
 
 use av_core::manager::{
-    WorkflowApproval, WorkflowDraft, WorkflowEntry, WorkflowFile, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail,
+    WorkflowApproval, WorkflowDraft, WorkflowEntry, WorkflowFile, WorkflowHistoryFilter, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail,
     WorkflowScope, WorkflowStart, check_workflow,
 };
 use av_core::store::WorkflowRunFilter;
+use av_core::workflows::history::WorkflowHistoryEvent;
 use av_core::workflows::templates::{self, WorkflowTemplate};
-use av_core::workflows::{Diagnostic, WorkflowRun, WorkflowRunStatus, has_errors};
+use av_core::workflows::{Diagnostic, WorkflowRun, WorkflowRunItem, WorkflowRunStatus, has_errors};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -48,6 +49,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/workflow-runs/{id}", get(run_detail))
         .route("/api/workflow-runs/{id}/cancel", post(cancel))
         .route("/api/workflow-runs/{id}/resume", post(resume))
+        .route("/api/workflow-history", get(history))
         .route("/api/workflow-drafts", get(drafts))
         .route("/api/workflow-drafts/{name}/adopt", post(adopt))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -245,11 +247,15 @@ struct RunsQuery {
     status: Option<WorkflowRunStatus>,
     #[serde(default)]
     limit: Option<usize>,
+    /// Só as que o agendamento disparou.
+    #[serde(default)]
+    schedule: Option<Uuid>,
 }
 
-async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<WorkflowRun>>> {
-    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit };
-    Ok(Json(blocking(&s.manager, move |m| m.workflow_runs(&filter)).await?))
+/// As execuções, com o andamento dos passos de cada uma.
+async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<WorkflowRunItem>>> {
+    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit, schedule: q.schedule };
+    Ok(Json(blocking(&s.manager, move |m| m.workflow_run_items(&filter)).await?))
 }
 
 async fn run_detail(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<WorkflowRunDetail>> {
@@ -263,6 +269,24 @@ async fn cancel(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Js
 async fn resume(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> ApiResult {
     let origin = origin(&caller);
     Ok(started(blocking(&s.manager, move |m| m.resume_workflow_run(id, origin)).await?))
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    #[serde(default)]
+    project: Option<Uuid>,
+    /// Deixa de fora o que é mais velho que esta data.
+    #[serde(default)]
+    since: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// O histórico: aprovações, recusas, execuções, cancelamentos e respostas às confirmações, montado do que o banco já
+/// guarda.
+async fn history(State(s): State<AppState>, Query(q): Query<HistoryQuery>) -> ApiResult<Json<Vec<WorkflowHistoryEvent>>> {
+    let filter = WorkflowHistoryFilter { project: q.project, since: q.since, limit: q.limit };
+    Ok(Json(blocking(&s.manager, move |m| m.workflow_history(&filter)).await?))
 }
 
 async fn drafts(State(s): State<AppState>, Query(q): Query<ProjectQuery>) -> ApiResult<Json<Vec<WorkflowDraft>>> {
@@ -503,6 +527,8 @@ mod tests {
         let (status, detail) = send(&s.app, "GET", &format!("/api/workflow-runs/{id}"), &reader, None).await;
         assert_eq!((status, &detail["run"]["workflow"], &detail["steps"][0]["step"]), (StatusCode::OK, &json!("confirmar"), &json!("ok")));
         assert!(detail["steps"][0]["pending"].is_string(), "a confirmação abriu a pendência: {detail}");
+        // A lista traz quem pediu e o andamento dos passos.
+        assert_eq!((&list[0]["origin"], &list[0]["progress"]["total"], &list[0]["progress"]["running"]), (&json!("user"), &json!(1), &json!(["ok"])));
         let (status, _) = send(&s.app, "POST", &format!("/api/workflow-runs/{id}/cancel"), &reader, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, cancelled) = send(&s.app, "POST", &format!("/api/workflow-runs/{id}/cancel"), &runner, None).await;
@@ -518,5 +544,15 @@ mod tests {
         assert_eq!((status, &resumed["run"]["resumed_from"]), (StatusCode::OK, &json!(id)), "{resumed}");
         let (status, _) = send(&s.app, "GET", "/api/workflow-runs?status=talvez", &reader, None).await;
         assert!(status.is_client_error());
+
+        // O histórico (só leitura) vê as execuções, o cancelamento e a confirmação cancelada junto.
+        let (status, history) = send(&s.app, "GET", &format!("/api/workflow-history?project={p}"), &reader, None).await;
+        assert_eq!(status, StatusCode::OK, "{history}");
+        let kinds: Vec<&str> = history.as_array().unwrap().iter().filter_map(|e| e["kind"].as_str()).collect();
+        for kind in ["run_started", "run_cancelled", "confirm_cancelled"] {
+            assert!(kinds.contains(&kind), "falta {kind} em {kinds:?}");
+        }
+        let (status, _) = send(&s.app, "GET", "/api/workflow-history?since=2999-01-01T00:00:00Z", &reader, None).await;
+        assert_eq!(status, StatusCode::OK);
     }
 }

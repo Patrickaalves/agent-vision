@@ -38,8 +38,12 @@ pub(crate) async fn tick_once(manager: &Manager) -> usize {
     for schedule in due {
         let id = schedule.id;
         match blocking(manager, move |m| m.fire_schedule(id, now)).await {
-            Ok(Some(task)) => {
-                tracing::info!(schedule = %id, task = %task.id, "agendamento {} abriu a execução", schedule.name);
+            Ok(Some(launch)) => {
+                let opened_id = match &launch {
+                    av_core::manager::ScheduleLaunch::Task(task) => task.id,
+                    av_core::manager::ScheduleLaunch::Workflow(run) => run.id,
+                };
+                tracing::info!(schedule = %id, opened = %opened_id, "agendamento {} abriu a execução", schedule.name);
                 opened += 1;
             }
             Ok(None) => {}

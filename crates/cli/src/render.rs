@@ -1932,6 +1932,10 @@ pub fn schedules_text(
                     let name = projects.iter().find(|p| p.id == *project_id).map_or("(apagado)", |p| p.name.as_str());
                     format!("tarefa em {name}")
                 }
+                ScheduleTarget::Workflow { project_id, workflow, .. } => {
+                    let name = projects.iter().find(|p| p.id == *project_id).map_or("(apagado)", |p| p.name.as_str());
+                    format!("workflow {workflow} em {name}")
+                }
             };
             let last = match (s.last_run, &s.last_error) {
                 (Some(at), Some(_)) => format!("{} (!)", relative(at, now)),
@@ -2026,6 +2030,9 @@ mod bot_tests {
             last_run: None,
             last_task: None,
             last_status: None,
+            last_workflow_run: None,
+            last_workflow_status: None,
+            workflow_check: None,
             last_error: None,
             created_at: now(),
             updated_at: now(),

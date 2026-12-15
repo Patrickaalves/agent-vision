@@ -27,17 +27,27 @@
 //! - **Atrasado** (mais que [`STARTUP_GRACE`] depois da hora marcada: o daemon estava desligado ou o computador
 //!   suspenso): com `catch_up`, roda uma vez; sem ele, não roda, só ganha a próxima data (o `once` se desliga) e grava
 //!   [`MISSED`]. A regra é uma só ([`is_late`]), no disparo e na subida ([`Manager::resume_schedules`]).
+//! - **Alvo `workflow`** (ADR 0042): roda pelo portão de sempre ([`Manager::run_workflow`], origem `Schedule`), com as
+//!   entradas fixas conferidas ao salvar. **O do projeto só roda com o conteúdo que a pessoa confirmou**
+//!   (`approved_hash`, o hash que ela viu ao salvar): o arquivo mudou, o disparo não abre nada e grava [`RECONFIRM`],
+//!   até ela reconfirmar ([`Manager::reconfirm_schedule`], que confere o hash visto contra o de agora). O global é do
+//!   próprio usuário e não pede. Sem a aprovação por conteúdo, grava [`NEEDS_APPROVAL`]; aprovar continua na tela
+//!   Aprovações. O estado do arquivo sai na leitura (`workflow_check`), e a última execução em `last_workflow_run`.
 //! - A hora é a do computador (`chrono::Local`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Local, Utc};
+use serde::Serialize;
 use uuid::Uuid;
 
+use super::workflows::{WorkflowOrigin, WorkflowRequest, WorkflowScope, WorkflowStart};
 use super::{Manager, ManagerError, Result, SubmitOptions};
+use crate::approvals;
 use crate::docbot::{BotRunInput, RunSource};
 use crate::model::{AgentKind, Task, TaskFilter, TaskSpec};
-use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget};
+use crate::schedules::{self, MAX_NAME, MAX_PROMPT, Recurrence, Schedule, ScheduleInput, ScheduleTarget, ScheduleWorkflowCheck};
+use crate::workflows::{self as wf, WorkflowRun};
 
 /// O aviso do disparo pulado porque a tarefa anterior ainda não terminou.
 pub const SKIPPED: &str = "pulado: a anterior ainda roda";
@@ -47,8 +57,38 @@ pub const TARGET_DELETED: &str = "o alvo foi apagado: escolha outro bot ou proje
 pub const MISSED: &str = "perdido: a hora passou com o daemon desligado ou o computador suspenso";
 /// Atraso que ainda conta como "na hora" (o daemon reiniciou ou o relógio acordou um pouco depois da hora marcada).
 pub const STARTUP_GRACE: chrono::Duration = chrono::Duration::minutes(2);
+/// O aviso do workflow do projeto que mudou desde a confirmação: não roda até a pessoa reconfirmar.
+pub const RECONFIRM: &str = "o arquivo do workflow mudou desde que o agendamento foi confirmado; reconfirme para voltar a rodar";
+/// O aviso do workflow do projeto sem a aprovação por conteúdo.
+pub const NEEDS_APPROVAL: &str = "o workflow precisa de aprovação na tela Aprovações antes de rodar";
 /// Execuções de um agendamento numa consulta.
 const MAX_RUNS: usize = 200;
+
+/// O que um disparo abriu: a tarefa (bot ou tarefa comum) ou a execução do workflow. Na API sai como o objeto aberto.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum ScheduleLaunch {
+    Task(Box<Task>),
+    Workflow(Box<WorkflowRun>),
+}
+
+impl ScheduleLaunch {
+    /// A tarefa aberta (`None` no workflow).
+    pub fn task(self) -> Option<Task> {
+        match self {
+            Self::Task(task) => Some(*task),
+            Self::Workflow(_) => None,
+        }
+    }
+
+    /// A execução de workflow aberta (`None` na tarefa).
+    pub fn workflow_run(self) -> Option<WorkflowRun> {
+        match self {
+            Self::Workflow(run) => Some(*run),
+            Self::Task(_) => None,
+        }
+    }
+}
 
 fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
@@ -59,7 +99,9 @@ fn invalid(message: impl Into<String>) -> ManagerError {
 fn target_gone(target: &ScheduleTarget, error: &ManagerError) -> bool {
     match (target, error) {
         (ScheduleTarget::Bot { bot_id, .. }, ManagerError::DocbotNotFound(id)) => id == bot_id,
-        (ScheduleTarget::Task { project_id, .. }, ManagerError::ProjectNotFound(id)) => id == project_id,
+        (ScheduleTarget::Task { project_id, .. } | ScheduleTarget::Workflow { project_id, .. }, ManagerError::ProjectNotFound(id)) => {
+            id == project_id
+        }
         _ => false,
     }
 }
@@ -78,11 +120,15 @@ fn after_due(recurrence: &Recurrence, due: DateTime<Utc>, now: DateTime<Utc>) ->
 }
 
 /// `last_run`, `last_task` e `last_error` de uma execução aberta (ou recusada).
-fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<Task>) {
+fn record_result(schedule: &mut Schedule, at: DateTime<Utc>, result: &Result<ScheduleLaunch>) {
     schedule.last_run = Some(at);
     match result {
-        Ok(task) => {
+        Ok(ScheduleLaunch::Task(task)) => {
             schedule.last_task = Some(task.id);
+            schedule.last_error = None;
+        }
+        Ok(ScheduleLaunch::Workflow(run)) => {
+            schedule.last_workflow_run = Some(run.id);
             schedule.last_error = None;
         }
         Err(e) => schedule.last_error = Some(e.to_string()),
@@ -111,6 +157,13 @@ fn normalized_target(target: ScheduleTarget) -> Result<ScheduleTarget> {
             }
             Ok(ScheduleTarget::Task { project_id, preset_id, prompt })
         }
+        ScheduleTarget::Workflow { project_id, workflow, inputs, approved_hash } => {
+            let workflow = workflow.trim().to_owned();
+            if workflow.is_empty() {
+                return Err(invalid("escolha o workflow do agendamento"));
+            }
+            Ok(ScheduleTarget::Workflow { project_id, workflow, inputs, approved_hash: approved_hash.trim().to_owned() })
+        }
     }
 }
 
@@ -130,14 +183,79 @@ impl Manager {
         Ok(self.with_last_status(vec![schedule])?.remove(0))
     }
 
-    /// Preenche `last_status` com o estado de `last_task` agora, numa consulta só para a lista inteira.
+    /// Preenche o que vem da leitura: `last_status` (o estado de `last_task` agora, numa consulta só para a lista
+    /// inteira) e, no alvo `workflow`, o estado da última execução e o arquivo de agora (`workflow_check`).
     fn with_last_status(&self, mut schedules: Vec<Schedule>) -> Result<Vec<Schedule>> {
         let ids: Vec<Uuid> = schedules.iter().filter_map(|s| s.last_task).collect();
         let statuses = self.inner.store.task_statuses(&ids)?;
+        let mut runs: HashMap<Uuid, wf::WorkflowRunStatus> = HashMap::new();
+        for id in schedules.iter().filter_map(|s| s.last_workflow_run) {
+            if let Some(run) = self.inner.store.workflow_run(id)? {
+                runs.insert(id, run.status);
+            }
+        }
         for schedule in &mut schedules {
             schedule.last_status = schedule.last_task.and_then(|id| statuses.get(&id).copied());
+            schedule.last_workflow_status = schedule.last_workflow_run.and_then(|id| runs.get(&id).copied());
+            schedule.workflow_check = match &schedule.target {
+                ScheduleTarget::Workflow { project_id, workflow, approved_hash, .. } => {
+                    Some(self.schedule_workflow_check(*project_id, workflow, approved_hash))
+                }
+                _ => None,
+            };
         }
         Ok(schedules)
+    }
+
+    /// O arquivo do workflow agendado como está agora: o hash, se mudou desde a confirmação e o que impede de rodar.
+    fn schedule_workflow_check(&self, project: Uuid, name: &str, approved: &str) -> ScheduleWorkflowCheck {
+        let file = match self.workflow_file(project, name) {
+            Ok(file) => file,
+            Err(e) => {
+                return ScheduleWorkflowCheck { current_hash: None, project_scope: false, needs_reconfirm: false, problem: Some(e.to_string()) };
+            }
+        };
+        let hash = approvals::content_hash(file.source.as_bytes());
+        let project_scope = file.scope == WorkflowScope::Project;
+        let needs_reconfirm = project_scope && hash != approved;
+        let problem = match wf::load(&file.source) {
+            Err(_) => Some(format!("o workflow {name} tem erros; conserte no editor")),
+            Ok(_) if !project_scope || needs_reconfirm => None,
+            Ok(_) => match self.workflow_approval(Some(project), &file) {
+                Ok(a) if a.state == super::WorkflowApprovalState::Approved => None,
+                Ok(_) => Some(NEEDS_APPROVAL.to_owned()),
+                Err(e) => Some(e.to_string()),
+            },
+        };
+        ScheduleWorkflowCheck { current_hash: Some(hash), project_scope, needs_reconfirm, problem }
+    }
+
+    /// Reconfirma o conteúdo do workflow agendado: `hash` é o que a pessoa viu (`workflow_check.current_hash`). Se o
+    /// arquivo mudou de novo desde então, é [`ManagerError::Conflict`]. Decisão da pessoa: só pela rota do token mestre.
+    pub fn reconfirm_schedule(&self, id: Uuid, hash: &str) -> Result<Schedule> {
+        let _claim = self.inner.claims.lock(id);
+        let schedule = self.schedule(id)?;
+        let ScheduleTarget::Workflow { project_id, workflow, .. } = &schedule.target else {
+            return Err(invalid("só o agendamento de workflow se reconfirma"));
+        };
+        let file = self.workflow_file(*project_id, workflow)?;
+        let current = approvals::content_hash(file.source.as_bytes());
+        if current != hash.trim() {
+            return Err(ManagerError::Conflict("o arquivo do workflow mudou de novo enquanto você lia; confira e reconfirme".into()));
+        }
+        let (saved, ()) = self
+            .inner
+            .store
+            .update_schedule(id, |s| {
+                if let ScheduleTarget::Workflow { approved_hash, .. } = &mut s.target {
+                    *approved_hash = current.clone();
+                }
+                if s.last_error.as_deref() == Some(RECONFIRM) {
+                    s.last_error = None;
+                }
+            })?
+            .ok_or(ManagerError::ScheduleNotFound(id))?;
+        Ok(self.with_last_status(vec![saved])?.remove(0))
     }
 
     /// Cria (`id` vazio) ou altera um agendamento.
@@ -201,12 +319,15 @@ impl Manager {
                     last_task: None,
                     last_status: None,
                     last_error: None,
+                    last_workflow_run: None,
+                    last_workflow_status: None,
+                    workflow_check: None,
                     created_at: now,
                     updated_at: now,
                 };
                 apply(&mut schedule);
                 self.inner.store.insert_schedule(&schedule)?;
-                Ok(schedule)
+                Ok(self.with_last_status(vec![schedule])?.remove(0))
             }
         }
     }
@@ -240,7 +361,7 @@ impl Manager {
     /// Dispara o agendamento se ele ainda estiver ligado e vencido em `now`: abre a execução (ou pula, com
     /// `skip_if_running` ou atrasado sem `catch_up`) e grava o resultado e a próxima data. Erro do alvo fica em
     /// `last_error` e não volta como erro; `None` quando nada foi aberto.
-    pub fn fire_schedule(&self, id: Uuid, now: DateTime<Utc>) -> Result<Option<Task>> {
+    pub fn fire_schedule(&self, id: Uuid, now: DateTime<Utc>) -> Result<Option<ScheduleLaunch>> {
         let _claim = self.inner.claims.lock(id);
         let schedule = self.schedule(id)?;
         let Some(due) = schedule.next_run.filter(|at| schedule.enabled && *at <= now) else {
@@ -269,7 +390,7 @@ impl Manager {
 
     /// "Rodar agora": abre a execução já, ligado ou não, sem mexer na próxima data. O erro do alvo volta (e fica em
     /// `last_error`).
-    pub fn run_schedule_now(&self, id: Uuid) -> Result<Task> {
+    pub fn run_schedule_now(&self, id: Uuid) -> Result<ScheduleLaunch> {
         let _claim = self.inner.claims.lock(id);
         let schedule = self.schedule(id)?;
         let result = self.launch_schedule(&schedule, None);
@@ -328,8 +449,14 @@ impl Manager {
         Ok(())
     }
 
-    /// A última tarefa do agendamento ainda não terminou (apagada conta como terminada).
+    /// A última tarefa (ou execução de workflow) do agendamento ainda não terminou (apagada conta como terminada).
     fn schedule_still_running(&self, schedule: &Schedule) -> bool {
+        if let ScheduleTarget::Workflow { .. } = schedule.target {
+            return schedule
+                .last_workflow_run
+                .and_then(|id| self.inner.store.workflow_run(id).ok().flatten())
+                .is_some_and(|run| !run.status.is_finished());
+        }
         schedule
             .last_task
             .and_then(|id| self.get_task(id).ok())
@@ -359,6 +486,30 @@ impl Manager {
                 }
                 Ok(())
             }
+            ScheduleTarget::Workflow { project_id, workflow, inputs, approved_hash } => {
+                if !self.projects()?.iter().any(|p| p.id == *project_id) {
+                    return Err(gone("o projeto", ManagerError::ProjectNotFound(*project_id)));
+                }
+                let file = self.workflow_file(*project_id, workflow)?;
+                let (spec, _) = wf::load(&file.source)
+                    .map_err(|_| invalid(format!("o workflow {workflow} tem erros; conserte antes de agendar")))?;
+                let given: HashMap<String, String> = inputs.clone().into_iter().collect();
+                wf::check_inputs(&spec, &given).map_err(|ds| {
+                    let text: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
+                    invalid(format!("entradas inválidas: {}", text.join("; ")))
+                })?;
+                if approved_hash.is_empty() {
+                    return Err(invalid("confirme o conteúdo do workflow (approved_hash) para agendar"));
+                }
+                // O hash mantido igual ao gravado continua valendo (ligar e desligar não reconfirmam); um hash novo
+                // precisa ser o de agora: o arquivo mudou enquanto a pessoa lia.
+                let kept = matches!(stored, Some(ScheduleTarget::Workflow { approved_hash: old, .. }) if old == approved_hash);
+                let current = approvals::content_hash(file.source.as_bytes());
+                if !kept && *approved_hash != current {
+                    return Err(ManagerError::Conflict("o arquivo do workflow mudou enquanto você lia; confira de novo antes de salvar".into()));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -368,7 +519,9 @@ impl Manager {
     pub(super) fn drop_from_schedules(&self, gone: DeletedTarget) {
         let hit = |target: &ScheduleTarget| match (gone, target) {
             (DeletedTarget::Bot(id), ScheduleTarget::Bot { bot_id, .. }) => *bot_id == id,
-            (DeletedTarget::Project(id), ScheduleTarget::Task { project_id, .. }) => *project_id == id,
+            (DeletedTarget::Project(id), ScheduleTarget::Task { project_id, .. } | ScheduleTarget::Workflow { project_id, .. }) => {
+                *project_id == id
+            }
             (DeletedTarget::Preset(id), ScheduleTarget::Task { preset_id, .. }) => *preset_id == Some(id),
             _ => false,
         };
@@ -397,9 +550,39 @@ impl Manager {
         }
     }
 
-    /// Abre a execução do agendamento: a do bot ou a tarefa comum.
-    fn launch_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Task> {
+    /// Roda o workflow agendado pelo portão de sempre, depois de conferir o conteúdo confirmado (veja o `//!`).
+    fn launch_workflow_schedule(&self, schedule: &Schedule) -> Result<WorkflowRun> {
+        let ScheduleTarget::Workflow { project_id, workflow, inputs, approved_hash } = &schedule.target else {
+            return Err(invalid("o agendamento não é de workflow"));
+        };
+        let file = self.workflow_file(*project_id, workflow)?;
+        if file.scope == WorkflowScope::Project && approvals::content_hash(file.source.as_bytes()) != *approved_hash {
+            return Err(invalid(RECONFIRM));
+        }
+        let request = WorkflowRequest {
+            project: *project_id,
+            name: workflow.clone(),
+            inputs: inputs.clone().into_iter().collect(),
+            origin: WorkflowOrigin::Schedule(schedule.id),
+        };
+        match self.run_workflow(request)? {
+            WorkflowStart::Started { run } => Ok(run),
+            WorkflowStart::NeedsApproval { .. } => Err(invalid(NEEDS_APPROVAL)),
+        }
+    }
+
+    /// Abre a execução do agendamento: a do bot, a tarefa comum ou a execução do workflow.
+    fn launch_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<ScheduleLaunch> {
+        if let ScheduleTarget::Workflow { .. } = schedule.target {
+            return self.launch_workflow_schedule(schedule).map(|run| ScheduleLaunch::Workflow(Box::new(run)));
+        }
+        self.launch_task_schedule(schedule, client_ref).map(|task| ScheduleLaunch::Task(Box::new(task)))
+    }
+
+    /// Abre a tarefa do agendamento: a execução do bot ou a tarefa comum.
+    fn launch_task_schedule(&self, schedule: &Schedule, client_ref: Option<String>) -> Result<Task> {
         match &schedule.target {
+            ScheduleTarget::Workflow { .. } => Err(invalid("o agendamento de workflow não abre tarefa")),
             ScheduleTarget::Bot { bot_id, prompt } => self.bot_run(
                 *bot_id,
                 BotRunInput {
