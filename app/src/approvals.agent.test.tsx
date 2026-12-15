@@ -164,3 +164,71 @@ test("a política do projeto é editável", async () => {
   expect(changed.ok, changed.error?.message).toBe(true);
   await waitFor(() => expect(save).toHaveBeenCalledWith("p-api", "never"));
 });
+
+test("pedido que mudou mostra o que mudou desde a versão aprovada", async () => {
+  const before: Approval = {
+    ...pending,
+    id: "a0",
+    sha256: `sha256:${"cd".repeat(32)}`,
+    summary: { ...pending.summary, steps: [pending.summary.steps[0]!], clis: ["claude"], max_autonomy: "read_only", secrets: [] },
+    state: "approved",
+    approved_at: "2026-11-20T10:00:00Z",
+  };
+  setupDaemon([pending, before]);
+  renderApp();
+  const row = within(await screen.findByRole("listitem", { name: "Revisar PR" }));
+  expect(row.getByText("mudou")).toBeTruthy();
+  expect(row.getByText(/Conteúdo sha256:cdcdcdcdcdcd → sha256:abababababab/)).toBeTruthy();
+  const diff = within(row.getByRole("list", { name: "O que mudou" }));
+  expect(diff.getByText(/Passo novo corrigir \(codex · Pode editar\)/)).toBeTruthy();
+  expect(diff.getByText("Autonomia máxima: Somente leitura → Pode editar")).toBeTruthy();
+  expect(diff.getByText("Passa a usar a CLI codex")).toBeTruthy();
+  expect(diff.getByText("Pede o segredo GITHUB_TOKEN")).toBeTruthy();
+  expect(row.getByText("Vale em: Repositório e as worktrees dele")).toBeTruthy();
+
+  // Nas aprovadas, a versão de antes aparece sozinha (é a única aprovada do assunto).
+  fireEvent.click(screen.getByRole("tab", { name: /Aprovadas/ }));
+  expect(await screen.findByRole("listitem", { name: "Revisar PR" })).toBeTruthy();
+});
+
+test("aprovar workflows em grupo confirma a lista e aprova cada um com o hash mostrado", async () => {
+  const second: Approval = { ...pending, id: "a3", subject: ".agent-vision/workflows/testar.yaml", summary: { ...pending.summary, title: "Testar", max_autonomy: "full" } };
+  const app: Approval = { ...approved, id: "a4", state: "pending", approved_at: null, summary: { ...approved.summary, title: "Loja X" } };
+  setupDaemon([pending, second, app]);
+  vi.spyOn(api, "plugins").mockResolvedValue([]);
+  const approve = vi.spyOn(api, "approve").mockImplementation(async (a) => ({ ...a, state: "approved", approved_at: now }));
+  renderApp();
+  const list = within(await screen.findByRole("list", { name: "Pendentes" }));
+  // App não entra no grupo: só workflows têm caixa de seleção.
+  expect(within(list.getByRole("listitem", { name: "Loja X" })).queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Aprovar selecionados (0)" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Selecionar todos os workflows pendentes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Aprovar selecionados (2)" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Aprovar 2 workflows?" }));
+  expect(within(dialog.getByRole("list", { name: "Workflows a aprovar" })).getByText("Testar")).toBeTruthy();
+  expect(approve).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Aprovar 2" }));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
+  expect(approve.mock.calls.map((c) => c[0].id).sort()).toEqual(["a1", "a3"]);
+});
+
+test("filtro por tipo e versões anteriores ainda aprovadas", async () => {
+  const newer: Approval = { ...approved, id: "a5", sha256: `sha256:${"ef".repeat(32)}`, approved_at: "2026-12-10T10:00:00Z" };
+  setupDaemon([pending, approved, newer]);
+  const revoke = vi.spyOn(api, "revokeApproval").mockResolvedValue({ ...approved, state: "revoked", revoked_at: now });
+  renderApp();
+  await screen.findByRole("listitem", { name: "Revisar PR" });
+  const filtered = await agent.act({ steps: [{ ref: "Tipo", action: "setValue", args: ["app"] }] });
+  expect(filtered.ok, filtered.error?.message).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Revisar PR" })).toBeNull());
+
+  fireEvent.click(screen.getByRole("tab", { name: /Aprovadas/ }));
+  const rows = await screen.findAllByRole("listitem", { name: "Relatórios" });
+  expect(rows).toHaveLength(1);
+  const row = within(rows[0]!);
+  expect(row.getByText(/sha256:efefefefefef/)).toBeTruthy();
+  fireEvent.click(row.getByText("1 versão anterior ainda aprovada"));
+  fireEvent.click(row.getByRole("button", { name: "Revogar a versão sha256:abababababab" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Revogar Relatórios?" })).getByRole("button", { name: "Revogar" }));
+  await waitFor(() => expect(revoke).toHaveBeenCalledWith("a2"));
+});
