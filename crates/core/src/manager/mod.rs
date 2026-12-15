@@ -180,6 +180,9 @@ pub enum ManagerError {
     /// Aprovação por conteúdo que não existe (`crate::approvals`).
     #[error("aprovação não encontrada: {0}")]
     ApprovalNotFound(Uuid),
+    /// Fonte ou app da loja que não existe (`crate::apps`).
+    #[error("não encontrado na loja: {0}")]
+    StoreNotFound(String),
     /// Apagar um vínculo que algum bot usa; a mensagem diz quais.
     #[error("{0}")]
     LinkInUse(String),
@@ -223,6 +226,7 @@ impl ManagerError {
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
             ManagerError::ApprovalNotFound(_) => "approval_not_found",
+            ManagerError::StoreNotFound(_) => "store_not_found",
             ManagerError::LinkInUse(_) => "link_in_use",
             ManagerError::ModelBlocked(_) => "model_blocked",
             ManagerError::PublishWarn(_) => "publish_warn",

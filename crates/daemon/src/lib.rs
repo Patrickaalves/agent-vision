@@ -5,6 +5,7 @@
 
 mod agent_cli;
 mod ai_memory;
+mod apps;
 mod benchmarks;
 mod code_index;
 mod connections;
