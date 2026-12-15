@@ -284,6 +284,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("notifyWorkItems", {
     section: "notifications", block: "tasks", label: "settings.notifyWorkItems", description: "settings.notifyWorkItemsDescription", disabledWhen: notificationsOff,
   }),
+  onOff("notifyPending", {
+    section: "notifications", block: "tasks", label: "settings.notifyPending", description: "settings.notifyPendingDescription", disabledWhen: notificationsOff,
+  }),
   choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
     section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
   }),

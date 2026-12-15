@@ -17,7 +17,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon } from "lucide-react";
+import { BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -50,6 +50,7 @@ import { ActivityButton } from "@/components/ActivityButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
+import { usePendingCount } from "@/lib/daemon/pending";
 import { TaskView } from "@/components/TaskView";
 import {
   useDaemonSync,
@@ -109,6 +110,8 @@ const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").the
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
 const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScreen").then((m) => m.SchedulesScreen));
 const ApprovalsScreen = lazyScreen(() => import("@/components/approvals/ApprovalsScreen").then((m) => m.ApprovalsScreen));
+const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
+const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
   const Lazy = lazy(() => load().then((component) => ({ default: component })));
@@ -208,6 +211,7 @@ function AppShell() {
               className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
               <Icon aria-hidden />
               <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
+              {to === "/decisions" && <PendingNavCount />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
@@ -315,11 +319,25 @@ const DESTINATIONS = [
   ["/bots", "nav.bots", BotMessageSquareIcon],
   ["/schedules", "nav.agenda", CalendarClockIcon],
   ["/approvals", "nav.approvals", ShieldCheckIcon],
+  ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
 
 const NAV_LINK =
   "text-muted-fg shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+
+/** O número de decisões esperando a pessoa, no item da navegação; vermelho se alguma venceu. */
+function PendingNavCount() {
+  const { t } = useTranslation();
+  const count = usePendingCount().data;
+  if (!count?.open) return null;
+  return (
+    <span aria-label={t("pending.nav.count", { count: count.open })} title={t("pending.nav.count", { count: count.open })}
+      className={cx("rounded-pill px-1.5 text-xs font-semibold tabular-nums", count.expired ? "bg-failed text-white" : "bg-waiting/20 text-waiting")}>
+      {count.open}
+    </span>
+  );
+}
 
 function ConnectionIndicator({ connection }: { connection: Connection }) {
   const { t } = useTranslation();
@@ -622,6 +640,26 @@ const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: "/links"
 const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/schedules", component: () => <SchedulesScreen /> });
 
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", component: () => <ApprovalsScreen /> });
+const decisionsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/decisions", component: () => <PendingScreen /> });
+
+const decisionsSeriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/decisions/series/$key",
+  // `n`: o número aberto na série; `0` é o resumo; sem ele, a primeira que falta.
+  validateSearch: (search: Record<string, unknown>): { n?: number } => {
+    const n = Number(search.n);
+    return Number.isInteger(n) && n >= 0 ? { n } : {};
+  },
+  component: function DecisionsSeriesPage() {
+    const { key } = decisionsSeriesRoute.useParams();
+    const { n } = decisionsSeriesRoute.useSearch();
+    const navigate = decisionsSeriesRoute.useNavigate();
+    return (
+      <PendingSeries key={key} seriesKey={key} current={n === undefined ? undefined : n === 0 ? null : n}
+        onOpen={(seq) => void navigate({ search: (s) => ({ ...validateRootSearch(s), n: seq ?? 0 }) })} />
+    );
+  },
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -648,6 +686,8 @@ const routeTree = rootRoute.addChildren([
   linksRoute,
   schedulesRoute,
   approvalsRoute,
+  decisionsRoute,
+  decisionsSeriesRoute,
 ]);
 
 export function createAppRouter(history: RouterHistory) {

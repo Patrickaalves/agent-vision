@@ -1740,6 +1740,13 @@ pub enum BusMessage {
     /// Uma subtarefa avisou quem a delegou (`notify_parent`). Só os ids: o cliente relê os avisos das duas
     /// (`GET /api/tasks/{id}/notes`).
     TaskNote { parent: Uuid, child: Uuid },
+    /// Uma tarefa pediu uma decisão à pessoa (`crate::pending`). Nas quatro, só os números: o cliente relê.
+    PendingCreated(crate::pending::PendingRef),
+    /// A pessoa respondeu (ou corrigiu a resposta).
+    PendingAnswered(crate::pending::PendingRef),
+    PendingCancelled(crate::pending::PendingRef),
+    /// Mudou a recomendação, a entrega da resposta ou a leitura pela tarefa.
+    PendingUpdated(crate::pending::PendingRef),
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
