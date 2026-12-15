@@ -16,6 +16,8 @@
 //! - **Vencida é calculada na leitura** ([`Pending::settle`]): aberta e parada há [`STALE_DAYS`] dias, ou com
 //!   `due_at` no passado. O banco guarda só aberta, respondida ou cancelada.
 //! - As letras A–H são do daemon, pela posição da opção; o agent não as escolhe.
+//! - **Uma ação do daemon** ([`PendingAction`]) pode vir presa à pendência, posta só pelo daemon: a resposta com a
+//!   letra dela dispara o trabalho (importar no Dify), e o resultado fica gravado nela, uma vez.
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -217,6 +219,33 @@ pub struct PendingDelivery {
     pub at: DateTime<Utc>,
 }
 
+/// Uma ação do daemon presa à pendência: o que ele faz quando a pessoa escolhe a opção [`PendingAction::on`] (por
+/// exemplo, importar um app no Dify). Nasce só pelo daemon ([`crate::Manager::pending_create_with_action`]); o agent
+/// não a escolhe, e a resposta da pessoa é que a dispara.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingAction {
+    /// O tipo, que diz quem a executa (`dify_import`).
+    pub kind: String,
+    /// O que o executor precisa para achar o trabalho (o arquivo da proposta...); nunca um segredo.
+    pub reference: String,
+    /// A letra que dispara a ação; qualquer outra resposta, ou o cancelamento, não faz nada.
+    pub on: String,
+    /// O que aconteceu, gravado uma vez pelo executor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<PendingActionResult>,
+}
+
+/// O resultado de uma [`PendingAction`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PendingActionResult {
+    /// A ação foi feita (`false`: falhou ou não era para fazer, com o motivo em `text`).
+    pub done: bool,
+    pub text: String,
+    pub at: DateTime<Utc>,
+}
+
 /// Uma decisão pedida à pessoa.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
@@ -272,6 +301,9 @@ pub struct Pending {
     /// A primeira vez que a tarefa leu a resposta (`pending_status`).
     #[serde(default)]
     pub read_at: Option<DateTime<Utc>>,
+    /// O que o daemon faz quando a pessoa responde (importar um app no Dify...). Só o daemon põe, nunca o agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<PendingAction>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -652,6 +684,7 @@ pub fn build(input: &PendingInput, task_id: Uuid, project_id: Option<Uuid>, now:
         cancelled: None,
         delivery: None,
         read_at: None,
+        action: None,
         created_at: now,
         updated_at: now,
     })

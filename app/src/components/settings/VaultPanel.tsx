@@ -12,9 +12,17 @@ import { cx } from "@/lib/cx";
 import { useDeleteVaultSecret, useSetVaultSecret, useVault } from "@/lib/daemon/vault";
 import { dateTime } from "@/lib/format";
 
-/** O texto de um uso ("conexão jira"); um tipo que o app ainda não conhece aparece como veio. */
+/** Os tipos de uso que o app sabe dizer; um tipo que ele ainda não conhece aparece como veio. */
+const USE_LABELS: Record<string, string> = {
+  connection: "vault.use.connection",
+  app_source: "vault.use.appSource",
+  app: "vault.use.app",
+};
+
+/** O texto de um uso ("conexão jira", "fonte da loja plataforma", "app plataforma/gh"). */
 function vaultUseLabel(t: TFunction, use: VaultUse): string {
-  return use.kind === "connection" ? t("vault.use.connection", { name: use.name }) : `${use.kind} ${use.name}`;
+  const key = USE_LABELS[use.kind];
+  return key ? t(key, { name: use.name }) : `${use.kind} ${use.name}`;
 }
 
 /**
@@ -115,7 +123,7 @@ function VaultRow({ entry, keyring, onEdit, onDelete }: { entry: VaultEntry; key
  * Define ou troca o valor. `name` nulo: segredo novo, com o campo do nome. O valor fica só no estado deste
  * diálogo e some ao fechar; o nome tem de ser digitado de novo para confirmar (o daemon confere também).
  */
-function SecretDialog({ name, onClose }: { name: string | null | undefined; onClose: () => void }) {
+export function SecretDialog({ name, onClose }: { name: string | null | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const save = useSetVaultSecret();
   const [newName, setNewName] = useState("");

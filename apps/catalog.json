@@ -1,0 +1,37 @@
+{
+  "contract": 1,
+  "store": {
+    "id": "official",
+    "name": "agent-vision",
+    "description": "Catálogo oficial embutido no agent-vision."
+  },
+  "apps": {
+    "exemplo": {
+      "summary": "Uma skill e um preset para conhecer a loja de apps",
+      "tags": [
+        "exemplo",
+        "revisao"
+      ],
+      "types": [
+        "preset",
+        "skill"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "manifest": "exemplo/app.yaml",
+          "sha256": "b9eba947ccd3a70caa29926e0950b293bec8d9bd7ae259d23977f98a711394fc",
+          "size": 881,
+          "files": [
+            {
+              "path": "exemplo/skills/exemplo/SKILL.md",
+              "sha256": "2b8ad7f4e4073f3f9254e8457b5b81b83009e2b018fd18b0555a45bee4fa4097",
+              "size": 496
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

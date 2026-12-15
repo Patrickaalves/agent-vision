@@ -1,5 +1,4 @@
-//! Sonda do ai-jail, o isolamento opcional das CLIs (seção 5.8 de
-//! `docs/contribuir/roteiro-agents-hub.md`).
+//! Sonda do ai-jail, o isolamento opcional das CLIs (ADR 0045).
 //!
 //! Regras:
 //! - **Opcional e só Linux.** No Windows a sonda devolve [`JailState::Unsupported`], com a sugestão de

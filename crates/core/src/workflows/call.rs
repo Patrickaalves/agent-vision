@@ -1,5 +1,6 @@
 //! Os passos `http` e `command` (etapa 4b): o core monta o pedido e lê a resposta; quem executa é o daemon, pela
-//! porta [`StepPort`] (o core não tem rede, e todo processo do daemon abre por `av_core::process`).
+//! porta dos passos externos (`crate::manager::WorkflowSteps`, a mesma do `dify`: o core não tem rede, e todo
+//! processo do daemon abre por `av_core::process`).
 //!
 //! - [`http_call`] e [`command_call`] montam o pedido com a interpolação crua ([`super::Template::render_raw`]: o
 //!   texto vai para uma máquina, sem o bloco `<data>`). **Os segredos ficam como marca** ([`SecretText`]) e só existem
@@ -14,7 +15,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -23,16 +23,6 @@ use super::flow;
 use super::interp::{Context, SecretText, Template};
 use super::run::MAX_STEP_OUTPUT_BYTES;
 use super::spec::{CommandStep, HttpBody, HttpStep, OutputDecl};
-
-/// O futuro que a porta devolve.
-pub type CallFuture<T> = Pin<Box<dyn std::future::Future<Output = Result<T, String>> + Send>>;
-
-/// Quem executa os passos `http` e `command`: o daemon (`workflow_steps.rs`), ligado por
-/// `Manager::set_workflow_steps`. O erro é uma frase para a pessoa, já sem segredo.
-pub trait StepPort: Send + Sync {
-    fn http(&self, call: HttpCall) -> CallFuture<HttpReply>;
-    fn command(&self, call: CommandCall) -> CallFuture<CommandReply>;
-}
 
 /// Uma chamada HTTP pronta para o daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +90,30 @@ pub fn secret_names(step: &super::Step) -> Vec<String> {
         }
     }
     names
+}
+
+/// O que os passos `http` e `command` mostram na aprovação (a de um workflow e a de um app da loja): a chamada, o
+/// programa, a rede e as escritas declaradas; e os segredos citados, só pelo nome.
+pub fn approval_effects(w: &super::Workflow) -> (Vec<String>, Vec<String>) {
+    let (mut writes, mut secrets) = (Vec::new(), Vec::new());
+    for step in &w.steps {
+        match &step.kind {
+            super::StepKind::Http(h) => writes.push(format!("http {} {}", h.method.as_str(), h.url)),
+            super::StepKind::Command(c) => writes.push(format!("comando: {}", c.run.join(" "))),
+            _ => continue,
+        }
+        if let Some(effects) = step.effects() {
+            writes.extend(effects.network.iter().map(|host| format!("rede: {host}")));
+            for (service, actions) in &effects.external_writes {
+                writes.extend(actions.iter().map(|action| format!("escreve em {service}: {action}")));
+            }
+            if effects.files == super::FileAccess::Write {
+                writes.push(format!("escreve arquivos (passo `{}`)", step.id));
+            }
+        }
+        secrets.extend(secret_names(step));
+    }
+    (writes, secrets)
 }
 
 /// O esquema e o host escritos no começo de uma URL, se forem literais: `https://host[:porta]/...`.

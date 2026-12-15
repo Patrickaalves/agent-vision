@@ -61,10 +61,11 @@ Campos ainda não suportados em `limits`: `max_credits`, `stop_at_quota`, `inlin
 
 ## Passos
 
-O tipo do passo é o `type` escrito (`agent`, `confirm`, `reduce`, `http` ou `command`) ou, sem ele, o que os campos
-dizem: passo de `agent` se houver `agent`, `preset` ou `prompt`; `confirm` se houver `message`; `reduce` se houver
-`op`; `http` se houver `url`; `command` se houver `run`. Sem nenhum desses, dá `step_without_kind`. Tipos do formato
-maior ainda não suportados: `mcp-tool` e `dify` (`unsupported_value`).
+O tipo do passo é o `type` escrito (`agent`, `confirm`, `reduce`, `dify`, `http` ou `command`) ou, sem ele, o que os
+campos dizem: passo de `agent` se houver `agent`, `preset` ou `prompt`; `confirm` se houver `message`; `reduce` se
+houver `op`; `dify` se houver `app`; `http` se houver `url`; `command` se houver `run`. Sem nenhum desses, dá
+`step_without_kind`. O passo `dify` está em [Dify](../guias/integracoes/dify.md#usar-um-app-num-workflow). Tipo do
+formato maior ainda não suportado: `mcp-tool` (`unsupported_value`).
 
 ### Campos comuns a todo passo
 
@@ -88,7 +89,8 @@ Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de q
 `agent`/`preset`/`model`/`effort`/`prompt`/`output` são do passo `agent` (`permission` e `timeout` valem também em
 `http` e `command`, e `worktree` também em `command`); `message`/`reviews`/`on_reject` são do `confirm`;
 `op`/`from`/`separator`/`path`/`template`/`where` são do `reduce`; `method`/`url`/`headers`/`body`/`max_response`/
-`expect`/`allow_private` são do `http`; `run`/`env`/`max_output` são do `command`; `effects` é dos dois.
+`expect`/`allow_private` são do `http`; `run`/`env`/`max_output` são do `command`; `effects` é dos dois;
+`app`/`app_version`/`inputs` são do `dify`.
 
 ### Passo `agent`
 
@@ -371,11 +373,10 @@ São recusados com `unsupported_field` (campo) ou `unsupported_value` (valor), s
 - **Entradas:** campo `secret`; tipo `number`.
 - **Limites:** `max_credits`, `stop_at_quota`, `inline_prompt_bytes`, `max_cost_usd`, `on_unknown_cost`.
 - **Saída (`output`):** `file`, `on_exists`, `pattern`, `trim_preamble`.
-- **Passos:** os tipos `mcp-tool` e `dify`; e os campos `account`, `reserva`, `isolation`, `retries`, `on_denied`,
-  `kiro`, `baseline`, `escalate_to`, `role`, `dir`, `read`, `writes`, `writes_justified`, `context`, `tools`,
+- **Passos:** o tipo `mcp-tool`; e os campos `account`, `reserva`, `isolation`, `retries`, `on_denied`, `kiro`,
+  `baseline`, `escalate_to`, `role`, `dir`, `read`, `writes`, `writes_justified`, `context`, `tools`,
   `allowed_commands`, `limits`, `verify`, `review`, `candidates`, `mcp_tools`, `mcp`, `perfil`, `on_timeout`,
-  `cache`, `cache_ttl`, `server`, `tool`, `args`, `access`, `app`, `app_version`, `key`, `inputs`,
-  `idempotency_key`.
+  `cache`, `cache_ttl`, `server`, `tool`, `args`, `access`, `key`, `idempotency_key`.
 - **No `confirm`:** o campo `timeout` e o valor `escalate` em `on_reject`.
 - **CLIs:** `opencode` e `kiro` (`unsupported_agent`).
 - **Causas de `retry`:** `stalled`, `no_start`, `http_5xx`, `http_429`, `exit_code`.
@@ -420,7 +421,7 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `invalid_duration` | Prazo sem unidade, zero ou mal escrito. |
 | `invalid_number` | Número inválido (como `max_chars` zero ou negativo, ou status de `expect` fora de 100 a 599). |
 | `invalid_size` | Tamanho (`max_response`, `max_output`) zero ou com unidade fora de `B`, `KiB` e `MiB`. |
-| `step_without_kind` | Passo sem `agent`/`preset`/`prompt`, `message`, `op`, `url` ou `run` para dizer o tipo. |
+| `step_without_kind` | Passo sem `agent`/`preset`/`prompt`, `message`, `op`, `app`, `url` ou `run` para dizer o tipo. |
 
 ### Validação (erros, avisos e dicas)
 

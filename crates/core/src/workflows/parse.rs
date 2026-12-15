@@ -60,11 +60,15 @@ const INVALID_SIZE: Rule = Rule::error("invalid_size", "Escreva um tamanho em by
 const STEP_WITHOUT_KIND: Rule = Rule::error(
     "step_without_kind",
     "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:`, `type: reduce` com `op:`, \
-     `type: http` com `url:` ou `type: command` com `run:`.",
+     `type: dify` com `app:`, `type: http` com `url:` ou `type: command` com `run:`.",
 );
 
-const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
-const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "on", "workspaces", "roles", "mcp_servers"];
+const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "on", "steps"];
+const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "workspaces", "roles", "mcp_servers"];
+/// Os gatilhos de `on:`; os outros tipos do formato completo ainda não rodam aqui.
+const TRIGGER_KINDS: &[&str] = &["dify"];
+const TRIGGER_KINDS_UNSUPPORTED: &[&str] = &["poll", "schedule", "cron", "webhook", "github", "type"];
+const TRIGGER_FIELDS: &[&str] = &["id", "inputs", "wait", "max_permission"];
 const INPUT_FIELDS: &[&str] = &["id", "prompt", "type", "required", "default", "choices"];
 const INPUT_UNSUPPORTED: &[&str] = &["secret"];
 const LIMIT_FIELDS: &[&str] = &["max_duration", "max_parallel"];
@@ -105,15 +109,22 @@ const REDUCE_FIELDS: &[&str] = &[
     "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
 ];
 const REDUCE_ONLY: &[&str] = &["op", "from", "separator", "path", "template", "where"];
+const DIFY_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "app", "app_version", "inputs", "timeout", "when", "retry", "on_error", "defaults",
+    "outputs", "for_each", "max_items", "parallel", "on_item_error",
+];
+const DIFY_ONLY: &[&str] = &["app", "app_version", "inputs"];
+/// Os campos só de agent que o passo `dify` também não aceita (o `timeout` ele aceita).
+const AGENT_NOT_DIFY: &[&str] = &["agent", "preset", "model", "effort", "permission", "prompt", "worktree", "output"];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
-/// Campos de passo do formato completo (isolamento, revisão, contas, os corpos dos passos `mcp-tool` e `dify`...)
-/// que ainda não rodam aqui.
+/// Campos de passo do formato completo (isolamento, revisão, contas, o corpo do passo `mcp-tool`, a `key` do
+/// `dify`...) que ainda não rodam aqui.
 const STEP_UNSUPPORTED: &[&str] = &[
     "account", "reserva", "isolation", "retries", "on_denied", "kiro", "baseline", "escalate_to", "role", "dir", "read",
     "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "review", "candidates",
-    "mcp_tools", "mcp", "perfil", "on_timeout", "cache", "cache_ttl", "server", "tool", "args", "access", "app",
-    "app_version", "key", "inputs", "idempotency_key",
+    "mcp_tools", "mcp", "perfil", "on_timeout", "cache", "cache_ttl", "server", "tool", "args", "access", "key",
+    "idempotency_key",
 ];
 /// O que um `confirm` ainda não aceita, além dos campos de passo do formato completo.
 const CONFIRM_UNSUPPORTED: &[&str] = &["timeout"];
@@ -168,6 +179,7 @@ enum Kind {
     Reduce,
     Http,
     Command,
+    Dify,
 }
 const STEP_TYPES: &[(&str, Kind)] = &[
     ("agent", Kind::Agent),
@@ -175,8 +187,9 @@ const STEP_TYPES: &[(&str, Kind)] = &[
     ("reduce", Kind::Reduce),
     ("http", Kind::Http),
     ("command", Kind::Command),
+    ("dify", Kind::Dify),
 ];
-const STEP_TYPES_UNSUPPORTED: &[&str] = &["mcp-tool", "dify"];
+const STEP_TYPES_UNSUPPORTED: &[&str] = &["mcp-tool"];
 
 /// Lê um workflow. Devolve o workflow com os padrões aplicados, ou todos os problemas achados (sempre erros), na
 /// ordem do arquivo.
@@ -187,10 +200,8 @@ pub fn parse(src: &str) -> Result<Workflow, Vec<Diagnostic>> {
         return Err(vec![FILE_TOO_BIG.at(Pos::NONE, "", message)]);
     }
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    let root = match serde_saphyr::from_str_with_options::<Item>(src, options()) {
-        Ok(root) => root,
-        Err(err) => return Err(vec![yaml_error(&err)]),
-    };
+    let limits = TreeLimits { bytes: MAX_FILE_BYTES, depth: MAX_DEPTH, nodes: MAX_NODES };
+    let root = read_tree(src, limits).map_err(|d| vec![d])?;
     let mut p = Parser::default();
     let mut workflow = p.workflow(&root);
     if p.ds.is_empty() {
@@ -202,7 +213,22 @@ pub fn parse(src: &str) -> Result<Workflow, Vec<Diagnostic>> {
     }
 }
 
-fn options() -> serde_saphyr::Options {
+/// Os tetos da leitura de um YAML de fora: bytes, níveis aninhados e valores. A loja de apps (`crate::apps`) lê o
+/// índice e o manifesto pela mesma leitura, com os tetos dela.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TreeLimits {
+    pub bytes: usize,
+    pub depth: usize,
+    pub nodes: usize,
+}
+
+/// Lê o texto como árvore genérica, com a posição de cada valor, dentro de `limits`. Quem chama confere o tamanho
+/// antes, com a mensagem do próprio arquivo.
+pub(crate) fn read_tree(src: &str, limits: TreeLimits) -> Result<Item, Diagnostic> {
+    serde_saphyr::from_str_with_options::<Item>(src, options(limits)).map_err(|err| yaml_error(&err, limits))
+}
+
+fn options(limits: TreeLimits) -> serde_saphyr::Options {
     serde_saphyr::options! {
         // As repetições chegam à árvore, e o parser aponta a segunda com o nome.
         duplicate_keys: serde_saphyr::DuplicateKeyPolicy::PassThrough,
@@ -212,29 +238,29 @@ fn options() -> serde_saphyr::Options {
         reject_unsupported_tags: true,
         with_snippet: false,
         budget: serde_saphyr::budget! {
-            max_depth: MAX_DEPTH,
-            max_nodes: MAX_NODES,
+            max_depth: limits.depth,
+            max_nodes: limits.nodes,
             max_documents: 1,
             max_anchors: 0,
             max_aliases: 0,
-            max_reader_input_bytes: Some(MAX_FILE_BYTES),
+            max_reader_input_bytes: Some(limits.bytes),
         },
     }
 }
 
 /// O erro da leitura do YAML, em português quando é um dos tetos.
-fn yaml_error(err: &serde_saphyr::Error) -> Diagnostic {
+fn yaml_error(err: &serde_saphyr::Error, limits: TreeLimits) -> Diagnostic {
     let pos = err.location().map(|l| pos_of(&l)).unwrap_or_default();
     let (rule, message) = match err.budget_breach() {
-        Some(BudgetBreach::Depth { .. }) => (TOO_DEEP, format!("estrutura funda demais (mais de {MAX_DEPTH} níveis)")),
+        Some(BudgetBreach::Depth { .. }) => (TOO_DEEP, format!("estrutura funda demais (mais de {} níveis)", limits.depth)),
         Some(BudgetBreach::Nodes { .. }) => {
-            (TOO_MANY_NODES, format!("documento grande demais (mais de {MAX_NODES} valores)"))
+            (TOO_MANY_NODES, format!("documento grande demais (mais de {} valores)", limits.nodes))
         }
         Some(BudgetBreach::Documents { .. }) => {
-            (YAML_FEATURE, "o arquivo tem mais de um documento YAML (`---`); use um workflow por arquivo".to_owned())
+            (YAML_FEATURE, "o arquivo tem mais de um documento YAML (`---`); deixe um só por arquivo".to_owned())
         }
         Some(BudgetBreach::Anchors { .. } | BudgetBreach::Aliases { .. }) => {
-            (YAML_FEATURE, "âncora (`&`) e alias (`*`) não são aceitos em workflows; repita o valor".to_owned())
+            (YAML_FEATURE, "âncora (`&`) e alias (`*`) não são aceitos; repita o valor".to_owned())
         }
         _ => {
             let detail = serde_saphyr::DefaultMessageFormatter.format_message(err);
@@ -247,7 +273,7 @@ fn yaml_error(err: &serde_saphyr::Error) -> Diagnostic {
 
 /// Um valor do YAML, com a posição em [`Spanned`].
 #[derive(Debug)]
-enum Node {
+pub(crate) enum Node {
     Null,
     Bool(bool),
     Int(i64),
@@ -257,7 +283,7 @@ enum Node {
     Map(Vec<(Spanned<String>, Item)>),
 }
 
-type Item = Spanned<Node>;
+pub(crate) type Item = Spanned<Node>;
 
 impl<'de> Deserialize<'de> for Node {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -330,21 +356,21 @@ impl<'de> Visitor<'de> for NodeVisitor {
     }
 }
 
-fn pos_of(loc: &serde_saphyr::Location) -> Pos {
+pub(crate) fn pos_of(loc: &serde_saphyr::Location) -> Pos {
     let n = |x: u64| u32::try_from(x).unwrap_or(u32::MAX);
     Pos { line: n(loc.line()), col: n(loc.column()) }
 }
 
-fn pos(item: &Item) -> Pos {
+pub(crate) fn pos(item: &Item) -> Pos {
     pos_of(&item.referenced)
 }
 
-fn join(path: &str, key: &str) -> String {
+pub(crate) fn join(path: &str, key: &str) -> String {
     if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") }
 }
 
 /// Como a mensagem chama o tipo de um valor.
-fn describe(node: &Node) -> &'static str {
+pub(crate) fn describe(node: &Node) -> &'static str {
     match node {
         Node::Null => "vazio",
         Node::Bool(_) => "verdadeiro ou falso",
@@ -358,36 +384,38 @@ fn describe(node: &Node) -> &'static str {
 
 /// O que um mapa aceita: os campos lidos, os do formato completo que ainda não rodam e, num passo, os do outro tipo
 /// de passo (com o nome do tipo).
-struct Shape<'a> {
-    accepted: &'a [&'a str],
-    unsupported: &'a [&'a [&'a str]],
-    foreign: &'a [(&'a [&'a str], &'a str)],
+pub(crate) struct Shape<'a> {
+    pub accepted: &'a [&'a str],
+    pub unsupported: &'a [&'a [&'a str]],
+    pub foreign: &'a [(&'a [&'a str], &'a str)],
+    /// Campos `x-...` são livres (do autor) e ficam de fora sem aviso.
+    pub extensions: bool,
 }
 
 /// Os campos aceitos de um mapa, já conferidos.
-struct Fields<'a> {
-    entries: Vec<(&'a str, &'a Item)>,
-    at: Pos,
+pub(crate) struct Fields<'a> {
+    pub entries: Vec<(&'a str, &'a Item)>,
+    pub at: Pos,
 }
 
 impl<'a> Fields<'a> {
-    fn get(&self, key: &str) -> Option<&'a Item> {
+    pub fn get(&self, key: &str) -> Option<&'a Item> {
         self.entries.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
     }
 
-    fn has(&self, key: &str) -> bool {
+    pub fn has(&self, key: &str) -> bool {
         self.get(key).is_some()
     }
 }
 
 #[derive(Default)]
-struct Parser {
-    ds: Vec<Diagnostic>,
-    positions: HashMap<String, Pos>,
+pub(crate) struct Parser {
+    pub ds: Vec<Diagnostic>,
+    pub positions: HashMap<String, Pos>,
 }
 
 impl Parser {
-    fn err(&mut self, rule: Rule, pos: Pos, path: &str, message: impl Into<String>) {
+    pub fn err(&mut self, rule: Rule, pos: Pos, path: &str, message: impl Into<String>) {
         self.ds.push(rule.at(pos, path, message));
     }
 
@@ -397,7 +425,7 @@ impl Parser {
             self.err(EMPTY_FILE, Pos::NONE, "", "o arquivo está vazio");
             return w;
         }
-        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: &[] };
+        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: &[], extensions: false };
         let Some(f) = self.fields(root, "", &shape) else {
             return w;
         };
@@ -414,6 +442,9 @@ impl Parser {
         if let Some(v) = f.get("limits") {
             w.limits = self.limits(v);
         }
+        if let Some(v) = f.get("on") {
+            w.triggers = self.triggers(v);
+        }
         if let Some(v) = f.get("steps") {
             w.steps = self.list(v, "steps", |p, item, path| p.step(item, path));
         }
@@ -422,7 +453,7 @@ impl Parser {
 
     /// Confere um mapa contra `shape` e devolve os campos aceitos, guardando a posição de cada valor. Campo
     /// repetido, não suportado, de outro tipo de passo ou desconhecido vira erro.
-    fn fields<'a>(&mut self, item: &'a Item, path: &str, shape: &Shape) -> Option<Fields<'a>> {
+    pub fn fields<'a>(&mut self, item: &'a Item, path: &str, shape: &Shape) -> Option<Fields<'a>> {
         let Node::Map(entries) = &item.value else {
             let message = format!("precisa ser um mapa (chave: valor), e é {}", describe(&item.value));
             self.err(NOT_A_MAP, pos(item), path, message);
@@ -435,6 +466,9 @@ impl Parser {
             let name = key.value.as_str();
             let at = pos_of(&key.referenced);
             let field = join(path, name);
+            if shape.extensions && name.starts_with("x-") {
+                continue;
+            }
             if !seen.insert(name) {
                 self.err(DUPLICATE_FIELD, at, &field, format!("campo `{name}` repetido"));
             } else if shape.accepted.contains(&name) {
@@ -458,7 +492,7 @@ impl Parser {
         Some(out)
     }
 
-    fn require(&mut self, f: &Fields, path: &str, names: &[&str]) {
+    pub fn require(&mut self, f: &Fields, path: &str, names: &[&str]) {
         for name in names {
             if !f.has(name) {
                 self.err(MISSING_FIELD, f.at, path, format!("falta o campo obrigatório `{name}`"));
@@ -467,7 +501,7 @@ impl Parser {
     }
 
     /// Lê cada item de uma lista com `read`; os caminhos são `path[i]`.
-    fn list<T>(&mut self, item: &Item, path: &str, mut read: impl FnMut(&mut Self, &Item, &str) -> Option<T>) -> Vec<T> {
+    pub fn list<T>(&mut self, item: &Item, path: &str, mut read: impl FnMut(&mut Self, &Item, &str) -> Option<T>) -> Vec<T> {
         let Node::List(items) = &item.value else {
             self.err(NOT_A_LIST, pos(item), path, format!("precisa ser uma lista, e é {}", describe(&item.value)));
             return Vec::new();
@@ -483,7 +517,7 @@ impl Parser {
         out
     }
 
-    fn text(&mut self, item: &Item, path: &str) -> Option<String> {
+    pub fn text(&mut self, item: &Item, path: &str) -> Option<String> {
         match &item.value {
             Node::Text(s) => Some(s.clone()),
             Node::Int(n) => self.quotes(item, path, &n.to_string()),
@@ -502,12 +536,12 @@ impl Parser {
         None
     }
 
-    fn field_text(&mut self, f: &Fields, path: &str, key: &str) -> Option<String> {
+    pub fn field_text(&mut self, f: &Fields, path: &str, key: &str) -> Option<String> {
         let item = f.get(key)?;
         self.text(item, &join(path, key))
     }
 
-    fn boolean(&mut self, item: &Item, path: &str) -> Option<bool> {
+    pub fn boolean(&mut self, item: &Item, path: &str) -> Option<bool> {
         match item.value {
             Node::Bool(b) => Some(b),
             ref other => {
@@ -518,7 +552,7 @@ impl Parser {
         }
     }
 
-    fn integer(&mut self, item: &Item, path: &str) -> Option<i64> {
+    pub fn integer(&mut self, item: &Item, path: &str) -> Option<i64> {
         match item.value {
             Node::Int(n) => Some(n),
             ref other => {
@@ -529,7 +563,7 @@ impl Parser {
         }
     }
 
-    fn text_list(&mut self, item: &Item, path: &str) -> Option<Vec<String>> {
+    pub fn text_list(&mut self, item: &Item, path: &str) -> Option<Vec<String>> {
         if !matches!(item.value, Node::List(_)) {
             self.list(item, path, |_, _, _| None::<String>);
             return None;
@@ -539,7 +573,7 @@ impl Parser {
 
     /// Uma palavra de uma lista fechada. A do formato completo que ainda não roda dá `unsupported`; a desconhecida,
     /// a sugestão da mais parecida.
-    fn word<T: Copy>(&mut self, item: &Item, path: &str, options: &[(&str, T)], unsupported: &[&str], unsupported_rule: Rule) -> Option<T> {
+    pub fn word<T: Copy>(&mut self, item: &Item, path: &str, options: &[(&str, T)], unsupported: &[&str], unsupported_rule: Rule) -> Option<T> {
         let word = self.text(item, path)?;
         if let Some((_, value)) = options.iter().find(|(name, _)| *name == word) {
             return Some(*value);
@@ -589,7 +623,7 @@ impl Parser {
     }
 
     fn input(&mut self, item: &Item, path: &str) -> Option<Input> {
-        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: &[] };
+        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: &[], extensions: false };
         let f = self.fields(item, path, &shape)?;
         self.require(&f, path, &["id"]);
         let mut input = Input {
@@ -616,8 +650,55 @@ impl Parser {
         Some(input)
     }
 
+    /// `on:`, um mapa (`on: { dify: {...} }`) ou uma lista deles (`on: [ { dify: {...} } ]`).
+    fn triggers(&mut self, item: &Item) -> Vec<DifyTrigger> {
+        match &item.value {
+            Node::List(_) => self.list(item, "on", |p, it, path| p.trigger_entry(it, path)),
+            _ => self.trigger_entry(item, "on").into_iter().collect(),
+        }
+    }
+
+    fn trigger_entry(&mut self, item: &Item, path: &str) -> Option<DifyTrigger> {
+        let shape = Shape { accepted: TRIGGER_KINDS, unsupported: &[TRIGGER_KINDS_UNSUPPORTED], foreign: &[], extensions: false };
+        let f = self.fields(item, path, &shape)?;
+        let at = join(path, "dify");
+        let v = f.get("dify")?;
+        let shape = Shape { accepted: TRIGGER_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+        let f = self.fields(v, &at, &shape)?;
+        self.require(&f, &at, &["id"]);
+        let mut trigger = DifyTrigger { id: self.field_text(&f, &at, "id").unwrap_or_default(), ..DifyTrigger::default() };
+        if let Some(v) = f.get("inputs") {
+            let path = join(&at, "inputs");
+            let Node::Map(entries) = &v.value else {
+                let message = format!("`inputs` precisa ser um mapa (entrada: \"{{{{ event.campo }}}}\"), e é {}", describe(&v.value));
+                self.err(NOT_A_MAP, pos(v), &path, message);
+                return Some(trigger);
+            };
+            self.positions.insert(path.clone(), pos(v));
+            for (key, value) in entries {
+                let field = join(&path, &key.value);
+                if trigger.inputs.iter().any(|(k, _)| *k == key.value) {
+                    self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &field, format!("entrada `{}` repetida", key.value));
+                    continue;
+                }
+                self.positions.insert(field.clone(), pos(value));
+                if let Some(text) = self.text(value, &field) {
+                    trigger.inputs.push((key.value.clone(), text));
+                }
+            }
+        }
+        if let Some(v) = f.get("wait") {
+            trigger.wait_secs = self.duration(v, &join(&at, "wait"));
+        }
+        if let Some(v) = f.get("max_permission") {
+            let field = join(&at, "max_permission");
+            trigger.max_permission = self.word(v, &field, PERMISSIONS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        Some(trigger)
+    }
+
     fn limits(&mut self, item: &Item) -> Limits {
-        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: &[] };
+        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: &[], extensions: false };
         let mut limits = Limits::default();
         if let Some(f) = self.fields(item, "limits", &shape) {
             if let Some(v) = f.get("max_duration") {
@@ -641,10 +722,12 @@ impl Parser {
                 foreign: &[
                     (CONFIRM_ONLY, "confirm"),
                     (REDUCE_ONLY, "reduce"),
+                    (DIFY_ONLY, "dify"),
                     (HTTP_ONLY, "http"),
                     (COMMAND_ONLY, "command"),
                     (CALL_ONLY, CALLS),
                 ],
+                extensions: false,
             },
             Kind::Confirm => Shape {
                 accepted: CONFIRM_FIELDS,
@@ -652,10 +735,12 @@ impl Parser {
                 foreign: &[
                     (AGENT_ONLY, "agent"),
                     (REDUCE_ONLY, "reduce"),
+                    (DIFY_ONLY, "dify"),
                     (HTTP_ONLY, "http"),
                     (COMMAND_ONLY, "command"),
                     (CALL_ONLY, CALLS),
                 ],
+                extensions: false,
             },
             Kind::Reduce => Shape {
                 accepted: REDUCE_FIELDS,
@@ -663,10 +748,12 @@ impl Parser {
                 foreign: &[
                     (AGENT_ONLY, "agent"),
                     (CONFIRM_ONLY, "confirm"),
+                    (DIFY_ONLY, "dify"),
                     (HTTP_ONLY, "http"),
                     (COMMAND_ONLY, "command"),
                     (CALL_ONLY, CALLS),
                 ],
+                extensions: false,
             },
             Kind::Http => Shape {
                 accepted: HTTP_FIELDS,
@@ -676,13 +763,35 @@ impl Parser {
                     (&["worktree"], "agent`/`command"),
                     (CONFIRM_ONLY, "confirm"),
                     (REDUCE_ONLY, "reduce"),
+                    (DIFY_ONLY, "dify"),
                     (COMMAND_ONLY, "command"),
                 ],
+                extensions: false,
             },
             Kind::Command => Shape {
                 accepted: COMMAND_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: &[(AGENT_BODY, "agent"), (CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce"), (HTTP_ONLY, "http")],
+                foreign: &[
+                    (AGENT_BODY, "agent"),
+                    (CONFIRM_ONLY, "confirm"),
+                    (REDUCE_ONLY, "reduce"),
+                    (DIFY_ONLY, "dify"),
+                    (HTTP_ONLY, "http"),
+                ],
+                extensions: false,
+            },
+            Kind::Dify => Shape {
+                accepted: DIFY_FIELDS,
+                unsupported: &[STEP_UNSUPPORTED],
+                foreign: &[
+                    (AGENT_NOT_DIFY, "agent"),
+                    (CONFIRM_ONLY, "confirm"),
+                    (REDUCE_ONLY, "reduce"),
+                    (HTTP_ONLY, "http"),
+                    (COMMAND_ONLY, "command"),
+                    (CALL_ONLY, CALLS),
+                ],
+                extensions: false,
             },
         };
         let f = self.fields(item, path, &shape)?;
@@ -696,6 +805,7 @@ impl Parser {
             Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
             Kind::Http => StepKind::Http(self.http_step(&f, path)),
             Kind::Command => StepKind::Command(self.command_step(&f, path)),
+            Kind::Dify => StepKind::Dify(self.dify_step(&f, path)),
         };
         let mut step = Step { id: id.unwrap_or_default(), name, needs, kind, ..Step::default() };
         self.flow(&f, path, &mut step);
@@ -750,7 +860,7 @@ impl Parser {
     }
 
     fn retry(&mut self, item: &Item, path: &str) -> Option<Retry> {
-        let shape = Shape { accepted: RETRY_FIELDS, unsupported: &[], foreign: &[] };
+        let shape = Shape { accepted: RETRY_FIELDS, unsupported: &[], foreign: &[], extensions: false };
         let f = self.fields(item, path, &shape)?;
         self.require(&f, path, &["max"]);
         let mut retry = Retry { max: 0, wait_secs: 0, factor: 1.0, max_wait_secs: None, on: Vec::new() };
@@ -792,7 +902,7 @@ impl Parser {
         let mut out = Vec::new();
         for (key, value) in entries {
             let at = join(path, &key.value);
-            let shape = Shape { accepted: DECL_FIELDS, unsupported: &[], foreign: &[] };
+            let shape = Shape { accepted: DECL_FIELDS, unsupported: &[], foreign: &[], extensions: false };
             let Some(f) = self.fields(value, &at, &shape) else { continue };
             self.require(&f, &at, &["type"]);
             let mut decl = OutputDecl { name: key.value.clone(), kind: ValueType::Text, of: None, from: None, schema: None };
@@ -839,7 +949,7 @@ impl Parser {
     }
 
     /// O tipo do passo: o `type` escrito ou, sem ele, o que os campos dizem (`agent`, `preset` ou `prompt` é passo de
-    /// agent; `message`, confirmação).
+    /// agent; `message`, confirmação; `op`, redutor; `app`, Dify).
     fn step_kind(&mut self, item: &Item, path: &str) -> Option<Kind> {
         let Node::Map(entries) = &item.value else {
             let message = format!("precisa ser um mapa (chave: valor), e é {}", describe(&item.value));
@@ -865,6 +975,9 @@ impl Parser {
         }
         if value("run").is_some() {
             return Some(Kind::Command);
+        }
+        if value("app").is_some() {
+            return Some(Kind::Dify);
         }
         self.err(STEP_WITHOUT_KIND, pos(item), path, "não dá para saber o tipo do passo");
         None
@@ -973,7 +1086,7 @@ impl Parser {
 
     /// `effects: { network, external_writes, files }`.
     fn effects(&mut self, item: &Item, path: &str) -> Option<Effects> {
-        let shape = Shape { accepted: EFFECTS_FIELDS, unsupported: &[], foreign: &[] };
+        let shape = Shape { accepted: EFFECTS_FIELDS, unsupported: &[], foreign: &[], extensions: false };
         let f = self.fields(item, path, &shape)?;
         let mut effects = Effects::default();
         if let Some(v) = f.get("network") {
@@ -1039,7 +1152,7 @@ impl Parser {
     }
 
     fn output(&mut self, item: &Item, path: &str) -> Output {
-        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: &[] };
+        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: &[], extensions: false };
         let mut output = Output::default();
         let Some(f) = self.fields(item, path, &shape) else {
             return output;
@@ -1066,6 +1179,48 @@ impl Parser {
             }
         }
         output
+    }
+
+    /// O passo `dify`: `app`, `app_version`, `inputs` (nome: texto com referências, número ou booleano) e `timeout`.
+    fn dify_step(&mut self, f: &Fields, path: &str) -> DifyStep {
+        self.require(f, path, &["app"]);
+        let mut step = DifyStep {
+            app: self.field_text(f, path, "app").unwrap_or_default(),
+            app_version: self.field_text(f, path, "app_version"),
+            ..DifyStep::default()
+        };
+        if let Some(v) = f.get("timeout") {
+            step.timeout_secs = self.duration(v, &join(path, "timeout"));
+        }
+        if let Some(v) = f.get("inputs") {
+            let at = join(path, "inputs");
+            let Node::Map(entries) = &v.value else {
+                let message = format!("`inputs` precisa ser um mapa (variável do app: valor), e é {}", describe(&v.value));
+                self.err(NOT_A_MAP, pos(v), &at, message);
+                return step;
+            };
+            self.positions.insert(at.clone(), pos(v));
+            let mut seen = HashSet::new();
+            for (key, value) in entries {
+                let field = join(&at, &key.value);
+                if !seen.insert(key.value.as_str()) {
+                    self.err(DUPLICATE_FIELD, pos_of(&key.referenced), &field, format!("entrada `{}` repetida", key.value));
+                    continue;
+                }
+                self.positions.insert(field.clone(), pos(value));
+                let json = match &value.value {
+                    Node::Text(s) => serde_json::Value::String(s.clone()),
+                    Node::Int(_) | Node::Float(_) | Node::Bool(_) => to_json(&value.value),
+                    other => {
+                        let message = format!("a entrada precisa ser texto, número ou booleano, e é {}", describe(other));
+                        self.err(WRONG_TYPE, pos(value), &field, message);
+                        continue;
+                    }
+                };
+                step.inputs.push((key.value.clone(), json));
+            }
+        }
+        step
     }
 
     fn confirm_step(&mut self, f: &Fields, path: &str) -> ConfirmStep {
@@ -1312,9 +1467,9 @@ steps:
         assert_eq!(d.code, "unsupported_field");
         assert!(d.message.contains("`workspaces`"));
 
-        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: dify\n");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: mcp-tool\n");
         assert_eq!(d.code, "unsupported_value");
-        assert!(d.message.contains("`dify`"));
+        assert!(d.message.contains("`mcp-tool`"));
     }
 
     #[test]
@@ -1482,6 +1637,45 @@ steps:
         assert!(doc.when.is_some() && doc.defaults.is_some());
         let reduce = w.steps[2].reduce().unwrap();
         assert_eq!((reduce.op, reduce.from.len(), reduce.separator.as_deref()), (ReduceOp::Concat, 1, Some("\n\n")));
+    }
+
+    #[test]
+    fn gatilho_dify_e_lido_em_mapa_ou_lista() {
+        let src = "version: 3\nname: x\ninputs:\n  - id: pr\non:\n  dify:\n    id: pr-aberto\n    inputs:\n      pr: \"{{ event.pull_request.number }}\"\n    wait: 30s\n    max_permission: edit\nsteps:\n  - {id: a, agent: codex, prompt: oi}\n";
+        let w = parse(src).unwrap();
+        assert_eq!(w.triggers.len(), 1);
+        let t = &w.triggers[0];
+        assert_eq!((t.id.as_str(), t.wait_secs, t.max_permission), ("pr-aberto", Some(30), Permission::Edit));
+        assert_eq!(t.inputs, vec![("pr".to_owned(), "{{ event.pull_request.number }}".to_owned())]);
+        assert_eq!(w.pos("on.dify.inputs.pr"), Pos { line: 9, col: 11 });
+
+        let w = parse("version: 3\nname: x\non:\n  - dify: {id: a}\n  - dify: {id: b}\nsteps: []\n").unwrap();
+        assert_eq!(w.triggers.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(w.triggers[0].max_permission, Permission::ReadOnly, "o padrão é só leitura");
+
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  poll: {id: a}\nsteps: []\n").code, "unsupported_field");
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  dify: {id: a, max_permission: tudo}\nsteps: []\n").code, "unknown_value");
+        assert_eq!(um_erro("version: 3\nname: x\non:\n  dify: {inputs: {}}\nsteps: []\n").code, "missing_field");
+    }
+
+    #[test]
+    fn passo_dify_e_lido() {
+        let src = "version: 3\nname: x\nsteps:\n  - id: r\n    type: dify\n    app: app-1\n    app_version: wf-1\n    timeout: 5m\n    inputs:\n      texto: \"{{ inputs.t }}\"\n      n: 3\n    outputs:\n      resumo: {type: text, from: outputs.resumo}\n";
+        let w = parse(src).unwrap();
+        let d = w.steps[0].dify().unwrap();
+        assert_eq!((d.app.as_str(), d.app_version.as_deref(), d.timeout()), ("app-1", Some("wf-1"), 300));
+        assert_eq!(d.inputs, vec![("texto".to_owned(), serde_json::json!("{{ inputs.t }}")), ("n".to_owned(), serde_json::json!(3))]);
+        assert_eq!(w.pos("steps[0].inputs.n"), Pos { line: 11, col: 10 });
+        let w = parse("version: 3\nname: x\nsteps:\n  - {id: r, app: a}\n").unwrap();
+        assert_eq!(w.steps[0].dify().map(|d| d.timeout()), Some(DEFAULT_DIFY_TIMEOUT_SECS), "`app` diz que é dify");
+
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: r\n    type: dify\n    app: a\n    prompt: oi\n");
+        assert_eq!(d.code, "wrong_step_field");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    app_version: x\n");
+        assert!(d.code == "wrong_step_field" && d.message.contains("passo `dify`"), "{d:?}");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify, app: a, inputs: [x]}\n").code, "not_a_map");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify, app: a, key: k}\n").code, "unsupported_field");
+        assert_eq!(um_erro("version: 3\nname: x\nsteps:\n  - {id: r, type: dify}\n").code, "missing_field");
     }
 
     #[test]

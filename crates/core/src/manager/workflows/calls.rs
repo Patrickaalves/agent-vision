@@ -1,39 +1,32 @@
 //! Os passos `http` e `command` no motor (WF-9; a montagem e a leitura ficam em `crate::workflows::call`).
 //!
-//! - **Quem executa é o daemon**, pela porta [`StepPort`] posta na subida ([`Manager::set_workflow_steps`]); sem ela,
-//!   o passo falha com o motivo. O passo não abre tarefa: fica `running` sem tarefa enquanto a chamada roda numa
-//!   task do runtime, e o fim volta por [`Manager::call_finished`], que pega a trava da execução, grava e avança.
-//!   A chamada ocupa vaga do `max_parallel` como uma tarefa.
-//! - **O fim de uma chamada só vale para a linha que a abriu** (mesma rodada, ainda `running`): a chamada que acaba
-//!   depois de um Refazer, de um cancelamento ou do fim da execução é descartada. O fim da execução interrompe as
-//!   chamadas em andamento ([`Manager::abort_call`]).
+//! - **Quem executa é o daemon**, pela mesma porta do passo `dify` ([`super::WorkflowSteps`], posta na subida por
+//!   `Manager::set_workflow_steps`); sem ela, o passo falha com o motivo. O passo não abre tarefa: fica `running` sem
+//!   tarefa enquanto o daemon roda a chamada, e o fim volta por `Manager::workflow_step_finished`, que pega a trava
+//!   da execução, confere a linha e chega aqui ([`Manager::call_finished_locked`]). A chamada ocupa vaga do
+//!   `max_parallel` como uma tarefa.
+//! - **O fim de uma chamada só vale para a linha que a abriu** (mesma rodada, ainda `running`): o que chega depois de
+//!   um Refazer, de um cancelamento ou do fim da execução é descartado. O fim da execução avisa o daemon
+//!   (`WorkflowSteps::cancel`), que interrompe a chamada.
 //! - **Queda do daemon no meio:** a chamada que só lê (`effects` sem escrita e, no `http`, método GET, HEAD ou
 //!   OPTIONS) roda de novo; a que pode ter escrito falha, para não repetir um efeito.
+//! - **Execução isolada** (`WorkflowRun::isolated`): o portão já recusa o workflow com chamada; aqui ela falha de novo,
+//!   por garantia, porque rodaria fora do ai-jail.
 //! - O `command` roda na pasta do projeto ou na worktree de um passo de agent anterior (`worktree:`), que precisa
 //!   estar aberta. Nada daqui loga o pedido ou a resposta: só o passo e o fim.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{Active, Outcome, invalid};
+use super::{Active, ExternalRequest, ExternalResult, ExternalStep, Outcome, invalid};
 use crate::manager::{Manager, Result};
 use crate::model::WorktreeState;
-use crate::workflows::call::{self, CallFuture, CallResult, StepPort};
+use crate::workflows::call;
 use crate::workflows::{self, Context, HttpMethod, StepKind, WorkflowRun, WorkflowStepRun, WorkflowStepStatus};
 
-/// Folga além do prazo do passo antes de o motor desistir da chamada (o daemon já corta no prazo).
-const GRACE: Duration = Duration::from_secs(30);
-
 impl Manager {
-    /// Liga quem executa os passos `http` e `command` (o daemon, na subida).
-    pub fn set_workflow_steps(&self, port: Arc<dyn StepPort>) {
-        let _ = self.inner.workflows.port.set(port);
-    }
-
     /// Abre a chamada de um passo `http` ou `command` pronto (veja o `//!`).
     pub(super) fn start_call_locked(
         &self,
@@ -45,53 +38,34 @@ impl Manager {
         rows: &HashMap<String, WorkflowStepRun>,
     ) -> Result<Vec<Uuid>> {
         let fail = |mgr: &Manager, row: WorkflowStepRun, why: String| mgr.record_locked(active, run.id, row, Outcome::Failed(why));
-        // O portão já recusa; isto segura uma execução isolada que chegasse aqui por outro caminho.
         if run.isolated {
             return fail(self, row, "a execução é isolada (ai-jail) e a chamada rodaria fora do isolamento".into());
         }
-        let Some(port) = self.inner.workflows.port.get().cloned() else {
-            return fail(self, row, "este daemon não executa passos `http` e `command`".into());
-        };
-        let Ok(handle) = tokio::runtime::Handle::try_current() else {
-            return fail(self, row, "sem runtime para a chamada".into());
-        };
-        let (future, timeout): (CallFuture<CallResult>, u64) = match &step.kind {
-            StepKind::Http(http) => {
-                let request = match call::http_call(http, ctx) {
-                    Ok(request) => request,
-                    Err(e) => return fail(self, row, e),
-                };
-                let (http, decls) = (http.clone(), step.outputs.clone());
-                let reply = port.http(request);
-                (Box::pin(async move { call::http_outcome(&http, &decls, reply.await?) }), http_timeout(step))
-            }
+        let request = match &step.kind {
+            StepKind::Http(http) => match call::http_call(http, ctx) {
+                Ok(request) => ExternalRequest::Http(request),
+                Err(e) => return fail(self, row, e),
+            },
             StepKind::Command(command) => {
                 let cwd = match self.call_dir(command, active, rows) {
                     Ok(cwd) => cwd,
                     Err(e) => return fail(self, row, e.to_string()),
                 };
-                let request = match call::command_call(command, ctx, cwd) {
-                    Ok(request) => request,
+                match call::command_call(command, ctx, cwd) {
+                    Ok(request) => ExternalRequest::Command(request),
                     Err(e) => return fail(self, row, e),
-                };
-                let decls = step.outputs.clone();
-                let reply = port.command(request);
-                (Box::pin(async move { call::command_outcome(&decls, reply.await?) }), command.timeout())
+                }
             }
             _ => return fail(self, row, "o passo não é `http` nem `command`".into()),
         };
+        let Some(port) = self.workflow_steps() else {
+            return fail(self, row, "este daemon não executa passos `http` e `command`".into());
+        };
         row.status = WorkflowStepStatus::Running;
         self.save_step(&row)?;
-        let (mgr, run_id, key, round) = (self.clone(), run.id, row.step.clone(), row.round);
-        let limit = Duration::from_secs(timeout) + GRACE;
-        tracing::info!(run = %run_id, step = %key, "chamada do passo começou");
-        let task = handle.spawn(async move {
-            let result = tokio::time::timeout(limit, future)
-                .await
-                .unwrap_or_else(|_| Err(format!("a chamada não terminou em {} s", limit.as_secs())));
-            let _ = tokio::task::spawn_blocking(move || mgr.call_finished(run_id, key, round, result)).await;
-        });
-        self.inner.workflows.calls.lock().unwrap().insert((run.id, row.step.clone()), task.abort_handle());
+        // A porta não bloqueia nem chama o `Manager` de volta na mesma pilha (a trava da execução está na mão).
+        port.start(ExternalStep { run: run.id, step: step.id.clone(), round: row.round, request });
+        tracing::info!(run = %run.id, step = %step.id, "chamada do passo começou");
         Ok(Vec::new())
     }
 
@@ -107,50 +81,32 @@ impl Manager {
         }
     }
 
-    /// O fim de uma chamada, com a trava da execução: grava e avança, se a linha ainda é a que a abriu.
-    fn call_finished(&self, run: Uuid, key: String, round: u32, result: std::result::Result<CallResult, String>) {
-        let live = {
-            let _claim = self.inner.claims.lock(run);
-            self.inner.workflows.calls.lock().unwrap().remove(&(run, key.clone()));
-            self.call_finished_locked(run, &key, round, result).unwrap_or_else(|e| {
-                tracing::warn!(run = %run, step = %key, "não deu para gravar o fim da chamada: {e}");
-                Vec::new()
-            })
+    /// O fim de uma chamada, com a trava da execução e a linha já conferida (`external_finished_locked`): grava e
+    /// avança.
+    pub(super) fn call_finished_locked(
+        &self,
+        active: &Active,
+        run: Uuid,
+        step: &workflows::Step,
+        row: WorkflowStepRun,
+        result: ExternalResult,
+    ) -> Result<Vec<Uuid>> {
+        tracing::info!(run = %run, step = %step.id, ok = !matches!(result, ExternalResult::Failed(_)), "chamada do passo terminou");
+        let done = match (&step.kind, result) {
+            (_, ExternalResult::Failed(error)) => Err(error),
+            (StepKind::Http(http), ExternalResult::Http(reply)) => call::http_outcome(http, &step.outputs, reply),
+            (StepKind::Command(_), ExternalResult::Command(reply)) => call::command_outcome(&step.outputs, reply),
+            _ => Err("o daemon devolveu a resposta de outro tipo de passo".into()),
         };
-        self.cancel_step_tasks(&live);
-    }
-
-    fn call_finished_locked(&self, run_id: Uuid, key: &str, round: u32, result: std::result::Result<CallResult, String>) -> Result<Vec<Uuid>> {
-        let run = self.workflow_run(run_id)?.run;
-        let Some(row) = self.rows(run_id)?.remove(key) else { return Ok(Vec::new()) };
-        if run.status.is_finished() || row.status != WorkflowStepStatus::Running || row.round != round || row.task.is_some() {
-            return Ok(Vec::new());
-        }
-        let active = match self.active(&run) {
-            Ok(active) => active,
-            Err(reason) => return self.finish_run_locked(run_id, workflows::WorkflowRunStatus::Failed, &reason),
-        };
-        tracing::info!(run = %run_id, step = %key, ok = result.is_ok(), "chamada do passo terminou");
-        let outcome = match result {
+        let outcome = match done {
             Ok(done) => Outcome::Succeeded { text: done.text, json: None, outputs: Some(serde_json::Value::Object(done.outputs)) },
             Err(error) => Outcome::Failed(error),
         };
-        let live = self.record_locked(&active, run_id, row, outcome)?;
-        if !live.is_empty() || self.workflow_run(run_id)?.run.status.is_finished() {
+        let live = self.record_locked(active, run, row, outcome)?;
+        if !live.is_empty() || self.workflow_run(run)?.run.status.is_finished() {
             return Ok(live);
         }
-        self.advance_locked(&active, run_id)
-    }
-
-    /// Interrompe a chamada em andamento do passo, se houver. Diz se havia.
-    pub(super) fn abort_call(&self, run: Uuid, key: &str) -> bool {
-        match self.inner.workflows.calls.lock().unwrap().remove(&(run, key.to_owned())) {
-            Some(handle) => {
-                handle.abort();
-                true
-            }
-            None => false,
-        }
+        self.advance_locked(active, run)
     }
 
     /// Na subida: a chamada que o daemon interrompeu roda de novo se só lê; a que pode ter escrito falha.
@@ -166,11 +122,6 @@ impl Manager {
         let why = "o daemon reiniciou durante a chamada; ela pode ter tido efeito, então não roda de novo".to_owned();
         self.record_locked(active, run, row, Outcome::Failed(why))
     }
-}
-
-/// O prazo de um `http`.
-fn http_timeout(step: &workflows::Step) -> u64 {
-    step.http().map_or(workflows::HTTP_DEFAULT_TIMEOUT_SECS, |h| h.timeout())
 }
 
 /// Se a chamada pode rodar de novo sem repetir um efeito.
