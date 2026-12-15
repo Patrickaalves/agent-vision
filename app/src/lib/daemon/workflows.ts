@@ -8,6 +8,7 @@ import {
   type WorkflowRunQuery,
   type WorkflowRunStatus,
   type WorkflowScope,
+  type WorkflowCreate,
   type WorkflowStepRun,
 } from "@/api";
 
@@ -21,6 +22,7 @@ export const workflowKeys = {
   run: (id: string) => [...WORKFLOWS_KEY, "run", id] as const,
   yaml: (name: string, project: string | null) => [...WORKFLOWS_KEY, "yaml", name, project] as const,
   validate: (name: string, source: string) => [...WORKFLOWS_KEY, "validate", name, source] as const,
+  templates: () => [...WORKFLOWS_KEY, "templates"] as const,
 };
 
 /** Com alguma execução andando, de quanto em quanto tempo relê. */
@@ -138,6 +140,43 @@ export function useSaveWorkflowYaml() {
       api.saveWorkflowYaml(name, project, scope, source),
     onSuccess: (view, { name, project }) => {
       qc.setQueryData(workflowKeys.yaml(name, project), view);
+      void qc.invalidateQueries({ queryKey: [...WORKFLOWS_KEY, "library"] });
+      void qc.invalidateQueries({ queryKey: ["approvals"] });
+    },
+  });
+}
+
+/** Os modelos do «Novo workflow»: texto embutido no daemon, que não muda enquanto ele roda. */
+export function useWorkflowTemplates(enabled = true) {
+  return useQuery({
+    queryKey: workflowKeys.templates(),
+    queryFn: () => api.workflowTemplates(),
+    retry: false,
+    enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+/** Cria o workflow (de um modelo ou de um texto); a biblioteca é relida e o YAML criado já fica no cache do editor. */
+export function useCreateWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (request: WorkflowCreate) => api.createWorkflow(request),
+    onSuccess: (view, { project, scope }) => {
+      qc.setQueryData(workflowKeys.yaml(view.name, scope === "project" ? project : null), view);
+      void qc.invalidateQueries({ queryKey: [...WORKFLOWS_KEY, "library"] });
+    },
+  });
+}
+
+/** Apaga o workflow; a biblioteca e as aprovações são relidas. */
+export function useDeleteWorkflow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, scope, project }: { name: string; scope: WorkflowScope; project: string | null }) =>
+      api.deleteWorkflow(name, scope, project),
+    onSettled: (_data, _error, { name, project }) => {
+      qc.removeQueries({ queryKey: workflowKeys.yaml(name, project) });
       void qc.invalidateQueries({ queryKey: [...WORKFLOWS_KEY, "library"] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });
     },
