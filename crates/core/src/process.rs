@@ -34,6 +34,13 @@
 //!   sem saída), e o job próprio fica aninhado nele: todo descendente das CLIs de agent pertence ao job
 //!   das tarefas, e o `av mcp` pergunta por [`inside_agents_job`] (ADR 0020). Sem conseguir pôr a CLI no
 //!   job das tarefas, ela não abre.
+//!   - **Em produção o nome é fixo** e não vem do ambiente: se viesse, uma tarefa trocaria o nome para o
+//!     `av mcp` dela e deixaria de ser reconhecida.
+//!   - **Os testes usam um job próprio** (`cfg(test)` ou a feature `test-job`, ligada só pelos
+//!     `[dev-dependencies]`): `<AGENTS_JOB>-test-<pid do processo de teste>`, passado aos filhos do [`spawn`]
+//!     por `AV_AGENTS_JOB`. O nome fixo vale para a sessão de logon inteira, e o daemon do usuário no ar já
+//!     criou o job fora da cadeia de jobs do `cargo test`; o Windows não põe num job assim um processo que já
+//!     está em outro, e a CLI falsa não abriria («Acesso negado»). O mesmo com dois `cargo test` juntos.
 //! - **Programa pelo nome no Windows** ([`resolve_program`]): o `Command` do Rust só acrescenta `.exe`, então
 //!   quem abre um programa que o usuário nomeia (`npx`, `ai-memory`, o comando de uma credencial) o procura
 //!   antes com o `PATHEXT` (as CLIs de agent já vêm do `which` do `Manager`). Um `.cmd`/`.bat` roda pelo
@@ -316,6 +323,9 @@ fn spawn_when_not_busy(cmd: &mut Command) -> std::io::Result<Child> {
 fn spawn_in(cmd: &mut Command, agent: bool) -> std::io::Result<Spawned> {
     use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
     cmd.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+    // Só nos testes: o filho pergunta pelo mesmo job das tarefas que este processo (ver `agents_job_name`).
+    #[cfg(any(test, feature = "test-job"))]
+    cmd.env(TEST_JOB_ENV, agents_job_name());
     let mut child = cmd.spawn()?;
     match win::contain(&child, agent) {
         Ok(job) => Ok(Spawned { child, tree: Tree { job: std::sync::Arc::new(job) } }),
@@ -421,6 +431,37 @@ pub fn check_pty_args<S: AsRef<std::ffi::OsStr>>(program: &std::path::Path, args
 /// é o espaço de nomes da sessão de logon do usuário.
 #[cfg(windows)]
 pub const AGENTS_JOB: &str = r"Local\agent-vision-agents";
+
+/// O nome do job das tarefas em uso. No binário de produção é sempre [`AGENTS_JOB`], fixo: nenhuma variável
+/// de ambiente o troca, senão uma tarefa daria outro nome ao `av mcp` dela e deixaria de ser reconhecida.
+#[cfg(all(windows, not(any(test, feature = "test-job"))))]
+fn agents_job_name() -> &'static str {
+    AGENTS_JOB
+}
+
+/// Nos testes (`cfg(test)` ou a feature `test-job`, que só os `[dev-dependencies]` ligam), um job próprio
+/// do processo de teste: o [`AGENTS_JOB`] vale para a sessão de logon inteira, e o daemon do usuário no ar
+/// já o criou fora da cadeia de jobs do `cargo test` (que põe os testes num job dele). O Windows só põe
+/// um processo que já está num job em outro vazio ou abaixo do dele, então a CLI falsa não entraria
+/// («Acesso negado»); o mesmo com dois `cargo test` juntos. O nome leva o pid do processo de teste e
+/// passa aos filhos por [`TEST_JOB_ENV`] (o [`spawn`] o põe no ambiente), para o auxiliar que um teste
+/// abre perguntar pelo mesmo job. Da variável só vale nome com o prefixo dos testes.
+#[cfg(all(windows, any(test, feature = "test-job")))]
+fn agents_job_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let prefix = format!("{AGENTS_JOB}-test-");
+        std::env::var(TEST_JOB_ENV)
+            .ok()
+            .filter(|name| name.strip_prefix(&prefix).is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())))
+            .unwrap_or_else(|| format!("{prefix}{}", std::process::id()))
+    })
+}
+
+/// A variável que leva o nome do job dos testes aos processos que eles abrem. Só existe com a feature
+/// `test-job` (ou `cfg(test)`): o binário de produção nunca a lê.
+#[cfg(all(windows, any(test, feature = "test-job")))]
+const TEST_JOB_ENV: &str = "AV_AGENTS_JOB";
 
 /// Este processo descende de uma CLI de agent aberta pelo daemon (está no job das tarefas)? `Ok(false)`
 /// se o job não existe (nenhum daemon com CLI de agent nesta sessão). Ver o `//!` de `av mcp`.
@@ -677,7 +718,7 @@ mod win {
         if let Some(job) = JOB.get() {
             return Ok(job);
         }
-        let name = wide(super::AGENTS_JOB);
+        let name = wide(super::agents_job_name());
         // SAFETY: o nome termina em zero e vive durante a chamada.
         let job = owned(unsafe { CreateJobObjectW(std::ptr::null(), name.as_ptr()) })?;
         // Pode já existir (outro daemon na sessão, ou quem o criou antes): os limites voltam a zero, e
@@ -768,7 +809,7 @@ mod win {
     }
 
     pub(super) fn inside_agents_job() -> io::Result<bool> {
-        let name = wide(super::AGENTS_JOB);
+        let name = wide(super::agents_job_name());
         // SAFETY: o nome termina em zero e vive durante a chamada.
         let job = unsafe { OpenJobObjectW(JOB_OBJECT_QUERY, 0, name.as_ptr()) };
         if job.is_null() {
