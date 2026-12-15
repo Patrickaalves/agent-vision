@@ -44,7 +44,7 @@ export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
   { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "journal", "comms"] },
-  { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
+  { id: "external", sections: ["integrations", "codeIndex", "memory", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
 export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
@@ -415,6 +415,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  { id: "memory", kind: "panel", section: "memory", label: "memory.title", description: "memory.description" },
   onOff("workItemShortTitles", {
     section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
   }),
@@ -473,6 +474,7 @@ const aliases: Record<string, string> = {
   autonomy: "permissões segurança sandbox isolation limits",
   taskTimeout: "timeout prazo limite",
   connections: "mcp servidores servers",
+  memory: "ai-memory memoria handoff",
   shortcuts: "hotkeys keybindings teclado",
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",
