@@ -8,11 +8,18 @@
 //! - `GET /api/apps/{source}/{app}` traz o detalhe com as versões e, quando a versão baixa e confere, o manifesto.
 //! - `POST /api/apps/plan` devolve o plano (com o `plan_hash`); `POST /api/apps/install` confere o id digitado e o
 //!   plano **antes** de abrir o job e responde `202` com ele (ADR 0017).
-//! - `POST /api/apps/{id}/remove` remove o app instalado (rápido e local: não é job).
+//! - `POST /api/apps/{id}/remove` remove o app instalado (rápido e local: não é job). O plano com `update: true`
+//!   troca a versão instalada por outra, com as mesmas confirmações.
+//! - `GET /api/apps/screens` lista as telas dos apps instalados; `GET /api/apps/screens/{source}/{app}/{screen}` abre
+//!   uma, conferida de novo (`crate::apps::screens`). `POST /api/apps/screens/preview` e `POST /api/apps/validate` só
+//!   leem o texto enviado e devolvem os problemas; `POST /api/apps/package` empacota na loja local
+//!   (`crate::apps::publish`).
 
 use av_core::apps::index::{CatalogApp, IndexVersion, StoreInfo};
 use av_core::apps::installed::{AppPlan, InstalledApp, RemoveReport};
 use av_core::apps::manifest::AppManifest;
+use av_core::apps::package::PackageInput;
+use av_core::apps::screen::{ScreenDoc, ScreenRules, parse_screen};
 use av_core::apps::{AppSource, SourceInput, TrustLevel, VersionReq};
 use av_core::ManagerError;
 use axum::extract::{Path, Query, State};
@@ -25,12 +32,17 @@ use uuid::Uuid;
 
 use super::{ApiResult, blocking};
 use crate::AppState;
-use crate::apps::{install, sources};
+use crate::apps::{install, publish, screens, sources};
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/apps", get(catalog))
         .route("/api/apps/installed", get(installed))
+        .route("/api/apps/screens", get(list_screens))
+        .route("/api/apps/screens/preview", post(preview_screen))
+        .route("/api/apps/screens/{source}/{app}/{screen}", get(open_screen))
+        .route("/api/apps/validate", post(validate))
+        .route("/api/apps/package", post(package))
         .route("/api/apps/plan", post(plan))
         .route("/api/apps/install", post(install_app))
         .route("/api/apps/sources", get(list_sources).post(add_source).delete(remove_source))
@@ -275,6 +287,72 @@ async fn install_app(State(s): State<AppState>, Json(request): Json<install::Ins
 
 async fn remove(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<RemoveReport>> {
     Ok(Json(blocking(&s.manager, move |m| install::remove(m, id)).await?))
+}
+
+// ------------------------------------------------------------------------------------------------- telas e publicar
+
+async fn list_screens(State(s): State<AppState>) -> ApiResult<Json<Vec<screens::ScreenEntry>>> {
+    let data_dir = s.apps.data_dir.clone();
+    Ok(Json(blocking(&s.manager, move |m| screens::list(m, &data_dir)).await?))
+}
+
+async fn open_screen(
+    State(s): State<AppState>,
+    Path((source, app, screen)): Path<(String, String, String)>,
+) -> ApiResult<Json<screens::ScreenView>> {
+    let data_dir = s.apps.data_dir.clone();
+    Ok(Json(blocking(&s.manager, move |m| screens::view(m, &data_dir, &source, &app, &screen)).await?))
+}
+
+/// O texto de uma tela para conferir, com as regras que o app teria: os hosts de `permissions.network` e os itens
+/// (`preset/revisor`) que `open` pode citar.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewBody {
+    text: String,
+    #[serde(default)]
+    hosts: Vec<String>,
+    #[serde(default)]
+    items: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Checked<T> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<T>,
+    diagnostics: Vec<av_core::apps::Diagnostic>,
+}
+
+fn checked<T>(result: Result<(T, Vec<av_core::apps::Diagnostic>), Vec<av_core::apps::Diagnostic>>) -> Checked<T> {
+    match result {
+        Ok((value, diagnostics)) => Checked { value: Some(value), diagnostics },
+        Err(diagnostics) => Checked { value: None, diagnostics },
+    }
+}
+
+/// Confere uma tela sem gravar nada (a prévia de Publicar).
+async fn preview_screen(Json(body): Json<PreviewBody>) -> Json<Checked<ScreenDoc>> {
+    let rules = ScreenRules {
+        hosts: body.hosts.iter().map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect(),
+        items: body.items,
+    };
+    Json(checked(parse_screen(&body.text, &rules)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ValidateBody {
+    text: String,
+}
+
+/// Confere um `app.yaml` sem gravar nada.
+async fn validate(Json(body): Json<ValidateBody>) -> Json<Checked<AppManifest>> {
+    Json(checked(av_core::apps::manifest::parse_manifest(&body.text)))
+}
+
+async fn package(State(s): State<AppState>, Json(input): Json<PackageInput>) -> ApiResult<Json<publish::PackageResult>> {
+    let data_dir = s.apps.data_dir.clone();
+    Ok(Json(blocking(&s.manager, move |m| publish::package(m, &data_dir, input)).await?))
 }
 
 // ------------------------------------------------------------------------------------------------- fontes
