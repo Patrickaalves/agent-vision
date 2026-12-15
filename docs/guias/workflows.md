@@ -355,8 +355,21 @@ A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (
   cada tipo (método, URL e corpo do `http`; programa e argumentos do `command`, um por linha; app do Dify), explica
   em frases curtas o que o passo faz e tira o passo (e o nome dele dos `needs` dos outros). Mapas como `headers`,
   `env` e `effects` se editam no YAML.
-- **Execuções:** a lista com filtro pelo estado e o detalhe com as entradas, a linha do tempo de cada passo (estado,
-  duração, saída, tentativa, rodada, link para a tarefa e para a decisão), **Cancelar** e **Retomar**.
+- **Ao vivo:** as execuções rodando ou esperando você (essas primeiro), cada uma com o passo atual, «passo n de N», a
+  barra dos passos e o tempo correndo; ao lado, o detalhe da escolhida. Sem nada rodando, leva à Biblioteca.
+- **Execuções:** a lista com busca (workflow, projeto ou id), os estados com a contagem (rodando, esperando você,
+  falharam, concluídas, canceladas), quem pediu (você pelo app, uma tarefa, o terminal, um gatilho ou um agendamento)
+  e o período, 25 por vez. Cada linha mostra os passos andados, quando começou e quanto durou. O detalhe traz o
+  resumo (projeto, quem pediu, passos), o que roda **agora**, as entradas, a linha do tempo de cada passo (estado,
+  duração, saída com o JSON formatado, saídas tipadas, tentativa, rodada, link para a tarefa e para a decisão),
+  **Copiar o id**, **Cancelar** e **Retomar**.
+- **Agendados:** rodar um workflow num horário, com as entradas fixas (detalhes em
+  [Agendamentos](app/agendamentos.md#workflows-agendados)). Cada linha mostra a regra, o estado, a próxima vez, a
+  última execução (que abre nas Execuções) e o histórico; **Rodar agora**, ligar e pausar, **Editar** e **Apagar**.
+- **Histórico:** o que aconteceu com os workflows, agrupado por dia: pedidos de aprovação, aprovações, recusas e
+  revogações, execuções (começo, fim, falha, cancelamento, parada no teto de custo, com o motivo) e as respostas às
+  confirmações (aprovar, refazer, rejeitar, cancelada). Filtra pelo tipo, pelo período e por busca, e abre a execução.
+  Só leitura: é montado do que o banco já guarda, sem registro próprio.
 - **Rascunhos:** os arquivos da pasta `drafts/`, com **Adotar**.
 
 ## Pelo MCP

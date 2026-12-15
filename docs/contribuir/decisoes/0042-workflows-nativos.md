@@ -112,7 +112,19 @@ interpolação), `manager/workflows.rs` (execução) e `store/workflows.rs` (est
 - **Rotas:** `/api/workflows` (listar, ler e gravar YAML, validar, executar), `/api/workflow-runs` (listar,
   detalhe, cancelar, retomar) e `/api/workflow-drafts` (adotar). Adotar rascunho é só do token mestre.
 - **App:** área "Workflows" com Biblioteca (formulário de execução gerado das `inputs`), Execuções (linha do
-  tempo por passo, com link para a tarefa de cada passo), Rascunhos e, na 4c, Editor.
+  tempo por passo, com link para a tarefa de cada passo), Rascunhos e, na 4c, Editor. Depois vieram Ao vivo,
+  Agendados e Histórico (abaixo).
+
+### Agendados e histórico
+
+- **Agendar um workflow é um alvo dos agendamentos** ([0034](0034-bots-genericos-vinculos-e-agendamentos.md)),
+  `ScheduleTarget::Workflow` com as entradas fixas, e não um gatilho próprio: o relógio, a recorrência, o `catch_up`
+  e o `skip_if_running` são os mesmos. O disparo passa pelo portão de sempre, com origem `schedule`.
+- **O do projeto só roda com o conteúdo que a pessoa confirmou** (`approved_hash`, o hash que ela viu ao salvar).
+  Mudou, o disparo não abre nada e pede reconfirmação; reconfirmar confere o hash visto contra o de agora. A
+  aprovação por conteúdo continua valendo por cima disso: aprovar o conteúdo novo não reconfirma o agendamento.
+- **O histórico não tem tabela própria:** é montado na leitura de `approvals`, `workflow_runs` e das pendências das
+  confirmações. A execução passa a guardar quem pediu (`origin`) e o agendamento (`schedule`).
 
 ## Alternativas descartadas
 
