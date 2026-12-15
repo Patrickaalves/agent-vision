@@ -79,3 +79,10 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0036](0036-projetos-em-varios-workspaces.md) | Um projeto pode participar de vários espaços de trabalho | 2026-12-14 |
 | [0037](0037-servicos-na-worktree-da-tarefa.md) | Os serviços do projeto também rodam na worktree da tarefa | 2026-12-14 |
 | [0038](0038-pull-request-da-tarefa.md) | A tarefa isolada vira pull request | 2026-12-14 |
+| [0039](0039-cofre-no-chaveiro-do-sistema.md) | Cofre de segredos no chaveiro do sistema | 2026-12-14 |
+| [0040](0040-pendencias.md) | Pendências: decisões duráveis pedidas pelos agents | 2026-12-14 |
+| [0041](0041-aprovacao-por-conteudo.md) | Aprovação por conteúdo para workflows e apps | 2026-12-14 |
+| [0042](0042-workflows-nativos.md) | Workflows nativos | 2026-12-14 |
+| [0043](0043-loja-de-apps.md) | Loja de apps declarativos | 2026-12-14 |
+| [0044](0044-dify.md) | Dify nos dois sentidos | 2026-12-14 |
+| [0045](0045-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
