@@ -346,6 +346,27 @@ A seção **GitHub e Azure DevOps** agrupa as preferências de repositórios e w
 | GitHub e Azure DevOps **(daemon)** | | | ver [GitHub](../guias/integracoes/github.md) e [Azure DevOps](../guias/integracoes/azure-devops.md) |
 | code-index **(daemon)** | | | ver [code-index](../guias/integracoes/code-index.md) |
 
+## Cofre
+
+**(daemon)** Os segredos que as conexões usam como credencial, pelo nome. O valor fica no chaveiro do
+sistema — Credential Manager no Windows, Secret Service no Linux — e nunca volta para o app; o daemon
+guarda só os nomes. Sem chaveiro, o painel avisa, mostra a variável de cada segredo (`AV_VAULT_<NOME>`,
+ver [Ambiente](ambiente.md)) e recusa definir um valor.
+
+- **Novo segredo** pede o nome (letras, números, `_` e `-`, começando por letra, até 64 caracteres; ou
+  `<fonte>/<app>/<nome>`), o valor num campo de senha e o nome digitado de novo para confirmar; a
+  mensagem do daemon aparece no diálogo quando ele recusa.
+- Cada linha mostra o nome, **definido**, **sem valor** ou **faltando** (citado por uma conexão e sem
+  valor), **usado por** (as conexões que o citam), a data de criação de um nome registrado e, sem
+  chaveiro, a variável que faz as vezes dele.
+- **Trocar** pede o nome digitado de novo. **Apagar** mostra antes quem fica sem credencial; o valor sai
+  do chaveiro e não dá para desfazer.
+
+Trocar ou apagar invalida o cache daquele nome e fecha o processo stdio das conexões que o usam, para o
+próximo uso ler o valor novo. O valor não aparece na lista nem em nenhuma resposta, e as rotas
+(`GET`, `PUT` e `DELETE /api/vault*`) são só do token mestre ([API REST](api-rest.md#cofre)). Na conexão,
+a credencial **Cofre** escolhe um destes nomes ([Conexões](../guias/conexoes.md#credencial)).
+
 ## Tokens da API
 
 Sem preferências do app: os tokens com escopo **(daemon)** para sistemas externos, com nome, permissões

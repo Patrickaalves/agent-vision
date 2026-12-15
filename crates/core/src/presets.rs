@@ -10,6 +10,8 @@
 //!   teto, code-index e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
 //!   Os comandos liberados só entram onde a lista está vazia, e o ai-memory só é ligado, nunca desligado.
 //! - Os padrões vêm sem teto de custo (versão 2): o limite fica nos tetos gerais (`Limits`) e em quem escolher um.
+//! - O isolamento (`isolation`, ai-jail) é escolha do usuário: nenhum padrão vem isolado, e atualizar a definição
+//!   mantém o que o usuário escolheu.
 //! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
 //!   comando, code-index e ai-memory (versão 3). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as
 //!   ferramentas deles.
@@ -22,7 +24,7 @@
 
 use uuid::Uuid;
 
-use crate::model::{AgentKind, Autonomy, Avatar, Preset, PresetInput};
+use crate::model::{AgentKind, Autonomy, Avatar, Isolation, Preset, PresetInput};
 
 /// Versão das definições abaixo. Mudou uma definição? Suba o número: os bancos existentes são atualizados.
 pub const VERSION: u32 = 3;
@@ -77,6 +79,8 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
+        // O isolamento é escolha do usuário: nenhum padrão vem isolado, e atualizar não mexe nele.
+        isolation: Isolation::None,
     };
     let codex_first: &[AgentKind] = &[AgentKind::Codex, AgentKind::ClaudeCode, AgentKind::Omp];
     let claude_first: &[AgentKind] = &[AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::Omp];
@@ -330,6 +334,7 @@ mod tests {
             skills: Vec::new(),
             builtin: None,
             avatar: None,
+            isolation: Isolation::None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
@@ -422,5 +427,8 @@ mod tests {
         assert_eq!(apply(&mine_gh, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["gh".to_owned()]);
         assert_eq!(apply(&mine, &implementer, Vec::new(), AgentKind::Codex).commands, vec!["*".to_owned()]);
         assert_eq!(updated.builtin.as_deref(), Some(CODE_INDEX_ASSISTANT));
+        // O isolamento ligado pelo usuário continua ligado depois da atualização.
+        let isolated = Preset { isolation: Isolation::AiJail, ..mine.clone() };
+        assert_eq!(apply(&isolated, &def, Vec::new(), AgentKind::ClaudeCode).isolation, Isolation::AiJail);
     }
 }

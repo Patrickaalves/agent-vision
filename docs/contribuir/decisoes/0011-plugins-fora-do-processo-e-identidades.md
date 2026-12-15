@@ -5,6 +5,7 @@
   plugins bloqueados no Windows) e a de servidores MCP por preset, por
   [0013](0013-conexoes-e-skills-no-daemon.md)
 - **Data:** 2026-11-28 (branch `plugins`, a partir do commit `f56d761`)
+- **Workflows e loja:** workflows: ver [0042](0042-workflows-nativos.md); loja: ver [0043](0043-loja-de-apps.md)
 
 ## Contexto
 

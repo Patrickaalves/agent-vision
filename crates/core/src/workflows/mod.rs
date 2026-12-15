@@ -6,7 +6,9 @@
 //! - [`validate`] confere o que cruza campos (ids, `needs` sem ciclo, referências só a passos anteriores) e
 //!   [`Graph`] dá as ondas de execução; [`check_inputs`] confere as entradas de uma execução.
 //! - [`interp`]: a interpolação `{{ ... }}` dos textos, com o dado externo entre `<data>` e `</data>`.
+//! - [`flow`]: o controle de fluxo da etapa 4b (a condição do `when`, as saídas tipadas, o laço e o `reduce`).
 //! - [`run`]: a execução e cada passo dela como ficam no banco (`store/workflows.rs`) e chegam ao app.
+//! - [`schema`]: o JSON da resposta de um passo e a conferência contra o `output.schema`.
 //! - [`load`] é o caminho de quem executa: lê, valida e só devolve o workflow sem erro; [`check`] devolve todos os
 //!   problemas de um texto, para as telas e o MCP.
 //!
@@ -21,9 +23,11 @@
 //! - **O código de um diagnóstico é estável** ([`Rule::code`]): telas, MCP e testes se apoiam nele, não na mensagem.
 //!   Nunca renomeie um código que já saiu; acrescente outro.
 
+pub mod flow;
 pub mod interp;
 pub(crate) mod parse;
 pub mod run;
+pub mod schema;
 pub mod spec;
 mod validate;
 

@@ -78,7 +78,8 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
-| `AV_CREDENTIAL_TTL_SECS` | `300` | Por quantos segundos o daemon guarda em memória o valor de uma credencial vinda de comando ([Conexões](../guias/conexoes.md#credencial)); um 401/403 do servidor descarta antes. `0` roda o comando a cada uso (`credential_ttl_secs` de `GET /api/system`). | sim |
+| `AV_CREDENTIAL_TTL_SECS` | `300` | Por quantos segundos o daemon guarda em memória o valor de uma credencial vinda de comando ou do cofre ([Conexões](../guias/conexoes.md#credencial)); um 401/403 do servidor descarta antes. `0` roda o comando (ou lê o cofre) a cada uso (`credential_ttl_secs` de `GET /api/system`). | sim |
+| `AV_VAULT_<NOME>` | — | Valor de um segredo do cofre quando o daemon não tem chaveiro do sistema (servidor sem Secret Service, WSL). `<NOME>` é o nome do segredo em maiúsculas, com `/` e `-` trocados por `_` (`loja/dify/api-key` vira `AV_VAULT_LOJA_DIFY_API_KEY`). Com chaveiro, a variável é ignorada; sem chaveiro, definir um segredo pelo app devolve erro e o valor tem de vir daqui. |
 | `AV_STDIO_IDLE_SECS` | `600` | Segundos sem uso até o daemon encerrar o processo de uma conexão stdio; o próximo uso abre outro. `0` vale o padrão (`stdio_idle_secs` de `GET /api/system`). | sim |
 | `AV_CLAUDE_PLAN_TOOLS` | `1` | Com `0`, o Claude Code fica sem as ferramentas de plano (`TaskCreate`, `TaskUpdate`), que a CLI só oferece por padrão a modelos antigos e de onde sai o [plano à vista](../guias/app/tarefa.md#plano-do-agent). |
 | `AV_TOOL_OUTPUT_CHARS` | `16000` | Caracteres guardados de cada saída de ferramenta; o que passa é cortado e a conversa mostra o tamanho original. Valores maiores aumentam o banco. |
@@ -107,11 +108,13 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_DOCBOT_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista pelo `gh` os PRs dos projetos de origem e dispara os gatilhos de PR, e relê os PRs que a [revisão de documentação](../guias/app/bot-de-documentacao.md#a-vigia) acompanha (commit novo, merge, release, edições publicadas), reanalisa o que ganhou commit e prepara as lacunas novas dos vínculos com edição permitida. Mínimo `60`; `0` desliga (`docbot_watch_secs` de `GET /api/system`). | sim |
 | `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta pelo `gh` o estado e os checks de cada tarefa com PR aberto. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
 | `AV_SCHEDULES` | ligado | Relógio dos [agendamentos](../guias/app/agendamentos.md): a cada 15 s o daemon abre as execuções com a hora marcada vencida, e na subida roda uma vez as que passaram da hora com ele desligado (só as com **Recuperar**). `0` (ou `false`, `off`, `no`) desliga: os agendamentos continuam cadastrados e o **Rodar agora** continua valendo (`schedules_enabled` de `GET /api/system`). | sim |
-| `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), que o daemon chama (`ai-memory call`) para as tarefas de preset com **Consulta o ai-memory**. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
+| `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), que o daemon chama (`ai-memory call`) para as tarefas de preset com **Consulta o ai-memory**, para o handoff no fim da tarefa e na sonda de estado. Lida ao subir o daemon (`ai_memory_bin` de `GET /api/system`). | sim |
+| `AV_AI_MEMORY_URL` | `http://127.0.0.1:49374` | Endereço do servidor do ai-memory para a sonda de estado (`GET /api/ai-memory/status`), que chama `GET <url>/admin/status` com prazo de 2 s, sem proxy e sem seguir redirecionamento. Só `http://localhost` ou `http://127.0.0.1` (com porta opcional), sem caminho nem parâmetros; URL fora de loopback é recusada. Lida ao subir o daemon. | não |
 | `AV_ARTIFICIAL_ANALYSIS_API_KEY` | vazio | Chave da API v2 do Artificial Analysis para benchmarks e preços de modelos (`POST /api/benchmarks/refresh`). Alternativa à chave salva pelo app em `secrets/artificial-analysis.key`; a chave salva tem precedência e o valor nunca aparece em respostas ou logs. | sim (só se há chave configurada e a origem) |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |
 | `AV_EDITOR` | `code` | Programa e argumentos do **Abrir no editor** (ex.: `zed`, `code -n`, `idea`). Caminho com espaço: o valor inteiro, se for o arquivo do programa, ou entre aspas (`"C:\Program Files\Microsoft VS Code\bin\code.cmd" -n`). | sim |
-| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins). Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
+| `AV_BWRAP_BIN` | `bwrap` no PATH | Só no Linux: o bubblewrap do [sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins) e o que a sonda do ai-jail confere. Sem ele, ou se o teste real do sandbox falhar, os plugins ficam bloqueados. O daemon testa uma vez, ao subir; instalar depois pede reiniciar (`bwrap_bin` e `plugin_sandbox` de `GET /api/system`). | sim (e o estado do sandbox também na seção **Plugins**) |
+| `AV_AI_JAIL_BIN` | `ai-jail` no PATH ou `~/.local/bin/ai-jail` | Só no Linux: nome ou caminho absoluto do ai-jail opcional (o isolamento das tarefas e dos terminais). A sonda de `GET /api/ai-jail/status` procura primeiro aqui, depois no `PATH` e em `~/.local/bin/ai-jail`; no Windows a rota só responde `unsupported`. Lido ao subir o daemon. | não (o estado e o caminho saem em `GET /api/ai-jail/status`) |
 
 ### Passada pelo daemon aos agents
 
@@ -154,8 +157,9 @@ No Linux, o app desktop também define `__NV_DISABLE_EXPLICIT_SYNC=1` (driver NV
 
 ## O que aparece na aba Sistema
 
-Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` (e
-`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
+Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` e `AV_AI_JAIL_BIN` (que
+sai em `GET /api/ai-jail/status`), e as que não configuram o daemon (`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`,
+`AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`). As CLIs de agents aparecem pelo
 caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
 (`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
 ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver

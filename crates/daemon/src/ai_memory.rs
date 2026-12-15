@@ -145,7 +145,7 @@ fn text_busy(_: &std::io::Error) -> bool {
 }
 
 /// Roda a CLI com `args` em `cwd`; devolve a saída padrão, ou a mensagem de erro dela.
-async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
+pub(crate) async fn run(bin: &Path, cwd: &Path, args: &[&str], limit: Duration) -> Result<String, String> {
     // No Windows, procurado com o `PATHEXT` (a CLI pode ser um `.cmd` do `npm`).
     let program = av_core::process::resolve_program(bin, cwd);
     let mut command = tokio::process::Command::new(&program);
@@ -224,6 +224,13 @@ fn scoped_arguments(arguments: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Chama uma ferramenta pela CLI, na pasta `cwd`, com os campos de escopo sempre tirados (o projeto é o
+/// da pasta). É a ponte única das ferramentas das tarefas e do handoff do fim da tarefa.
+pub(crate) async fn call_tool(bin: &Path, cwd: &Path, tool: &str, arguments: &Value) -> Result<String, String> {
+    let arguments = scoped_arguments(arguments).to_string();
+    run(bin, cwd, &["call", tool, &arguments], CALL_TIMEOUT).await
+}
+
 /// As ferramentas do ai-memory para uma tarefa, sem prefixo (os nomes já são `memory_*`).
 pub(crate) struct AiMemorySource {
     pub service: std::sync::Arc<AiMemory>,
@@ -265,8 +272,7 @@ impl ToolSource for AiMemorySource {
             if !self.allowed(tool) {
                 return Ok(text_result(format!("ferramenta fora do alcance desta tarefa: {tool}"), true));
             }
-            let arguments = scoped_arguments(arguments).to_string();
-            Ok(match run(&self.service.bin, &self.cwd, &["call", tool, &arguments], CALL_TIMEOUT).await {
+            Ok(match call_tool(&self.service.bin, &self.cwd, tool, arguments).await {
                 Ok(text) => text_result(text, false),
                 Err(message) => text_result(message, true),
             })

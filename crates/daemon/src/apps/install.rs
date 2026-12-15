@@ -484,7 +484,9 @@ fn summary_of(workflow: &av_core::workflows::Workflow, app: &str) -> ApprovalSum
                 cli: agent.agent.map(|a| a.as_str().to_owned()),
                 autonomy: Some(agent.permission.autonomy()),
             },
-            av_core::workflows::StepKind::Confirm(_) => ApprovalStep { name: step.id.clone(), cli: None, autonomy: None },
+            av_core::workflows::StepKind::Confirm(_) | av_core::workflows::StepKind::Reduce(_) => {
+                ApprovalStep { name: step.id.clone(), cli: None, autonomy: None }
+            }
         })
         .collect();
     let title = workflow.title.clone().unwrap_or_else(|| workflow.name.clone());
@@ -706,6 +708,7 @@ fn create(
         effort: None,
         autonomy: plan.autonomy.unwrap_or(av_core::model::Autonomy::ReadOnly),
         isolated: false,
+        isolation: Default::default(),
         instructions,
         delegates_to: Vec::new(),
         max_cost_usd: None,

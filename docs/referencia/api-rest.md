@@ -68,6 +68,9 @@ mestre).
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
 | `stats:read` | Uso, estatísticas e sessões locais | `GET /api/stats/*`, `/api/limits`, `/api/sessions`, `/api/sessions/search`, `/stats`, `/active`, `/api/sessions/{agent}/{id}` (e `/stats`, `/comms`, `/info`), `/api/comms/tree`, `/api/comms/pending` |
+| `pending:read` | Ler as decisões pedidas à pessoa | `GET /api/pending`, `/api/pending/count`, `/api/pending/{id}`, `/api/pending/{id}/attachments/{n}`, `/api/pending/series/{key}` e os avisos `pending_*` do WebSocket. Responder, corrigir, cancelar e seguir as recomendações são só do token mestre |
+| `workflows:read` | Ler os workflows e as execuções | `GET /api/workflows`, `/api/workflow-runs`, `/api/workflow-runs/{id}`, `/api/workflow-drafts`; `POST /api/workflows/validate`. Ler e gravar o YAML, pedir a aprovação e adotar um rascunho são só do token mestre |
+| `workflows:run` | Rodar workflows (executa código; nada roda sem a aprovação do conteúdo) | `POST /api/workflows/{name}/run`, `/api/workflow-runs/{id}/cancel`, `/api/workflow-runs/{id}/resume` |
 
 ## Feed de mudanças
 
@@ -88,6 +91,7 @@ Arquivo: `crates/daemon/src/routes/system.rs`.
 | POST | `/api/shutdown` | Desliga o daemon pelo mesmo caminho do `SIGTERM`: para serviços, plugins e as CLIs das tarefas e fecha as conexões. Responde `202` com `{ok: true}` antes de desligar e continua atendendo enquanto para; quem pediu espera o `/api/health` deixar de responder (é o que o `av daemon stop` faz). O daemon que tem dono (o embutido no app e o `av daemon --exit-on-eof`) recusa com `409`. Só o token mestre. |
 | GET | `/api/system` | Como o daemon está rodando: versão, endereço, PID, executável (`av` quando sobe por `av daemon`, o binário do app no daemon embutido), início, banco, pasta de worktrees, endpoint MCP (`mcp_url`), limites de orquestração (`limits`, com a validade do cache do GitHub em `limits.github_status_secs`), editor, intervalos das sessões (`session_scan_secs`, `session_watch_secs`), dos serviços (`service_stop_secs`, `service_health_secs`), `jdk_dirs`, `plugins_dir` (pasta dos plugins), `plugin_sandbox` (`{available: true, tool, version}` ou `{available: false, reason}`: o sandbox dos plugins), `bwrap_bin` (o `AV_BWRAP_BIN` em uso, ou `null`), `claude_homes`, `limits_dir`, `credential_ttl_secs`, `stdio_idle_secs`, `skills_dir` (conexões e skills), `schedules_enabled` (o relógio dos agendamentos, `AV_SCHEDULES`), `spent_last_day` e `formats` (linhas de log lidas e desconhecidas por agent e origem). Ver [Ambiente](ambiente.md#o-que-aparece-na-aba-sistema). |
 | GET | `/api/system/tools` | Roda de verdade o `gh` e o `az` e confere o editor: `{integrations: [{provider, binary, path, version, account, extension, error}], editor: {command, path}}`. `extension` é a versão da extensão `azure-devops` do `az`; `path` nulo quer dizer não instalado. |
+| GET | `/api/ai-jail/status?smoke=true` | Só o token mestre (o daemon abre o binário do ai-jail e o bubblewrap na sonda; a rota não tem linha em `scopes.rs`). Sonda o ai-jail opcional (só Linux; no Windows responde `unsupported`, com a sugestão de usar o WSL): `{state, path, exe, version, flags, problem}`. `state` é `unsupported`, `not_installed`, `no_bwrap`, `blocked` ou `ready`; `path` e `exe` são nulos quando não instalado, `version` é a versão lida de `--version` (mínima `2.4.2`), `flags` são as opções longas que o `--help` lista, em ordem, e `problem` diz o motivo quando o estado não é `ready`. Com `smoke=true` e o estado `ready`, roda também o teste real `ai-jail --no-save-config [--exec] -- true` (prazo de 15 s) e devolve `blocked` com o que fazer se o sandbox não abrir (bloqueio do AppArmor, por exemplo). O daemon lê `AV_AI_JAIL_BIN` ao subir. |
 | GET | `/api/usage` | Memória (RSS) e CPU do daemon e de cada serviço com processo (soma do grupo de processos), medidas no pedido. Ver [Consumo de memória e CPU](consumo-de-recursos.md). |
 | GET | `/api/agents` | CLIs suportadas e se estão instaladas (caminho encontrado). Com mais de uma conta do Claude Code, traz as contas em `accounts`. |
 | GET | `/api/agents/{kind}/models?refresh=&cached=` | Modelos da CLI: `[{id, name, description, provider, default, efforts, default_effort, blocked?}]` (`blocked: true` nos [bloqueados](#modelos-bloqueados), que continuam na lista para o custo e o histórico). Guardados por 10 min; `refresh=true` consulta de novo, `cached=true` não abre a CLI (vazio se nada foi consultado ainda). |
@@ -172,7 +176,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota, etiqueta e dá nome à tarefa `{pinned?, notes?, labels?, title?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada; `title` (até 120 caracteres) aparece no lugar da primeira linha do pedido, e vazio volta a ela. |
 | POST | `/api/tasks/{id}/close` | Conclui (`{closed: true}`) ou reabre a tarefa, gravando `closed_at`; não muda `status`. Com o trabalho em andamento, vale quando ele acabar em `completed`. 409 com a worktree aberta. |
-| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot` e `schedule` (origem das execuções de bots e agendamentos) só o daemon e o token mestre gravam, também no envio (403). |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot`, `schedule` e `workflow` (origem das execuções de bots, agendamentos e workflows) só o daemon e o token mestre gravam, também no envio (403). |
 | PUT | `/api/tasks/{id}/source` | Vincula a tarefa a um item da fonte do projeto dela: `{provider, id}`. O título e o endereço são lidos na fonte. Vale com ela rodando; 409 numa execução de item planejado. Só o token mestre. |
 | DELETE | `/api/tasks/{id}/source` | Desvincula a tarefa do item, com o mesmo 409. Só o token mestre. |
 | POST | `/api/tasks/{id}/related` | Acrescenta um item de referência `{provider, id}`, lido na fonte (até 10, sem repetir). Vincular uma referência troca as duas de lugar. Só o token mestre. |
@@ -233,7 +237,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`); vazio usa a conta do daemon. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
-| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:` e `schedule:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots e dos agendamentos: `400` aqui e em `/api/bots/{id}/run`. |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:` e `workflow:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos e dos passos de workflow: `400` aqui e em `/api/bots/{id}/run`. |
 | `attachments` | Fora do `TaskSpec`, só no envio: nomes de arquivos guardados antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
@@ -497,7 +501,7 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
+| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}`, `{from: "command", command}` ou `{from: "vault", name}` (um segredo do [cofre](#cofre)) e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
 | POST | `/api/connections` | Cria a conexão com esse corpo (sem as datas) → 201. 400 se inválida, 409 se o nome já existe; até 64 conexões. |
 | PUT | `/api/connections/{name}` | Substitui a conexão; mudar o nome atualiza os presets e projetos que a citam. Fecha o processo stdio e esquece catálogo e credencial guardados. |
 | DELETE | `/api/connections/{name}` | Apaga a conexão (204) e a tira dos presets e projetos. |
@@ -525,6 +529,20 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 | DELETE | `/api/hub/clis/{agent}/hooks` | Remove os hooks de sessão da CLI e descarta as observações ativas dela. Responde como o GET. |
 | DELETE | `/api/hub/clis/{agent}` | Tira o servidor `agent-vision` da CLI. |
 | GET | `/api/tasks/{id}/tools` | As ferramentas que a tarefa recebe agora pelo MCP do daemon e o que ficou de fora, com o motivo: `{tools: [{name, source, description}], skipped: [{source, tool?, reason}]}`. Monta o catálogo de verdade (pode subir um servidor stdio). |
+
+### Cofre
+
+Os segredos que as credenciais citam pelo nome (`{from: "vault", name}`). O valor fica no chaveiro do sistema
+(Credential Manager no Windows, Secret Service no Linux) e o daemon guarda só o nome; sem chaveiro, o valor vem
+da variável `AV_VAULT_<NOME>` ([Ambiente](ambiente.md)). **Só o token mestre, e nenhuma resposta traz o
+valor.** O nome segue `^[A-Za-z][A-Za-z0-9_-]{0,63}$` ou é escopado, `<fonte>/<app>/<nome>`; no caminho, as
+barras do nome escopado vão codificadas (`loja%2Fdify%2Fapi_key`).
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/vault` | `{keyring, secrets: [{name, created_at, defined, used_by: [{kind, name}], env_var}], missing}`. `secrets` junta os nomes registrados e os citados (`created_at` é `null` para um nome que só é citado); `defined` diz se há valor (no chaveiro ou, sem ele, na variável `env_var`); `used_by` diz quem cita o nome (`kind` `connection`); `missing` são os nomes citados sem valor. `keyring` é falso quando o sistema não tem chaveiro: aí definir pelo app não funciona e o valor vem da variável. |
+| PUT | `/api/vault/{name}` | Define ou troca o valor: `{value, confirm_name}`, com `confirm_name` igual ao nome (senão 422, `code: "confirm_name"`); valor vazio, acima de 8192 caracteres ou nome inválido → 400. Responde a entrada do segredo, como no GET. Esquece a credencial guardada e fecha o processo stdio das conexões que usam o nome. Sem chaveiro → 503 (`vault_unavailable`), com a variável a definir na mensagem. |
+| DELETE | `/api/vault/{name}` | Apaga o valor e o nome: `{name, used_by}`, com os usos que o segredo tinha (que ficam sem credencial). Apagar um nome que não existe não é erro. |
 
 ## Terminais
 
@@ -599,6 +617,23 @@ Handlers em `crates/daemon/src/code_index.rs`. Uso em [code-index](../guias/inte
 | POST | `/api/code-index/test` | Confere a conexão com a configuração enviada, sem salvar → `{url, subject, scopes, can_read}`. |
 | POST | `/api/code-index/assistant` | `{preset, cwd}`: o preset **Assistente code-index** (o existente, pela marca `builtin`, ou um novo; `400` se não existe e o code-index não está configurado) e a pasta das conversas sem projeto (`help` ao lado do banco, criada aqui). |
 | GET | `/api/projects/{id}/code-index?refresh=` | O que o code-index sabe do repositório do projeto: `status` `disabled`, `not_configured`, `no_remote`, `not_indexed` ou `indexed` (com `repo`, `local`, `central_files`, `docs`, `used_by`, `outdated`, `vulnerabilities`, `partial`...). Guardado por 5 min; `refresh=true` consulta de novo. |
+
+## ai-memory
+
+Handlers em `crates/daemon/src/routes/ai_memory.rs` (sonda em `crates/daemon/src/ai_memory_status.rs`; ligação nas
+CLIs, Docker e marcador em `crates/daemon/src/ai_memory_setup.rs`). Uso em
+[ai-memory](../guias/integracoes/ai-memory.md). Só o token mestre (fora de `scopes::ROUTES`). O daemon não lê nem
+guarda o token do servidor: a CLI o resolve, e nunca edita a configuração das CLIs à mão.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/ai-memory/status` | Estado da integração: `{state, path?, version?, server_version?, counts?: {sessions, observations, pages_latest}, url, problem}`. `state` é `off` (integração desligada nas Configurações), `not_installed`, `server_down`, `needs_token` ou `ready`, com `problem` dizendo o que fazer (vazio em `ready`). A sonda procura o binário em `AV_AI_MEMORY_BIN` ou no `PATH`, roda `--version` (prazo de 3 s) e consulta `GET <url>/admin/status` (prazo de 2 s) só em loopback, sem proxy e sem seguir redirecionamento; da resposta lê só versão e contagens. URL fora de loopback é recusada. |
+| GET, PUT | `/api/ai-memory/settings` | Preferências gravadas em `settings` (chave `ai_memory`): `{enabled, handoff}`, os dois ligados por padrão. `enabled: false` deixa o estado em `off`; `handoff: false` desliga o resumo deixado no fim da tarefa. O PUT salva e devolve as preferências. |
+| GET | `/api/ai-memory/wiring` | Matriz de ligação por CLI: `{agents: [{agent, label, name?, supported, hooks, mcp, problem?}], problem?}`. `hooks` e `mcp` vêm das simulações de `ai-memory uninstall --only hooks` e `uninstall --only mcp` sem `--apply` (com `--server-url <url>/mcp` quando o servidor não está no endereço padrão); saída em formato desconhecido é `502`, nunca "não instalado". Nomes do ai-memory: `claude-code` (Claude Code), `codex` (Codex) e `antigravity-cli` (Antigravity); o Oh My Pi vem com `supported: false` e o motivo em `problem`. Sem a CLI, `problem` diz o que falta. |
+| POST | `/api/ai-memory/cli/preview` | `{agent, kind}` (`kind`: `hooks` ou `mcp`): roda `ai-memory install-hooks --agent <n> --server-url <url>` ou `install-mcp --client <n> --server-url <url>` **sem** `--apply` e devolve `{agent, kind, command, stdout, stderr, applied: false}`. Nunca altera configuração. Agente sem suporte ou CLI ausente respondem `400`. |
+| POST | `/api/ai-memory/cli/apply` | `{agent, kind, confirm: true}`: só com `confirm: true` (sem ele, `400` e nada roda) abre o job `ai_memory.cli` (`202` com o job) que roda o mesmo comando com `--apply`; o `result` do job é `{agent, kind, command, stdout, stderr, applied: true}`. Quem escreve a configuração é a CLI do ai-memory, que preserva o que não é dela. |
+| GET, POST | `/api/ai-memory/docker` | Estado do Docker e do contêiner do servidor, e ação a pedido. O GET devolve `{installed, running, server_os?, version?, container?: {running, status, restart, image, pinned}, problem}`; sem Docker no `PATH`, `installed: false` e `problem` explica. O POST recebe `{action: "start"|"stop"}` e, com o Docker pronto em contêineres Linux, abre o job `ai_memory.docker` (`202`): `start` cria o contêiner com `docker run -d --name ai-memory --restart unless-stopped -p 127.0.0.1:<porta>:49374 -v ai-memory-data:/data akitaonrails/ai-memory@sha256:...` (imagem fixada por digest) quando ele não existe, ou inicia o existente da mesma imagem; `stop` para o contêiner. Docker ausente, sem resposta ou fora de contêineres Linux, contêiner `ai-memory` de outra imagem ou `stop` sem contêiner respondem `409` com o motivo. |
+| POST | `/api/projects/{id}/ai-memory-marker` | Cria o `.ai-memory.toml` na raiz do projeto, só a pedido (`201` com `{path, workspace, project}`). Corpo opcional `{workspace?, project?}`; os padrões são `workspace = "default"` e o nome da pasta do projeto. Se o arquivo já existe, `409`; o daemon não sobrescreve. |
 
 ## Plugins
 
@@ -764,6 +799,56 @@ escopo, plugin e token de tarefa nunca aprovam. Os tipos (`Approval`, `ApprovalS
 O pedido pendente nasce do portão (`Manager::approval_check`), chamado por quem vai executar ou instalar; um pedido
 novo do mesmo assunto substitui o pendente de outro conteúdo. Workflow da pasta global de dados não pede aprovação.
 
+## Workflows
+
+Arquivos YAML com passos encadeados, cada um numa CLI (tela Workflows do app). Os do projeto ficam em
+`<projeto>/.agent-vision/workflows/<nome>.yaml` (pedem aprovação); os globais, em `<dados>/workflows/` (confiáveis).
+Rascunhos ficam em `drafts/` dentro de cada uma dessas pastas e não rodam. Arquivo:
+`crates/daemon/src/routes/workflows.rs`; as regras ficam em `crates/core/src/manager/workflows.rs` (execução) e
+`crates/core/src/manager/workflow_library.rs` (lista, gravação e rascunhos). `WorkflowRun` e `WorkflowStepRun` estão em
+`app/src/bindings/core.ts`. Escopos `workflows:read` e `workflows:run`; ler e gravar o YAML, pedir a aprovação e
+adotar um rascunho são só do token mestre. **Nenhuma rota aprova**: aprovar é em [Aprovações](#aprovações). `?project=`
+diz qual projeto: sem ele, só os globais. Execução que não existe responde `400`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/workflows` | Os workflows que o projeto alcança (os dele e os globais; o do projeto esconde o global de mesmo nome), por nome: `[{name, scope, title?, description?, inputs, steps, errors, approval}]`. `scope` é `project` ou `global`; `inputs`, `[{id, prompt?, type, required, default?, choices?}]` (`type`: `string`, `text`, `path`, `choice`, `bool`); `errors`, os problemas que impedem de rodar. `approval` é `{state, approval?, hash}`, calculado sem gravar nada: `state` `approved`, `pending` (há pedido na tela de Aprovações, em `approval`), `needs_approval` (ainda sem pedido) ou `refused` (política `never`). |
+| POST | `/api/workflows/validate` | `{source, name?}` → `{ok, diagnostics}`: todos os problemas do texto, cada um `{code, severity, message, fix, path, line, col}` (`severity`: `error`, `warning`, `hint`; linha e coluna a partir de 1, `0` quando não se sabe). Com `name`, confere também o `name` de dentro. Não grava nada. |
+| GET, PUT | `/api/workflows/{name}/yaml` | O arquivo: `{name, scope, subject, source, diagnostics, approval}`. O PUT grava `{source, scope?}` (`scope` padrão: `project` com `?project=`, senão `global`), criando a pasta se faltar, mesmo com erros (eles voltam em `diagnostics`); conteúdo novo pede aprovação de novo. Até 256 KiB. Só o token mestre. |
+| POST | `/api/workflows/{name}/run` | `{project, inputs?}` (`inputs`: nome → texto). Começou: `200` com `{status: "started", run}`. Sem aprovação: `409` com `{code: "needs_approval", approval, summary}` (o pedido fica na tela de Aprovações) e nada roda. Entrada inválida, workflow com erros, política `never` ou autonomia acima da de quem pede: `400`. O token com escopo roda como o usuário; o plugin, com o teto de autonomia dele. |
+| POST | `/api/workflows/{name}/approval` | `{project}`: grava o pedido de aprovação do conteúdo de agora (o mesmo que rodar criaria), para a pessoa aprovar na tela. Devolve `{state, approval?, hash}`. Workflow com erros: `400`. Só o token mestre. |
+| GET | `/api/workflow-runs` | As execuções, das mais novas para as mais antigas. Filtros: `project`, `status` (`running`, `succeeded`, `failed`, `cancelled`, `waiting_human`, `halted_budget`) e `limit`. |
+| GET | `/api/workflow-runs/{id}` | `{run, steps}`: a execução e cada passo (`{step, status, task?, output?, output_json?, error?, started_at?, finished_at?, attempt, round, pending?, resumed_from?...}`). O passo de confirmação esperando a pessoa fica `running` com `pending` (a pendência na tela Decisões), e a execução, `waiting_human`. |
+| POST | `/api/workflow-runs/{id}/cancel` | Cancela: os passos pendentes ficam `cancelled` e as tarefas vivas são canceladas. Devolve a execução. Já terminada: `400`. |
+| POST | `/api/workflow-runs/{id}/resume` | Retoma uma execução que acabou sem sucesso: uma execução nova, pelo mesmo portão e com as mesmas entradas, que reaproveita os passos concluídos cuja saída confere. Mesmas respostas de `/run`; `400` se ainda roda, se terminou bem ou se o arquivo mudou. |
+| GET | `/api/workflow-drafts` | Os rascunhos do projeto e os globais: `[{name, scope, title?, description?, inputs, steps, errors, exists}]`; `exists` diz que já há workflow com o mesmo nome no destino. |
+| POST | `/api/workflow-drafts/{name}/adopt` | `{project?, scope?}`: passa o rascunho para a pasta de workflows do mesmo lugar e o tira dos rascunhos; devolve como o `GET .../yaml`. O do projeto passa a pedir aprovação; o global vira confiável. Já existe workflow com o nome: `409` `conflict`; rascunho que não existe: `400`. Só o token mestre. |
+
+## Pendências
+
+As decisões que as tarefas pedem à pessoa (tela Decisões do app). Quem cria é só a tarefa, pela ferramenta MCP
+`pending_create` ([MCP](mcp.md)); estas rotas leem e respondem. Arquivo: `crates/daemon/src/routes/pending.rs`; as
+regras ficam em `crates/core/src/manager/pending.rs`. Os tipos (`Pending`, `PendingCount`, `PendingAnswerInput`,
+`PendingFollowItem`, `PendingFollowResult`) estão em `app/src/bindings/core.ts`. A leitura tem o escopo `pending:read`;
+**a escrita é só do token mestre** (decisão da pessoa: token de tarefa e MCP nunca respondem). `{id}` aceita o id ou o
+número (`12`). Pendência que não existe responde `404` com `code: "pending_not_found"`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/pending` | A lista, vencidas primeiro, depois as abertas da mais antiga para a mais nova e as fechadas da mais nova para a mais antiga. Filtros: `state` (`open`, `expired`, `answered`, `cancelled`), `kind` (`question`, `design`), `project`, `task`, `group` e `limit` (padrão 200, até 500). Vencida é calculada na leitura: aberta e parada há 3 dias, ou com `due_at` no passado. |
+| GET | `/api/pending/count` | `{open, expired, questions, designs}` das abertas (com as vencidas); `?project=` filtra. É o contador da barra e o cartão «Precisa de você». |
+| GET | `/api/pending/{id}` | Uma pendência inteira: contexto, opções (a letra é a posição, A a H), recomendação e motivo, anexos, grupo, resposta, `followed_recommendation`, `answer_history`, `warnings` (o que a criação cortou ou acha que falta), `delivery` (como a resposta chegou à tarefa) e `read_at`. |
+| GET | `/api/pending/{id}/attachments/{n}` | Os bytes da cópia da imagem `n` (a partir de 0) que o daemon guardou na criação: `image/png`, com `X-Content-Type-Options: nosniff` e `Cache-Control: no-store`. Nenhum caminho do cliente ou do agent entra na leitura. |
+| GET | `/api/pending/series/{key}` | As pendências do grupo `key`, em todos os estados, na ordem da série (`group.order`, depois o número); `?project=` filtra. |
+| POST | `/api/pending/{id}/answer` | A pessoa responde com `{form, option?, text?}`: `form` `option` (com a letra), `other` (texto livre, se a pendência aceita) ou `adjust` (só no desenho, com o comentário). O daemon calcula `followed_recommendation` com a recomendação gravada e entrega a resposta à tarefa como mensagem (abre um turno, ou entra na fila da conversa se ela estiver rodando). Fechada: `409` com quem fechou e quando. Corpo até 16 KiB. |
+| POST | `/api/pending/{id}/correct` | Troca a resposta até 2 minutos depois, com o mesmo corpo: a anterior vai para `answer_history`, e a tarefa recebe outra mensagem dizendo que vale a nova. Depois do prazo, `409`. |
+| POST | `/api/pending/{id}/cancel` | A pessoa cancela qualquer uma, com `{reason?}` opcional. Fechada: `409`. |
+| POST | `/api/pending/follow-recommendations` | «Seguir todas as recomendações»: `{items: [{id, option}]}` (até 50), onde `option` é a letra que a tela mostrou. Cada uma é respondida com a recomendada **gravada**, numa transação própria, e volta `[{id, outcome}]` com `answered`, `already_closed`, `no_recommendation` (sem opção recomendada, ou desenho) ou `recommendation_changed` (a letra não é mais a recomendada: nada é gravado). |
+
+O barramento avisa `pending_created`, `pending_answered`, `pending_cancelled` e `pending_updated`, só com
+`{id, seq, task_id}`; o cliente relê. As fechadas há mais de 90 dias saem na próxima criação, com as cópias das
+imagens.
+
 ## Loja de apps
 
 Apps declarativos (skills, presets, conexões, modelos de tarefa, workflows e guias de ferramenta), sem código
@@ -816,7 +901,7 @@ result?, cancellable, cancel_requested}`:
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `journal_changed`, `job_changed` (só os jobs que o token alcança), `pending_created`, `pending_answered`, `pending_cancelled` e `pending_updated` (só com `pending:read`) e `resync`. Ver [WebSocket](websocket.md). |
 | GET | `/api/live/narration` | WebSocket do narrador do mural. Só o token mestre. Ver [Narração ao vivo](websocket.md#narração-ao-vivo). |
 | GET, PUT | `/api/live/narration/settings` | Configuração efetiva do narrador e padrões do daemon. O PUT recebe `{base_url, model, temperature, max_tokens, timeout_secs, prompt, context_minutes?, context_tokens?, credential?, effort?}` (`effort` vai em `reasoning_effort`; sem ele, o llama-swap responde sem raciocinar); `base_url` é `http://` em loopback ou `https://`, e `credential` é `{from: "stored"}` (a chave salva), `{from: "env", var}` ou `{from: "command", command}`, nunca o valor. A resposta traz `key: {host} | null`, a chave salva sem o valor. Só o token mestre. |
 | PUT, DELETE | `/api/live/narration/key` | Salva `{key, base_url}` (a chave da API do narrador, presa ao host de `base_url`) ou apaga a chave salva. Responde só `{host}`. Só o token mestre. |

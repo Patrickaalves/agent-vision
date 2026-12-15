@@ -33,6 +33,7 @@ pub mod model;
 pub mod nofollow;
 pub mod orchestration;
 pub mod paths;
+pub mod pending;
 pub mod process;
 pub mod schedules;
 pub mod service_assist;

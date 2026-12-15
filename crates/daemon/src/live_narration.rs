@@ -120,6 +120,7 @@ impl NarrationCredential {
             None => Self::Stored,
             Some(CredentialSource::Env { var }) => Self::Env { var },
             Some(CredentialSource::Command { command }) => Self::Command { command },
+            Some(CredentialSource::Vault { .. }) => unreachable!("a chave da narração não vem do cofre"),
         })
     }
 }

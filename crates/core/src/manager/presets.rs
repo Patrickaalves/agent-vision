@@ -93,6 +93,7 @@ impl Manager {
             // Editar um preset padrão não tira a marca: uma versão nova do app continua achando ele.
             builtin: existing.and_then(|p| p.builtin.clone()),
             avatar: input.avatar,
+            isolation: input.isolation,
             created_at: existing.map_or(now, |p| p.created_at),
             updated_at: now,
         };
@@ -218,6 +219,7 @@ impl Manager {
                         skills: Vec::new(),
                         builtin: Some(key.to_owned()),
                         avatar: input.avatar,
+                        isolation: input.isolation,
                         created_at: now,
                         updated_at: now,
                     }
@@ -284,6 +286,7 @@ impl Manager {
             connections: original.connections.clone(),
             skills: original.skills.clone(),
             avatar: original.avatar.clone(),
+            isolation: original.isolation,
         })
     }
 
@@ -433,6 +436,7 @@ impl Manager {
             connections: None,
             skills: None,
             account: None,
+            isolation: Default::default(),
         };
         check(&spec)?;
         self.submit_with(spec, options).map(|(task, _)| task)

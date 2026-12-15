@@ -56,8 +56,10 @@ const UNSUPPORTED_AGENT: Rule = Rule::error("unsupported_agent", "Use claude, co
 const UNSUPPORTED_VERSION: Rule = Rule::error("unsupported_version", "Use `version: 3`.");
 const INVALID_DURATION: Rule = Rule::error("invalid_duration", "Escreva um prazo como `90s`, `30m`, `2h` ou `1h30m`.");
 const INVALID_NUMBER: Rule = Rule::error("invalid_number", "Use um número inteiro maior que zero.");
-const STEP_WITHOUT_KIND: Rule =
-    Rule::error("step_without_kind", "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, ou `type: confirm` com `message:`.");
+const STEP_WITHOUT_KIND: Rule = Rule::error(
+    "step_without_kind",
+    "Dê ao passo `agent:` (ou `preset:`) e `prompt:`, `type: confirm` com `message:` ou `type: reduce` com `op:`.",
+);
 
 const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "steps"];
 const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "on", "workspaces", "roles", "mcp_servers"];
@@ -67,23 +69,33 @@ const LIMIT_FIELDS: &[&str] = &["max_duration", "max_parallel"];
 const LIMIT_UNSUPPORTED: &[&str] = &["max_credits", "stop_at_quota", "inline_prompt_bytes", "max_cost_usd", "on_unknown_cost"];
 const OUTPUT_FIELDS: &[&str] = &["format", "schema", "max_chars"];
 const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_preamble"];
+/// Os passos aceitam o controle de fluxo da etapa 4b (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "agent", "preset", "model", "effort", "permission", "prompt", "timeout", "worktree",
-    "output",
+    "output", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
 ];
 const AGENT_ONLY: &[&str] =
     &["agent", "preset", "model", "effort", "permission", "prompt", "timeout", "worktree", "output"];
-const CONFIRM_FIELDS: &[&str] = &["id", "name", "type", "needs", "message", "reviews", "on_reject"];
+const CONFIRM_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "message", "reviews", "on_reject", "when", "retry", "on_error", "defaults", "outputs",
+    "for_each", "max_items", "parallel", "on_item_error",
+];
 const CONFIRM_ONLY: &[&str] = &["message", "reviews", "on_reject"];
+const REDUCE_FIELDS: &[&str] = &[
+    "id", "name", "type", "needs", "op", "from", "separator", "path", "template", "where", "when", "retry", "on_error",
+    "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
+];
+const REDUCE_ONLY: &[&str] = &["op", "from", "separator", "path", "template", "where"];
+const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
+const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
 /// Campos de passo do formato completo (controle de fluxo, isolamento, revisão, contas, os corpos dos passos
 /// `http`, `command`, `mcp-tool`, `reduce` e `dify`...) que ainda não rodam aqui.
 const STEP_UNSUPPORTED: &[&str] = &[
     "account", "reserva", "isolation", "retries", "on_denied", "kiro", "baseline", "escalate_to", "role", "dir", "read",
     "writes", "writes_justified", "context", "tools", "allowed_commands", "limits", "verify", "review", "candidates",
-    "mcp_tools", "mcp", "perfil", "outputs", "on_timeout", "effects", "when", "for_each", "max_items", "parallel",
-    "on_item_error", "retry", "on_error", "defaults", "cache", "cache_ttl", "method", "url", "headers", "body", "expect",
-    "allow_private", "max_response", "run", "env", "server", "tool", "args", "access", "op", "from", "separator", "path",
-    "template", "where", "app", "app_version", "key", "inputs",
+    "mcp_tools", "mcp", "perfil", "on_timeout", "effects", "cache", "cache_ttl", "method", "url", "headers", "body",
+    "expect", "allow_private", "max_response", "run", "env", "server", "tool", "args", "access", "app", "app_version",
+    "key", "inputs",
 ];
 /// O que um `confirm` ainda não aceita, além dos campos de passo do formato completo.
 const CONFIRM_UNSUPPORTED: &[&str] = &["timeout"];
@@ -109,14 +121,36 @@ const PERMISSIONS: &[(&str, Permission)] =
     &[("read-only", Permission::ReadOnly), ("edit", Permission::Edit), ("unattended", Permission::Unattended)];
 const FORMATS: &[(&str, OutputFormat)] = &[("text", OutputFormat::Text), ("json", OutputFormat::Json)];
 const ON_REJECT: &[(&str, OnReject)] = &[("fail", OnReject::Fail)];
+const ON_ERROR: &[(&str, OnError)] = &[("fail", OnError::Fail), ("continue", OnError::Continue), ("default", OnError::Default)];
+const ITEM_ERRORS: &[(&str, ItemError)] = &[("fail", ItemError::Fail), ("continue", ItemError::Continue), ("drop", ItemError::Drop)];
+const RETRY_CAUSES: &[(&str, RetryCause)] = &[("transient", RetryCause::Transient), ("timeout", RetryCause::Timeout)];
+/// Causas do formato completo que um passo daqui não tem como reconhecer.
+const RETRY_CAUSES_UNSUPPORTED: &[&str] = &["stalled", "no_start", "http_5xx", "http_429", "exit_code"];
+const VALUE_TYPES: &[(&str, ValueType)] = &[
+    ("text", ValueType::Text),
+    ("number", ValueType::Number),
+    ("bool", ValueType::Bool),
+    ("json", ValueType::Json),
+    ("list", ValueType::List),
+];
+const REDUCE_OPS: &[(&str, ReduceOp)] = &[
+    ("concat", ReduceOp::Concat),
+    ("merge", ReduceOp::Merge),
+    ("collect", ReduceOp::Collect),
+    ("count", ReduceOp::Count),
+    ("pick", ReduceOp::Pick),
+    ("template", ReduceOp::Template),
+    ("filter", ReduceOp::Filter),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Agent,
     Confirm,
+    Reduce,
 }
-const STEP_TYPES: &[(&str, Kind)] = &[("agent", Kind::Agent), ("confirm", Kind::Confirm)];
-const STEP_TYPES_UNSUPPORTED: &[&str] = &["http", "command", "mcp-tool", "reduce", "dify"];
+const STEP_TYPES: &[(&str, Kind)] = &[("agent", Kind::Agent), ("confirm", Kind::Confirm), ("reduce", Kind::Reduce)];
+const STEP_TYPES_UNSUPPORTED: &[&str] = &["http", "command", "mcp-tool", "dify"];
 
 /// Lê um workflow. Devolve o workflow com os padrões aplicados, ou todos os problemas achados (sempre erros), na
 /// ordem do arquivo.
@@ -314,7 +348,7 @@ pub(crate) fn describe(node: &Node) -> &'static str {
 pub(crate) struct Shape<'a> {
     pub accepted: &'a [&'a str],
     pub unsupported: &'a [&'a [&'a str]],
-    pub foreign: Option<(&'a [&'a str], &'a str)>,
+    pub foreign: &'a [(&'a [&'a str], &'a str)],
     /// Campos `x-...` são livres (do autor) e ficam de fora sem aviso.
     pub extensions: bool,
 }
@@ -352,7 +386,7 @@ impl Parser {
             self.err(EMPTY_FILE, Pos::NONE, "", "o arquivo está vazio");
             return w;
         }
-        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: None, extensions: false };
+        let shape = Shape { accepted: TOP_FIELDS, unsupported: &[TOP_UNSUPPORTED], foreign: &[], extensions: false };
         let Some(f) = self.fields(root, "", &shape) else {
             return w;
         };
@@ -400,9 +434,7 @@ impl Parser {
                 out.entries.push((name, value));
             } else if shape.unsupported.iter().any(|list| list.contains(&name)) {
                 self.err(UNSUPPORTED_FIELD, at, &field, format!("o campo `{name}` ainda não é suportado"));
-            } else if let Some((names, owner)) = shape.foreign
-                && names.contains(&name)
-            {
+            } else if let Some((_, owner)) = shape.foreign.iter().find(|(names, _)| names.contains(&name)) {
                 self.err(WRONG_STEP_FIELD, at, &field, format!("o campo `{name}` é de passo `{owner}`"));
             } else {
                 let accepted = shape.accepted.join(", ");
@@ -549,7 +581,7 @@ impl Parser {
     }
 
     fn input(&mut self, item: &Item, path: &str) -> Option<Input> {
-        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: None, extensions: false };
+        let shape = Shape { accepted: INPUT_FIELDS, unsupported: &[INPUT_UNSUPPORTED], foreign: &[], extensions: false };
         let f = self.fields(item, path, &shape)?;
         self.require(&f, path, &["id"]);
         let mut input = Input {
@@ -577,7 +609,7 @@ impl Parser {
     }
 
     fn limits(&mut self, item: &Item) -> Limits {
-        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: None, extensions: false };
+        let shape = Shape { accepted: LIMIT_FIELDS, unsupported: &[LIMIT_UNSUPPORTED], foreign: &[], extensions: false };
         let mut limits = Limits::default();
         if let Some(f) = self.fields(item, "limits", &shape) {
             if let Some(v) = f.get("max_duration") {
@@ -596,13 +628,19 @@ impl Parser {
             Kind::Agent => Shape {
                 accepted: AGENT_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED],
-                foreign: Some((CONFIRM_ONLY, "confirm")),
+                foreign: &[(CONFIRM_ONLY, "confirm"), (REDUCE_ONLY, "reduce")],
                 extensions: false,
             },
             Kind::Confirm => Shape {
                 accepted: CONFIRM_FIELDS,
                 unsupported: &[STEP_UNSUPPORTED, CONFIRM_UNSUPPORTED],
-                foreign: Some((AGENT_ONLY, "agent")),
+                foreign: &[(AGENT_ONLY, "agent"), (REDUCE_ONLY, "reduce")],
+                extensions: false,
+            },
+            Kind::Reduce => Shape {
+                accepted: REDUCE_FIELDS,
+                unsupported: &[STEP_UNSUPPORTED],
+                foreign: &[(AGENT_ONLY, "agent"), (CONFIRM_ONLY, "confirm")],
                 extensions: false,
             },
         };
@@ -614,8 +652,147 @@ impl Parser {
         let kind = match kind {
             Kind::Agent => StepKind::Agent(self.agent_step(&f, path)),
             Kind::Confirm => StepKind::Confirm(self.confirm_step(&f, path)),
+            Kind::Reduce => StepKind::Reduce(self.reduce_step(&f, path)),
         };
-        Some(Step { id: id.unwrap_or_default(), name, needs, kind })
+        let mut step = Step { id: id.unwrap_or_default(), name, needs, kind, ..Step::default() };
+        self.flow(&f, path, &mut step);
+        Some(step)
+    }
+
+    /// O controle de fluxo da etapa 4b, comum a todo passo.
+    fn flow(&mut self, f: &Fields, path: &str, step: &mut Step) {
+        step.when = self.field_text(f, path, "when");
+        if let Some(v) = f.get("retry") {
+            step.retry = self.retry(v, &join(path, "retry"));
+        }
+        if let Some(v) = f.get("on_error") {
+            step.on_error = self.word(v, &join(path, "on_error"), ON_ERROR, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        if let Some(v) = f.get("defaults") {
+            let at = join(path, "defaults");
+            match &v.value {
+                Node::Map(_) => step.defaults = to_json(&v.value).as_object().cloned(),
+                other => {
+                    let message = format!("`defaults` precisa ser um mapa (nome da saída: valor), e é {}", describe(other));
+                    self.err(NOT_A_MAP, pos(v), &at, message);
+                }
+            }
+        }
+        if let Some(v) = f.get("outputs") {
+            step.outputs = self.outputs(v, &join(path, "outputs"));
+        }
+        let loop_fields = ["max_items", "parallel", "on_item_error"];
+        if let Some(v) = f.get("for_each") {
+            let from = self.text(v, &join(path, "for_each")).unwrap_or_default();
+            let mut each = ForEach { from, max_items: None, parallel: None, on_item_error: ItemError::Fail };
+            if let Some(v) = f.get("max_items") {
+                each.max_items = self.integer(v, &join(path, "max_items"));
+            }
+            if let Some(v) = f.get("parallel") {
+                each.parallel = self.integer(v, &join(path, "parallel"));
+            }
+            if let Some(v) = f.get("on_item_error") {
+                let at = join(path, "on_item_error");
+                each.on_item_error = self.word(v, &at, ITEM_ERRORS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+            }
+            step.for_each = Some(each);
+        } else {
+            for name in loop_fields {
+                if let Some(v) = f.get(name) {
+                    let message = format!("`{name}` só vale com `for_each`");
+                    self.err(MISSING_FIELD, pos(v), &join(path, name), message);
+                }
+            }
+        }
+    }
+
+    fn retry(&mut self, item: &Item, path: &str) -> Option<Retry> {
+        let shape = Shape { accepted: RETRY_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+        let f = self.fields(item, path, &shape)?;
+        self.require(&f, path, &["max"]);
+        let mut retry = Retry { max: 0, wait_secs: 0, factor: 1.0, max_wait_secs: None, on: Vec::new() };
+        if let Some(v) = f.get("max") {
+            retry.max = self.integer(v, &join(path, "max")).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        }
+        if let Some(v) = f.get("wait") {
+            retry.wait_secs = self.duration(v, &join(path, "wait")).unwrap_or(0);
+        }
+        if let Some(v) = f.get("factor") {
+            let at = join(path, "factor");
+            retry.factor = match v.value {
+                Node::Int(n) => n as f64,
+                Node::Float(x) => x,
+                ref other => {
+                    self.err(WRONG_TYPE, pos(v), &at, format!("precisa ser um número, e é {}", describe(other)));
+                    1.0
+                }
+            };
+        }
+        if let Some(v) = f.get("max_wait") {
+            retry.max_wait_secs = self.duration(v, &join(path, "max_wait"));
+        }
+        if let Some(v) = f.get("on") {
+            let at = join(path, "on");
+            retry.on = self.list(v, &at, |p, it, ip| p.word(it, ip, RETRY_CAUSES, RETRY_CAUSES_UNSUPPORTED, UNSUPPORTED_VALUE));
+        }
+        Some(retry)
+    }
+
+    /// `outputs: { nome: { type, of, from, schema } }`.
+    fn outputs(&mut self, item: &Item, path: &str) -> Vec<OutputDecl> {
+        let Node::Map(entries) = &item.value else {
+            let message = format!("`outputs` precisa ser um mapa (nome: {{ type: ... }}), e é {}", describe(&item.value));
+            self.err(NOT_A_MAP, pos(item), path, message);
+            return Vec::new();
+        };
+        self.positions.insert(path.to_owned(), pos(item));
+        let mut out = Vec::new();
+        for (key, value) in entries {
+            let at = join(path, &key.value);
+            let shape = Shape { accepted: DECL_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+            let Some(f) = self.fields(value, &at, &shape) else { continue };
+            self.require(&f, &at, &["type"]);
+            let mut decl = OutputDecl { name: key.value.clone(), kind: ValueType::Text, of: None, from: None, schema: None };
+            if let Some(v) = f.get("type") {
+                decl.kind = self.word(v, &join(&at, "type"), VALUE_TYPES, &["file", "secret"], UNSUPPORTED_VALUE).unwrap_or(ValueType::Text);
+            }
+            if let Some(v) = f.get("of") {
+                decl.of = self.word(v, &join(&at, "of"), VALUE_TYPES, &["file", "secret"], UNSUPPORTED_VALUE);
+            }
+            decl.from = self.field_text(&f, &at, "from");
+            if let Some(v) = f.get("schema") {
+                if matches!(v.value, Node::Map(_)) {
+                    decl.schema = Some(to_json(&v.value));
+                } else {
+                    let message = format!("o JSON Schema precisa ser um mapa, e é {}", describe(&v.value));
+                    self.err(NOT_A_MAP, pos(v), &join(&at, "schema"), message);
+                }
+            }
+            out.push(decl);
+        }
+        out
+    }
+
+    fn reduce_step(&mut self, f: &Fields, path: &str) -> ReduceStep {
+        self.require(f, path, &["op"]);
+        let mut step = ReduceStep {
+            separator: self.field_text(f, path, "separator"),
+            path: self.field_text(f, path, "path"),
+            template: self.field_text(f, path, "template"),
+            filter: self.field_text(f, path, "where"),
+            ..ReduceStep::default()
+        };
+        if let Some(v) = f.get("op") {
+            step.op = self.word(v, &join(path, "op"), REDUCE_OPS, &[], UNSUPPORTED_VALUE).unwrap_or_default();
+        }
+        if let Some(v) = f.get("from") {
+            let at = join(path, "from");
+            step.from = match v.value {
+                Node::List(_) => self.text_list(v, &at).unwrap_or_default(),
+                _ => self.text(v, &at).into_iter().collect(),
+            };
+        }
+        step
     }
 
     /// O tipo do passo: o `type` escrito ou, sem ele, o que os campos dizem (`agent`, `preset` ou `prompt` é passo de
@@ -636,6 +813,9 @@ impl Parser {
         }
         if value("message").is_some() {
             return Some(Kind::Confirm);
+        }
+        if value("op").is_some() {
+            return Some(Kind::Reduce);
         }
         self.err(STEP_WITHOUT_KIND, pos(item), path, "não dá para saber o tipo do passo");
         None
@@ -670,7 +850,7 @@ impl Parser {
     }
 
     fn output(&mut self, item: &Item, path: &str) -> Output {
-        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: None, extensions: false };
+        let shape = Shape { accepted: OUTPUT_FIELDS, unsupported: &[OUTPUT_UNSUPPORTED], foreign: &[], extensions: false };
         let mut output = Output::default();
         let Some(f) = self.fields(item, path, &shape) else {
             return output;
@@ -919,11 +1099,11 @@ steps:
 
     #[test]
     fn campo_nao_suportado_diz_o_nome() {
-        let src = "version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    retry:\n      max: 2\n";
+        let src = "version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    cache: on\n";
         let d = um_erro(src);
         assert_eq!(d.code, "unsupported_field");
         assert_eq!((d.line, d.col), (7, 5));
-        assert!(d.message.contains("`retry` ainda não é suportado"), "{}", d.message);
+        assert!(d.message.contains("`cache` ainda não é suportado"), "{}", d.message);
 
         let d = um_erro("version: 3\nname: x\nsteps: []\nworkspaces: {}\n");
         assert_eq!(d.code, "unsupported_field");
@@ -1025,5 +1205,39 @@ steps:
         assert_eq!(suggest("NAME", AGENT_FIELDS), Some("name"));
         assert_eq!(suggest("banana", AGENT_FIELDS), None);
         assert_eq!(suggest(&"a".repeat(50), AGENT_FIELDS), None);
+    }
+
+    #[test]
+    fn controle_de_fluxo_e_reduce_sao_lidos() {
+        let src = "version: 3\nname: x\nsteps:\n  - id: listar\n    agent: codex\n    prompt: liste\n    output: {format: json}\n    outputs:\n      pacotes: {type: list, of: text, from: itens}\n  - id: doc\n    agent: claude\n    needs: [listar]\n    when: \"steps.listar.outputs.pacotes != []\"\n    for_each: \"{{ steps.listar.outputs.pacotes }}\"\n    max_items: 60\n    parallel: 2\n    on_item_error: drop\n    retry: {max: 2, wait: 10s, factor: 3, max_wait: 2m, on: [transient]}\n    on_error: default\n    defaults: {result: []}\n    prompt: \"Resuma {{ item }}\"\n  - id: juntar\n    type: reduce\n    needs: [doc]\n    op: concat\n    from: \"{{ steps.doc.outputs.result }}\"\n    separator: \"\\n\\n\"\n";
+        let w = parse(src).unwrap();
+        let listar = &w.steps[0];
+        assert_eq!(listar.outputs[0].kind, ValueType::List);
+        assert_eq!(listar.outputs[0].of, Some(ValueType::Text));
+        assert_eq!(listar.outputs[0].from.as_deref(), Some("itens"));
+        let doc = &w.steps[1];
+        let each = doc.for_each.as_ref().unwrap();
+        assert_eq!((each.max_items, each.parallel, each.on_item_error), (Some(60), Some(2), ItemError::Drop));
+        let retry = doc.retry.as_ref().unwrap();
+        assert_eq!((retry.max, retry.wait_secs, retry.max_wait_secs, retry.on.clone()), (2, 10, Some(120), vec![RetryCause::Transient]));
+        assert_eq!((retry.wait(1), retry.wait(2), retry.wait(3)), (10, 30, 90));
+        assert_eq!(doc.on_error, OnError::Default);
+        assert!(doc.when.is_some() && doc.defaults.is_some());
+        let reduce = w.steps[2].reduce().unwrap();
+        assert_eq!((reduce.op, reduce.from.len(), reduce.separator.as_deref()), (ReduceOp::Concat, 1, Some("\n\n")));
+    }
+
+    #[test]
+    fn controle_de_fluxo_com_erro() {
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    retry: {max: 1, on: [stalled]}\n");
+        assert_eq!(d.code, "unsupported_value");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    max_items: 3\n");
+        assert!(d.message.contains("só vale com `for_each`"), "{}", d.message);
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: reduce\n    op: somar\n");
+        assert_eq!(d.code, "unknown_value");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    type: reduce\n    op: count\n    prompt: oi\n");
+        assert_eq!(d.code, "wrong_step_field");
+        let d = um_erro("version: 3\nname: x\nsteps:\n  - id: a\n    agent: codex\n    prompt: oi\n    outputs:\n      n: {type: file}\n");
+        assert_eq!(d.code, "unsupported_value");
     }
 }

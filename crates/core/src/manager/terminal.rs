@@ -127,6 +127,13 @@ impl Manager {
     pub fn begin_terminal_turn(&self, id: Uuid) -> Result<Option<TerminalTurn>> {
         let _claim = self.inner.claims.lock(id);
         let mut task = self.get_task(id)?;
+        // O terminal abre a TUI da CLI fora do ai-jail: numa tarefa isolada, recusa (falha fechada). Vale antes do
+        // `Ok(None)`, com que o daemon abriria a sessão sem turno, também fora do isolamento.
+        if task.spec.isolation.is_ai_jail() {
+            return Err(ManagerError::Invalid(
+                "a tarefa é isolada com ai-jail, e o terminal abriria a CLI fora do isolamento; converse com ela pelo app".into(),
+            ));
+        }
         if !task.status.is_idle() || self.engaged(id) {
             return Err(ManagerError::Busy(id));
         }

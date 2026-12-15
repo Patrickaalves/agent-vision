@@ -42,9 +42,9 @@ import {
 
 export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
-  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections"] },
+  { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "journal", "comms"] },
-  { id: "external", sections: ["integrations", "codeIndex", "benchmarks", "webhook", "plugins"] },
+  { id: "external", sections: ["integrations", "codeIndex", "memory", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
 export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
@@ -284,6 +284,9 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("notifyWorkItems", {
     section: "notifications", block: "tasks", label: "settings.notifyWorkItems", description: "settings.notifyWorkItemsDescription", disabledWhen: notificationsOff,
   }),
+  onOff("notifyPending", {
+    section: "notifications", block: "tasks", label: "settings.notifyPending", description: "settings.notifyPendingDescription", disabledWhen: notificationsOff,
+  }),
   choice("notifyChannel", NOTIFY_CHANNELS, (v, t) => t(`settings.notifyChannel.${v}`), {
     section: "notifications", block: "tasks", label: "settings.notifyChannel", description: "settings.notifyChannelDescription",
   }),
@@ -329,6 +332,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tasks", block: "delegate", label: "settings.delegateMode", description: "settings.delegateModeDescription",
   }, "select"),
   onOff("delegateIsolated", { section: "autonomy", label: "settings.delegateIsolated", description: "settings.delegateIsolatedDescription" }),
+  { id: "isolation", kind: "panel", section: "autonomy", label: "isolation.title", description: "isolation.description" },
   onOff("delegateOptionsOpen", { section: "tasks", block: "delegate", label: "settings.delegateOptionsOpen", description: "settings.delegateOptionsOpenDescription" }),
   choice("taskTimeout", TASK_TIMEOUTS, minutes, {
     section: "autonomy", label: "settings.taskTimeout", description: "settings.taskTimeoutDescription",
@@ -412,9 +416,11 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   { id: "bots", kind: "panel", section: "bots", label: "docbot.settings.title", description: "docbot.settings.description" },
   { id: "connections", kind: "panel", section: "connections", label: "connections.title", description: "connections.description" },
+  { id: "vault", kind: "panel", section: "vault", label: "vault.title", description: "vault.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
   { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
+  { id: "memory", kind: "panel", section: "memory", label: "memory.title", description: "memory.description" },
   onOff("workItemShortTitles", {
     section: "integrations", block: "workItems", label: "settings.workItemShortTitles", description: "settings.workItemShortTitlesDescription",
   }),
@@ -473,6 +479,7 @@ const aliases: Record<string, string> = {
   autonomy: "permissões segurança sandbox isolation limits",
   taskTimeout: "timeout prazo limite",
   connections: "mcp servidores servers",
+  memory: "ai-memory memoria handoff",
   shortcuts: "hotkeys keybindings teclado",
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",

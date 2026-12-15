@@ -788,6 +788,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 connections: None,
                 skills: None,
                 account: None,
+                isolation: Default::default(),
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
             if let Ok(tasks) = client.tasks(1000, true, None).await
