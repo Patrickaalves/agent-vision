@@ -95,7 +95,16 @@ test("cofre: lista sem valor, define com o nome digitado e apaga mostrando os us
   // Definir: o nome digitado errado não deixa salvar.
   fireEvent.click(within(missing).getByRole("button", { name: "Definir o valor de jira" }));
   const form = await screen.findByRole("dialog", { name: "Valor de jira" });
+  // Quem vai usar aparece antes de trocar.
+  expect(within(within(form).getByRole("list", { name: "Quem vai usar:" })).getByText("conexão jira")).toBeTruthy();
   fireEvent.input(within(form).getByLabelText("Valor"), { target: { value: SECRET } });
+  // O valor digitado de novo precisa bater.
+  fireEvent.input(within(form).getByLabelText("Digite o valor de novo"), { target: { value: "outro" } });
+  fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "jira" } });
+  expect(within(form).getByText(/Os dois valores não batem/)).toBeTruthy();
+  expect(within(form).getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
+  fireEvent.input(within(form).getByLabelText("Digite o valor de novo"), { target: { value: SECRET } });
+  expect(within(form).getByText("Os dois valores batem.")).toBeTruthy();
   fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "Jira" } });
   expect(within(form).getByRole("button", { name: "Salvar" })).toHaveProperty("disabled", true);
   fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "jira" } });
@@ -129,8 +138,12 @@ test("cofre: segredo novo pede o nome e, sem chaveiro, mostra a variável e o er
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Novo segredo" }));
   const form = await screen.findByRole("dialog", { name: "Novo segredo" });
+  // Nome inválido avisa na hora.
+  fireEvent.input(within(form).getByRole("textbox", { name: "Nome" }), { target: { value: "1github" } });
+  expect(within(form).getByText("Nome inválido.")).toBeTruthy();
   fireEvent.input(within(form).getByRole("textbox", { name: "Nome" }), { target: { value: "github" } });
   fireEvent.input(within(form).getByLabelText("Valor"), { target: { value: SECRET } });
+  fireEvent.input(within(form).getByLabelText("Digite o valor de novo"), { target: { value: SECRET } });
   fireEvent.input(within(form).getByRole("textbox", { name: "Digite o nome para confirmar" }), { target: { value: "github" } });
   fireEvent.click(within(form).getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(set).toHaveBeenCalledWith("github", SECRET, "github"));
@@ -160,4 +173,42 @@ test("conexão: a credencial vem do cofre, escolhida pelo nome", async () => {
 
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0].credential).toEqual({ source: { from: "vault", name: "jira" }, target: { to: "bearer" } });
+});
+
+test("cofre: resumo, alerta do que falta, usos do Dify e de workflow e histórico sem valor", async () => {
+  setupDaemon();
+  const changed = "2026-12-14T12:00:00Z";
+  const token: VaultEntry = {
+    name: "dify_token",
+    created_at: now,
+    changed_at: changed,
+    defined: true,
+    used_by: [{ kind: "dify", name: "app:abc" }, { kind: "dify", name: "console" }, { kind: "workflow", name: "api/revisar" }],
+    env_var: "AV_VAULT_DIFY_TOKEN",
+  };
+  vi.spyOn(api, "vault").mockResolvedValue(overview([jira, token]));
+  const history = vi.spyOn(api, "vaultHistory").mockResolvedValue({
+    events: [{ action: "changed", at: changed }, { action: "created", at: now }],
+  });
+  const dialog = await openSection("Cofre");
+
+  expect((await within(dialog).findByTestId("vault-summary")).textContent).toBe("2 segredos · 1 faltando");
+  const alert = within(dialog).getByRole("alert");
+  expect(alert.textContent).toContain("Falta jira");
+  expect(alert.textContent).toContain("Sem ele, conexão jira fica sem o valor.");
+  const item = within(within(dialog).getByRole("listitem", { name: "dify_token" }));
+  expect(item.getByText(/app do Dify abc, login do console do Dify, workflow api\/revisar/)).toBeTruthy();
+  expect(item.getByText(/trocado em/)).toBeTruthy();
+
+  // "Definir agora" abre o diálogo do nome que falta.
+  fireEvent.click(within(alert).getByRole("button", { name: "Definir jira agora" }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "Valor de jira" })).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Valor de jira" })).toBeNull());
+
+  // O histórico traz só a ação e a hora.
+  fireEvent.click(item.getByRole("button", { name: "Histórico de dify_token" }));
+  const panel = within(await screen.findByRole("dialog", { name: "Histórico de dify_token" }));
+  const events = within(await panel.findByRole("list", { name: "Registros" })).getAllByRole("listitem");
+  expect(events.map((e) => e.textContent?.startsWith("Valor trocado") || e.textContent?.startsWith("Definido"))).toEqual([true, true]);
+  expect(history).toHaveBeenCalledWith("dify_token");
 });
