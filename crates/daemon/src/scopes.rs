@@ -173,6 +173,9 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // `GET /api/ai-jail/status` fica só do mestre: o daemon abre o ai-jail e o bwrap para a sonda.
 ];
 
+// Fora da tabela e só do token mestre: `/api/ai-memory/*` e `/api/projects/{id}/ai-memory-marker`,
+// que ligam hooks/MCP nas CLIs, mexem no Docker e gravam o marcador do projeto.
+
 /// O escopo que a rota pede (`HEAD` vale como `GET`). `None`: rota só do mestre (ou pública, ver
 /// [`is_public`]).
 pub fn required(method: &Method, pattern: &str) -> Option<&'static str> {

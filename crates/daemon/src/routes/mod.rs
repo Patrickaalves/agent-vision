@@ -13,6 +13,7 @@ use crate::AppState;
 
 pub(super) mod approvals;
 pub(super) mod ai_jail;
+pub(super) mod ai_memory;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
