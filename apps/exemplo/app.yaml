@@ -1,0 +1,25 @@
+schema: agents-hub/app@1
+id: exemplo
+version: 1.0.0
+name: Exemplo
+summary: Uma skill e um preset para conhecer a loja de apps
+description: |
+  App de exemplo do catálogo oficial. Traz a skill `exemplo`, que ensina a revisar uma mudança pequena com
+  calma, e o preset «Revisor (exemplo)», que lê o código sem editar nada.
+
+  Ao instalar, a skill vai para a biblioteca sem valer em lugar nenhum (marque onde ela vale nas
+  Configurações) e o preset chega com autonomia somente leitura, o teto deste app.
+owner: agent-vision
+license: MIT
+tags: [exemplo, revisao]
+scope: [user, project]
+items:
+  - { type: skill, id: exemplo, path: skills/exemplo }
+  - type: preset
+    id: revisor-exemplo
+    name: Revisor (exemplo)
+    description: Lê o código e aponta problemas, sem editar nada.
+    agent: claude
+    autonomy: read-only
+permissions:
+  agents: { default: read-only }

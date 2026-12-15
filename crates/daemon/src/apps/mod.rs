@@ -1,6 +1,7 @@
 //! Loja de apps no daemon (ADR 0043). O contrato (`app.yaml`, `index.yaml`, plano e registro) fica em
 //! `av_core::apps`; aqui fica o que precisa de rede, disco e jobs.
 //!
+//! - [`catalog`]: o catálogo oficial embutido no build (`apps/catalog.json`), a fonte `official`, sem rede.
 //! - [`sources`]: as fontes cadastradas (em `settings`) e a porta para o cofre, que dá o segredo da autenticação
 //!   pelo nome.
 //! - [`fetch`]: a busca do índice e dos arquivos, com cache por hash e `ETag`, tetos, conferência do SHA-256 de cada
@@ -15,6 +16,7 @@
 //! - Cadastrar, remover e confiar numa fonte, planejar, instalar e remover são do token mestre (`routes/apps.rs`,
 //!   sem linha em `scopes.rs`).
 
+pub(crate) mod catalog;
 pub(crate) mod fetch;
 pub(crate) mod install;
 pub(crate) mod sources;

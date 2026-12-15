@@ -773,6 +773,10 @@ executável. Arquivo: `crates/daemon/src/routes/apps.rs`; as regras ficam em `cr
 `StoreIndex`, `CatalogApp`, `AppManifest`, `AppPlan`, `InstalledApp`, `RemoveReport`...) estão em
 `app/src/bindings/core.ts`. Fonte, app ou versão que não existe responde `404` com `code: "store_not_found"`.
 
+A fonte `official` é o catálogo embutido no build: a pasta `apps/` do repositório, com o índice em `apps/catalog.json`
+(gerado por `python3 scripts/plugin-catalog.py`). O build do daemon confere o SHA-256 e o tamanho de cada arquivo listado
+e falha se um não bater. Ela está sempre na lista, não usa rede, e removê-la ou mudar o nível dela é `400`.
+
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/apps?q=&type=&source=&trust=&refresh=` | O catálogo de todas as fontes: `{apps: [{source, trust, app, summary, tags, types, latest?, versions, installed?: {id, version}}], sources: [{name, trust, store?, error?, warnings, fetched_at?, from_cache}]}`. `q` busca no id, no resumo e nas etiquetas; `type` filtra pelo tipo de item (`skill`, `preset`, `mcp`...); `trust` é `community`, `trusted` ou `official`. O índice de cada fonte fica guardado 10 min; `refresh=true` pergunta de novo. Uma fonte que falha volta com `error`, sem derrubar as outras. `latest` é a versão que o plano escolhe sem pedido. |
@@ -781,7 +785,7 @@ executável. Arquivo: `crates/daemon/src/routes/apps.rs`; as regras ficam em `cr
 | POST | `/api/apps/plan` | `{source, app, version?, project?}`: baixa, confere e devolve o plano (`AppPlan`): o que vem, o que pede (permissões, teto de autonomia, segredos só pelo nome, `config`) e o `plan_hash`. Nada é gravado fora do cache. App já instalado, nome que já existe ou versão reescrita é `409`; dependência em ciclo, `400`. |
 | POST | `/api/apps/install` | `{source, app, version?, project?, plan_hash, typed_id, config?}`: `typed_id` é o id do app digitado pela pessoa (diferente é `400`) e `plan_hash` o do plano que a tela mostrou (se o plano mudou, `409` `conflict`); os dois são conferidos antes do job. Responde `202` com o job `apps.install` (cancelável; o resultado traz `{installed: [ids]}`). Nada liga sozinho: conexão chega desligada, skill não vale em lugar nenhum, workflow de projeto pede aprovação. |
 | POST | `/api/apps/{id}/remove` | Remove o app instalado `{id}`: apaga só o que ainda tem o hash de quando foi criado, desliga as conexões que ficam e revoga as aprovações. Devolve `{source, app, removed, kept: [{item, reason}], disabled, revoked}` (`reason` é `edited` ou `missing`). |
-| GET, POST, DELETE | `/api/apps/sources` | GET lista as fontes cadastradas. POST `{name, location, auth?}` cadastra uma fonte, sempre como `community`: `location` é `https://...` (ou `http://` só em host local), `file:///...` ou o caminho absoluto de uma pasta; `auth` é `{header, scheme?, vault}`, com o **nome** do segredo no cofre. DELETE `?name=` tira a fonte (os apps já instalados dela ficam). |
+| GET, POST, DELETE | `/api/apps/sources` | GET lista as fontes: a `official` primeiro e as cadastradas. POST `{name, location, auth?}` cadastra uma fonte, sempre como `community`: `location` é `https://...` (ou `http://` só em host local), `file:///...` ou o caminho absoluto de uma pasta; `auth` é `{header, scheme?, vault}`, com o **nome** do segredo no cofre. DELETE `?name=` tira a fonte (os apps já instalados dela ficam). |
 | POST | `/api/apps/sources/{name}/trusted` | `{trusted}`: muda o nível da fonte entre `trusted` e `community`. Devolve a fonte. |
 
 ## Jobs

@@ -2,7 +2,9 @@
 //! [`av_core::apps::AppSource`]. As regras do que é uma fonte válida ficam no core (`validate_source`).
 //!
 //! - **Fonte nova entra como `community`**; só [`set_trust`] muda o nível, e nunca para `official`, que é do
-//!   catálogo embutido no build (LO-6). Cadastrar, remover e confiar são do token mestre (as rotas, LO-4).
+//!   catálogo embutido no build ([`super::catalog`]). Cadastrar, remover e confiar são do token mestre
+//!   (`routes/apps.rs`).
+//! - **A fonte `official` está sempre presente** ([`all`], [`get`]) e não é guardada: não se remove nem muda de nível.
 //! - **Autenticação pelo nome no cofre**: a fonte guarda o cabeçalho, o esquema e o nome do segredo; o valor é
 //!   pedido ao cofre a cada busca, pela porta [`SecretResolver`], e só vive em [`SourceSecret`], que não aparece em
 //!   `Debug` nem em mensagem de erro.
@@ -25,13 +27,23 @@ pub(crate) fn list(manager: &Manager) -> Result<Vec<AppSource>> {
     manager.load_setting(SOURCES_KEY)
 }
 
-/// Todas as fontes que a loja mostra: as cadastradas, na ordem em que entraram.
+/// Todas as fontes que a loja mostra: a oficial (embutida) primeiro e as cadastradas, na ordem em que entraram.
 pub(crate) fn all(manager: &Manager) -> Result<Vec<AppSource>> {
-    list(manager)
+    Ok(std::iter::once(super::catalog::source()).chain(list(manager)?).collect())
+}
+
+fn refuse_official(name: &str) -> Result<()> {
+    if name == apps::OFFICIAL_SOURCE {
+        return Err(ManagerError::Invalid("a fonte official é o catálogo embutido: não sai nem muda de nível".into()));
+    }
+    Ok(())
 }
 
 /// A fonte pelo apelido.
 pub(crate) fn get(manager: &Manager, name: &str) -> Result<AppSource> {
+    if name == apps::OFFICIAL_SOURCE {
+        return Ok(super::catalog::source());
+    }
     list(manager)?
         .into_iter()
         .find(|s| s.name == name)
@@ -56,6 +68,7 @@ pub(crate) fn add(manager: &Manager, input: SourceInput) -> Result<AppSource> {
 
 /// Tira a fonte da lista. Os apps já instalados dela ficam (a remoção deles é outro pedido).
 pub(crate) fn remove(manager: &Manager, name: &str) -> Result<()> {
+    refuse_official(name)?;
     let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = list(manager)?;
     let before = all.len();
@@ -68,6 +81,7 @@ pub(crate) fn remove(manager: &Manager, name: &str) -> Result<()> {
 
 /// Muda o nível da fonte entre `community` e `trusted`. `official` é só do catálogo embutido.
 pub(crate) fn set_trust(manager: &Manager, name: &str, trust: TrustLevel) -> Result<AppSource> {
+    refuse_official(name)?;
     if trust == TrustLevel::Official {
         return Err(ManagerError::Invalid("o nível official é só do catálogo embutido".into()));
     }
@@ -148,6 +162,19 @@ mod tests {
         remove(&m, "plataforma").unwrap();
         assert!(matches!(get(&m, "plataforma"), Err(ManagerError::StoreNotFound(_))));
         assert!(list(&m).unwrap().is_empty());
+    }
+
+    #[test]
+    fn apps_fonte_oficial_sempre_presente_e_fixa() {
+        let m = manager();
+        add(&m, input("plataforma")).unwrap();
+        let names: Vec<String> = all(&m).unwrap().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["official", "plataforma"], "a oficial vem primeiro");
+        assert_eq!(get(&m, "official").unwrap().trust, TrustLevel::Official);
+        assert!(matches!(remove(&m, "official"), Err(ManagerError::Invalid(_))));
+        assert!(matches!(set_trust(&m, "official", TrustLevel::Community), Err(ManagerError::Invalid(_))));
+        assert!(add(&m, input("official")).is_err(), "ninguém cadastra outra official");
+        assert_eq!(list(&m).unwrap().len(), 1, "a oficial não é guardada");
     }
 
     #[test]
