@@ -44,6 +44,8 @@ keyring = "4.2"
 libc = "0.2"
 
 [dev-dependencies]
+# O job das tarefas próprio dos testes no Windows (ver o `//!` de `av_core::process`).
+av-core = { workspace = true, features = ["test-job"] }
 av-fake-cli = { workspace = true }
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.
 av-plugin-sdk = { workspace = true }
