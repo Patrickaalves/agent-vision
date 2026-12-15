@@ -161,6 +161,8 @@ import type {
   WorktreeReport,
   WorktreeState,
 } from "@/bindings/core";
+import type { WorkflowAppUse } from "@/bindings/core";
+export type { WorkflowAppUse };
 import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
@@ -873,6 +875,8 @@ export interface DifyAppSummary {
   description: string | null;
   /** Há chave da Service API: dá para rodar. */
   has_key: boolean;
+  /** Os passos `dify` dos workflows que rodam o app. */
+  used_by?: WorkflowAppUse[];
 }
 
 /** `GET /dify/apps`. */
@@ -893,6 +897,21 @@ export interface DifyAppDetail {
   /** O id do workflow publicado, que muda a cada publicação. */
   version: string | null;
   notes: string[];
+  /** Os passos `dify` dos workflows que rodam o app. */
+  used_by?: WorkflowAppUse[];
+}
+
+/** `POST /dify/apps/{id}/run`: o fim de «Testar o app», com as saídas filtradas e com teto. */
+export interface DifyRunResult {
+  status: string;
+  /** As saídas do app; acima do teto, o texto cortado (`truncated`). */
+  outputs: Record<string, unknown> | string;
+  truncated: boolean;
+  run_id: string | null;
+  version: string | null;
+  elapsed_secs: number | null;
+  total_tokens: number | null;
+  nodes: string[];
 }
 
 export type DifyTriggerPermission = "read-only" | "edit" | "unattended";
@@ -2023,13 +2042,18 @@ export const api = {
   difyStatus: () => request<DifyStatus>("/dify/status"),
   saveDifyConnection: (connection: DifyConnection) =>
     request<DifyStatus>("/dify/connection", { method: "PUT", body: JSON.stringify(connection) }),
-  /** Testa a ligação mostrada, sem gravar. */
-  testDifyConnection: (connection: DifyConnection) =>
-    request<DifyTestReport>("/dify/connection/test", { method: "POST", body: JSON.stringify(connection) }),
+  /** Testa a ligação mostrada, sem gravar; `null` testa a gravada. */
+  testDifyConnection: (connection: DifyConnection | null) =>
+    request<DifyTestReport>("/dify/connection/test", { method: "POST", ...(connection ? { body: JSON.stringify(connection) } : {}) }),
   difyApps: () => request<DifyAppList>("/dify/apps"),
   difyApp: (id: string) => request<DifyAppDetail>(`/dify/apps/${encodeURIComponent(id)}`),
   /** Cria a chave do app pelo console e a guarda no cofre; responde o nome, nunca o valor. */
   useDifyApp: (id: string) => request<DifyAppKey>(`/dify/apps/${encodeURIComponent(id)}/use`, { method: "POST" }),
+  runDifyApp: (id: string, inputs: Record<string, unknown>, timeoutSeconds?: number) =>
+    request<DifyRunResult>(`/dify/apps/${encodeURIComponent(id)}/run`, {
+      method: "POST",
+      body: JSON.stringify({ inputs, ...(timeoutSeconds ? { timeout_seconds: timeoutSeconds } : {}) }),
+    }),
   difyTriggers: () => request<DifyTriggers>("/dify/triggers"),
   enableDifyTrigger: (id: string, project: string) =>
     request<DifyTriggerToken>(`/dify/triggers/${encodeURIComponent(id)}/enable`, { method: "POST", body: JSON.stringify({ project }) }),

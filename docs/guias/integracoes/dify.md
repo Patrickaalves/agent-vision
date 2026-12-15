@@ -7,7 +7,21 @@ ouve os gatilhos é o daemon (o core não tem rede).
 
 ## Ligar o Dify
 
-Na tela **Dify** (na navegação do app), no bloco **Ligação**:
+Na tela **Dify** (na navegação do app), o bloco **Ligação** muda com o estado:
+
+- **Desligado ou sem endereço**: o passo a passo **Ligar ao Dify**. Ele explica o que é o Dify e como ele se
+  encaixa aqui, e dá os passos para subir o Dify na máquina, cada um com o comando ou o endereço para
+  copiar: 1. instalar o Docker (`docker compose version` confere o Compose); 2. baixar o Dify e subir com o
+  Docker Compose, pelo guia oficial; 3. abrir o Dify e criar a conta de administrador (é o login do
+  console). O passo 4 é o formulário da ligação, descrito abaixo, e o passo 5 diz o que fazer depois.
+- **Pronto** (ligado e com endereço): o resumo, com o endereço, o login do console (e se o cofre tem o
+  e-mail e a senha), quantos apps têm chave e os nomes do cofre sem valor. **Testar agora** confere a
+  ligação gravada; **Trocar a ligação** abre o formulário preenchido (a ligação atual vale até salvar; **Voltar
+  ao resumo** desiste); **Desligar** pede confirmação dizendo o que muda: as ferramentas `dify_*` somem dos
+  agents, os passos `dify` dos workflows (a tela conta quantos) falham até ligar de novo, nada sai do cofre e
+  os gatilhos de entrada ficam como estão.
+
+No formulário:
 
 - **Ligado**: desligado, o daemon não fala com o Dify e as ferramentas `dify_*` não aparecem para os
   agents.
@@ -31,14 +45,32 @@ valor nunca aparece na tela. Pela API, use `PUT /api/vault/{name}`
 qual falta.
 
 **Testar** confere o que está na tela sem salvar: se o endereço responde, se cada chave de app é aceita
-(com o nome do app) e se o login do console entra (com quantos apps). **Salvar** grava a ligação; quando
+(com o nome do app) e se o login do console entra (com quantos apps). Quando algo falha, o resultado diz o
+que conferir: sem resposta, os comandos `docker compose ps` (os serviços estão de pé?) e
+`docker compose up -d` (subir de novo), na pasta `dify/docker`; chave recusada, onde copiar a chave no Dify
+(**Acesso à API › Chave da API**); login recusado, usar a conta de administrador e, se esqueceu a senha,
+`docker compose exec api flask reset-password`. **Salvar** grava a ligação; quando
 ela está ligada e com endereço (a tela mostra "Pronto"), as ferramentas `dify_*` passam a aparecer.
 
-A lista **Apps prontos** mostra os apps com o id, o modo e se têm chave (**com chave** dá para rodar;
-**sem chave** não). **Detalhes** abre as entradas (o formulário de `/v1/parameters`), as saídas e a versão
-publicada; as saídas e a versão vêm do console e precisam do login dele. Em um app sem chave, **Usar no
-agent-vision** cria uma chave da Service API pelo console, guarda-a no cofre como `dify/app-<id>/api-key`
-e liga o app a ela (também precisa do login do console). Um login do console recusado não é repetido com
+A lista **Apps prontos** começa com o resumo (quantos apps, quantos prontos para rodar e em quantos passos
+de workflow são usados) e mostra cada app com o id, o modo, se tem chave (**com chave** dá para rodar;
+**sem chave** não) e em quantos passos de workflow é usado. **Detalhes** abre:
+
+- as **entradas** numa tabela (nome, tipo, se é obrigatória, a descrição e as opções), que o passo `dify`
+  manda;
+- as **saídas** e a versão publicada, que vêm do console e precisam do login dele;
+- **Usado em**: os passos `dify` dos workflows (globais e de cada projeto) que rodam o app, com o link para
+  o editor do workflow. Mudar as entradas no Dify quebra esses passos;
+- **Conexão**: a versão, o nome da chave no cofre (e se tem valor) e o id do app;
+- **Testar o app** (só com chave): um campo por entrada (texto, texto longo, número ou lista de opções),
+  o prazo (1 a 300 s, padrão 50 s) e **Rodar o teste**, que roda o app **de verdade** no Dify e mostra o
+  estado, o tempo, os tokens, as etapas e as saídas. O botão só libera com as obrigatórias preenchidas; a
+  opcional vazia não vai. As saídas passam pelo filtro de segredos e têm teto, como as de `dify_run`. O
+  teste gasta a cota do Dify e pode agir fora daqui, se o app agir.
+
+Em um app sem chave, **Usar no agent-vision** abre a confirmação com o que muda e, confirmada, cria uma
+chave da Service API pelo console, guarda-a no cofre como `dify/app-<id>/api-key` e liga o app a ela
+(também precisa do login do console). Um login do console recusado não é repetido com
 os mesmos dados; se o Dify bloquear novas tentativas (429), o agent-vision espera 15 minutos.
 
 ## Usar um app num workflow
@@ -164,6 +196,8 @@ projeto, o workflow, as entradas mapeadas, o teto e o `wait`, e o listener.
   ligado, derruba o listener.
 - O gatilho ligado cujo workflow não declara mais o gatilho fica **órfão**: só dá para desligar, o que
   apaga o token. O mesmo id em mais de um workflow aparece com o problema e não deixa ligar.
+- Cada gatilho mostra o **último disparo** (hora, código HTTP, execução aberta ou motivo), ou que nunca foi
+  chamado.
 - **Disparos recentes** mostra os últimos 100 (gatilho, IP, hora, código HTTP, execução aberta ou motivo)
   e quantos foram recusados pelo limite por hora desde a subida do daemon. O token nunca aparece na
   listagem.

@@ -85,6 +85,7 @@ export function DifyTriggers() {
             <ul aria-label={t("dify.triggers.list")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
               {triggers.data.triggers.map((trigger) => (
                 <TriggerRow key={`${trigger.project}:${trigger.id}`} trigger={trigger} busy={busy}
+                  last={lastFire(triggers.data.fires, trigger.id)}
                   failure={failure?.id === trigger.id ? failure.message : undefined}
                   onEnable={() => void turnOn(trigger)}
                   onConfirm={(action) => setConfirming({ trigger, action })} />
@@ -135,8 +136,14 @@ function Listener({ listener }: { listener: TriggersData["listener"] }) {
   );
 }
 
-function TriggerRow({ trigger, busy, failure, onEnable, onConfirm }: {
+/** O disparo mais recente de um gatilho, ou `undefined`. */
+export function lastFire(fires: readonly DifyTriggerFire[], id: string): DifyTriggerFire | undefined {
+  return fires.filter((f) => f.trigger === id).reduce<DifyTriggerFire | undefined>((a, b) => (!a || Date.parse(b.at) > Date.parse(a.at) ? b : a), undefined);
+}
+
+function TriggerRow({ trigger, busy, last, failure, onEnable, onConfirm }: {
   trigger: DifyTrigger;
+  last: DifyTriggerFire | undefined;
   busy: boolean;
   failure?: string;
   onEnable: () => void;
@@ -191,6 +198,17 @@ function TriggerRow({ trigger, busy, failure, onEnable, onConfirm }: {
         {trigger.wait_secs != null && <span>{t("dify.trigger.wait", { time: t("timeout.seconds", { count: trigger.wait_secs }) })}</span>}
         {trigger.enabled_at && <span className="tabular-nums">{t("dify.trigger.enabledAt", { date: dateTime(trigger.enabled_at) })}</span>}
       </div>
+      <p className="text-xs">
+        {last ? (
+          <span className={cx(last.status >= 200 && last.status < 300 ? "text-completed" : "text-failed")}>
+            {t("dify.trigger.lastFire", { date: dateTime(last.at), status: last.status })}
+            {last.run && ` · ${t("dify.fires.run", { run: last.run })}`}
+            {last.reason && ` · ${last.reason}`}
+          </span>
+        ) : (
+          <span className="text-muted-fg">{t("dify.trigger.neverFired")}</span>
+        )}
+      </p>
 
       {trigger.orphan && (
         <p role="note" className="text-failed flex items-start gap-2 text-xs">
