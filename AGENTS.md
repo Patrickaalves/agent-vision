@@ -281,6 +281,8 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
 processos. `links.rs` (`open_url`) abre só `https://` (e `http://` em host local).
 `video.rs`: a opção de aceleração de vídeo do Linux, num arquivo lido antes de a janela existir.
+`clipboard.rs` (`clipboard_files`) lê a imagem ou os arquivos copiados quando o WebKitGTK não os entrega ao `paste`
+(o motivo está no `//!`); a tela só o chama por `lib/clipboard.ts`.
 
 ## Adicionar ou mudar um agent
 

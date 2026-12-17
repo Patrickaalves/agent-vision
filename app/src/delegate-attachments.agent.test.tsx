@@ -107,6 +107,65 @@ test("colar e arrastar anexam, fechar o diálogo mantém e dá para tirar", asyn
   expect(again.getByRole("button", { name: "Tirar erro.log" })).toBeTruthy();
 });
 
+/** O `paste` como o WebKitGTK o entrega: nenhum arquivo, só os tipos e textos de `data`. */
+const bare = (data: Record<string, string>) => ({
+  clipboardData: { files: [], types: Object.keys(data), getData: (type: string) => data[type] ?? "" },
+});
+
+/** O corpo de `clipboard_files` (`app/src-tauri/src/clipboard.rs`). */
+function packed(items: { name: string | null; text: string }[]): ArrayBuffer {
+  const enc = new TextEncoder();
+  const index = enc.encode(JSON.stringify(items.map((i) => ({ name: i.name, size: enc.encode(i.text).length }))));
+  const body = enc.encode(items.map((i) => i.text).join(""));
+  const out = new Uint8Array(4 + index.length + body.length);
+  new DataView(out.buffer).setUint32(0, index.length, true);
+  out.set(index, 4);
+  out.set(body, 4 + index.length);
+  return out.buffer;
+}
+
+function desktop(answer: () => Promise<ArrayBuffer>) {
+  const invoke = vi.fn(async (command: string) => (command === "clipboard_files" ? answer() : undefined));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  return () => invoke.mock.calls.filter(([command]) => command === "clipboard_files").length;
+}
+
+test("no app do Linux, a imagem copiada é lida pelo app e o envio espera", async () => {
+  const { dialog, prompt } = await openWithPrompt();
+  let finish = () => {};
+  desktop(() => new Promise((resolve) => { finish = () => resolve(packed([{ name: null, text: "png" }])); }));
+  fireEvent.paste(prompt, bare({}));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Delegar" })).toHaveProperty("disabled", true));
+  finish();
+  await dialog.findByRole("button", { name: "Tirar imagem-colada.png" });
+  const sent = uploads.mock.calls.at(-1)![0] as File;
+  expect([sent.type, await sent.text()]).toEqual(["image/png", "png"]);
+});
+
+test("arquivo copiado no gerenciador vira anexo; um link continua colando como texto", async () => {
+  const { dialog, prompt } = await openWithPrompt();
+  desktop(async () => packed([{ name: "nota.txt", text: "oi" }, { name: "b.txt", text: "é" }]));
+  const before = (prompt as HTMLTextAreaElement).value;
+  expect(fireEvent.paste(prompt, bare({ "text/uri-list": "file:///tmp/nota.txt", "text/plain": "/tmp/nota.txt" }))).toBe(false);
+  await dialog.findByRole("button", { name: "Tirar nota.txt" });
+  await dialog.findByRole("button", { name: "Tirar b.txt" });
+  expect((prompt as HTMLTextAreaElement).value).toBe(before);
+
+  desktop(async () => packed([]));
+  fireEvent.paste(prompt, bare({ "text/uri-list": "https://exemplo.com", "text/plain": "https://exemplo.com" }));
+  await waitFor(() => expect((prompt as HTMLTextAreaElement).value).toContain("https://exemplo.com"));
+});
+
+test("texto cola normalmente, sem consultar o app, e a falha da leitura aparece", async () => {
+  const { dialog, prompt } = await openWithPrompt();
+  const asked = desktop(async () => { throw "nota.zip passa de 10 MB"; });
+  // Planilhas copiam o texto e uma imagem dele: vale o texto.
+  expect(fireEvent.paste(prompt, bare({ "text/plain": "a\tb", "text/html": "<table>" }))).toBe(true);
+  expect(asked()).toBe(0);
+  fireEvent.paste(prompt, bare({}));
+  expect((await dialog.findByRole("alert")).textContent).toContain("nota.zip passa de 10 MB");
+});
+
 test("arquivo recusado mostra o motivo", async () => {
   uploads.mockRejectedValueOnce(new Error("tipo de arquivo não aceito"));
   const { dialog, prompt } = await openWithPrompt();

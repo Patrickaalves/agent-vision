@@ -14,8 +14,13 @@ serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
 av-daemon = { workspace = true }
+
+# A área de transferência (`src/clipboard.rs`), pela mesma versão do GTK que o Tauri já usa.
+[target.'cfg(target_os = "linux")'.dependencies]
+av-core = { workspace = true }
+gtk = "0.19"
