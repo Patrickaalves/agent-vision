@@ -1460,3 +1460,24 @@ test("a aceleração de vídeo é salva pelo app desktop e avisa que vale ao rea
   render(<VideoAcceleration {...props} />);
   expect(await screen.findByText("Só no app desktop do Linux.")).toBeTruthy();
 });
+
+test("o Local Hub vem desligado, aproveita o hub dos projetos e mostra os fronts depois de salvar", async () => {
+  const off = { enabled: false, dir: "", open_panel: true };
+  vi.spyOn(api, "localHub").mockResolvedValue({ settings: off, detected: "/projetos/hub", fronts: [], error: null });
+  const save = vi.spyOn(api, "saveLocalHub").mockImplementation(async (settings) => ({
+    settings, detected: "/projetos/hub", error: null,
+    fronts: [{ name: "loja", dir: "/projetos/loja", port: 4311, exists: true }, { name: "menu", dir: "/projetos/menu", port: 4310, exists: false }],
+  }));
+  const { LocalHubPanel } = await import("@/components/settings/LocalHubPanel");
+  render(<QueryClientProvider client={new QueryClient()}><LocalHubPanel /></QueryClientProvider>);
+
+  const enabled = await screen.findByRole("switch", { name: "Sugerir os fronts pelo Local Hub" });
+  expect(enabled.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(enabled);
+  expect((screen.getByRole("textbox", { name: "Pasta do Local Hub" }) as HTMLInputElement).value).toBe("/projetos/hub");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar Local Hub" }));
+  const fronts = within(await screen.findByRole("list", { name: "Fronts do hub" }));
+  expect(save.mock.calls[0]![0]).toEqual({ enabled: true, dir: "/projetos/hub", open_panel: true });
+  expect(fronts.getByText("loja")).toBeTruthy();
+  expect(fronts.getAllByText("pasta não encontrada")).toHaveLength(1);
+});

@@ -5237,3 +5237,36 @@ exec "$@""#,
     assert!(!argv.iter().any(|a| a.contains("network")), "{argv:?}");
     cleanup(root);
 }
+
+#[tokio::test]
+async fn local_hub_ligado_sugere_o_front_antes_e_confere_a_pasta() {
+    use av_core::local_hub::LocalHubSettings;
+    let mgr = manager(fake_claude("true"));
+    let dir = plain_dir();
+    for sub in ["hub/src", "loja"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    std::fs::write(dir.join("hub/src/index.js"), "").unwrap();
+    std::fs::write(dir.join("hub/local-hub.config.json"), r#"{"frontends":{"loja":{"dir":"../loja","port":4311}}}"#).unwrap();
+    std::fs::write(dir.join("loja/package.json"), r#"{"name":"loja","scripts":{"start":"ng serve"}}"#).unwrap();
+    let hub = mgr.add_project(&dir.join("hub").display().to_string(), None).unwrap();
+    let loja = mgr.add_project(&dir.join("loja").display().to_string(), None).unwrap();
+
+    let status = mgr.local_hub().unwrap();
+    assert!(!status.settings.enabled);
+    assert_eq!(status.detected.as_deref(), Some(hub.path.as_str()));
+    assert_eq!(mgr.service_suggestions(loja.id).unwrap().len(), 1);
+
+    let settings = |dir: &str| LocalHubSettings { enabled: true, dir: dir.into(), open_panel: false };
+    assert!(mgr.set_local_hub(settings("")).is_err());
+    assert!(mgr.set_local_hub(settings(&loja.path)).is_err());
+    assert_eq!(mgr.set_local_hub(settings(&hub.path)).unwrap().fronts.len(), 1);
+
+    let list = mgr.service_suggestions(loja.id).unwrap();
+    let profiles: Vec<_> = list.iter().map(|s| s.profile.as_str()).collect();
+    assert_eq!(profiles, ["local-hub", "node"]);
+    // O comando passa nas regras de um serviço, e a sugestão salva não volta.
+    mgr.create_service(loja.id, list[0].input.clone()).unwrap();
+    assert_eq!(mgr.service_suggestions(loja.id).unwrap().len(), 1);
+    cleanup(dir);
+}
