@@ -1079,6 +1079,7 @@ impl Manager {
             skills: None,
             account: None,
             isolation: Default::default(),
+            shared_dirs: Vec::new(),
         };
         let meta = BTreeMap::from([
             ("bot.id".to_owned(), bot.id.to_string()),

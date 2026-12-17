@@ -73,6 +73,7 @@ pub(crate) mod tests {
             skills: None,
             account: None,
             isolation: Default::default(),
+            shared_dirs: Vec::new(),
         }
     }
 
@@ -294,14 +295,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn pastas_do_espaco_chegam_a_cada_cli_tambem_ao_retomar() {
+        let shared = |agent, autonomy| TaskSpec { autonomy, shared_dirs: vec!["/dev/back".into()], ..spec(agent) };
+        let args = |s: &TaskSpec, resume: bool| {
+            let turn = Turn { resume: resume.then(|| "s1".to_owned()), ..Turn::first(s) };
+            build_invocation(s, "cli".into(), &turn)
+        };
+        for resume in [false, true] {
+            for agent in [AgentKind::ClaudeCode, AgentKind::Agy] {
+                let inv = args(&shared(agent, Autonomy::Edit), resume);
+                assert!(inv.args.windows(2).any(|w| w == ["--add-dir", "/dev/back"]), "{agent:?}: {:?}", inv.args);
+            }
+            let omp = args(&shared(AgentKind::Omp, Autonomy::Edit), resume);
+            assert!(omp.args.iter().any(|a| a == "--add-dir=/dev/back"), "{:?}", omp.args);
+            let codex = args(&shared(AgentKind::Codex, Autonomy::Edit), resume);
+            assert!(codex.args.iter().any(|a| a.contains("writable_roots=[") && a.contains("/dev/back")), "{:?}", codex.args);
+            assert!(!codex.args.iter().any(|a| a.contains("network_access")), "dividir pastas não liga a rede");
+            let read = args(&shared(AgentKind::Codex, Autonomy::ReadOnly), resume);
+            assert!(!read.args.iter().any(|a| a.contains("writable_roots")), "{:?}", read.args);
+        }
+        // O agent fica sabendo das pastas, e na só leitura o texto não promete edição.
+        assert!(args(&shared(AgentKind::Codex, Autonomy::Edit), false).stdin.contains("ler e editar estas pastas"));
+        let read = args(&shared(AgentKind::Codex, Autonomy::ReadOnly), false).stdin;
+        assert!(read.contains("/dev/back") && !read.contains("editar estas pastas"));
+        assert!(!args(&spec(AgentKind::ClaudeCode), false).args.iter().any(|a| a == "--add-dir"));
+    }
+
+    #[test]
     fn writable_roots_do_codex_somam_as_do_usuario() {
         use crate::adapters::codex::writable_roots;
-        assert_eq!(writable_roots(None, "/h/.azure"), r#"["/h/.azure"]"#);
-        assert_eq!(writable_roots(Some("isto não é toml ["), "/h/.azure"), r#"["/h/.azure"]"#);
+        assert_eq!(writable_roots(None, &["/h/.azure".to_owned()]), r#"["/h/.azure"]"#);
+        assert_eq!(writable_roots(Some("isto não é toml ["), &["/h/.azure".to_owned()]), r#"["/h/.azure"]"#);
         let user = "model = \"x\"\n[sandbox_workspace_write]\nwritable_roots = [\"/dados\", \"/h/.azure\"]\n";
-        assert_eq!(writable_roots(Some(user), "/h/.azure"), r#"["/dados","/h/.azure"]"#);
+        assert_eq!(writable_roots(Some(user), &["/h/.azure".to_owned()]), r#"["/dados","/h/.azure"]"#);
         let user = "[sandbox_workspace_write]\nwritable_roots = [\"C:\\\\dados\"]\n";
-        assert_eq!(writable_roots(Some(user), r"C:\Users\p\.azure"), r#"["C:\\dados","C:\\Users\\p\\.azure"]"#);
+        assert_eq!(writable_roots(Some(user), &[r"C:\Users\p\.azure".to_owned()]), r#"["C:\\dados","C:\\Users\\p\\.azure"]"#);
     }
 
     #[test]

@@ -98,6 +98,18 @@ revise a nova versão. Se perder acesso, remova a referência ou refaça a sele�
 O trecho acompanha só aquela mensagem. A execução continua em Front. Dois projetos
 precisam compartilhar diretamente pelo menos um espaço para usar essa referência.
 
+### Front e back na mesma tarefa
+
+Para um agent trabalhar nos dois projetos de uma vez, como num workspace do VS Code, abra o espaço e
+ligue **Agents leem e editam todos os projetos do espaço**, na aba **Projetos**. Vem desligado.
+
+- Uma tarefa nova em Front também alcança a pasta de API, e o agent é avisado de que ela existe. Vale para
+  Claude Code, Codex, Oh My Pi e Antigravity.
+- A autonomia é a mesma nas duas pastas: uma tarefa **só leitura** só lê.
+- **A outra pasta é alterada direto.** Numa tarefa isolada, a worktree e a revisão cobrem só o projeto da
+  tarefa; confira a outra pasta pelo git antes de commitar.
+- Uma tarefa no ai-jail continua presa à própria pasta, e as tarefas que já existiam não mudam.
+
 ## Lateral
 
 A lateral de projetos é a janela de ferramentas **Projetos**. Ela também abre e fecha pelo botão no

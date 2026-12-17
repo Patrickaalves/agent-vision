@@ -796,6 +796,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 skills: None,
                 account: None,
                 isolation: Default::default(),
+                shared_dirs: Vec::new(),
             };
             // Só um aviso, no stderr: se a lista não vier, a tarefa vai do mesmo jeito.
             if let Ok(tasks) = client.tasks(1000, true, None).await

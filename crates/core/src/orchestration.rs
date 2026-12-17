@@ -1686,6 +1686,7 @@ mod tests {
             autonomy: crate::model::Autonomy::Edit,
             isolated: false,
             isolation: Default::default(),
+            shared_dirs: Vec::new(),
             source: None,
             related: Vec::new(),
             preset_id: None,

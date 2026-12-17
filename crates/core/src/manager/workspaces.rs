@@ -104,6 +104,29 @@ impl Manager {
         Ok(project)
     }
 
+    /// Pastas que a tarefa do projeto ganha além da dela: as dos outros projetos de cada espaço com
+    /// `shared_folders`. Fica de fora a que já está dentro da pasta do projeto e a que não existe mais.
+    pub(super) fn shared_dirs(&self, project: &Project) -> Result<Vec<String>> {
+        let members: std::collections::HashSet<Uuid> = self
+            .workspaces()?
+            .into_iter()
+            .filter(|w| w.shared_folders && w.projects.contains(&project.id))
+            .flat_map(|w| w.projects)
+            .collect();
+        if members.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut dirs: Vec<String> = self
+            .projects()?
+            .into_iter()
+            .filter(|p| members.contains(&p.id) && !crate::paths::is_within(&p.path, &project.path))
+            .map(|p| p.path)
+            .filter(|path| std::path::Path::new(path).is_dir())
+            .collect();
+        dirs.sort();
+        Ok(dirs)
+    }
+
     pub(super) fn check_workspace_cost(&self, id: Uuid) -> Result<()> {
         for w in self.workspaces()? {
             if w.projects.contains(&id)

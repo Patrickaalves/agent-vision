@@ -243,6 +243,7 @@ impl Manager {
             account: task.spec.account.clone().filter(|_| preset.agent == AgentKind::ClaudeCode && task.spec.agent == AgentKind::ClaudeCode),
             // A revisão roda na worktree da tarefa isolada: no mesmo isolamento.
             isolation: task.spec.isolation,
+            shared_dirs: Vec::new(),
         };
         if let Err(e) = self.submit_inner(spec, None, Some(task), None) {
             tracing::warn!(task = %task.id, "a revisão automática não começou: {e}");
@@ -533,6 +534,11 @@ impl Manager {
             });
         }
         self.resolve_layers(&mut spec, project.as_ref(), (&preset_tools.0, &preset_tools.1))?;
+        // Só o cadastro do espaço decide as pastas, nunca o pedido. O ai-jail prende a tarefa à pasta dela.
+        spec.shared_dirs = match &project {
+            Some(project) if !spec.isolation.is_ai_jail() => self.shared_dirs(project)?,
+            _ => Vec::new(),
+        };
         Ok(spec)
     }
 

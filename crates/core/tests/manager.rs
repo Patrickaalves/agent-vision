@@ -61,6 +61,7 @@ fn spec() -> TaskSpec {
         skills: None,
         account: None,
         isolation: Default::default(),
+        shared_dirs: Vec::new(),
     }
 }
 
@@ -5040,6 +5041,36 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"vi"}}'"#
     let log = serde_json::to_string(&events).unwrap();
     assert!(!log.contains(png) && !log.contains(fake));
     assert_eq!(std::fs::read_dir(mgr.attachments_dir(task.id)).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn espaco_que_divide_pastas_da_as_outras_a_tarefa_e_ignora_o_pedido() {
+    let m = manager(fake_claude("exit 0"));
+    let dir = tempfile::tempdir().unwrap();
+    let add = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        m.add_project(path.to_str().unwrap(), None).unwrap()
+    };
+    let (front, back, fora) = (add("front"), add("back"), add("fora"));
+    let mut space = m.save_workspace(None, av_core::Workspace {
+        name: "Loja".into(), projects: vec![front.id, back.id], ..Default::default()
+    }).unwrap();
+    let dirs = |isolation| {
+        let mut s = spec();
+        s.cwd = front.path.clone();
+        s.isolation = isolation;
+        // Quem envia não escolhe pastas.
+        s.shared_dirs = vec![fora.path.clone()];
+        m.prepare_spec_for_tests(s).unwrap().shared_dirs
+    };
+    assert!(dirs(Default::default()).is_empty(), "desligado por padrão");
+    space.shared_folders = true;
+    m.save_workspace(Some(space.id), space).unwrap();
+    assert_eq!(dirs(Default::default()), vec![back.path.clone()]);
+    assert!(dirs(av_core::Isolation::AiJail).is_empty(), "o ai-jail prende a tarefa à pasta dela");
+    std::fs::remove_dir(&back.path).unwrap();
+    assert!(dirs(Default::default()).is_empty(), "pasta que sumiu fica de fora");
 }
 
 #[tokio::test]

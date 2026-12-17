@@ -254,6 +254,12 @@ pub struct TaskSpec {
     /// agent isolado não abre outro fora do isolamento.
     #[serde(default, skip_serializing_if = "Isolation::is_none")]
     pub isolation: Isolation,
+    /// Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
+    /// 0046): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+    /// descartado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub shared_dirs: Vec<String>,
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -2818,6 +2824,8 @@ pub struct Workspace {
     pub skills: Vec<String>,
     pub paused: bool,
     pub local_summaries: bool,
+    /// As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0046).
+    pub shared_folders: bool,
     pub projects: Vec<Uuid>,
     pub primary_for: Vec<Uuid>,
     pub revision: u32,

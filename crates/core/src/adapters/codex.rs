@@ -117,25 +117,32 @@ fn codex_plan(item: &Value) -> EventKind {
 }
 
 
-/// Os comandos do preset ([`TaskSpec::commands`]) na sandbox `workspace-write`. O Codex não tem lista de
-/// comandos: a sandbox já roda qualquer um, só que sem rede e sem gravar fora da pasta. Com a lista, a rede liga
-/// (`gh`, `az` e afins falam com a nuvem), e o `az` ganha a pasta `~/.azure`, onde renova o login. Só leitura comum
-/// e `full` ficam como estão; a revisão com comandos roda na `workspace-write` (ver `codex_invocation`).
-fn sandbox_for_commands(spec: &TaskSpec) -> Vec<String> {
-    if !super::runs_commands(spec) {
-        return Vec::new();
+/// O que a sandbox `workspace-write` libera além da pasta da tarefa. O Codex não tem lista de comandos: a sandbox já
+/// roda qualquer um, só que sem rede e sem gravar fora da pasta. Com os comandos do preset
+/// ([`TaskSpec::commands`]), a rede liga (`gh`, `az` e afins falam com a nuvem), e o `az` ganha a pasta `~/.azure`,
+/// onde renova o login. As pastas do espaço de trabalho ([`TaskSpec::shared_dirs`]) entram também aqui, e não por
+/// `--add-dir`, que o `exec resume` não aceita. Só leitura comum (que já lê o disco) e `full` ficam como estão; a
+/// revisão com comandos roda na `workspace-write` (ver `codex_invocation`), sem gravar nos outros projetos.
+fn sandbox_extras(spec: &TaskSpec) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut extra = Vec::new();
+    let home = crate::paths::home();
+    if super::runs_commands(spec) {
+        args.extend(["-c".to_owned(), "sandbox_workspace_write.network_access=true".to_owned()]);
+        if spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND || c == "az") {
+            extra.extend(home.as_ref().map(|h| h.join(".azure").display().to_string()));
+        }
     }
-    let mut args = vec!["-c".to_owned(), "sandbox_workspace_write.network_access=true".to_owned()];
-    let any = spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND);
-    if (any || spec.commands.iter().any(|c| c == "az"))
-        && let Some(home) = crate::paths::home()
-    {
+    if matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) {
+        extra.extend(spec.shared_dirs.iter().cloned());
+    }
+    if !extra.is_empty() {
         let config = std::env::var_os("CODEX_HOME")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| home.join(".codex"))
-            .join("config.toml");
-        let user = std::fs::read_to_string(config).ok();
-        let roots = writable_roots(user.as_deref(), &home.join(".azure").display().to_string());
+            .or_else(|| home.map(|h| h.join(".codex")))
+            .map(|dir| dir.join("config.toml"));
+        let user = config.and_then(|path| std::fs::read_to_string(path).ok());
+        let roots = writable_roots(user.as_deref(), &extra);
         args.extend(["-c".to_owned(), format!("sandbox_workspace_write.writable_roots={roots}")]);
     }
     args
@@ -143,7 +150,7 @@ fn sandbox_for_commands(spec: &TaskSpec) -> Vec<String> {
 
 /// A lista de `writable_roots` com `extra` somado às pastas que o `config.toml` do usuário já libera: o `-c`
 /// troca a chave inteira, então sem somar elas sumiriam. Sai como array TOML (`["a","b"]`).
-pub(crate) fn writable_roots(config: Option<&str>, extra: &str) -> String {
+pub(crate) fn writable_roots(config: Option<&str>, extra: &[String]) -> String {
     let mut roots: Vec<String> = config
         .and_then(|text| text.parse::<toml::Table>().ok())
         .and_then(|doc| {
@@ -151,8 +158,10 @@ pub(crate) fn writable_roots(config: Option<&str>, extra: &str) -> String {
             Some(list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
         })
         .unwrap_or_default();
-    if !roots.iter().any(|r| r == extra) {
-        roots.push(extra.to_owned());
+    for dir in extra {
+        if !roots.contains(dir) {
+            roots.push(dir.clone());
+        }
     }
     let quoted: Vec<String> = roots.iter().map(|r| serde_json::to_string(r).unwrap_or_default()).collect();
     format!("[{}]", quoted.join(","))
@@ -189,7 +198,7 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         (Some(mode), None) => args.extend(["-s".into(), mode.into()]),
         (Some(mode), Some(_)) => args.extend(["-c".into(), format!("sandbox_mode=\"{mode}\"")]),
     }
-    args.extend(sandbox_for_commands(spec));
+    args.extend(sandbox_extras(spec));
     if let Some(model) = non_empty(&spec.model) {
         args.extend(["-m".into(), model.to_string()]);
     }
