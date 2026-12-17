@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod links;
+mod video;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,21 +154,19 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
 
 /// WebKitGTK + Wayland derruba a janela com "Error 71 (Protocol error) dispatching to Wayland
 /// display" quando o renderizador DMA-BUF esbarra na sincronização explícita do driver NVIDIA.
-/// Com NVIDIA, desliga só a sincronização explícita e mantém o DMA-BUF (sem ele a janela parece
-/// presa em ~60 quadros num monitor de 240 Hz). Nos outros drivers,
-/// desliga o DMA-BUF como antes. O que o usuário já definiu no ambiente vale.
+/// Com NVIDIA, desliga só a sincronização explícita e mantém o DMA-BUF. O que o usuário já definiu no
+/// ambiente vale.
+///
+/// Nos outros drivers não mexe em nada: quem quiser desligar o DMA-BUF usa Configurações → Geral (`video.rs`). O app desligava o DMA-BUF ali (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), herança
+/// da primeira versão, que fugia do mesmo erro em qualquer placa. Sem ele, cada quadro é copiado pela memória
+/// comum: num Intel com monitor de 3440x1440, abrir um diálogo ou trocar de tela travava uns 180 ms, e com ele, uns
+/// 60 ms. Medições em `docs/contribuir/consumo-de-recursos.md`.
 #[cfg(target_os = "linux")]
 fn webkit_render_defaults() {
-    let set_default = |key: &str| {
-        if std::env::var_os(key).is_none() {
-            // SAFETY: início do main, antes de qualquer outra thread existir.
-            unsafe { std::env::set_var(key, "1") };
-        }
-    };
-    if std::path::Path::new("/proc/driver/nvidia/version").exists() {
-        set_default("__NV_DISABLE_EXPLICIT_SYNC");
-    } else {
-        set_default("WEBKIT_DISABLE_DMABUF_RENDERER");
+    const KEY: &str = "__NV_DISABLE_EXPLICIT_SYNC";
+    if std::path::Path::new("/proc/driver/nvidia/version").exists() && std::env::var_os(KEY).is_none() {
+        // SAFETY: início do main, antes de qualquer outra thread existir.
+        unsafe { std::env::set_var(KEY, "1") };
     }
 }
 
@@ -175,7 +174,10 @@ fn main() {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
     av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
-    webkit_render_defaults();
+    {
+        webkit_render_defaults();
+        video::apply();
+    }
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -186,7 +188,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded])
+        .invoke_handler(tauri::generate_handler![links::open_url, video::video_acceleration, video::set_video_acceleration, close_ack, confirm_close, daemon_token, daemon_embedded])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;

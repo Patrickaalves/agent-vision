@@ -259,6 +259,8 @@ sincronização explícita do driver NVIDIA.
 
 - Com o driver NVIDIA (`/proc/driver/nvidia`), o app define `__NV_DISABLE_EXPLICIT_SYNC=1` e mantém o
   DMA-BUF, o caminho rápido de renderização.
-- Com outros drivers, define `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+- Com outros drivers (Intel, AMD), não muda nada: o DMA-BUF fica ligado.
+- **Configurações → Geral → Aceleração de vídeo** desliga o DMA-BUF sem usar o terminal; vale ao reabrir o app.
 - Valores que você já tenha no ambiente têm a vez. `WEBKIT_DISABLE_DMABUF_RENDERER=1` resolve o erro em
-  qualquer driver, mas em monitores de alta frequência a janela fica visivelmente mais lenta.
+  qualquer driver, e também uma janela que abra em branco, mas deixa o app visivelmente mais lento, ainda mais em
+  monitores grandes ou de alta frequência.
