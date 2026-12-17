@@ -156,6 +156,23 @@ salvar nem rodar nada.
   não seguem links simbólicos.
 - Serviços já cadastrados (mesmo comando e pasta) não voltam como sugestão.
 
+### Local Hub
+
+Opcional, em **Configurações → Serviços → Local Hub**. É um proxy de desenvolvimento em Node, numa pasta sua, que sobe
+vários fronts e os junta num endereço só. Ligado, cada front que ele conhece ganha uma sugestão, antes das outras:
+
+```sh
+node "$LOCAL_HUB_DIR/src/index.js" loja --open
+```
+
+- A pasta precisa ter `src/index.js` e `local-hub.config.json`. Os fronts saem dele e do
+  `local-hub.config.local.json`, que o sobrepõe: `{"frontends": {"loja": {"dir": "../loja", "port": 4311}}}`. Front que
+  não está ali não é sugerido. O agent-vision só lê esses arquivos.
+- Se o hub estiver entre os projetos, a pasta já vem preenchida.
+- **Só um hub roda por vez**, porque a porta do proxy é uma só. Para outros fronts, use o painel do hub ou acrescente os
+  nomes ao comando (`... loja conta`).
+- Desligar tira as sugestões. Os serviços já salvos continuam, e as sugestões comuns (`npm run start`) aparecem sempre.
+
 ### Spring Boot
 
 - `pom.xml` com `spring-boot-maven-plugin` (fora do `<pluginManagement>`) sugere `./mvnw spring-boot:run`

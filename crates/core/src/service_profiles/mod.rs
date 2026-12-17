@@ -232,6 +232,13 @@ pub fn profiles_info() -> Vec<ProfileInfo> {
             stack_frame: p.stack_frame(),
             log_lines: p.log_lines().iter().map(|&l| l.to_owned()).collect(),
         })
+        // Não é um perfil de linguagem: só dá nome ao grupo das sugestões dele.
+        .chain(std::iter::once(ProfileInfo {
+            id: crate::local_hub::PROFILE.into(),
+            label: crate::local_hub::LABEL.into(),
+            stack_frame: None,
+            log_lines: Vec::new(),
+        }))
         .collect()
 }
 

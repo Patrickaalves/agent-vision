@@ -30,7 +30,11 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::model::{BusMessage, ServiceConfig, ServiceInput, ServicePrepare};
+use crate::local_hub::{self, LocalHubSettings, LocalHubStatus};
 use crate::service_profiles::{self, ServiceSuggestion};
+
+/// A escolha do Local Hub em `settings`.
+const LOCAL_HUB_KEY: &str = "local_hub";
 
 use super::{Manager, ManagerError, Result};
 
@@ -94,7 +98,38 @@ impl Manager {
         Ok(TaskServices { project: project.id, root, services: self.inner.store.list_services(Some(project.id))? })
     }
 
-    /// Serviços que os perfis de linguagem reconhecem na pasta do projeto, menos os já cadastrados
+    /// O Local Hub configurado e os fronts que ele conhece (`crate::local_hub`).
+    pub fn local_hub(&self) -> Result<LocalHubStatus> {
+        let settings: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
+        let (fronts, error) = match settings.dir.as_str() {
+            "" => (Vec::new(), None),
+            dir => match local_hub::fronts(Path::new(dir)) {
+                Ok(fronts) => (fronts, None),
+                Err(e) => (Vec::new(), Some(e)),
+            },
+        };
+        let detected = self.projects()?.into_iter().map(|p| p.path).find(|path| local_hub::is_hub(Path::new(path)));
+        Ok(LocalHubStatus { settings, detected, fronts, error })
+    }
+
+    /// Ligado, a pasta precisa ser um hub que dê para ler; desligado, guarda o que veio.
+    pub fn set_local_hub(&self, mut settings: LocalHubSettings) -> Result<LocalHubStatus> {
+        settings.dir = settings.dir.trim().to_owned();
+        if !settings.dir.is_empty() {
+            let dir = crate::paths::expand_home(&settings.dir);
+            settings.dir = crate::paths::canonicalize(&dir).unwrap_or(dir).display().to_string();
+        }
+        if settings.enabled {
+            if settings.dir.is_empty() {
+                return Err(ManagerError::Invalid("escolha a pasta do Local Hub".into()));
+            }
+            local_hub::fronts(Path::new(&settings.dir)).map_err(ManagerError::Invalid)?;
+        }
+        self.save_setting(LOCAL_HUB_KEY, &settings)?;
+        self.local_hub()
+    }
+
+    /// Serviços que o Local Hub (se ligado) e os perfis de linguagem reconhecem na pasta do projeto, menos os já cadastrados
     /// (mesmo comando e pasta). Só sugere: nada é salvo nem executado.
     pub fn service_suggestions(&self, project_id: Uuid) -> Result<Vec<ServiceSuggestion>> {
         let root = self.project_path(project_id)?;
@@ -105,8 +140,10 @@ impl Manager {
             .into_iter()
             .map(|s| (s.input.command, s.input.cwd))
             .collect();
-        Ok(service_profiles::suggestions(&root)
+        let hub: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
+        Ok(local_hub::suggestions(&hub, &root, crate::shell::Syntax::current())
             .into_iter()
+            .chain(service_profiles::suggestions(&root))
             .filter(|s| !existing.contains(&(s.input.command.clone(), s.input.cwd.clone())))
             .collect())
     }

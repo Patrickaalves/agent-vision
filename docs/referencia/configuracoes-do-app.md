@@ -158,6 +158,7 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 | --- | --- | --- | --- |
 | **Colorir os logs dos serviços** | Ligado, Desligado | Ligado | nível, logger e stack trace em cores na janela Serviços ([Serviços](../guias/servicos.md)) |
 | **Logs dos serviços compactos** | Ligado, Desligado | Desligado | esconde a thread e o contexto vazio e encurta os UUIDs do contexto; o botão da barra do log muda esta mesma opção |
+| **Local Hub** (daemon) | Ligado, Desligado; pasta; abrir o painel ao subir | Desligado | sugere subir os fronts por um [Local Hub](../guias/servicos.md#local-hub) |
 | **Mostrar o consumo dos serviços** | Ligado, Desligado | Ligado | memória e CPU de cada serviço na janela Serviços e no mural ao vivo, pedidos ao daemon a cada 5 s enquanto estão abertos; desligado, o app nem pede |
 
 ## Painel de detalhes

@@ -28,6 +28,7 @@ mod html_markdown;
 pub mod integrations;
 pub mod jobs;
 pub mod journal;
+pub mod local_hub;
 pub mod manager;
 pub mod memory;
 pub mod model;

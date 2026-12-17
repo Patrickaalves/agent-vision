@@ -1650,6 +1650,31 @@ export type LinkKind = "subagent" | "delegate" | "worker";
  */
 export type LinkSummary = { link: BotLink, bots: Array<BotRef>, };
 
+export type LocalHubFront = { name: string, dir: string, port: number | null, 
+/**
+ * A pasta existe nesta máquina.
+ */
+exists: boolean, };
+
+export type LocalHubSettings = { enabled: boolean, dir: string, 
+/**
+ * Abrir o painel do hub no navegador quando ele sobe (`--open`).
+ */
+open_panel: boolean, };
+
+/**
+ * `GET /api/local-hub`: a escolha salva e o que o hub conhece.
+ */
+export type LocalHubStatus = { settings: LocalHubSettings, 
+/**
+ * Um projeto cadastrado que é um Local Hub, para preencher a pasta.
+ */
+detected: string | null, fronts: Array<LocalHubFront>, 
+/**
+ * Por que os fronts não puderam ser lidos.
+ */
+error: string | null, };
+
 export type LocalSession = { id: string, agent: AgentKind, title: string | null, cwd: string | null, updated_at_ms: number, archived: boolean, 
 /**
  * Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.

@@ -16,6 +16,7 @@ import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
 import { MemoryPanel } from "@/components/settings/MemoryPanel";
 import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
+import { LocalHubPanel } from "@/components/settings/LocalHubPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { IsolationPanel } from "@/components/settings/IsolationPanel";
@@ -107,6 +108,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   benchmarks: () => <BenchmarksPanel />,
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
+  localHub: () => <LocalHubPanel />,
   isolation: () => <IsolationPanel />,
   maintenance: () => <MaintenancePanel />,
   system: () => <SystemPanel active />,

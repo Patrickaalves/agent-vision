@@ -241,6 +241,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
   onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
   onOff("serviceUsage", { section: "services", block: "services", label: "settings.serviceUsage", description: "settings.serviceUsageDescription" }),
+  { id: "localHub", kind: "panel", manualSave: true, section: "services", label: "localHub.title", description: "localHub.description" },
 
   choice("sidebarDensity", DENSITIES, (v, t) => t(`settings.${v}`), {
     section: "sidebar", block: "sidebar", label: "settings.sidebarDensity",
@@ -489,6 +490,7 @@ const aliases: Record<string, string> = {
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",
+  localHub: "front frontend proxy local-hub",
   videoAcceleration: "gpu dma-buf dmabuf buffer travando lento desempenho performance webkit",
 };
 

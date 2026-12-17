@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::terminals::pipe_pty;
-use super::{blocking, error, manager_error};
+use super::{blocking, error, manager_error, respond};
 use crate::AppState;
 use crate::service::{ServiceError, ServiceState, TaskPlace, run_id};
 
@@ -36,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/services/suggestions", get(suggestions))
         .route("/api/projects/{id}/resolve-source", get(resolve_source))
         .route("/api/service-profiles", get(profiles))
+        .route("/api/local-hub", get(local_hub).put(set_local_hub))
         .route("/api/tasks/{id}/services", get(list_task))
         .route("/api/tasks/{id}/services/{service}/start", post(task_start))
         .route("/api/tasks/{id}/services/{service}/stop", post(task_stop))
@@ -228,6 +229,15 @@ async fn suggestions(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respons
         Ok(list) => Json(list).into_response(),
         Err(e) => manager_error(e),
     }
+}
+
+/// O Local Hub (`av_core::local_hub`). Só o token mestre: a pasta escolhida vira comando sugerido.
+async fn local_hub(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.local_hub()).await)
+}
+
+async fn set_local_hub(State(s): State<AppState>, Json(settings): Json<av_core::local_hub::LocalHubSettings>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_local_hub(settings)).await)
 }
 
 async fn profiles() -> Response {

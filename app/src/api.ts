@@ -89,6 +89,8 @@ import type {
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
+  LocalHubSettings,
+  LocalHubStatus,
   LabelCount,
   BlockedModels,
   LabelRule,
@@ -497,6 +499,8 @@ export type {
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
+  LocalHubSettings,
+  LocalHubStatus,
   LabelCount,
   BlockedModels,
   LabelRule,
@@ -2624,6 +2628,9 @@ export const api = {
   runTaskService: (taskId: string, serviceId: string, action: "start" | "stop" | "restart") =>
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
+  localHub: () => request<LocalHubStatus>("/local-hub"),
+  saveLocalHub: (settings: LocalHubSettings) =>
+    request<LocalHubStatus>("/local-hub", { method: "PUT", body: JSON.stringify(settings) }),
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */
   serviceProfiles: () => request<ProfileInfo[]>("/service-profiles"),
