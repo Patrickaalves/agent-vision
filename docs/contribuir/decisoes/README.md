@@ -87,3 +87,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0044](0044-dify.md) | Dify nos dois sentidos | 2026-12-14 |
 | [0045](0045-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
 | [0046](0046-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
+| [0047](0047-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |

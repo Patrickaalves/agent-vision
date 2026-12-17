@@ -2600,6 +2600,28 @@ app: string,
  */
 version: string, why?: string, };
 
+/**
+ * A escolha do usuário, em porcentagem do computador.
+ */
+export type ResourceLimits = { enabled: boolean, 
+/**
+ * Do total de CPU, somando os núcleos; 100 não põe teto e só deixa o resto do sistema na frente.
+ */
+cpu_percent: number, memory_percent: number, };
+
+/**
+ * `GET /api/resource-limits`.
+ */
+export type ResourceLimitsStatus = { settings: ResourceLimits, 
+/**
+ * O computador tem o que o limite precisa (Linux, cgroup v2 e o systemd do usuário).
+ */
+supported: boolean, 
+/**
+ * O que abrir agora entra no grupo.
+ */
+active: boolean, };
+
 export type RuleBehavior = "allow" | "deny" | "ask";
 
 /**

@@ -17,6 +17,7 @@ import { MemoryPanel } from "@/components/settings/MemoryPanel";
 import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { LocalHubPanel } from "@/components/settings/LocalHubPanel";
+import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
 import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { IsolationPanel } from "@/components/settings/IsolationPanel";
@@ -109,6 +110,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   apiTokens: () => <ApiTokensPanel />,
   plugins: () => <PluginsPanel />,
   localHub: () => <LocalHubPanel />,
+  resourceLimits: () => <ResourceLimitsPanel />,
   isolation: () => <IsolationPanel />,
   maintenance: () => <MaintenancePanel />,
   system: () => <SystemPanel active />,

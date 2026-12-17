@@ -421,7 +421,18 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 
 ## Sistema
 
-Só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do ambiente em que ele
+**Limite de CPU e memória** (daemon), desligado por padrão e só no Linux com systemd: um teto para a soma de tarefas,
+serviços e terminais, para um build pesado não travar o app e o resto do computador
+([decisão](../contribuir/decisoes/0047-limite-de-cpu-e-memoria.md)).
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **CPU** | 25% a 100% | 70% | parte de todos os núcleos; com a CPU disputada, os outros programas passam na frente, mesmo em 100% |
+| **Memória** | 25% a 90% | 60% | no teto, o sistema encerra um dos processos, e a tarefa ou o serviço dele pode falhar |
+
+Vale para o que abrir depois de ligar; reinicie o que já estava rodando. O uso de disco não é limitado.
+
+O resto da aba é só leitura (`GET /api/system`): como está rodando o daemon. Os valores vêm do ambiente em que ele
 subiu (ver [Ambiente](ambiente.md)).
 
 - **Daemon**: estado, endereço, versão, processo (executável e PID), início, tarefas ativas, memória e

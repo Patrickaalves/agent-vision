@@ -91,6 +91,8 @@ import type {
   IntegrationSettings,
   LocalHubSettings,
   LocalHubStatus,
+  ResourceLimits,
+  ResourceLimitsStatus,
   LabelCount,
   BlockedModels,
   LabelRule,
@@ -501,6 +503,8 @@ export type {
   IntegrationSettings,
   LocalHubSettings,
   LocalHubStatus,
+  ResourceLimits,
+  ResourceLimitsStatus,
   LabelCount,
   BlockedModels,
   LabelRule,
@@ -2628,6 +2632,9 @@ export const api = {
   runTaskService: (taskId: string, serviceId: string, action: "start" | "stop" | "restart") =>
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
+  resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  saveResourceLimits: (settings: ResourceLimits) =>
+    request<ResourceLimitsStatus>("/resource-limits", { method: "PUT", body: JSON.stringify(settings) }),
   localHub: () => request<LocalHubStatus>("/local-hub"),
   saveLocalHub: (settings: LocalHubSettings) =>
     request<LocalHubStatus>("/local-hub", { method: "PUT", body: JSON.stringify(settings) }),
