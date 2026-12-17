@@ -24,12 +24,13 @@
 //! - Toda mudança publica [`BusMessage::ServicesChanged`]; o daemon usa
 //!   [`Manager::notify_services_changed`] para avisar das mudanças de estado de execução.
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use chrono::Utc;
 use uuid::Uuid;
 
 use crate::model::{BusMessage, ServiceConfig, ServiceInput, ServicePrepare};
+use crate::paths;
 use crate::local_hub::{self, LocalHubSettings, LocalHubStatus};
 use crate::service_profiles::{self, ServiceSuggestion};
 
@@ -130,7 +131,8 @@ impl Manager {
     }
 
     /// Serviços que o Local Hub (se ligado) e os perfis de linguagem reconhecem na pasta do projeto, menos os já cadastrados
-    /// (mesmo comando e pasta). Só sugere: nada é salvo nem executado.
+    /// (mesmo comando e pasta) e os da pasta de outro projeto cadastrado dentro deste, que os sugere lá. Só sugere:
+    /// nada é salvo nem executado.
     pub fn service_suggestions(&self, project_id: Uuid) -> Result<Vec<ServiceSuggestion>> {
         let root = self.project_path(project_id)?;
         let existing: Vec<(String, String)> = self
@@ -141,10 +143,17 @@ impl Manager {
             .map(|s| (s.input.command, s.input.cwd))
             .collect();
         let hub: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
+        let inner: Vec<PathBuf> = self
+            .projects()?
+            .into_iter()
+            .map(|p| PathBuf::from(p.path))
+            .filter(|p| paths::path_within(p, &root) && !paths::path_within(&root, p))
+            .collect();
         Ok(local_hub::suggestions(&hub, &root, crate::shell::Syntax::current())
             .into_iter()
             .chain(service_profiles::suggestions(&root))
             .filter(|s| !existing.contains(&(s.input.command.clone(), s.input.cwd.clone())))
+            .filter(|s| !inner.iter().any(|p| paths::path_within(&root.join(&s.input.cwd), p)))
             .collect())
     }
 

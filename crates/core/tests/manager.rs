@@ -4254,6 +4254,12 @@ async fn sugestoes_de_servico_omitem_o_que_ja_esta_cadastrado() {
     assert_eq!(saved.input.health_url.as_deref(), Some("http://localhost:8080/actuator/health"));
     assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
     assert!(matches!(mgr.service_suggestions(Uuid::new_v4()), Err(av_core::ManagerError::ProjectNotFound(_))));
+    // O que está num projeto cadastrado dentro deste é sugerido só nele.
+    mgr.delete_service(saved.id).unwrap();
+    assert_eq!(mgr.service_suggestions(project.id).unwrap().len(), 1);
+    let inner = mgr.add_project(&dir.join("api").display().to_string(), None).unwrap();
+    assert!(mgr.service_suggestions(project.id).unwrap().is_empty());
+    assert_eq!(mgr.service_suggestions(inner.id).unwrap().len(), 1);
     cleanup(dir);
 }
 

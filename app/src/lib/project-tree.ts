@@ -1,4 +1,4 @@
-import { joinSegments, pathSegments, sameSegment } from "@/lib/paths";
+import { isWithin, joinSegments, pathSegments, samePath, sameSegment } from "@/lib/paths";
 
 /**
  * Uma pasta do disco com projetos dentro. Pastas que só levam a outra viram uma linha (`devops / k8s`), para a
@@ -71,4 +71,21 @@ export function folderTree<T>(entries: Entry<T>[], locale?: string): FolderNode<
 /** Todos os projetos da pasta, em qualquer nível. */
 export function folderItems<T>(node: FolderNode<T>): T[] {
   return [...node.own, ...node.folders.flatMap(folderItems), ...node.items];
+}
+
+/** Uma pasta com os projetos que estão direto nela; `name` vazio é a raiz, que não tem título. */
+export type FolderSection<T> = { path: string; name: string; items: T[] };
+
+/** A árvore em seções, para listas sem níveis (seletor, Serviços): o título leva o caminho (`empresa / azure`). */
+export function folderSections<T>(root: FolderNode<T>): FolderSection<T>[] {
+  const walk = (node: FolderNode<T>, name: string): FolderSection<T>[] => [
+    { path: node.path, name, items: [...node.own, ...node.items] },
+    ...node.folders.flatMap((folder) => walk(folder, name ? `${name} / ${folder.name}` : folder.name)),
+  ];
+  return walk(root, "").filter((section) => section.items.length > 0);
+}
+
+/** O projeto para começar: o primeiro sem outro dentro. A pasta que só guarda projetos raramente é a desejada. */
+export function firstProject<T extends { path: string }>(projects: T[]): T | undefined {
+  return projects.find((a) => !projects.some((b) => isWithin(b.path, a.path) && !samePath(a.path, b.path))) ?? projects[0];
 }

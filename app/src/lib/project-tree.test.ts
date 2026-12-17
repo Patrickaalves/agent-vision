@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { folderItems, folderTree, type FolderNode } from "./project-tree";
+import { firstProject, folderItems, folderSections, folderTree, type FolderNode } from "./project-tree";
 
 const tree = (...paths: string[]) =>
   folderTree(paths.map((path) => ({ item: path, path, name: path.split(/[\\/]/).pop()! })), "pt-BR");
@@ -57,4 +57,20 @@ test("nomes parecidos não se misturam, e no Windows maiúsculas não separam pa
   expect(draw(tree("/d/ab/x", "/d/a/y"))).toEqual(["a/", "  y", "ab/", "  x"]);
   expect(draw(tree("C:\\Dev\\web\\x", "c:\\dev\\Web\\y", "C:\\dev\\api\\z"))).toEqual(["api/", "  z", "web/", "  x", "  y"]);
   expect(tree("C:\\dev\\web\\x", "C:\\dev\\api\\z").folders[0].path).toBe("c:\\dev\\api");
+});
+
+test("em seções, o título leva o caminho e a raiz vem primeiro, sem título", () => {
+  const root = tree("/d", "/d/solto", "/d/trabalho/azure/app/back", "/d/trabalho/azure/app/front", "/d/trabalho/azure/k8s");
+  expect(folderSections(root).map((s) => [s.name, s.items])).toEqual([
+    ["", ["/d", "/d/solto"]],
+    ["trabalho / azure", ["/d/trabalho/azure/k8s"]],
+    ["trabalho / azure / app", ["/d/trabalho/azure/app/back", "/d/trabalho/azure/app/front"]],
+  ]);
+});
+
+test("o projeto para começar não é a pasta que guarda os outros", () => {
+  const at = (path: string) => ({ path });
+  expect(firstProject([at("/d"), at("/d/a"), at("/d/b")])).toEqual(at("/d/a"));
+  expect(firstProject([at("/d")])).toEqual(at("/d"));
+  expect(firstProject([])).toBeUndefined();
 });
