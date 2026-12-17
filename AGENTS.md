@@ -122,6 +122,8 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `limits.rs` (ADR 0047): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
+  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `local_hub.rs`: o Local Hub, opcional, que sugere subir fronts por um proxy do usuário. Só lê a pasta do hub, e o
   caminho dela vai no ambiente do serviço, nunca no comando.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente

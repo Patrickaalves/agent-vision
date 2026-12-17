@@ -445,6 +445,8 @@ export const SETTINGS: readonly SettingDef[] = [
 
   { id: "maintenance", kind: "panel", section: "maintenance", label: "settings.tab.maintenance", description: "maintenance.description" },
 
+  { id: "resourceLimits", kind: "panel", manualSave: true, section: "system", label: "resourceLimits.title", description: "resourceLimits.description" },
+
   { id: "system", kind: "panel", section: "system", label: "settings.tab.system", description: "settings.system.description" },
 ];
 
@@ -491,6 +493,7 @@ const aliases: Record<string, string> = {
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",
   localHub: "front frontend proxy local-hub",
+  resourceLimits: "travando lento engasgo ram processador desempenho performance cgroup slow memory",
   videoAcceleration: "gpu dma-buf dmabuf buffer travando lento desempenho performance webkit",
 };
 
