@@ -1905,6 +1905,7 @@ impl Manager {
             autonomy,
             isolated: agent.worktree,
             isolation: if isolated { Isolation::AiJail } else { preset.as_ref().map(|p| p.isolation).unwrap_or_default() },
+            shared_dirs: Vec::new(),
             source: None,
             related: Vec::new(),
             preset_id: preset.as_ref().map(|p| p.id),

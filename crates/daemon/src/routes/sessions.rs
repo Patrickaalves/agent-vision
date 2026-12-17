@@ -311,6 +311,7 @@ async fn continue_session(
         skills: None,
         account,
         isolation: Default::default(),
+        shared_dirs: Vec::new(),
     };
     if let Some(denied) = super::tasks::plugin_task_limits(&s, &caller, spec.autonomy, &spec.cwd) {
         return Err(denied.into());

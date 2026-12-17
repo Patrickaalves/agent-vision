@@ -64,8 +64,9 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
             || old.connections != body.connections
             || old.skills != body.skills
             || old.local_summaries != body.local_summaries
+            || old.shared_folders != body.shared_folders
         {
-            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas e resumos locais");
+            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas, pastas compartilhadas e resumos locais");
         }
         body.projects = old.projects;
     }

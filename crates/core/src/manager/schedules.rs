@@ -646,6 +646,7 @@ impl Manager {
                     skills: None,
                     account: None,
                     isolation: Default::default(),
+                    shared_dirs: Vec::new(),
                 };
                 let meta = BTreeMap::from([
                     ("schedule.id".to_owned(), schedule.id.to_string()),

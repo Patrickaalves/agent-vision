@@ -3364,7 +3364,13 @@ account?: string | null,
  * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
  * agent isolado não abre outro fora do isolamento.
  */
-isolation?: Isolation, };
+isolation?: Isolation, 
+/**
+ * Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
+ * 0046): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+ * descartado.
+ */
+shared_dirs?: Array<string>, };
 
 /**
  * Última atividade de uma tarefa com a CLI aberta (`GET /api/tasks/activity`).
@@ -3704,7 +3710,13 @@ account?: string | null,
  * Isolamento da CLI ([`Isolation`]). Vem do preset (que liga e não desliga) e é herdado pelas subtarefas: um
  * agent isolado não abre outro fora do isolamento.
  */
-isolation?: Isolation, };
+isolation?: Isolation, 
+/**
+ * Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
+ * 0046): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+ * descartado.
+ */
+shared_dirs?: Array<string>, };
 
 /**
  * Estado do trabalho da tarefa, e não só da CLI dela: o turno pode ter acabado e o trabalho não.
@@ -4497,7 +4509,11 @@ export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" 
 /**
  * Grupo de projetos. Os dois vetores de vínculo vêm de workspace_projects.
  */
-export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, local_summaries: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
+export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, local_summaries: boolean, 
+/**
+ * As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0046).
+ */
+shared_folders: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

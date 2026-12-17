@@ -351,6 +351,27 @@ fn str_field(v: &Value) -> Option<String> {
     v.as_str().map(String::from)
 }
 
+/// Diz ao agent que pastas do espaço de trabalho ele alcança: sem isso, ele não sabe que o outro projeto está ali.
+fn shared_guide(spec: &TaskSpec) -> Option<String> {
+    if spec.shared_dirs.is_empty() {
+        return None;
+    }
+    let dirs: Vec<String> = spec.shared_dirs.iter().map(|d| format!("- {d}")).collect();
+    let access = if spec.autonomy == Autonomy::ReadOnly {
+        "Você pode ler estas pastas"
+    } else {
+        "Você pode ler e editar estas pastas quando a tarefa pedir mudanças nos dois lados, cada uma com as próprias \
+         regras (AGENTS.md, CLAUDE.md)"
+    };
+    Some(format!("Outros projetos do mesmo espaço de trabalho. {access}:\n{}", dirs.join("\n")))
+}
+
+/// `--add-dir` das pastas do espaço de trabalho, nas CLIs que o aceitam em todo turno. No terminal da tarefa vale
+/// para as quatro: o `codex resume` interativo aceita a opção, que só o `exec resume` recusa.
+pub(crate) fn shared_dir_args(spec: &TaskSpec) -> Vec<String> {
+    spec.shared_dirs.iter().flat_map(|dir| ["--add-dir".to_owned(), dir.clone()]).collect()
+}
+
 /// Texto de sistema da tarefa: a função e, quando ela vem de um preset, as instruções dele.
 fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     let role = non_empty(&spec.role).map(|role| {
@@ -359,8 +380,10 @@ fn persona(spec: &TaskSpec, turn: &Turn) -> Option<String> {
              Concentre-se nessa função."
         )
     });
+    let shared = shared_guide(spec);
     let subtask = turn.subtask.then_some(SUBTASK_GUIDE);
-    let parts: Vec<&str> = role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(subtask).collect();
+    let parts: Vec<&str> =
+        role.as_deref().into_iter().chain(non_empty(&spec.instructions)).chain(shared.as_deref()).chain(subtask).collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 

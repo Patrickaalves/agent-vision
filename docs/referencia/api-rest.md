@@ -274,7 +274,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/workspaces` | Espaços com os IDs dos membros em `projects`, dos que herdam padrões em `primary_for` e a revisão em `revision`. |
-| POST | `/api/workspaces` | Cria um espaço com `name` e, opcionalmente, projetos e configurações. Vínculos, conexões, skills e resumos locais exigem token mestre na criação e na edição. |
+| POST | `/api/workspaces` | Cria um espaço com `name` e, opcionalmente, projetos e configurações. `shared_folders` (padrão `false`) dá às tarefas novas de um projeto as pastas dos outros projetos do espaço. Vínculos, conexões, skills, pastas compartilhadas e resumos locais exigem token mestre na criação e na edição. |
 | PUT | `/api/workspaces/{id}` | Substitui a configuração e os membros com a revisão lida. `primary_for` é calculado pelo daemon. |
 | DELETE | `/api/workspaces/{id}` | Só o token mestre. Remove o espaço e seus vínculos, preservando os projetos. |
 | PUT | `/api/projects/{id}/workspace-source` | Só o token mestre. Corpo JSON com o UUID de um espaço vinculado (string) ou `null` para usar somente o projeto. |

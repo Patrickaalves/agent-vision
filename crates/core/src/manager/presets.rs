@@ -437,6 +437,7 @@ impl Manager {
             skills: None,
             account: None,
             isolation: Default::default(),
+            shared_dirs: Vec::new(),
         };
         check(&spec)?;
         self.submit_with(spec, options).map(|(task, _)| task)
