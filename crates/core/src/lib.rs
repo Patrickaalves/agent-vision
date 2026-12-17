@@ -29,6 +29,7 @@ pub mod integrations;
 pub mod jobs;
 pub mod journal;
 pub mod manager;
+pub mod memory;
 pub mod model;
 pub mod nofollow;
 pub mod orchestration;

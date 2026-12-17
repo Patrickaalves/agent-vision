@@ -172,6 +172,8 @@ fn webkit_render_defaults() {
 }
 
 fn main() {
+    // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
+    av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
     webkit_render_defaults();
 
