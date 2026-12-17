@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderOpenIcon, FolderPlusIcon } from "lucide-react";
+import { FolderOpenIcon, FolderPlusIcon, FolderSearchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -14,10 +14,11 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { toast } from "@ui-sdk/react/toast";
-import type { Project } from "@/api";
-import { useAddProject } from "@/lib/daemon";
+import type { Project, ProjectDiscoveryResult } from "@/api";
+import { useAddProject, useDiscoverProjects } from "@/lib/daemon";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
 import { FolderBrowser } from "@/components/FolderBrowser";
+import { ProjectDiscovery } from "@/components/ProjectDiscovery";
 
 export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
@@ -62,7 +63,7 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
 
 /**
  * O cadastro de uma pasta: caminho digitado, o seletor do sistema (no app) ou o navegador de pastas do
- * daemon (no navegador). Serve ao diálogo **Adicionar projeto** e ao assistente de configuração.
+ * daemon (no navegador). Uma pasta com projetos dentro abre a lista deles, para cadastrar vários. Serve ao diálogo **Adicionar projeto** e ao assistente de configuração.
  */
 export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }: {
   onAdded?: (project: Project) => void;
@@ -73,6 +74,13 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
 }) {
   const { t } = useTranslation();
   const addProject = useAddProject();
+  const discover = useDiscoverProjects();
+  const [found, setFoundState] = useState<ProjectDiscoveryResult | null>(null);
+  const setFound = (next: ProjectDiscoveryResult | null) => {
+    setFoundState(next);
+    onBrowsingChange?.(next !== null);
+  };
+  const busy = addProject.isPending || discover.isPending;
   const [path, setPath] = useState("");
   // No navegador (sem o Tauri) o seletor é o navegador de pastas do daemon; `null` = fechado.
   const [browsing, setBrowsingState] = useState<string | null>(null);
@@ -81,7 +89,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
     onBrowsingChange?.(next !== null);
   };
   const browseButton = useRef<HTMLButtonElement>(null);
-  const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError"; detail: string } | null>(null);
+  const [error, setError] = useState<{ key: "projects.addError" | "projects.browseError" | "projects.discoverError" | "projects.noneInside"; detail: string } | null>(null);
 
   const add = async (dir: string) => {
     if (!dir) return;
@@ -101,10 +109,26 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
       const picked = await pickDirectory(t("projects.pickDirectory"));
       if (picked) {
         setPath(picked);
-        await add(picked);
+        // Sem a busca (daemon de outra versão), a pasta entra direto, como um projeto.
+        const inside = await discover.mutateAsync(picked).catch(() => null);
+        if (inside?.projects.length) setFound(inside);
+        else await add(picked);
       }
     } catch (e) {
       setError({ key: "projects.browseError", detail: e instanceof Error ? e.message : typeof e === "string" ? e : "" });
+    }
+  };
+
+  const search = async () => {
+    setError(null);
+    try {
+      const inside = await discover.mutateAsync(path);
+      if (inside.projects.length > 0) {
+        setBrowsingState(null);
+        setFound(inside);
+      } else setError({ key: "projects.noneInside", detail: "" });
+    } catch (e) {
+      setError({ key: "projects.discoverError", detail: e instanceof Error ? e.message : "" });
     }
   };
 
@@ -112,6 +136,25 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
     browseButton.current?.focus();
     setBrowsing(null);
   };
+
+  if (found) {
+    return (
+      <ProjectDiscovery
+        result={found}
+        busy={busy}
+        onAdded={(projects) => {
+          setPath("");
+          setFound(null);
+          onAdded?.(projects[0]);
+        }}
+        onAddFolder={() => {
+          setFound(null);
+          void add(found.path);
+        }}
+        onBack={() => setFound(null)}
+      />
+    );
+  }
 
   return (
     <form className="flex flex-col gap-5" onSubmit={(e) => {
@@ -130,7 +173,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
             className="min-w-0 flex-1 font-mono text-xs"
           />
           {canPickDirectory() ? (
-            <Button type="button" onClick={() => void browse()} disabled={addProject.isPending}>
+            <Button type="button" onClick={() => void browse()} disabled={busy}>
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
           ) : (
@@ -138,7 +181,7 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
               ref={browseButton}
               type="button"
               aria-expanded={browsing !== null}
-              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={addProject.isPending}
+              onClick={() => browsing === null ? setBrowsing(path) : closeBrowser()} disabled={busy}
             >
               <FolderOpenIcon aria-hidden /> {t("projects.browse")}
             </Button>
@@ -160,9 +203,12 @@ export function AddProjectForm({ onAdded, actions, onBrowsingChange, autoFocus }
           </FieldError>
         ) : <FieldDescription>{t("projects.homeHint")}</FieldDescription>}
       </Field>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         {actions}
-        <Button type="submit" disabled={!path || addProject.isPending} className="bg-primary text-primary-fg border-primary">
+        <Button type="button" onClick={() => void search()} disabled={!path || busy} title={t("projects.discoverHint")}>
+          <FolderSearchIcon aria-hidden /> {t(discover.isPending ? "projects.discovering" : "projects.discover")}
+        </Button>
+        <Button type="submit" disabled={!path || busy} className="bg-primary text-primary-fg border-primary">
           {t(addProject.isPending ? "projects.adding" : "projects.save")}
         </Button>
       </div>

@@ -22,6 +22,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
+        .route("/api/projects/discover", get(discover_projects))
         .route("/api/projects/{id}", put(update_project).delete(delete_project))
         .route("/api/projects/{id}/context", post(project_context))
         .route("/api/projects/{id}/git", get(project_git))
@@ -139,6 +140,16 @@ struct BrowseQuery {
 
 async fn browse_dirs(State(s): State<AppState>, Query(q): Query<BrowseQuery>) -> Response {
     respond(blocking(&s.manager, move |m| m.browse_dirs(q.path.as_deref())).await)
+}
+
+/// Projetos dentro de uma pasta, para cadastrar vários de uma vez. Só o token mestre, como a listagem acima.
+#[derive(Deserialize)]
+struct DiscoverQuery {
+    path: String,
+}
+
+async fn discover_projects(State(s): State<AppState>, Query(q): Query<DiscoverQuery>) -> Response {
+    respond(blocking(&s.manager, move |m| m.discover_projects(&q.path)).await)
 }
 
 async fn delete_project(State(s): State<AppState>, caller: Caller, Path(id): Path<Uuid>) -> Response {
