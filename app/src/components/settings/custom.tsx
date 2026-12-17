@@ -9,6 +9,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ModelPreference, SearchSelect } from "./PreferenceControls";
 import { AGENT_LABEL, type AgentKind } from "@/api";
@@ -19,6 +20,7 @@ import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
+import { setVideoAcceleration, videoAcceleration, type VideoAcceleration as VideoState } from "@/lib/video-acceleration";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
@@ -530,6 +532,36 @@ function NotifyPermission({ settings, disabled, label, description }: CustomProp
   );
 }
 
+/** Fica num arquivo do app desktop, não nas preferências: o WebKit lê a escolha antes de a tela existir. */
+function VideoAcceleration({ label, description }: CustomProps) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<VideoState | null>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    videoAcceleration().then(setState, (e: unknown) => setError(String(e)));
+  }, []);
+  const change = (enabled: boolean) => {
+    setError(undefined);
+    setVideoAcceleration(enabled).then(setState, (e: unknown) => setError(String(e)));
+  };
+  const locked = !state || state.from_env;
+  const note = state === null ? "settings.videoAccelerationOnlyLinux"
+    : state?.from_env ? "settings.videoAccelerationEnv"
+    : state && state.enabled !== state.active ? "settings.videoAccelerationRestart"
+    : undefined;
+  return (
+    <>
+      <InlineField label={label} description={description} disabled={locked}>
+        <Switch checked={state ? (state.from_env ? state.active : state.enabled) : false} disabled={locked} onCheckedChange={change}>
+          <SwitchThumb />
+        </Switch>
+      </InlineField>
+      {note && <p role="status" className="text-muted-fg mt-2 text-xs">{t(note)}</p>}
+      {error && <p role="alert" className="text-failed mt-2 text-xs">{t("settings.videoAccelerationError", { error })}</p>}
+    </>
+  );
+}
+
 /** Conta do Claude Code com que o Delegar começa. A lista vem do daemon; uma conta que sumiu continua visível. */
 function ClaudeAccount({ settings, update, disabled, label, description }: CustomProps) {
   const { t } = useTranslation();
@@ -599,6 +631,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   costAlert: CostAlert,
   forecastBudget: ForecastBudget,
   workItemBlockedTags: WorkItemBlockedTags,
+  videoAcceleration: VideoAcceleration,
   notifyTest: NotifyTest,
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,

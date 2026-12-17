@@ -1433,3 +1433,29 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
   fireEvent.click(item);
   await waitFor(() => expect(loadUserSettings().defaultModels.codex).toBe("alpha"));
 });
+
+test("a aceleração de vídeo é salva pelo app desktop e avisa que vale ao reabrir", async () => {
+  setupDaemon();
+  let enabled = true;
+  const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
+    if (command === "set_video_acceleration") enabled = args!.enabled as boolean;
+    return command.endsWith("video_acceleration") ? { enabled, active: true, from_env: false } : undefined;
+  });
+  const { CUSTOM_SETTINGS } = await import("@/components/settings/custom");
+  const VideoAcceleration = CUSTOM_SETTINGS.videoAcceleration!;
+  const props = { settings: loadUserSettings(), update: vi.fn(), disabled: false, label: "Aceleração de vídeo" };
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  const view = render(<VideoAcceleration {...props} />);
+
+  const control = await screen.findByRole("switch", { name: "Aceleração de vídeo" });
+  await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("true"));
+  fireEvent.click(control);
+  expect(await screen.findByText("Feche e abra o app para valer.")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("set_video_acceleration", { enabled: false });
+
+  // No navegador a opção não existe.
+  view.unmount();
+  vi.stubGlobal("__TAURI__", undefined);
+  render(<VideoAcceleration {...props} />);
+  expect(await screen.findByText("Só no app desktop do Linux.")).toBeTruthy();
+});

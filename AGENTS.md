@@ -280,6 +280,7 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 `main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
 processos. `links.rs` (`open_url`) abre só `https://` (e `http://` em host local).
+`video.rs`: a opção de aceleração de vídeo do Linux, num arquivo lido antes de a janela existir.
 
 ## Adicionar ou mudar um agent
 

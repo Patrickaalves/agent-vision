@@ -123,6 +123,10 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "general", block: "window", label: "settings.reviewFailures", description: "settings.reviewFailuresDescription",
   }),
   onOff("helpBot", { section: "general", block: "window", label: "settings.helpBot", description: "settings.helpBotDescription" }),
+  {
+    id: "videoAcceleration", kind: "custom", keys: [], layout: "inline",
+    section: "general", block: "window", label: "settings.videoAcceleration", description: "settings.videoAccelerationDescription",
+  },
   choice("costDisplay", COST_DISPLAYS, (v, t) => t(`settings.costDisplay.${v}`), {
     section: "cost", block: "cost", label: "settings.costDisplay", description: "settings.costDisplayDescription",
   }),
@@ -484,6 +488,7 @@ const aliases: Record<string, string> = {
   webhook: "webhooks",
   monitoring: "monitoramento monitoring",
   notifications: "alertas avisos alerts",
+  videoAcceleration: "gpu dma-buf dmabuf buffer travando lento desempenho performance webkit",
 };
 
 /**
