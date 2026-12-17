@@ -1,6 +1,7 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod links;
 mod video;
 
@@ -188,7 +189,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, video::video_acceleration, video::set_video_acceleration, close_ack, confirm_close, daemon_token, daemon_embedded])
+        .invoke_handler(tauri::generate_handler![links::open_url, clipboard::clipboard_files, video::video_acceleration, video::set_video_acceleration, close_ack, confirm_close, daemon_token, daemon_embedded])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;

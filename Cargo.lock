@@ -24,7 +24,9 @@ name = "agent-vision-app"
 version = "0.19.0"
 dependencies = [
  "anyhow",
+ "av-core",
  "av-daemon",
+ "gtk",
  "serde",
  "serde_json",
  "tauri",
