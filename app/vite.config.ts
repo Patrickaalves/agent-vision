@@ -58,6 +58,10 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "es2022",
+    // Nenhum arquivo embutido como `data:`. O Vite embute os de até 4 KB, e a CSP do app desktop (`img-src 'self' blob:`
+    // em `src-tauri/tauri.conf.json`) os bloqueia: os ícones do Claude e do Codex, de 2,5 KB, viravam um quadrado vazio,
+    // e só no app instalado, porque no navegador e no `pnpm dev` não há essa CSP.
+    assetsInlineLimit: 0,
     rolldownOptions: {
       output: {
         // Bibliotecas que o app carrega sempre ficam em pedaços próprios: o principal fica menor e
