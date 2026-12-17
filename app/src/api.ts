@@ -2026,6 +2026,20 @@ export interface DirListing {
   dirs: { name: string; path: string }[];
 }
 
+/** Projeto achado dentro de uma pasta; `git` falso: só tem manifesto (`package.json`, `pom.xml`...). */
+export interface DiscoveredProject {
+  name: string;
+  path: string;
+  git: boolean;
+}
+
+/** Projetos dentro de uma pasta do host (`GET /projects/discover`); a própria pasta não entra. */
+export interface ProjectDiscoveryResult {
+  path: string;
+  projects: DiscoveredProject[];
+  truncated: boolean;
+}
+
 /** Item da lista de uma fonte, com o nível em que ele entra no planejamento do projeto. */
 export interface ListedWorkItem extends WorkItem {
   plan_kind?: PlannedWorkKind;
@@ -2367,6 +2381,8 @@ export const api = {
     request<Project>("/projects", { method: "POST", body: JSON.stringify({ path }) }),
   browseDirectories: (path?: string) =>
     request<DirListing>(`/projects/browse${path ? `?${new URLSearchParams({ path })}` : ""}`),
+  discoverProjects: (path: string) =>
+    request<ProjectDiscoveryResult>(`/projects/discover?${new URLSearchParams({ path })}`),
   updateProject: (
     id: string,
     body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean },

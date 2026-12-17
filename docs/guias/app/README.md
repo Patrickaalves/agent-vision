@@ -57,6 +57,14 @@ Janelas e assuntos com página própria fora desta pasta:
 O app trabalha por **projetos**: adicione as pastas em **Adicionar**, na lateral (no desktop há um
 seletor de pasta nativo).
 
+- **Vários de uma vez:** escolha a pasta que guarda os projetos. O app procura os repositórios e as pastas com
+  manifesto (`package.json`, `pom.xml`, `pyproject.toml`...) dentro dela, em qualquer nível, e mostra a árvore
+  para você marcar um projeto ou uma pasta inteira. Digitando o caminho, use **Procurar projetos dentro**. Para
+  cadastrar a própria pasta como um projeto só, use **Adicionar só esta pasta**.
+- **Pastas na lateral:** os projetos aparecem dentro das pastas em que estão no disco, a partir da pasta comum a
+  todos. Pastas que só levam a outra viram uma linha (`devops / k8s`). Recolhida, a pasta soma a atividade do que
+  tem dentro. Até 12 projetos elas começam abertas. Para voltar à lista simples, desligue **Agrupar projetos por
+  pasta** em **Configurações → Lateral**.
 - Só os projetos cadastrados têm as sessões locais do Claude Code, do Codex e do Oh My Pi lidas. Quem lê
   é o daemon, então elas aparecem no desktop e no navegador.
 - Delegar uma tarefa exige escolher um projeto.

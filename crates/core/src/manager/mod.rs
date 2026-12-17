@@ -131,7 +131,7 @@ pub use docbot::{PreparedAnalysis, RefreshOutcome};
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use services::TaskServices;
-pub use browse::{DirEntry, DirListing};
+pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
 pub use connections::TOOL_CALLS_DAYS;
