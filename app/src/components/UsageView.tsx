@@ -228,9 +228,10 @@ export function UsageView() {
                 onChange={(v) => set({ group: v as UsageGroup })} />
             </span>
             <span aria-hidden className="bg-line hidden h-5 w-px sm:block" />
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className="text-muted-fg text-xs">{t("usage.metric")}</span>
-              <Segmented label={t("usage.metric")} value={prefs.metric}
+            {/* Com "Tarefas, sessões e diário" as métricas passam da largura do cartão: rola em vez de vazar. */}
+            <span className="flex min-w-0 max-w-full items-center gap-1.5">
+              <span aria-hidden className="text-muted-fg shrink-0 text-xs">{t("usage.metric")}</span>
+              <Segmented scroll label={t("usage.metric")} value={prefs.metric}
                 options={USAGE_METRICS.map((m) => [m, m === "tasks" ? countLabel : t(`usage.metric.${m}`)])}
                 onChange={(v) => set({ metric: v as UsageMetric })} />
             </span>
@@ -384,16 +385,19 @@ function Stat({ label, value, detail, change, days }: {
   );
 }
 
-function Segmented({ label, value, options, onChange }: {
+function Segmented({ label, value, options, onChange, scroll = false }: {
   label: string;
   value: string;
   options: [string, string][];
   onChange: (value: string) => void;
+  /** Rola na horizontal quando não cabe; o respiro guarda o anel de foco, que o `overflow` cortaria. */
+  scroll?: boolean;
 }) {
-  return (
+  const control = (
     <SegmentedControl aria-label={label} value={value} onValueChange={(v) => v && onChange(v)}>
       <SegmentedControlIndicator />
       {options.map(([v, text]) => <SegmentedControlItem key={v} value={v}>{text}</SegmentedControlItem>)}
     </SegmentedControl>
   );
+  return scroll ? <div className="min-w-0 overflow-x-auto p-0.5">{control}</div> : control;
 }
