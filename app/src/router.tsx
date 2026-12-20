@@ -184,15 +184,18 @@ function AppShell() {
     <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
       <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
-        <Button
-          aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
-          title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
-          aria-pressed={!sidebarCollapsed}
-          onClick={() => runAction("view.toggleSidebar", undefined, "button")}
-          className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
-        >
-          {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
-        </Button>
+        {/* Com as faixas, o botão "Projetos" da faixa alterna a lateral; sem elas, este é o único controle visível. */}
+        {!settings.toolWindowStripes && (
+          <Button
+            aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            aria-pressed={!sidebarCollapsed}
+            onClick={() => runAction("view.toggleSidebar", undefined, "button")}
+            className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
+          >
+            {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
+          </Button>
+        )}
         <div className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
             <BotIcon aria-hidden className="size-4" />
