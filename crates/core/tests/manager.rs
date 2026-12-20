@@ -21,6 +21,21 @@ fn cleanup(dir: impl AsRef<std::path::Path>) {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Reabre o banco de um daemon encerrado. O `Runner` e as tarefas de fundo ainda seguram a trava por um instante
+/// depois do `drop` (no Windows, mais demorado): tenta de novo até 5 s.
+async fn reopen(db: &std::path::Path) -> Store {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match Store::open(db) {
+                Ok(store) => break store,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    })
+    .await
+    .expect("o banco não foi solto")
+}
+
 fn manager(bin: PathBuf) -> Manager {
     let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
     Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap()
@@ -240,6 +255,43 @@ async fn deliver(mgr: &Manager, lead: Uuid, item: Uuid) -> av_core::Task {
     std::fs::write(PathBuf::from(&child.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
     assert_eq!(wait_terminal(mgr, child.id).await.status, TaskStatus::Review);
     mgr.get_task(child.id).unwrap()
+}
+
+/// O diagnóstico vem antes de qualquer mudança e quem libera o conserto é o usuário, mesmo sob coordenadora.
+#[tokio::test]
+async fn diagnostico_recusa_arquivo_alterado_e_so_o_usuario_libera() {
+    use av_core::work::{WorkFields, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, _feature, tasks, lead) = coordinating(&dir, false, &["Defeito"]).await;
+    let fields = mgr.work_item(project, tasks[0]).unwrap().fields;
+    mgr.update_work_item(project, tasks[0], WorkFields { diagnose_first: true, ..fields }).unwrap();
+    let child = mgr.delegate(lead.id, av_core::Delegation { work_item: Some(tasks[0]), isolated: Some(true), ..delegation("diagnostique") }).unwrap();
+    running(&mgr, child.id).await;
+    let child = mgr.get_task(child.id).unwrap();
+    let wt = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    let token = mgr.issue_task_token_for_tests(child.id);
+    let item = || mgr.work_item(project, tasks[0]).unwrap();
+
+    std::fs::write(wt.join("mudanca"), "x").unwrap();
+    assert!(mgr.report_diagnosis(child.id, &token, "causa".into()).unwrap_err().to_string().contains("alterados"));
+    std::fs::remove_file(wt.join("mudanca")).unwrap();
+    mgr.report_diagnosis(child.id, &token, "Causa em a.rs:1.".into()).unwrap();
+    assert!(item().diagnosis_held);
+
+    // O arquivo que solta a CLI falsa é uma mudança depois do diagnóstico: o fim do turno avisa o usuário.
+    std::fs::write(wt.join("liberar"), "").unwrap();
+    let child = wait_terminal(&mgr, child.id).await;
+    let waiting = item();
+    assert_eq!(waiting.status, WorkStatus::Waiting);
+    assert!(waiting.note.unwrap().contains("alterou arquivos"));
+
+    let refused = mgr.send_to_child(lead.id, &child, "pode consertar".into()).unwrap_err().to_string();
+    assert!(refused.contains("liberação do usuário"), "{refused}");
+    assert!(item().diagnosis_held, "a coordenadora não libera");
+    mgr.send_message(child.id, "pode consertar".into()).unwrap();
+    wait_terminal(&mgr, child.id).await;
+    let released = item();
+    assert!(!released.diagnosis_held && released.diagnosis.is_some());
 }
 
 #[tokio::test]
@@ -2909,6 +2961,43 @@ async fn estimativa_relaxa_do_preset_ao_agent() {
     cleanup(dir);
 }
 
+/// O aviso que a revisão automática deixa na conversa da tarefa revisada.
+async fn review_notice(mgr: &Manager, id: Uuid) -> String {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let found = mgr.events(id, None).unwrap().into_iter().find_map(|e| match e.kind {
+                av_core::EventKind::Notice { text } if text.contains("revisão automática") => Some(text),
+                _ => None,
+            });
+            if let Some(text) = found { return text; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("aviso da revisão")
+}
+
+#[tokio::test]
+async fn revisao_automatica_da_veredito_na_conversa_revisada() {
+    for (verdict, expected) in [("AV_CHANGES", "pediu mudanças"), ("AV_APPROVED", "aprovou")] {
+        let project = git_project();
+        // `printf`, não `echo`: o `echo` do dash (o `/bin/sh` do Ubuntu) troca o `\n` do JSON por uma quebra de
+        // linha, e o `result` partido em duas linhas não seria lido.
+        let mgr = manager(fake_claude(&format!(
+            "read prompt\necho \"$prompt\" > feito.txt\n\
+echo '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\",\"model\":\"fake\"}}'\n\
+printf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Achados.\\n{verdict}\"}}'"
+        )));
+        let reviewer = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input(&format!("Revisor {verdict}")) }).unwrap();
+        let task = mgr.submit(TaskSpec {
+            cwd: project.display().to_string(), isolated: true, prompt: "escreva".into(), review_with: Some(reviewer.id), ..spec()
+        }).unwrap();
+        assert_eq!(wait_terminal(&mgr, task.id).await.status, TaskStatus::Review);
+        let notice = review_notice(&mgr, task.id).await;
+        // Na falha, mostra o que a revisão deixou: o aviso sozinho não diz por que o veredito não veio.
+        let reviews: Vec<_> = mgr.children(task.id).unwrap().into_iter().map(|t| (t.status, t.asking, t.summary)).collect();
+        assert!(notice.contains(expected), "{verdict}: {notice:?}, revisões: {reviews:?}");
+    }
+}
+
 #[tokio::test]
 async fn revisao_automatica_cria_subtarefa_com_o_diff() {
     let project = git_project();
@@ -2938,7 +3027,11 @@ async fn revisao_automatica_cria_subtarefa_com_o_diff() {
     assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
     assert!(review.spec.prompt.contains("feito.txt"), "{}", review.spec.prompt);
     assert_eq!(review.spec.cwd, task.worktree.as_ref().unwrap().dir);
+    assert!(review.spec.prompt.contains("AV_APPROVED") && review.spec.prompt.contains("AV_CHANGES"));
     wait_terminal(&mgr, review.id).await;
+    // A resposta "ok" não traz veredito: a conversa revisada fica sabendo, e nada é reenviado ao agent.
+    assert!(review_notice(&mgr, task.id).await.contains("sem veredito"));
+    assert_eq!(mgr.get_task(task.id).unwrap().turns, 1);
     assert!(matches!(
         mgr.submit(TaskSpec { review_with: Some(Uuid::new_v4()), ..spec() }),
         Err(av_core::ManagerError::PresetNotFound(_))
@@ -5103,4 +5196,156 @@ async fn workspace_compartilhado_preserva_origem_e_filtra_antes_do_limite() {
     assert!(!effective().paused);
     assert!(m.project(front.id).is_ok());
     assert!(m.get_task(first.id).is_ok());
+}
+
+#[tokio::test]
+async fn coordenadora_retoma_uma_vez_apos_aceite_pausa_e_reinicio() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let bin = fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+    let db = root.path().join("av.db");
+    let open = |store| Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())])).unwrap();
+    let mgr = open(Store::open(&db).unwrap());
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap().id;
+    let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+    let a = new(WorkKind::Task, "A", Some(feature), vec![]);
+    let b = new(WorkKind::Task, "B", Some(feature), vec![]);
+    let c = new(WorkKind::Task, "C", Some(feature), vec![a, b]);
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
+    assert_eq!(wait_terminal(&mgr, lead).await.turns, 1);
+    mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
+    mgr.set_project_paused(project.id, true).unwrap();
+    mgr.transition_work_item(project.id, b, WorkAction::Accept, false).unwrap();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
+    mgr.shutdown().await;
+    drop(mgr);
+    let mgr = open(reopen(&db).await);
+    mgr.resume_deliveries();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
+    mgr.set_project_paused(project.id, false).unwrap();
+    mgr.resume_deliveries();
+    assert_eq!(wait_terminal(&mgr, lead).await.turns, 2);
+    assert!(serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap().contains(&c.to_string()));
+    mgr.transition_work_item(project.id, b, WorkAction::Accept, false).unwrap();
+    mgr.shutdown().await;
+    drop(mgr);
+    let mgr = open(reopen(&db).await);
+    mgr.resume_deliveries();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 2);
+}
+
+#[tokio::test]
+async fn coordenadora_cancelada_ou_com_plano_editado_nao_retoma() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let mgr = manager(fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#));
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    for cancel in [true, false] {
+        let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+            title: title.into(), parent_id, dependencies, ..Default::default()
+        }).unwrap();
+        let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+        let a = new(WorkKind::Task, "A", Some(feature.id), vec![]);
+        let b = new(WorkKind::Task, "B", Some(feature.id), vec![a.id]);
+        let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+            av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() }).unwrap().0.id;
+        wait_terminal(&mgr, lead).await;
+        mgr.set_project_paused(project.id, true).unwrap();
+        mgr.transition_work_item(project.id, a.id, WorkAction::Accept, false).unwrap();
+        if cancel {
+            mgr.cancel(lead).unwrap();
+        } else {
+            mgr.update_work_item(project.id, b.id, WorkFields { title: "Outro escopo".into(), ..b.fields }).unwrap();
+        }
+        mgr.set_project_paused(project.id, false).unwrap();
+        assert_eq!(mgr.get_task(lead).unwrap().turns, 1);
+    }
+}
+
+#[tokio::test]
+async fn coordenadora_interrompida_recupera_aviso_e_delega_uma_vez() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    let root = tempfile::tempdir().unwrap();
+    let bin = fake_claude(r#"echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+if [ -f esperar ]; then
+  touch abriu
+  while [ -f esperar ]; do sleep 0.02; done
+fi
+echo '{"type":"result","subtype":"success","result":"ok"}'"#);
+    let db = root.path().join("av.db");
+    let open = |store| Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())]),
+        av_core::Limits { resume_interrupted: true, ..Default::default() }).unwrap();
+    let mgr = open(Store::open(&db).unwrap());
+    let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
+    let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+        title: title.into(), parent_id, dependencies, ..Default::default()
+    }).unwrap().id;
+    let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+    let a = new(WorkKind::Task, "A", Some(feature), vec![]);
+    let b = new(WorkKind::Task, "B", Some(feature), vec![a]);
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
+    wait_terminal(&mgr, lead).await;
+    std::fs::write(root.path().join("esperar"), "").unwrap();
+    let opened = || async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !root.path().join("abriu").exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.unwrap();
+    };
+    mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();
+    opened().await;
+    mgr.shutdown().await;
+    drop(mgr);
+    std::fs::remove_file(root.path().join("abriu")).unwrap();
+    let mgr = open(reopen(&db).await);
+    assert_eq!(mgr.resume_interrupted(), 0);
+    mgr.resume_deliveries();
+    opened().await;
+    let request = || av_core::Delegation { work_item: Some(b), isolated: Some(false), ..delegation("implemente") };
+    let child = mgr.delegate(lead, request()).unwrap();
+    assert!(mgr.delegate(lead, request()).is_err());
+    mgr.resume_deliveries();
+    assert_eq!(mgr.get_task(lead).unwrap().turns, 3);
+    std::fs::remove_file(root.path().join("esperar")).unwrap();
+    wait_terminal(&mgr, child.id).await;
+    wait_terminal(&mgr, lead).await;
+    assert_eq!(mgr.work_item(project.id, b).unwrap().execution_id, Some(child.id));
+}
+
+#[tokio::test]
+async fn coordenadora_so_recupera_a_sessao_pedida_e_uma_unica_vez() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    for (diagnostic, retries) in [("No conversation found with session ID: sessao", 1),
+        ("No conversation found with session ID: outra", 0), ("Login expired", 0)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = manager(fake_claude(&format!(r#"if [ -f iniciou ]; then
+echo "{diagnostic}" >&2
+exit 1
+fi
+touch iniciou
+echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+echo '{{"type":"result","subtype":"success","result":"ok"}}'"#)));
+        let project = mgr.add_project(dir.path().to_str().unwrap(), None).unwrap();
+        let new = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project.id, kind, WorkFields {
+            title: title.into(), parent_id, dependencies, ..Default::default()
+        }).unwrap().id;
+        let feature = new(WorkKind::Feature, "Feature", None, vec![]);
+        let a = new(WorkKind::Task, "A", Some(feature), vec![]);
+        new(WorkKind::Task, "B", Some(feature), vec![a]);
+        let id = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+            av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
+        wait_terminal(&mgr, id).await;
+        mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();
+        assert_eq!(wait_terminal(&mgr, id).await.status, TaskStatus::Failed);
+        let events = mgr.events(id, None).unwrap();
+        assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::Notice { text } if text.contains("Retomando o plano"))).count(), retries);
+        assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::UserMessage { .. })).count(), 2);
+    }
 }
