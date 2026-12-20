@@ -41,6 +41,7 @@ import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/att
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
@@ -141,7 +142,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     <AgentImageTask value={taskId ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
-        <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
+        <ol className="flex flex-col gap-6" aria-label={t("transcript.label")}>
           {extrasAt(-1)}
           {messages.map((m, index) => (
             <Fragment key={m.id}>
@@ -195,7 +196,10 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
             </li>
           )}
           {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
-            <li className="text-running text-sm">{t("transcript.starting")}</li>
+            <li role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+              <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+              <span className="av-shimmer">{t("transcript.starting")}</span>
+            </li>
           )}
         </ol>
       </MarkdownComponents>
@@ -348,7 +352,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
         <MessageMenu text={text}>
-          <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+          <div className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
             {text}
           </div>
         </MessageMenu>
@@ -405,10 +409,12 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
-          aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
-          <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
-        </button>
+        <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
+          <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+            aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
+            <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
+          </button>
+        </ActionMenu>
       )}
     </li>
   );
@@ -720,10 +726,19 @@ const AssistantMessage = memo(function AssistantMessage({
     };
   };
   const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "")).map(draw);
+  const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id));
+  const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 
   return (
     <div className="group flex flex-col gap-2.5">
       {[...groupWork(items, running && !liveText), liveText]}
+
+      {showWorking && (
+        <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+          <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+          <span className="av-shimmer">{t("task.turn.working")}</span>
+        </p>
+      )}
 
       {level === "detailed" &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
