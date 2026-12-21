@@ -37,6 +37,7 @@
 }
 
 :root {
+  color-scheme: light dark;
   --ui-primary: var(--av-preset-primary);
   --ui-primary-foreground: var(--av-preset-primary-foreground);
   --ui-ring: var(--av-preset-ring);
@@ -105,11 +106,39 @@
   --av-on-accent: light-dark(oklch(0.99 0 0), oklch(0.18 0.01 265));
   /* Texto sobre a cor cheia de um participante (`participantColor`), que é clara nos dois modos. */
   --av-on-chat: oklch(0.2 0.02 265);
+
+  /* Hierarquia de planos e bordas do sistema de temas:
+     - `--av-chrome`: laterais, cabeçalho e blocos de código, um degrau abaixo do centro (`--ui-background`),
+       criando profundidade como no VS Code / ChatGPT / Claude sem depender de linhas pesadas.
+     - `--av-border-subtle`: divisórias estruturais translúcidas (se adaptam sobre qualquer camada).
+     - `--av-hover-surface` e `--av-code-inline-bg`: realces translúcidos suaves. */
+  --av-chrome: light-dark(
+    oklch(from var(--ui-background) max(0, calc(l - 0.024)) c h),
+    oklch(from var(--ui-background) max(0, calc(l - 0.032)) c h)
+  );
+  --av-border-subtle: light-dark(oklch(0 0 0 / 0.085), oklch(1 0 0 / 0.08));
+  --av-hover-surface: light-dark(oklch(0 0 0 / 0.045), oklch(1 0 0 / 0.055));
+  --av-code-inline-bg: light-dark(oklch(0 0 0 / 0.055), oklch(1 0 0 / 0.065));
 }
 
-/* Grafite é o tema padrão: vale também sem atributo, antes do primeiro render. Os blocos
-   (--av-surface) ficam um tom acima da página: branco sobre cinza no claro, mais claros no escuro. */
+/* Carbono é o tema padrão (vale também sem atributo, antes do primeiro render): cinza-carvão neutro
+   no escuro, próximo de VS Code, ChatGPT, Claude e Gemini. Os blocos (--av-surface) ficam um tom
+   acima da página para separar painéis sem depender do preto puro. */
 :root,
+:root[data-av-preset="carbon"],
+[data-av-preview="carbon"] {
+  --ui-background: light-dark(oklch(0.968 0.002 260), oklch(0.235 0.002 260));
+  --ui-foreground: light-dark(oklch(0.19 0.004 260), oklch(0.955 0.002 260));
+  --ui-muted: light-dark(oklch(0.935 0.003 260), oklch(0.305 0.003 260));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.006 260), oklch(0.77 0.004 260));
+  --ui-border: light-dark(oklch(0.875 0.003 260), oklch(0.325 0.003 260));
+  --ui-input: light-dark(oklch(0.6 0.005 260), oklch(0.55 0.004 260));
+  --av-surface: light-dark(oklch(1 0 0), oklch(0.272 0.002 260));
+  --av-preset-primary: var(--ui-foreground);
+  --av-preset-primary-foreground: var(--ui-background);
+  --av-preset-ring: light-dark(oklch(0.52 0.005 260), oklch(0.7 0.005 260));
+}
+
 :root[data-av-preset="graphite"],
 [data-av-preview="graphite"] {
   --ui-background: light-dark(oklch(0.972 0.003 265), oklch(0.155 0.005 265));
@@ -141,6 +170,8 @@
 :root[data-av-preset="contrast"],
 [data-av-preview="contrast"] {
   --av-surface: initial;
+  --av-chrome: var(--ui-background);
+  --av-border-subtle: var(--ui-border);
   --ui-background: light-dark(oklch(1 0 0), oklch(0 0 0));
   --ui-foreground: light-dark(oklch(0 0 0), oklch(1 0 0));
   --ui-muted: light-dark(oklch(0.95 0 0), oklch(0.2 0 0));
@@ -764,7 +795,11 @@
     }
   }
 
-  /* Toasts: sobem da borda, saem para o lado e seguem o dedo ao serem arrastados. */
+  /* Toasts: descem abaixo do cabeçalho (sem cobrir botões de ação no rodapé), saem para o lado e seguem o dedo ao serem arrastados. */
+  [data-slot="toast-region"][data-side="top"] {
+    top: 3rem;
+  }
+
   [data-slot="toast"] {
     translate: var(--toast-swipe-x, 0px) 0;
     transition: opacity 0.2s, translate 0.25s var(--av-ease-out);
@@ -772,6 +807,10 @@
     &[data-starting-style] {
       opacity: 0;
       translate: 0 0.75rem;
+    }
+
+    [data-side="top"] &[data-starting-style] {
+      translate: 0 -0.75rem;
     }
 
     &[data-ending-style] {
@@ -1028,7 +1067,7 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   scroll-behavior: auto !important;
 }
 
-/* Texto novo no mural e nas falas do narrador (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
+/* Texto novo no mural (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
 @keyframes av-text-fade {
   from { opacity: 0; }
 }
@@ -1167,7 +1206,16 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   & .av-entry-menu:focus-visible { outline: 2px solid var(--ui-ring); }
   & .av-entry:is(:hover, :focus-within, :has([data-highlighted], [data-open])) {
     & .av-entry-menu { opacity: 1; }
-    & .av-sidebar-row { background: var(--ui-muted); }
+    & .av-sidebar-row:not([aria-current="true"]):not([data-selected]) { background: var(--av-hover-surface); }
+  }
+
+  & .av-sidebar-row[data-settled="true"]:not([aria-current="true"]):not([data-selected]):not(:hover) {
+    & .av-sidebar-title {
+      color: color-mix(in oklch, var(--ui-foreground) 74%, var(--ui-muted-foreground));
+    }
+    & [data-status] {
+      opacity: 0.65;
+    }
   }
 
   & .av-sidebar-row:is([aria-current="true"], [data-selected]) {
@@ -1227,16 +1275,67 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   outline: none;
 }
 
+/* Barras de rolagem nativas seguem o tema e ficam finas no Chromium/CEF (o ScrollArea define
+   `scrollbar-width: none` inline quando tem barra própria). */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-input) transparent;
+  }
+}
+
+/* Mensagens antigas da conversa (`Transcript.tsx`): pulam layout e pintura fora da tela.
+   A folga do recorte preserva sombras e anéis de foco sem mexer no layout (nem na borda de
+   mensagens do terminal). A última mensagem e a resposta ativa ficam sem a classe. */
+.av-transcript-item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+  overflow-clip-margin: 8px;
+}
+
 pre {
   font-size: var(--av-code-font-size);
 }
 
-/* O web.css estiliza todo <code> como código inline; dentro de <pre> isso vira faixas soltas. */
+/* O web.css estiliza todo <code> como código inline; dentro de <pre> isso vira faixas soltas.
+   Fora de <pre>, usa um fundo translúcido mais leve que se adapta a qualquer camada. */
+:not(pre) > code {
+  background-color: var(--av-code-inline-bg);
+}
+
 pre code {
   padding: 0;
   border-radius: 0;
   background: none;
   font-size: inherit;
+}
+
+/* Hierarquia espacial do workbench nos temas opacos: cabeçalho, faixas e painéis laterais usam
+   `--av-chrome` e divisórias `--av-border-subtle`, deixando o centro (`--ui-background`) em destaque.
+   Na camada components, os temas de vidro, `accent.css`, Estúdio, Pixel e Metrô vencem quando ativos. */
+@layer components {
+  :root:not([data-av-preset^="glass"]) :is(
+    .app-header,
+    .av-workbench > [role="group"],
+    [data-tool-window]:not(.contents),
+    .av-details
+  ) {
+    background-color: var(--av-chrome);
+    border-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) .av-workbench [data-slot="resizable-handle"]:not(:hover):not(:focus-visible) {
+    background-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) [data-streamdown="code-block"] {
+    background-color: var(--av-chrome);
+    border-color: var(--av-border-subtle);
+  }
+
+  :root:not([data-av-preset^="glass"]) [data-streamdown="code-block"] pre {
+    background-color: transparent;
+  }
 }
 
 /* A cópia que segue o ponteiro enquanto um cartão do quadro é arrastado. */
@@ -1259,17 +1358,6 @@ pre code {
 /* Fundo escuro nos dois modos, para o modal que pede foco total (o assistente de configuração). O padrão
    dos diálogos (--ui-overlay) clareia no modo claro. Um tema pode trocar por --av-scrim. */
 @utility scrim-dark { background-color: var(--av-scrim, oklch(0.14 0.02 278 / 0.62)); }
-
-/* Terminal com efeito (lib/terminal-shader.ts): a caixa e as camadas do xterm ficam sem fundo, porque
-   quem pinta é o shader; o que ele deixar transparente (os cantos curvos do CRT) mostra o painel, e não
-   um retângulo na cor do terminal. O !important vence o fundo que o app e o xterm põem no atributo style. */
-[data-av-shading],
-[data-av-shading] .xterm,
-[data-av-shading] .xterm .xterm-viewport,
-[data-av-shading] .xterm .xterm-scrollable-element,
-[data-av-shading] .xterm .xterm-screen {
-  background-color: transparent !important;
-}
 
 .av-details[data-density="compact"] {
   --spacing: 0.2rem;
@@ -1296,4 +1384,18 @@ pre code {
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
+}
+
+[data-streamdown="mermaid-block"], [data-streamdown="mermaid-block"] .border {
+  border-color: var(--ui-border);
+  background: var(--ui-background);
+}
+[data-streamdown="mermaid-block-actions"] > div { background: var(--ui-muted); }
+[data-streamdown="mermaid-fullscreen"] { background: var(--ui-background); z-index: 100; }
+[role="dialog"]:has(> [data-streamdown="mermaid-fullscreen"]) {
+  width: 100vw;
+  height: 100dvh;
+  max-width: 100vw;
+  max-height: 100dvh;
+  resize: none;
 }

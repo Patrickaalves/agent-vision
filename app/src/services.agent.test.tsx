@@ -920,7 +920,7 @@ test("num espaço de trabalho, sobe e para juntos os serviços do front e do bac
     { ...project, id: "outro", name: "outro", path: "/projetos/outro" },
   ]);
   vi.spyOn(api, "workspaces").mockResolvedValue([{ id, name: "Loja", instructions: "", defaults: {}, connections: [], skills: [],
-    paused: false, local_summaries: false, shared_folders: false, projects: ["back", "front"], primary_for: [], revision: 1 }]);
+    paused: false, shared_folders: false, projects: ["back", "front"], primary_for: [], revision: 1 }]);
   vi.spyOn(api, "services").mockResolvedValue([
     service({ id: "s1", project_id: "back", name: "API" }),
     service({ id: "s2", project_id: "front", name: "Web" }),

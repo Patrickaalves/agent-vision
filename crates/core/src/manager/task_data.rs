@@ -248,6 +248,18 @@ impl Manager {
         ids.iter().filter_map(|id| Some((*id, self.inner.store.last_seq(*id).ok()?))).collect()
     }
 
+    /// Confere notas e etiquetas sem gravar: quem grava outra coisa junto (a rota que também renomeia) chama antes,
+    /// para um pedido inválido não deixar metade gravada.
+    pub fn check_annotation(notes: Option<&str>, labels: Option<&[String]>) -> Result<()> {
+        if notes.is_some_and(|notes| notes.chars().count() > 20_000) {
+            return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
+        }
+        if let Some(labels) = labels {
+            crate::model::normalize_labels(labels).map_err(ManagerError::Invalid)?;
+        }
+        Ok(())
+    }
+
     /// Fixa/desafixa, anota e etiqueta a tarefa. Vale com ela rodando ou parada. `labels`
     /// substitui a lista inteira, normalizada por [`crate::model::normalize_labels`].
     pub fn annotate(
@@ -257,11 +269,7 @@ impl Manager {
         notes: Option<String>,
         labels: Option<Vec<String>>,
     ) -> Result<Task> {
-        if let Some(notes) = &notes
-            && notes.chars().count() > 20_000
-        {
-            return Err(ManagerError::Invalid("as anotações passam de 20 000 caracteres".into()));
-        }
+        Self::check_annotation(notes.as_deref(), labels.as_deref())?;
         let labels = labels
             .map(|labels| crate::model::normalize_labels(&labels).map_err(ManagerError::Invalid))
             .transpose()?;

@@ -111,6 +111,7 @@ function groups(
   sessions: LocalSession[],
   isSessionActive: (session: LocalSession) => boolean,
   locale: string | undefined,
+  countSubtasks = false,
 ): Group[] {
   const group = (key: string, cwd: string, project?: Project): Group =>
     ({ key, project, cwd, tasks: [], sessions: [], activeTasks: 0, activeSessions: 0 });
@@ -128,7 +129,8 @@ function groups(
       if (!target) outside.set(cwd, (target = group(`cwd:${cwd}`, cwd)));
     }
     if (shown.has(task)) target.tasks.push(task);
-    if (!isSettled(task.status)) target.activeTasks++;
+    // O selo do projeto segue "Contar subtarefas", como o filtro "Ativas" do topo.
+    if (!isSettled(task.status) && (countSubtasks || !task.parent_id)) target.activeTasks++;
   }
   for (const session of sessions) {
     const project = projectOf(session.cwd, projects);
@@ -202,7 +204,7 @@ export function ProjectSidebar({
   const isSessionActive = (s: LocalSession) =>
     live.has(`${s.agent}:${s.id}`) ||
     (sessionActivity === "recent" && !s.archived && now - s.updated_at_ms < RECENT_SESSION_MS);
-  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage)
+  const list = groups(projects.data ?? [], tasks.data ?? [], filter, extra, local, isSessionActive, i18n.resolvedLanguage, settings.countSubtasks)
     .filter(group => scope.includes(group.project?.id));
   const selected = list.find((group) =>
     group.tasks.some((task) => task.id === params.taskId) ||
@@ -489,7 +491,7 @@ export function GitSummary({ project, live = true }: { project: Project; live?: 
 }
 
 function Activity({ group, indicator }: { group: Pick<Group, "activeTasks" | "activeSessions">; indicator: ActivityIndicator }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { activeTasks, activeSessions } = group;
   if (activeTasks === 0 && activeSessions === 0) return null;
   const items = [
@@ -510,7 +512,7 @@ function Activity({ group, indicator }: { group: Pick<Group, "activeTasks" | "ac
           />
         ) : (
           <span key={item.key} aria-hidden className={cx("min-w-5 rounded-pill px-1.5 text-center text-xs font-medium tabular-nums", item.badge)}>
-            {item.count.toLocaleString(i18n.resolvedLanguage)}
+            {count(item.count)}
           </span>
         ),
       )}
@@ -696,6 +698,7 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
                   ? showInColumn(project.id, { kind: "chat", taskId: chat.id })
                   : void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
                 aria-current={chat.id === shown ? "true" : undefined}
+                data-settled={isSettled(chat.status) ? "true" : undefined}
                 title={taskName(chat)}
                 className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
               >
@@ -856,6 +859,7 @@ function TaskOption({ task: t, progress, nested = false }: { task: Task; progres
           label={taskName(t)}
           title={taskHeading(t)}
           data-flip-id={t.id}
+          data-settled={isSettled(t.status) ? "true" : undefined}
           className="av-enter av-sidebar-row group flex w-full min-w-0 flex-col rounded-md text-left"
         >
           <SidebarRow

@@ -24,8 +24,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Quadro](guias/app/quadro.md) · [Chamados](guias/app/chamados.md) · [Tarefa](guias/app/tarefa.md) · [Comunicação entre agents](guias/app/comunicacao.md)
 - [Todas as tarefas, Busca e Comparar](guias/app/tarefas.md) · [Ao vivo](guias/app/ao-vivo.md) ·
   [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md) ·
-  [Diário](guias/app/diario.md) · [Automações](guias/app/automacoes.md) · [Bots](guias/app/bots.md) · [Agendamentos](guias/app/agendamentos.md) · [Bot de documentação](guias/app/bot-de-documentacao.md)
-- [Chat](guias/app/chat.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
+  [Automações](guias/app/automacoes.md) · [Bots](guias/app/bots.md) · [Agendamentos](guias/app/agendamentos.md)
+- [Chat](guias/app/chat.md) · [Assistente](guias/app/assistente.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
   [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
 
@@ -91,7 +91,7 @@ está em [`diagramas/README.md`](diagramas/README.md).
 
 ## Contribuir
 
-- [Desenvolvimento](contribuir/desenvolvimento.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md) ·
+- [Desenvolvimento](contribuir/desenvolvimento.md) · [Pull requests](contribuir/pull-requests.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md) ·
   [Consumo de CPU e memória](contribuir/consumo-de-recursos.md)
 - [Adicionar um agent](contribuir/adicionar-agent.md) ·
   [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)
@@ -99,11 +99,5 @@ está em [`diagramas/README.md`](diagramas/README.md).
 
 ## Como manter esta documentação
 
-- Cada fato mora numa página só; as outras linkam para ela.
-- Mudou um comando, uma rota, uma variável de ambiente ou um comportamento visível? Atualize a página do
-  assunto no mesmo PR.
-- `referencia/cli.md`, `referencia/mcp.md` e `referencia/atalhos.md` são geradas do código pelos testes
-  (`cargo test`, `pnpm test`); não edite à mão. O CI falha se ficarem diferentes do código, e também se
-  uma rota do daemon faltar em `referencia/api-rest.md` ou uma variável `AV_*` faltar em
-  `referencia/ambiente.md`.
-- Diagramas em Mermaid, dentro do próprio Markdown.
+Leia o [Guia de documentação](contribuir/documentacao.md) antes de alterar as páginas. Ele explica
+onde registrar cada informação, como incorporar exemplos MDX ao Markdown e como validar a central no app.

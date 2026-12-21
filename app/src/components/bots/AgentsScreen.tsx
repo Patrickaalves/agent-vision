@@ -24,8 +24,8 @@ export function AgentsScreen({ agentId, onSelect }: { agentId?: string; onSelect
   // A URL escolhe o agent ao abrir a tela; depois ela só acompanha o que o usuário abre (o "Novo" fica na lista).
   const [initial] = useState(agentId ?? null);
   return (
-    <BotsArea title={t("agents.screen.title")} subtitle={t("agents.screen.subtitle")}>
-      <div className="border-line flex h-[min(53rem,calc(100dvh-12rem))] min-h-[32rem] shrink-0 rounded-lg border p-4">
+    <BotsArea title={t("agents.screen.title")} subtitle={t("agents.screen.subtitle")} fill>
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--av-border-subtle)]">
         <PresetEditor
           active
           defaults={settings}
@@ -50,7 +50,7 @@ function AgentBots({ preset }: { preset: Preset }) {
       {bots.isSuccess && using.length === 0 && <p className="text-muted-fg text-sm">{t("agents.bots.none")}</p>}
       {using.length > 0 && (
         <ul aria-label={t("agents.bots.title")} className="flex flex-wrap gap-2">
-          {using.map(({ bot, roles }) => (
+          {using.map((bot) => (
             <li key={bot.id}>
               <Link
                 to="/bots/$botId"
@@ -60,7 +60,6 @@ function AgentBots({ preset }: { preset: Preset }) {
               >
                 <EntityAvatar avatar={bot.avatar} name={bot.name} size="xs" />
                 <span className="font-medium">{bot.name}</span>
-                <span className="text-muted-fg text-xs">{roles.map((role) => t(`agents.bots.role.${role}`)).join(" · ")}</span>
               </Link>
             </li>
           ))}

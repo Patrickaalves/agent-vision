@@ -459,6 +459,11 @@ impl Client {
         self.get("/projects").await
     }
 
+    /// O desfecho das entregas planejadas do projeto no período (parte de `GET /api/projects/{id}/deliveries`).
+    pub async fn project_deliveries(&self, id: uuid::Uuid, days: u32, tz_offset: i32) -> anyhow::Result<Vec<av_core::model::DeliveryGroup>> {
+        self.get(&format!("/projects/{id}/deliveries?days={days}&tz_offset={tz_offset}")).await
+    }
+
     /// Uso agregado por dia, agent, modelo e pasta. `tz_offset`: minutos do fuso local em relação
     /// ao UTC, para os dias baterem com o relógio do usuário.
     pub async fn usage(&self, days: u32, tz_offset: i32, source: &str) -> anyhow::Result<Vec<UsageRow>> {
@@ -492,17 +497,17 @@ impl Client {
         self.post(&format!("/templates/{id}/run"), Some(&body)).await
     }
 
-    /// Os bots com o estado para a lista (execuções rodando, pendências, última execução, próximo agendamento).
-    pub async fn bot_summaries(&self) -> anyhow::Result<Vec<av_core::docbot::BotSummary>> {
+    /// Os bots com o estado para a lista (execuções rodando, última execução, próximo agendamento).
+    pub async fn bot_summaries(&self) -> anyhow::Result<Vec<av_core::bots::BotSummary>> {
         self.get("/bots/summary").await
     }
 
     /// Pede ao bot (`POST /api/bots/{id}/run`, origem `manual`); sem `project`, o projeto da casa do bot.
     pub async fn bot_run(&self, id: Uuid, prompt: &str, project: Option<Uuid>) -> anyhow::Result<Task> {
-        let body = av_core::docbot::BotRunInput {
+        let body = av_core::bots::BotRunInput {
             prompt: prompt.to_owned(),
             project_id: project,
-            source: av_core::docbot::RunSource::Manual,
+            source: av_core::bots::RunSource::Manual,
             schedule_id: None,
             client_ref: None,
             pull: None,

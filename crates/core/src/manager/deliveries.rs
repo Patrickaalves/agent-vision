@@ -98,6 +98,9 @@ impl Manager {
         self.settled(task, work_done);
         self.deliver(task.id);
         self.deliver_queued(task.id);
+        if task.status.succeeded() && (task.parent_id.is_none() || task.meta.contains_key(crate::assistant::META_FROM)) {
+            self.resume_lead(task.id);
+        }
     }
 
     /// Efeitos de assentar, uma vez por assentamento. Sem efeito numa tarefa que não assentou.
@@ -110,10 +113,18 @@ impl Manager {
         if task.status == TaskStatus::Review && work_done && task.spec.review_with.is_some() && !task.asking {
             self.start_review(task);
         }
+        if task.spec.review_of.is_some() {
+            self.record_review(task);
+        }
+        // A suíte do projeto sobre o que a tarefa comum deixou: roda à parte e só avisa na conversa.
+        if work_done && let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (mgr, id) = (self.clone(), task.id);
+            runtime.spawn(async move { mgr.check_settled(id).await });
+        }
         if let Some(parent) = task.parent_id {
             self.deliver(parent);
         }
-        // Passo de workflow: grava a saída e solta os próximos (ADR 0042).
+        // Passo de workflow: grava a saída e solta os próximos (ADR 0049).
         self.workflow_task_settled(task);
     }
 
@@ -128,6 +139,8 @@ impl Manager {
             return;
         }
         let settled = {
+            let root = self.get_task(parent).ok().map(|t| t.root());
+            let _root = root.filter(|id| *id != parent).map(|id| self.inner.claims.lock(id));
             let _claim = self.inner.claims.lock(parent);
             self.deliver_locked(parent, force)
         };
@@ -161,6 +174,21 @@ impl Manager {
         if ready.is_empty() || self.paused_for(&task) {
             return self.reassess(task);
         }
+        let mut ready = ready;
+        let lead = self.work_coordinated(parent)?;
+        if let Some(lead) = &lead {
+            ready.retain(|(delivery, child)| {
+                let Some(child) = child else { return true };
+                match self.supervise(&task, lead, delivery, child) {
+                    Ok(restarted) => !restarted,
+                    Err(error) => {
+                        tracing::warn!(child = %child.id, %error, "recuperação recusada");
+                        true
+                    }
+                }
+            });
+            if ready.is_empty() { return self.reassess(task); }
+        }
         let items: Vec<DeliveryItem> = ready
             .iter()
             .map(|(delivery, child)| DeliveryItem {
@@ -172,7 +200,10 @@ impl Manager {
             .collect();
         // As notas das subtarefas vão de carona: nunca abrem turno sozinhas.
         let notes = store.unread_notes(parent)?;
-        let text = delivery_text(&ready, &notes);
+        let mut text = delivery_text(&ready, &notes);
+        if lead.is_some() {
+            self.supervision_report(&mut text, &ready);
+        }
         // As notas ficam lidas quando a CLI confirma, junto com as entregas (`Store::confirm_deliveries`).
         let note_ids = notes.iter().map(|n| n.id).collect();
         match self.send_locked(parent, text, MessageOptions::default(), TurnOrigin::Deliveries(items, note_ids)) {
@@ -260,6 +291,7 @@ impl Manager {
             Ok(parents) => parents.into_iter().for_each(|parent| self.deliver(parent)),
             Err(e) => tracing::warn!("não deu para retomar as entregas de subtarefas: {e:#}"),
         }
+        self.resume_coordination();
     }
 
     /// Espera até alguma das tarefas assentar sem que `reader` tenha visto, ou chegar uma nota urgente para ele.
@@ -393,7 +425,7 @@ fn delivery_text(ready: &[(Delivery, Option<Task>)], notes: &[crate::model::Task
         };
         let who = task.spec.role.clone().unwrap_or_else(|| task.spec.agent.as_str().to_owned());
         out.push_str(&format!("\n- {} (entrega {}, {who}): {}", short(task.id), short(delivery.id), task.status.as_str()));
-        // Um teto ou uma dependência também cancelam: aí o motivo está no resumo.
+        // Uma dependência também cancela: aí o motivo está no resumo.
         if task.status == TaskStatus::Cancelled && delivery.cancelled_by_user {
             out.push_str("; cancelada pelo usuário, não recrie sem ele pedir");
         }
@@ -464,6 +496,20 @@ mod tests {
         mgr.inner.store.save_task(&parent).unwrap();
         mgr.inner.store.start_turn(&mut child, &TurnStart { invoked_by: Some(parent.id), ..Default::default() }).unwrap();
         (parent, child)
+    }
+
+    #[test]
+    fn supervisao_distingue_custo_desconhecido_de_zero_medido() {
+        let mgr = manager();
+        let (parent, mut child) = family(&mgr);
+        let delivery = mgr.deliveries(parent.id).unwrap().remove(0);
+        let mut report = String::new();
+        mgr.supervision_report(&mut report, &[(delivery.clone(), Some(child.clone()))]);
+        assert!(report.contains("custo desconhecido"));
+        child.cost_usd = Some(0.0);
+        report.clear();
+        mgr.supervision_report(&mut report, &[(delivery, Some(child))]);
+        assert!(report.contains("US$ 0.0000"));
     }
 
     #[test]
@@ -663,7 +709,7 @@ mod tests {
     #[tokio::test]
     async fn retencao_guarda_o_codigo_do_que_impediu_o_turno() {
         use DeliveryReason::*;
-        for expected in [NoSession, WorktreeClosed, CostLimit, CliMissing] {
+        for expected in [NoSession, WorktreeClosed, CliMissing] {
             let mgr = if expected == CliMissing {
                 let bins = HashMap::from([(AgentKind::Codex, PathBuf::from("/nao/existe/codex"))]);
                 Manager::with_limits(Store::in_memory().unwrap(), bins, Default::default()).unwrap()
@@ -679,7 +725,6 @@ mod tests {
                     }))
                     .unwrap()
                 }
-                CostLimit => parent.spec.max_cost_usd = Some(0.0),
                 _ => {}
             }
             mgr.inner.store.save_task_state(&mut parent).unwrap();

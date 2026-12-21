@@ -9,7 +9,7 @@ import { ProgressBar } from "@/components/workflows/WorkflowRuns";
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { elapsed } from "@/lib/format";
 import { currentSteps, liveRuns } from "@/lib/workflow-runs";
 import { useNow } from "@/hooks/use-now";

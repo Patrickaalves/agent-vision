@@ -185,7 +185,7 @@ export function WorkflowScheduleDialog({ editing, project, onClose }: {
 
         {error && <p role="alert" className="text-failed text-sm break-words">{error}</p>}
         <div className="flex justify-end gap-2">
-          <DialogClose>{t("docbot.cancel")}</DialogClose>
+          <DialogClose>{t("workflows.cancel")}</DialogClose>
           <Button onClick={() => void submit()} disabled={save.isPending} className={PRIMARY}>
             {editing ? t("workflowRuns.schedules.saveEdit") : t("workflowRuns.schedules.saveNew")}
           </Button>

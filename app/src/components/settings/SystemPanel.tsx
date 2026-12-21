@@ -8,7 +8,7 @@ import { AGENT_LABEL, DAEMON_ADDR, api, type AgentKind, type FormatStats } from 
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { AgentChip } from "@/components/StatusBadge";
 import { useAgentVersion, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
-import { bytes, cost, count, dateTime, money } from "@/lib/format";
+import { bytes, count, dateTime } from "@/lib/format";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
@@ -78,7 +78,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               <Row label={t("settings.system.database")} mono>{info.db_path}</Row>
               <Row label={t("settings.system.worktrees")} mono>{info.worktrees}</Row>
               {info.plugins_dir && <Row label={t("settings.system.pluginsDir")} mono>{info.plugins_dir}</Row>}
-              {info.ai_memory_bin && <Row label={t("settings.system.aiMemoryBin")} mono>{info.ai_memory_bin}</Row>}
+              {info.native_integrations && info.ai_memory_bin && <Row label={t("settings.system.aiMemoryBin")} mono>{info.ai_memory_bin}</Row>}
               {info.skills_dir && <Row label={t("settings.system.skillsDir")} mono>{info.skills_dir}</Row>}
               {info.bridges && <Row label={t("bridges.label")}>{info.bridges.filter((b) => b.enabled).map((b) => bridgeName(b.id)).join(", ") || t("bridges.none")}</Row>}
               {info.plugin_sandbox && <Row label={t("plugins.sandbox.label")} mono><span className={cx(!info.plugin_sandbox.available && "text-failed")}>{info.plugin_sandbox.available ? t("plugins.sandbox.value", { tool: info.plugin_sandbox.tool, version: info.plugin_sandbox.version }) : info.plugin_sandbox.reason}{info.bwrap_bin ? ` · ${info.bwrap_bin}` : ""}</span></Row>}
@@ -104,15 +104,15 @@ export function SystemPanel({ active }: { active: boolean }) {
                 {info.dify_hooks_addr && <Row label={t("settings.system.difyHooks")} mono>{info.dify_hooks_addr}</Row>}
                 <Row label={t("settings.system.maxDepth")}>{count(limits.max_depth)}</Row>
                 <Row label={t("settings.system.maxActive")}>{count(limits.max_active)}</Row>
+                {limits.work_retries != null && (
+                  <>
+                    <Row label={t("settings.system.workRetries")}>{count(limits.work_retries)}</Row>
+                    <Row label={t("settings.system.workCorrections")}>{count(limits.work_corrections ?? 0)}</Row>
+                    <Row label={t("settings.system.workTimeout")}>{limits.work_timeout_secs ? span(limits.work_timeout_secs) : t("settings.system.noLimit")}</Row>
+                    <Row label={t("settings.system.workFallback")} mono>{limits.work_fallback_preset ?? t("settings.system.mcpOff")}</Row>
+                  </>
+                )}
                 <Row label={t("settings.system.maxTreeTasks")}>{count(limits.max_tree_tasks)}</Row>
-                <Row label={t("settings.system.maxCost")}>
-                  {limits.max_cost != null ? cost(limits.max_cost) : t("settings.system.noLimit")}
-                </Row>
-                <Row label={t("settings.system.maxDailyCost")}>
-                  {limits.max_daily_cost != null
-                    ? t("settings.system.dailySpent", { spent: money(info.spent_last_day ?? 0), max: money(limits.max_daily_cost) })
-                    : t("settings.system.noLimit")}
-                </Row>
                 <Row label={t("settings.system.editor")} mono>{info.editor ?? "code"}</Row>
                 <Row label={t("settings.system.autoPrune")}>
                   {limits.prune_days ? t("settings.system.autoPruneDays", { count: limits.prune_days }) : t("settings.system.off")}
@@ -127,6 +127,13 @@ export function SystemPanel({ active }: { active: boolean }) {
                   <Row label={t("settings.system.botRunsPerHour")}>
                     {limits.bot_runs_per_hour > 0
                       ? t("settings.system.botRunsPerHourValue", { count: limits.bot_runs_per_hour })
+                      : t("settings.system.noLimit")}
+                  </Row>
+                )}
+                {limits.assistant_actions_per_hour != null && (
+                  <Row label={t("settings.system.assistantActionsPerHour")}>
+                    {limits.assistant_actions_per_hour > 0
+                      ? t("settings.system.assistantActionsPerHourValue", { count: limits.assistant_actions_per_hour })
                       : t("settings.system.noLimit")}
                   </Row>
                 )}
@@ -170,10 +177,10 @@ export function SystemPanel({ active }: { active: boolean }) {
                       : t("settings.system.off")}
                   </Row>
                 )}
-                {info.docbot_watch_secs != null && (
-                  <Row label={t("settings.system.docbotWatch")}>
-                    {info.docbot_watch_secs > 0
-                      ? t("settings.system.sessionScanEvery", { count: info.docbot_watch_secs })
+                {info.bot_pr_watch_secs != null && (
+                  <Row label={t("settings.system.botPrWatch")}>
+                    {info.bot_pr_watch_secs > 0
+                      ? t("settings.system.sessionScanEvery", { count: info.bot_pr_watch_secs })
                       : t("settings.system.off")}
                   </Row>
                 )}
@@ -196,25 +203,6 @@ export function SystemPanel({ active }: { active: boolean }) {
                   <Row label={t("settings.system.serviceStop")}>
                     {t("settings.system.serviceStopSeconds", { count: info.service_stop_secs })}
                   </Row>
-                )}
-                {info.live_narration && (
-                  <Row label={t("settings.system.liveNarration")}>
-                    {info.live_narration.base_url
-                      ? `${info.live_narration.model} · ${info.live_narration.base_url}`
-                      : t("settings.system.off")}
-                  </Row>
-                )}
-                {info.journal && (
-                  <>
-                    <Row label={t("settings.system.journalProvider")}>
-                      {info.journal.provider.model ? `${info.journal.provider.name} · ${info.journal.provider.model}` : info.journal.provider.name}
-                    </Row>
-                    <Row label={t("settings.system.journalSpeechDays")}>
-                      {info.journal.speech_days === 0
-                        ? t("settings.system.journalSpeechForever")
-                        : t("settings.system.journalSpeechDaysValue", { count: info.journal.speech_days })}
-                    </Row>
-                  </>
                 )}
                 {info.benchmarks && (
                   <Row label={t("settings.system.benchmarks")}>

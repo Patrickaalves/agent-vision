@@ -1,4 +1,4 @@
-//! Pontes: integrações nativas do daemon que só valem com o plugin oficial delas (ADR 0055).
+//! Pontes: integrações nativas do daemon que só valem com o plugin oficial delas (ADR 0062).
 //!
 //! Uma ponte é um plugin do catálogo oficial cujo trabalho de verdade o daemon faz: o pacote traz o
 //! manifesto, as configurações e, quando há escolha, o plano (`integration/resolve`, ver

@@ -35,7 +35,7 @@ pub const PROMPT_TOOL_FLAG: &str = "--permission-prompt-tool";
 
 // ------------------------------------------------------------------------------------------------- abertura
 
-/// O processo da sessão viva: os argumentos do modo por turno (mesma autonomia, MCP, modelo, persona, teto e
+/// O processo da sessão viva: os argumentos do modo por turno (mesma autonomia, MCP, modelo, persona e
 /// anexos), mais `--input-format stream-json --replay-user-messages`, com o stdin vazio e aberto. O prompt do
 /// turno vai depois, por [`turn_message`].
 pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
@@ -70,9 +70,6 @@ pub enum Reconcile {
 
 /// Argumentos que mudam por controle, sem reabrir.
 const BY_CONTROL: [&str; 2] = ["--permission-mode", "--model"];
-/// Argumentos que valem como estavam na abertura: a sessão retomada e o saldo da tarefa (a CLI soma o gasto do
-/// processo, então o teto continua certo).
-const AT_OPEN: [&str; 2] = ["--resume", "--max-budget-usd"];
 
 /// Compara a invocação que abriu o processo com a que o próximo turno pediria ([`invocation`] montada de novo).
 /// Modo de permissão e modelo mudam por controle; o resto (autonomia que troca flags, MCP, esforço, persona,
@@ -134,7 +131,7 @@ impl<'a> Args<'a> {
         let mut out = Args { rest: Vec::new(), values: Vec::new(), dirs: Vec::new() };
         let mut it = args.iter().map(String::as_str);
         while let Some(arg) = it.next() {
-            let valued = BY_CONTROL.contains(&arg) || AT_OPEN.contains(&arg) || arg == "--add-dir";
+            let valued = BY_CONTROL.contains(&arg) || arg == "--resume" || arg == "--add-dir";
             match valued.then(|| it.next()).flatten() {
                 Some(dir) if arg == "--add-dir" => out.dirs.push(dir),
                 Some(value) => out.values.push((arg, value)),
@@ -176,8 +173,6 @@ pub const INLINE_IMAGE_BYTES: u64 = 3_750_000;
 /// O quanto de imagem uma mensagem leva em blocos, somadas: o eco da mensagem (`--replay-user-messages`) cabe na
 /// linha que o daemon lê, e a conversa não cresce demais de uma vez. O que passa vai pelo caminho.
 pub const INLINE_IMAGES_TOTAL: u64 = 12 << 20;
-/// Os tipos de imagem que a API aceita em bloco.
-const INLINE_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// A mensagem de um turno: o prompt com os caminhos dos anexos no fim, como o modo por turno manda no stdin; as
 /// imagens que cabem ([`INLINE_IMAGE_BYTES`], [`INLINE_IMAGES_TOTAL`]) vão como bloco `image` em base64, o modelo as
@@ -208,7 +203,8 @@ pub fn turn_message(turn: &Turn, uuid: &str) -> String {
 
 /// Os bytes da imagem, se ela vai em bloco: tipo aceito e tamanho dentro dos dois limites.
 fn inline_image(a: &crate::model::Attachment, budget: u64) -> Option<Vec<u8>> {
-    if !INLINE_IMAGE_TYPES.contains(&a.mime.as_str()) {
+    // Os tipos que a API aceita em bloco; SVG e AVIF vão pelo caminho.
+    if !a.is_model_image() {
         return None;
     }
     let size = std::fs::metadata(&a.path).ok()?.len();
@@ -900,17 +896,19 @@ mod tests {
         let small = file("a.png", 12, "image/png");
         let big = file("b.jpg", INLINE_IMAGE_BYTES as usize + 1, "image/jpeg");
         let svg = file("c.svg", 10, "image/svg+xml");
+        let avif = file("f.avif", 10, "image/avif");
         let text = file("d.txt", 10, "text/plain");
         let gone = crate::model::Attachment { name: "e.png".into(), path: dir.path().join("e.png").display().to_string(), mime: "image/png".into() };
-        let turn = Turn { attachments: vec![small.clone(), big.clone(), svg.clone(), text.clone(), gone.clone()], ..Turn::first(&spec(AgentKind::ClaudeCode)) };
+        let turn = Turn { attachments: vec![small.clone(), big.clone(), svg.clone(), avif.clone(), text.clone(), gone.clone()], ..Turn::first(&spec(AgentKind::ClaudeCode)) };
         let msg = json(&turn_message(&turn, "u1"));
         let content = msg["message"]["content"].as_array().unwrap();
         assert_eq!(content.len(), 2, "{content:?}");
         assert_eq!(content[1], serde_json::json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "BwcHBwcHBwcHBwcH" } }));
         let text_block = content[0]["text"].as_str().unwrap();
-        // As outras vão pelo caminho para a CLI ler; a do bloco fica citada só como arquivo.
+        // As outras (SVG e AVIF, que a API não aceita em bloco) vão pelo caminho para a CLI ler; a do bloco fica citada
+        // só como arquivo.
         let (read, inline) = text_block.split_once("Imagens anexadas").unwrap();
-        for a in [&big, &svg, &text, &gone] {
+        for a in [&big, &svg, &avif, &text, &gone] {
             assert!(read.contains(&a.path), "{text_block}");
         }
         assert!(!read.contains(&small.path) && inline.contains(&small.path), "{text_block}");
@@ -1019,8 +1017,8 @@ mod tests {
         let first = Turn::first(&s);
         let open = invocation(&s, "claude".into(), &first);
         let next = |spec: &TaskSpec, turn: &Turn| invocation(spec, "claude".into(), turn);
-        // A sessão retomada e o saldo ficam como na abertura.
-        let later = Turn { resume: Some("sess-1".into()), budget_usd: Some(1.5), ..first.clone() };
+        // A sessão retomada é definida na abertura.
+        let later = Turn { resume: Some("sess-1".into()), ..first.clone() };
         assert_eq!(reconcile(&open, &next(&s, &later)), Reconcile::Keep(Vec::new()));
 
         let plan = TaskSpec { autonomy: Autonomy::ReadOnly, model: Some("haiku".into()), ..s.clone() };

@@ -1,14 +1,13 @@
 import { detailWidth, readDetailLayout, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
-import { MAX_SHADER_LENGTH, readEffects, type TerminalEffect } from "@/lib/terminal-shader";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 
 export const GLASS_LEVELS = ["off", "low", "theme", "high"] as const;
 export const GLASS_BACKDROPS = ["gradient", "solid", "image"] as const;
 export const THEMES = ["system", "light", "dark"] as const;
-export const PRESETS = ["graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
+export const PRESETS = ["carbon", "graphite", "indigo", "glass", "glass3d", "glassobsidian", "glassaurora", "slate", "sand", "paper", "mist", "dusk", "olive", "orchid", "clay", "anime", "pixel", "studio", "metro", "gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight", "contrast"] as const;
 // As famílias são comuns aos cinco usos. Só a herança do tema ou da interface depende do uso.
 export const FONT_FAMILIES = [
   "geist", "inter", "roboto", "plex-sans", "atkinson", "barlow", "overpass", "jersey",
@@ -27,7 +26,7 @@ export const ACCENTS = ["preset", "neutral", "indigo", "blue", "cyan", "green", 
  * Onde a cor de destaque entra, além dos botões principais e do foco, onde ela sempre está
  * (`styles/accent.css`): cabeçalho e lateral, o que está selecionado e o fundo dos blocos.
  */
-export const ACCENT_PLACES = ["chrome", "selection", "blocks"] as const;
+export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as const;
 /** Forma das peças (`styles/shapes.css`): a do tema, plana, em relevo ou com contorno de pixel. */
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
@@ -59,14 +58,10 @@ export const LIMIT_WARN_PERCENTS = ["0", "50", "70", "80", "90"] as const;
 export type LimitWarnPercent = (typeof LIMIT_WARN_PERCENTS)[number];
 /** Horário do resumo do dia como notificação; "off" desliga. */
 export const SUMMARY_TIMES = ["off", "09:00", "12:00", "17:00", "18:00", "20:00"] as const;
+export type SummaryTime = (typeof SUMMARY_TIMES)[number];
 /** Custo mostrado: gasto mais equivalente em API das assinaturas, ou só o gasto real. */
 export const COST_DISPLAYS = ["equivalent", "spent"] as const;
 export type CostDisplay = (typeof COST_DISPLAYS)[number];
-/** Período da projeção do uso na tela Uso (`GET /api/stats/usage/forecast`). */
-export const FORECAST_PERIODS = ["month", "next30"] as const;
-export type ForecastPeriod = (typeof FORECAST_PERIODS)[number];
-export type SummaryTime = (typeof SUMMARY_TIMES)[number];
-/** Quantos dias para trás o aviso de mensagens entre agents pendentes olha. */
 /** Janela, em minutos, em que uma sessão local conta como ativa no Ao vivo. */
 export const LIVE_SESSION_MINUTES = ["1", "2", "5", "10", "15", "30", "60"] as const;
 export type LiveSessionMinutes = (typeof LIVE_SESSION_MINUTES)[number];
@@ -80,10 +75,6 @@ export type WorkTrail = (typeof WORK_TRAILS)[number];
 export const COMMENT_ON_CLOSE = ["ask", "never"] as const;
 export type CommentOnClose = (typeof COMMENT_ON_CLOSE)[number];
 export type LiveCardLines = (typeof LIVE_CARD_LINES)[number];
-export const NARRATION_MODES = ["off", "text", "voice"] as const;
-export type NarrationMode = (typeof NARRATION_MODES)[number];
-export const NARRATION_INTERVALS = ["5", "15", "30"] as const;
-export type NarrationInterval = (typeof NARRATION_INTERVALS)[number];
 export const COMMS_PENDING_DAYS = ["1", "3", "7", "30"] as const;
 export type CommsPendingDays = (typeof COMMS_PENDING_DAYS)[number];
 export const REPO_STATUS_REFRESH_MINUTES = [1, 5, 10, 15, 30] as const;
@@ -190,7 +181,7 @@ export type UserSettings = {
   density: Density;
   radius: Radius;
   reduceMotion: ReduceMotion;
-  /** Entrada do texto novo: conversa ao vivo, mural e falas do narrador. */
+  /** Entrada do texto novo: conversa ao vivo e mural. */
   textAnimation: TextAnimation;
   /** Cursor no fim da resposta enquanto o agent escreve. */
   textCaret: boolean;
@@ -213,10 +204,6 @@ export type UserSettings = {
    */
   transcriptLevel: TranscriptLevel;
   codeFontSize: CodeFontSize;
-  /** Efeitos de pós-processamento do terminal interno, aplicados em cadeia nesta ordem (`lib/terminal-shader.ts`). */
-  terminalEffects: TerminalEffect[];
-  /** Código GLSL do efeito `custom`, no formato do Shadertoy/Ghostty. */
-  terminalShaderCode: string;
   /** Terminal ocupando a área inteira da tela ou janela, sem margem nem cantos arredondados. */
   terminalFullBleed: boolean;
   /** Cores no log da janela Serviços (nível, logger, stack trace), aplicadas pelo app (`lib/log-format.ts`). */
@@ -232,8 +219,6 @@ export type UserSettings = {
   stallMinutes: StallMinutes;
   liveSessionMinutes: LiveSessionMinutes;
   liveCardLines: LiveCardLines;
-  liveNarrationMode: NarrationMode;
-  liveNarrationInterval: NarrationInterval;
   limitWarnPercent: LimitWarnPercent;
   summaryTime: SummaryTime;
   sessionActivity: SessionActivity;
@@ -268,10 +253,6 @@ export type UserSettings = {
   costAlertUsd: number | null;
   /** O que entra no custo mostrado em todo o app (ver `lib/cost.ts`). */
   costDisplay: CostDisplay;
-  /** Até quando a tela Uso projeta o gasto. */
-  forecastPeriod: ForecastPeriod;
-  /** Orçamento do período da projeção, em dólares, no custo mostrado. `null`: sem orçamento. */
-  forecastBudgetUsd: number | null;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
   editorSplit: EditorSplit;
@@ -359,7 +340,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   glassDepth: "theme",
   glassBackdrop: "gradient",
   theme: "system",
-  preset: "graphite",
+  preset: "carbon",
   titleFont: "theme",
   titleFontName: "",
   figureFont: "theme",
@@ -405,8 +386,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   toolDiffs: "inline",
   transcriptLevel: "thinking",
   codeFontSize: "13",
-  terminalEffects: [],
-  terminalShaderCode: "",
   terminalFullBleed: false,
   serviceLogColors: true,
   serviceLogCompact: false,
@@ -418,8 +397,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   stallMinutes: "10",
   liveSessionMinutes: "5",
   liveCardLines: "24",
-  liveNarrationMode: "text",
-  liveNarrationInterval: "15",
   limitWarnPercent: "80",
   summaryTime: "off",
   sessionActivity: "recent",
@@ -442,9 +419,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notifySound: false,
   costAlertUsd: null,
   costDisplay: "equivalent",
-  forecastPeriod: "month",
-  forecastBudgetUsd: null,
-  openFiles: true,
+  openFiles: false,
   editorSplit: "horizontal",
   keyboardShortcuts: true,
   keymap: {},
@@ -586,12 +561,6 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
-    // `terminalShader` é o formato antigo, de um efeito só.
-    terminalEffects: readEffects(values.terminalEffects ?? [(values as { terminalShader?: unknown }).terminalShader]),
-    terminalShaderCode:
-      typeof values.terminalShaderCode === "string" && values.terminalShaderCode.length <= MAX_SHADER_LENGTH
-        ? values.terminalShaderCode
-        : d.terminalShaderCode,
     terminalFullBleed: bool(values.terminalFullBleed, d.terminalFullBleed),
     serviceLogColors: bool(values.serviceLogColors, d.serviceLogColors),
     serviceLogCompact: bool(values.serviceLogCompact, d.serviceLogCompact),
@@ -602,8 +571,6 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     stallMinutes: oneOf(STALL_MINUTES, values.stallMinutes, d.stallMinutes),
     liveSessionMinutes: oneOf(LIVE_SESSION_MINUTES, values.liveSessionMinutes, d.liveSessionMinutes),
     liveCardLines: oneOf(LIVE_CARD_LINES, values.liveCardLines, d.liveCardLines),
-    liveNarrationMode: oneOf(NARRATION_MODES, values.liveNarrationMode, d.liveNarrationMode),
-    liveNarrationInterval: oneOf(NARRATION_INTERVALS, values.liveNarrationInterval, d.liveNarrationInterval),
     limitWarnPercent: oneOf(LIMIT_WARN_PERCENTS, values.limitWarnPercent, d.limitWarnPercent),
     summaryTime: oneOf(SUMMARY_TIMES, values.summaryTime, d.summaryTime),
     sessionDetails: oneOf(SESSION_DETAILS, values.sessionDetails, d.sessionDetails),
@@ -630,11 +597,6 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
         ? values.costAlertUsd
         : d.costAlertUsd,
     costDisplay: oneOf(COST_DISPLAYS, values.costDisplay, d.costDisplay),
-    forecastPeriod: oneOf(FORECAST_PERIODS, values.forecastPeriod, d.forecastPeriod),
-    forecastBudgetUsd:
-      typeof values.forecastBudgetUsd === "number" && Number.isFinite(values.forecastBudgetUsd) && values.forecastBudgetUsd > 0
-        ? values.forecastBudgetUsd
-        : d.forecastBudgetUsd,
     openFiles: bool(values.openFiles, d.openFiles),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,

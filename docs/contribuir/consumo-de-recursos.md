@@ -37,6 +37,10 @@ Animação curta, de entrada ou de resposta a um clique, pode ser contínua.
 
 ## Travadas ao usar: a aceleração desligada
 
+> **Histórico.** Esta seção vale para o app com WebKitGTK. Desde a troca para o Tauri 3 com CEF (ver
+> [Wayland e NVIDIA](../guias/app/README.md#wayland-e-nvidia)), o app não usa mais essas variáveis nem a opção
+> **Aceleração de vídeo**.
+
 **Sintoma.** Parado, o app ficava em 0% de CPU e o daemon respondia em 3 ms, mas abrir um diálogo, a paleta ou outra
 tela dava uma travada. Aparece mais em monitor grande: o caso medido é um Intel com 3440x1440 a 100 Hz e o tema
 de vidro, que desfoca o fundo.

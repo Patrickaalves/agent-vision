@@ -1,4 +1,4 @@
-//! Deploy e ambientes (ADR 0049): a configuração dos conectores (ArgoCD, AWS, OpenSearch e Postman), os pedidos que
+//! Deploy e ambientes (ADR 0056): a configuração dos conectores (ArgoCD, AWS, OpenSearch e Postman), os pedidos que
 //! vão para cada um e a leitura do que devolvem. Puro: quem abre processo e fala com a rede é o `environments.rs` do
 //! daemon.
 //!
@@ -609,7 +609,7 @@ pub struct LogPage {
 }
 
 fn line(at: Option<DateTime<Utc>>, level: &str, origin: &str, text: &str) -> LogLine {
-    LogLine { at, level: level.to_lowercase(), origin: origin.to_owned(), text: crate::journal::redact(&clip(text.trim_end(), MAX_LINE)) }
+    LogLine { at, level: level.to_lowercase(), origin: origin.to_owned(), text: crate::redaction::redact(&clip(text.trim_end(), MAX_LINE)) }
 }
 
 /// O corpo do `_search` das linhas da imagem, das mais novas para as mais antigas.
@@ -823,7 +823,7 @@ pub fn postman_report(text: &str, collection: &str, secret: Option<&str>) -> Res
             Some(secret) => text.replace(secret, "***"),
             None => text.to_owned(),
         };
-        crate::journal::redact(&clip(&text, 500))
+        crate::redaction::redact(&clip(&text, 500))
     };
     let requests: Vec<PostmanRequest> = executions
         .iter()

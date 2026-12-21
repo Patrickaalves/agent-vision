@@ -54,7 +54,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0011](0011-plugins-fora-do-processo-e-identidades.md) | Plugins fora do processo, com sandbox obrigatório, e identidades na API do daemon | 2026-11-28 |
 | [0012](0012-linux-e-windows-pelo-wsl2.md) | Linux e Windows pelo WSL2; sem macOS (substituída por [0027](0027-linux-e-windows-nativos.md)) | 2026-11-28 |
 | [0013](0013-conexoes-e-skills-no-daemon.md) | Conexões e skills no daemon, para as tarefas e para o terminal | 2026-11-28 |
-| [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
+| [0014](0014-diario-falas-gravadas-e-resumos-sob-demanda.md) | Revogada. Diário: falas gravadas e resumos sob demanda | 2026-11-28 |
 | [0015](0015-historico-duravel-de-uso.md) | Histórico durável de uso de tarefas e sessões | 2026-11-29 |
 | [0016](0016-planejamento-e-execucao-de-tarefas.md) | Itens de trabalho, execuções e conclusão explícita | 2026-11-29 |
 | [0017](0017-operacoes-longas-como-jobs-e-tela-de-atividade.md) | Operações longas como jobs do daemon, e uma tela de Atividade | 2026-11-29 |
@@ -73,24 +73,33 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0030](0030-perguntas-plano-e-fila-na-conversa.md) | Perguntas, plano, "enviar agora" e imagens na conversa | 2026-12-05 |
 | [0031](0031-chat-como-porta-de-entrada.md) | O chat é uma porta de entrada do app | 2026-12-05 |
 | [0032](0032-servicos-e-segundo-plano-na-conversa.md) | Os serviços do projeto entram na conversa e nas ferramentas do agent | 2026-12-05 |
-| [0033](0033-bot-de-documentacao.md) | Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
+| [0033](0033-bot-de-documentacao.md) | Revogada. Bot de documentação: parecer conferido sobre PRs, com a edição no projeto de destino | 2026-12-06 |
 | [0034](0034-bots-genericos-vinculos-e-agendamentos.md) | Bots genéricos, vínculos reutilizáveis e agendamentos | 2026-12-06 |
 | [0035](0035-seletor-de-contexto.md) | Fontes do seletor de contexto da conversa | 2026-12-12 |
 | [0036](0036-projetos-em-varios-workspaces.md) | Um projeto pode participar de vários espaços de trabalho | 2026-12-14 |
 | [0037](0037-servicos-na-worktree-da-tarefa.md) | Os serviços do projeto também rodam na worktree da tarefa | 2026-12-14 |
 | [0038](0038-pull-request-da-tarefa.md) | A tarefa isolada vira pull request | 2026-12-14 |
-| [0039](0039-cofre-no-chaveiro-do-sistema.md) | Cofre de segredos no chaveiro do sistema | 2026-12-14 |
-| [0040](0040-pendencias.md) | Pendências: decisões duráveis pedidas pelos agents | 2026-12-14 |
-| [0041](0041-aprovacao-por-conteudo.md) | Aprovação por conteúdo para workflows e apps | 2026-12-14 |
-| [0042](0042-workflows-nativos.md) | Workflows nativos | 2026-12-14 |
-| [0043](0043-loja-de-apps.md) | Loja de apps declarativos | 2026-12-14 |
-| [0044](0044-dify.md) | Dify nos dois sentidos | 2026-12-14 |
-| [0045](0045-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
-| [0046](0046-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
-| [0047](0047-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
-| [0048](0048-chamados-por-etapas.md) | Chamados por etapas | 2026-12-17 |
-| [0049](0049-deploy-e-ambientes.md) | Deploy e ambientes pelos chamados | 2026-12-17 |
-| [0050](0050-niveis-de-modelo-e-workflow-pela-ia.md) | Níveis de modelo e workflow escrito pela IA | 2026-12-17 |
-| [0051](0051-automacoes-e-quadro-num-lugar-so.md) | Automações e quadro num lugar só | 2026-12-17 |
-| [0052](0052-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-18 |
-| [0055](0055-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |
+| [0039](0039-assistente-que-controla-o-agent-vision.md) | Um assistente que controla o agent-vision | 2026-12-14 |
+| [0040](0040-integracoes-opcionais.md) | Integrações externas opcionais no catálogo | 2026-12-18 |
+| [0041](0041-retomada-da-coordenacao.md) | Retomada da coordenação após aceite | 2026-12-17 |
+| [0042](0042-supervisao-do-plano.md) | Supervisão das execuções planejadas | 2026-12-18 |
+| [0043](0043-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |
+| [0044](0044-verificacao-por-execucao-e-desfechos.md) | Verificação por execução, diagnóstico antes do conserto e desfecho das entregas | 2026-12-18 |
+| [0045](0045-trabalho-continuo-por-projeto.md) | Trabalho contínuo por projeto | 2026-12-18 |
+| [0046](0046-cofre-no-chaveiro-do-sistema.md) | Cofre de segredos no chaveiro do sistema | 2026-12-14 |
+| [0047](0047-pendencias.md) | Pendências: decisões duráveis pedidas pelos agents | 2026-12-14 |
+| [0048](0048-aprovacao-por-conteudo.md) | Aprovação por conteúdo para workflows e apps | 2026-12-14 |
+| [0049](0049-workflows-nativos.md) | Workflows nativos | 2026-12-14 |
+| [0050](0050-loja-de-apps.md) | Loja de apps declarativos | 2026-12-14 |
+| [0051](0051-dify.md) | Dify nos dois sentidos | 2026-12-14 |
+| [0052](0052-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
+| [0053](0053-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
+| [0054](0054-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
+| [0055](0055-chamados-por-etapas.md) | Chamados por etapas | 2026-12-17 |
+| [0056](0056-deploy-e-ambientes.md) | Deploy e ambientes pelos chamados | 2026-12-17 |
+| [0057](0057-niveis-de-modelo-e-workflow-pela-ia.md) | Níveis de modelo e workflow escrito pela IA | 2026-12-17 |
+| [0058](0058-automacoes-e-quadro-num-lugar-so.md) | Automações e quadro num lugar só | 2026-12-17 |
+| [0059](0059-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-18 |
+| [0060](0060-pre-requisitos-de-skills-e-workflows.md) | Pré-requisitos de skills e workflows | 2026-12-18 |
+| [0061](0061-continuar-com-outro-agent.md) | Continuar uma conversa com outro agent | 2026-12-18 |
+| [0062](0062-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |

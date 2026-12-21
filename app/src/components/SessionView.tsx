@@ -17,7 +17,6 @@ import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/componen
 import { SessionDetails } from "@/components/SessionDetails";
 import { MessageDraft } from "./PluginSurfaces";
 import { ProposalFolder } from "@/components/ServiceProposal";
-import { SummaryPanel } from "@/components/SummaryPanel";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { Transcript } from "@/components/Transcript";
 import { agentLinks, useCommsView } from "@/lib/comms";
@@ -31,7 +30,7 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
   return projects ? projectOf(cwd, projects) : undefined;
 }
 
-type SessionViewMode = "conversation" | "comms" | "summary";
+type SessionViewMode = "conversation" | "comms";
 const NO_MESSAGES: UIMessage[] = [];
 
 /**
@@ -55,7 +54,7 @@ export function SessionView({ agent, sessionId, embedded = false }: { agent: str
   const detailsOpen = embedded ? localDetails : storedDetails;
   const setDetailsOpen = embedded ? setLocalDetails : setStoredDetails;
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
-  const view: SessionViewMode = storedView === "comms" || storedView === "summary" ? storedView : "conversation";
+  const view: SessionViewMode = storedView === "comms" ? storedView : "conversation";
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
   const comms = useCommsView({ kind: "session", agent: (session?.agent ?? agent) as AgentKind, id: sessionId });
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
@@ -76,9 +75,7 @@ export function SessionView({ agent, sessionId, embedded = false }: { agent: str
     <div ref={setScroller} className="min-h-0 min-w-0 overflow-y-auto overscroll-y-contain">
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 md:px-8">
         <h2 className="sr-only">{t(`session.view.${view}`)}</h2>
-        {view === "summary" ? (
-          <SummaryPanel target={{ kind: "session", agent: session.agent, session_id: session.id }} title={session.title || t("session.untitled")} />
-        ) : view === "comms" ? (
+        {view === "comms" ? (
           <CommsPanel node={{ kind: "session", agent: session.agent, id: session.id }} />
         ) : <>
         {conversation.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
@@ -136,7 +133,6 @@ export function SessionView({ agent, sessionId, embedded = false }: { agent: str
             <SegmentedControlIndicator />
             <SegmentedControlItem value="conversation">{t("session.view.conversation")}</SegmentedControlItem>
             <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
-            <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
           </SegmentedControl>
           {project && !embedded && (
             <Button

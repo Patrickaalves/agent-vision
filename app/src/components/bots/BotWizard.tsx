@@ -47,7 +47,7 @@ import {
 import { cx } from "@/lib/cx";
 import { api } from "@/api";
 import { keys, useBots, useLinks, usePresets, useProjects, useSaveBot, useSchedules } from "@/lib/daemon";
-import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/docbot";
+import { MAX_BOT_NAME, MAX_LINKS, botNameProblem, linkInputOf } from "@/lib/bot-links";
 import { emptySchedule, scheduleProblems, targetPrompt, targetsBot } from "@/lib/schedules";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -219,7 +219,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
       onClose();
       if (!bot) void navigate({ to: "/bots/$botId", params: { botId: saved.id } });
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("docbot.bot.saveError"));
+      setError(e instanceof Error ? e.message : t("botLinks.bot.saveError"));
     } finally {
       setBusy(false);
     }
@@ -312,7 +312,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
             <ArrowLeftIcon aria-hidden className="size-4" /> <span>{t("bots.wizard.back")}</span>
           </Button>
           <span className="flex gap-2">
-            <DialogClose>{t("docbot.cancel")}</DialogClose>
+            <DialogClose>{t("botLinks.cancel")}</DialogClose>
             {bot && step !== "review" && (
               <Button onClick={() => void finish()} disabled={busy}>{t("bots.wizard.saveNow")}</Button>
             )}
@@ -352,7 +352,7 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
           <AlertDialogTitle className="text-lg font-semibold">{t("bots.wizard.switchTitle")}</AlertDialogTitle>
           <AlertDialogDescription className="text-muted-fg text-sm">{t("bots.wizard.switchHint")}</AlertDialogDescription>
           <div className="flex justify-end gap-2">
-            <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
+            <AlertDialogClose>{t("botLinks.cancel")}</AlertDialogClose>
             <Button className={PRIMARY} onClick={() => {
               if (switching) applyTemplate(switching);
               setSwitching(null);
@@ -388,7 +388,7 @@ function IdentityStep({ draft, problem, descriptionProblem, onChange }: {
         <FieldLabel>{t("bots.field.name")}</FieldLabel>
         <Input value={draft.name} onChange={(e) => onChange({ name: e.currentTarget.value })} placeholder={t("bots.field.namePlaceholder")} autoComplete="off" />
         <FieldDescription className={problem ? "text-failed" : undefined}>
-          {problem ? t(`docbot.problem.${problem}`, { max: MAX_BOT_NAME }) : t("bots.field.nameHint")}
+          {problem ? t(`botLinks.problem.${problem}`, { max: MAX_BOT_NAME }) : t("bots.field.nameHint")}
         </FieldDescription>
       </Field>
       <Field invalid={descriptionProblem ? true : undefined}>
@@ -412,9 +412,8 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
   const presets = usePresets();
   const projects = useProjects();
   const presetList = presets.data ?? [];
-  const presetItems = [{ value: NONE, label: t("docbot.bot.noPreset") }, ...presetList.map((p) => ({ value: p.id, label: p.name }))];
+  const presetItems = [{ value: NONE, label: t("botLinks.bot.noPreset") }, ...presetList.map((p) => ({ value: p.id, label: p.name }))];
   const projectItems = [{ value: NONE, label: t("bots.field.homeAuto") }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))];
-  const reviews = (draft.triggers ?? []).some((tr) => tr.action === "docs_review") || draft.kind === "docs";
   // Preset ou projeto apagado depois de escolhido: o Select ficaria vazio sem dizer por quê.
   const missing = missingRefs(draft, { presets: presets.data, projects: projects.data });
   // Só leitura não roda comando nenhum (nem `git log`, `gh` ou testes): o bot que precisa deles empaca sem dizer.
@@ -429,7 +428,7 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
       <Select value={value ?? NONE} items={presetItems} onValueChange={(v) => typeof v === "string" && change(v === NONE ? undefined : v)}>
         <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE}>{t("docbot.bot.noPreset")}</SelectItem>
+          <SelectItem value={NONE}>{t("botLinks.bot.noPreset")}</SelectItem>
           {presetList.map((p) => (
             <SelectItem key={p.id} value={p.id}>
               <span className="flex items-center gap-2"><EntityAvatar avatar={p.avatar} name={p.name} size="xs" /> {p.name}</span>
@@ -483,15 +482,6 @@ function AgentStep({ draft, onChange }: { draft: BotInput; onChange: (patch: Par
           placeholder={t("bots.field.missionPlaceholder")} />
         <FieldDescription>{t("bots.field.missionHint")}</FieldDescription>
       </Field>
-      {reviews && (
-        <section aria-labelledby="bot-docs-presets" className="flex flex-col gap-2">
-          <h3 id="bot-docs-presets" className="text-sm font-semibold">{t("bots.field.docsPresets")}</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {presetSelect(t("docbot.bot.analyst"), t("bots.field.analystHint"), draft.analyst_preset_id, (analyst_preset_id) => onChange({ analyst_preset_id }))}
-            {presetSelect(t("docbot.bot.editor"), t("docbot.bot.editorHint"), draft.editor_preset_id, (editor_preset_id) => onChange({ editor_preset_id }))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }
@@ -535,7 +525,7 @@ function LinksStep({ selected, onChange, loading, summaries, editingBot }: {
       </div>
       {note && <p role="status" className="text-cancelled text-sm">{note}</p>}
       {loading ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
+        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>
       ) : summaries.length === 0 ? (
         <p className="text-muted-fg text-sm">{t("bots.wizard.noLinks")}</p>
       ) : (
@@ -716,7 +706,6 @@ function TriggerEditor({ n, trigger, home, onChange, onRemove }: {
           <Select value={trigger.event} items={TRIGGER_EVENTS.map((e) => ({ value: e, label: t(`bots.trigger.event.${e}`) }))}
             onValueChange={(v) => {
               const event = TRIGGER_EVENTS.find((e) => e === v);
-              // A revisão de documentação só vale para PR: outro evento volta a rodar uma tarefa.
               if (event) onChange(triggerActions(event).includes(trigger.action) ? { event } : { event, action: "run" });
             }}>
             <SelectTrigger className="w-full justify-between"><SelectValue /></SelectTrigger>
@@ -788,7 +777,7 @@ function ReviewStep({ draft, sentences, noProject, onAgent, onChange }: {
       <Field>
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <FieldLabel>{t("docbot.bot.paused")}</FieldLabel>
+            <FieldLabel>{t("botLinks.bot.paused")}</FieldLabel>
             <FieldDescription>{t("bots.field.pausedHint")}</FieldDescription>
           </div>
           <Switch checked={draft.paused ?? false} onCheckedChange={(paused) => onChange({ paused })}><SwitchThumb /></Switch>

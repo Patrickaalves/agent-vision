@@ -120,18 +120,9 @@ pub struct ConversationEvent {
     ts: Option<String>,
     #[serde(flatten)]
     kind: ConversationKind,
-    /// O prompt é uma entrega de subtarefas do av, e não um pedido do usuário. Só vale na conversa lida desde o
-    /// começo: o cabeçalho diz se a sessão é de um subagente.
-    #[serde(skip)]
-    #[ts(skip)]
-    delivery: bool,
 }
 
 impl ConversationEvent {
-    pub(crate) fn is_delivery(&self) -> bool {
-        self.delivery
-    }
-
     pub fn kind(&self) -> &ConversationKind {
         &self.kind
     }
@@ -156,49 +147,6 @@ pub enum ConversationKind {
         input: Value,
     },
     ToolResult { id: String, output: String, is_error: bool },
-}
-
-/// Evento de conversa vindo de um trecho novo do índice. Fica no feed local do daemon.
-#[derive(Clone)]
-pub struct LocalSessionEvent {
-    pub session: crate::model::SessionRef,
-    pub at: chrono::DateTime<chrono::Utc>,
-    pub kind: ConversationKind,
-}
-
-/// Leitor da conversa de um trecho novo do índice, quando há quem ouça o feed local; o indexador passa
-/// a ele as linhas que já leu ([`crate::session_stats::parse_lines_with`]) e entrega a
-/// [`emit_local_events`] o que ele montou.
-pub(crate) fn local_events_parser<'a>(
-    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
-    session: &'a IndexableSession,
-) -> Option<ConversationParser<'a>> {
-    if sender.receiver_count() == 0 || session.cwd.is_none() {
-        return None;
-    }
-    Some(ConversationParser::new(session.agent, &session.id, is_child_file(session.agent, &session.path)))
-}
-
-pub(crate) fn emit_local_events(
-    sender: &tokio::sync::broadcast::Sender<LocalSessionEvent>,
-    session: &IndexableSession,
-    root: Option<&str>,
-    events: Vec<ConversationEvent>,
-) {
-    let reference = crate::model::SessionRef { agent: session.agent, id: session.id.clone(), root: root.map(str::to_owned) };
-    for event in events {
-        let Some(at) = event.ts.as_deref().and_then(|ts| chrono::DateTime::parse_from_rfc3339(ts).ok()) else { continue };
-        let mut kind = event.kind;
-        let text = match &mut kind {
-            ConversationKind::UserMessage { text } | ConversationKind::Message { text } => text,
-            ConversationKind::ToolResult { output, .. } => output,
-            _ => continue,
-        };
-        if let Some((end, _)) = text.char_indices().nth(520) {
-            text.truncate(end);
-        }
-        let _ = sender.send(LocalSessionEvent { session: reference.clone(), at: at.to_utc(), kind });
-    }
 }
 
 /// Sessão que casou com uma busca, com até [`MAX_SNIPPETS`] trechos marcados entre
@@ -761,7 +709,7 @@ fn omp_custom_message(row: &Value) -> Option<ConversationKind> {
     }
 }
 
-pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
+fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, child: bool) -> io::Result<Vec<ConversationEvent>> {
     let mut parser = ConversationParser::new(agent, id, child);
     // Em bytes: uma linha com UTF-8 inválido (como a última, cortada no teto de leitura da busca no meio de um
     // caractere) só fica de fora; `lines()` devolveria erro e a conversa inteira se perderia.
@@ -773,35 +721,31 @@ pub(crate) fn parse_conversation(reader: impl BufRead, agent: Agent, id: &str, c
     Ok(parser.finish())
 }
 
-/// Monta a conversa linha a linha, a partir das linhas do log já lidas como JSON (o indexador lê cada
-/// linha uma vez só e repassa para cá).
-pub(crate) struct ConversationParser<'a> {
+/// Monta a conversa a partir das linhas do log.
+struct ConversationParser<'a> {
     agent: Agent,
     id: &'a str,
     child: bool,
-    deliveries: crate::comms::DeliveryReader,
     events: Vec<ConversationEvent>,
     /// Chamadas do Antigravity que ainda esperam a saída, na ordem (o transcript não liga uma à outra por id).
     pending: std::collections::VecDeque<String>,
 }
 
 impl<'a> ConversationParser<'a> {
-    pub(crate) fn new(agent: Agent, id: &'a str, child: bool) -> Self {
-        Self { agent, id, child, deliveries: crate::comms::DeliveryReader::default(), events: Vec::new(), pending: Default::default() }
+    fn new(agent: Agent, id: &'a str, child: bool) -> Self {
+        Self { agent, id, child, events: Vec::new(), pending: Default::default() }
     }
 
-    pub(crate) fn finish(self) -> Vec<ConversationEvent> {
+    fn finish(self) -> Vec<ConversationEvent> {
         self.events
     }
 
-    pub(crate) fn push(&mut self, row: &Value) {
+    fn push(&mut self, row: &Value) {
         let (agent, id, child) = (self.agent, self.id, self.child);
         // O Antigravity grava o horário em `created_at`.
         let ts = row["timestamp"].as_str().or_else(|| row["created_at"].as_str());
-        let delivery = self.deliveries.is_delivery(agent, row);
         let timestamp = |kind| ConversationEvent {
             ts: ts.map(str::to_owned),
-            delivery: delivery && matches!(kind, ConversationKind::UserMessage { .. }),
             kind,
         };
         match agent {
@@ -1218,7 +1162,7 @@ pub fn codex_generated_images(
         .filter(|(name, kind)| {
             *kind == crate::nofollow::Kind::File
                 && Path::new(name).extension().and_then(|e| e.to_str())
-                    .is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif"].contains(&e.to_ascii_lowercase().as_str()))
+                    .is_some_and(|e| ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"].contains(&e.to_ascii_lowercase().as_str()))
         })
         .filter_map(|(name, _)| {
             let file = folder.open_regular(&name).ok()??;
@@ -1233,7 +1177,8 @@ pub fn codex_generated_images(
         .filter_map(|(_, name, file)| {
             let mut bytes = Vec::new();
             file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-            let mime = crate::integrations::image_mime(&bytes)?;
+            // A pasta é da sessão local da CLI: SVG vale.
+            let mime = crate::images::mime(&bytes, crate::images::Svg::Accept)?;
             Some(crate::adapters::GeneratedImage {
                 path: dir.join(&name).display().to_string(),
                 image: crate::model::ToolImage {
@@ -1599,7 +1544,7 @@ impl SessionReader {
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
-        for session in list.sessions.into_iter().filter(|s| s.cwd().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
+        for session in list.sessions.into_iter().filter(|s| s.cwd.as_deref().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
             if hits.len() >= limit || Instant::now() > deadline {
                 break;
             }
@@ -2068,14 +2013,17 @@ mod tests {
         write("primeira.png", png, at(2));
         write("falsa.png", b"<svg/>", at(3));
         write("notas.txt", png, at(3));
+        // SVG de verdade vale: a pasta é da sessão local.
+        write("diagrama.svg", br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#, at(4));
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("primeira.png"), dir.join("link.png")).unwrap();
 
         let images = codex_generated_images(root.path(), "t1", turn);
         let names: Vec<_> = images.iter().map(|i| Path::new(&i.path).file_name().unwrap().to_str().unwrap()).collect();
         // Da mais antiga à mais nova, sem a de outro turno, a que não é imagem, o texto e o link.
-        assert_eq!(names, ["primeira.png", "segunda.png"]);
+        assert_eq!(names, ["primeira.png", "diagrama.svg", "segunda.png"]);
         assert_eq!(images[0].image.mime, "image/png");
+        assert_eq!(images[1].image.mime, "image/svg+xml");
         assert!(images[0].image.data.is_some());
         assert!(codex_generated_images(root.path(), "../t1", turn).is_empty());
         assert!(codex_generated_images(root.path(), "outra", turn).is_empty());
@@ -2290,7 +2238,7 @@ mod tests {
         for dir in ["/projeto", "/outro"] {
             let hits = reader.search_in(roots.clone(), "migração", 1, |cwd| cwd == dir);
             assert_eq!(hits.len(), 1);
-            assert_eq!(hits[0].session.cwd(), Some(dir));
+            assert_eq!(hits[0].session.cwd.as_deref(), Some(dir));
         }
         let opened = reader.conversation(vec!["/projeto".into()], Agent::Codex, "codex-id").unwrap();
         fs::remove_dir_all(&root).unwrap();

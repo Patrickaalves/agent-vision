@@ -102,7 +102,7 @@ function app(path: string) {
 
 test("a janela Arquivos mostra o projeto da tela e abre o arquivo no editor do projeto", async () => {
   const index = vi.spyOn(api, "projectFileIndex").mockResolvedValue({ files: ["src/main.ts", "README.md"], truncated: false });
-  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "olá\n", revision: "r1" });
+  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "olá\n" });
   toolWindows.show("files");
   const router = app("/");
   const panel = await screen.findByRole("region", { name: "Explorador" });

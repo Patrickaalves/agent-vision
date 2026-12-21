@@ -10,7 +10,7 @@
 //!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
 //!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
 //!   os valores viram credencial das conexões), no Dify (`/api/dify/*`: configura a saída de rede, grava chaves no
-//!   cofre e liga os gatilhos de entrada, que mostram o token uma vez, ADR 0044) ou no sistema fica de fora de
+//!   cofre e liga os gatilhos de entrada, que mostram o token uma vez, ADR 0051) ou no sistema fica de fora de
 //!   propósito: só o mestre alcança.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
@@ -71,7 +71,6 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/labels", "tasks:read"),
     ("GET", "/api/worktrees", "tasks:read"),
     // Traz as tarefas que falharam inteiras.
-    ("GET", "/api/projects/{id}/health", "tasks:read"),
     ("GET", "/api/tasks/{id}", "tasks:read"),
     ("GET", "/api/tasks/{id}/events", "tasks:read"),
     ("GET", "/api/tasks/{id}/export", "tasks:read"),
@@ -152,8 +151,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/work-items/{item}/state", "work_items:write"),
     ("POST", "/api/work-watch/seen", "work_items:write"),
     // stats:read
+    ("GET", "/api/projects/{id}/deliveries", "tasks:read"),
     ("GET", "/api/stats/usage", "stats:read"),
-    ("GET", "/api/stats/usage/forecast", "stats:read"),
     ("GET", "/api/stats/tools", "stats:read"),
     ("GET", "/api/stats/hours", "stats:read"),
     ("GET", "/api/stats/top-tasks", "stats:read"),
@@ -346,7 +345,7 @@ mod tests {
     }
 
     /// As rotas do Dify configuram a saída de rede e gravam chaves no cofre, e as dos gatilhos ligam o listener e
-    /// mostram o token (ADR 0044): fora da tabela.
+    /// mostram o token (ADR 0051): fora da tabela.
     #[test]
     fn dify_e_so_do_mestre() {
         assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/dify")));

@@ -33,7 +33,7 @@ export function DetailsPanel({ id, label, closeLabel, onClose, width, selector, 
   return (
     <aside id={id} data-dragging={preview !== undefined ? "" : undefined} data-density={settings.detailDensity} data-reduce-motion={settings.detailMotion}
       style={width ? undefined : { width: size }} aria-label={label} className={cx(
-      "av-details border-line bg-surface absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
+      "av-details border-line absolute inset-y-0 end-0 z-10 flex flex-col border-s shadow-lg lg:relative lg:shadow-none",
       width ?? "max-w-full lg:max-w-[max(280px,60%)]",
     )}>
       {!width && <button type="button" aria-label={t("details.resize")} title={t("details.resize")}
@@ -106,7 +106,7 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, identity,
   };
   const visible = detailLayout.order.filter(id => content[id] && !detailLayout.hidden.includes(id));
   return (
-    <div className="divide-line flex flex-col divide-y px-4 [&>*]:py-3">
+    <div className="flex flex-col divide-y divide-[var(--av-border-subtle)] px-4 [&>*]:py-3">
       {detailIdentity && identity}
       {visible.map(id => <Fragment key={id}>{content[id]}</Fragment>)}
       {!visible.length &&

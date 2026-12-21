@@ -10,7 +10,7 @@ import type { Project, WorkflowDraft } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { Problems } from "@/components/workflows/WorkflowProblems";
 import { useAdoptWorkflowDraft, useWorkflowDraftsIn, type WorkflowPlace } from "@/lib/daemon/workflows";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 
 const nameOf = (w: { name: string; title?: string }) => w.title || w.name;
 

@@ -6,8 +6,9 @@ import { Button } from "@ui-sdk/react/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { ChevronLeftIcon, ChevronRightIcon, ImageOffIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import type { ToolImage } from "@/api";
-import { useAttachment } from "@/lib/attachments";
+import { attachmentLabel, useAttachment } from "@/lib/attachments";
 import { cx } from "@/lib/cx";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 
 /**
  * As imagens de uma chamada de ferramenta, em miniatura. Cada uma abre o visualizador, que passa pelas outras e
@@ -70,10 +71,12 @@ function Thumbnail({ taskId, image, label, onOpen }: { taskId: string; image: To
     return <span role="status" aria-label={t("transcript.toolImages.loading")} className="av-shimmer bg-muted block h-20 w-32 rounded-md" />;
   }
   return (
-    <button type="button" aria-label={label} title={label} onClick={onOpen}
-      className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
-      <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
-    </button>
+    <ActionMenu target={{ kind: "image", src: url, filename: attachmentLabel(image.name), open: onOpen, copy: copyText }}>
+      <button type="button" aria-label={label} title={label} onClick={onOpen}
+        className="border-line hover:border-fg/30 block cursor-zoom-in overflow-hidden rounded-md border transition-colors">
+        <img src={url} alt="" decoding="async" onError={() => setBroken(true)} className="block h-auto max-h-72 w-auto max-w-full object-contain" />
+      </button>
+    </ActionMenu>
   );
 }
 
@@ -81,6 +84,8 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
   const { t } = useTranslation();
   const [actual, setActual] = useState(false);
   const { url, failed } = useAttachment(taskId, names[at]!);
+  // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) mostra o aviso, não o ícone quebrado.
+  const [broken, setBroken] = useState<string | null>(null);
   const many = names.length > 1;
   const go = (step: number) => {
     setActual(false);
@@ -99,7 +104,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
         {many ? t("transcript.toolImages.title", { n: at + 1, count: names.length }) : t("transcript.toolImages.titleOne")}
       </DialogTitle>
       <div className={cx("bg-muted flex max-h-[75vh] min-h-40 rounded-md", actual ? "overflow-auto" : "items-center justify-center overflow-hidden")}>
-        {failed ? (
+        {failed || (url !== null && broken === url) ? (
           <p className="text-muted-fg m-auto flex items-center gap-2 text-sm">
             <ImageOffIcon aria-hidden className="size-4" />
             {t("transcript.toolImages.error")}
@@ -107,7 +112,7 @@ function Viewer({ taskId, names, at, onMove }: { taskId: string; names: string[]
         ) : url ? (
           <button type="button" aria-label={zoom} title={zoom} onClick={() => setActual(!actual)}
             className={cx("block shrink-0", actual ? "cursor-zoom-out" : "m-auto cursor-zoom-in")}>
-            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })}
+            <img src={url} alt={t("transcript.toolImages.title", { n: at + 1, count: names.length })} onError={() => setBroken(url)}
               className={cx("block", actual ? "max-w-none" : "max-h-[75vh] max-w-full object-contain")} />
           </button>
         ) : (

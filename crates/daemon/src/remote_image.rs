@@ -8,7 +8,8 @@
 //! - o nome é resolvido aqui, **todos** os endereços precisam ser públicos, e a conexão usa exatamente eles
 //!   (sem nova consulta de DNS). Cada redirecionamento passa pelas mesmas regras, no máximo [`MAX_HOPS`];
 //! - sem proxy, cookie, credencial ou `Referer`; corpo até [`MAX_BYTES`] e prazo total [`TIMEOUT`];
-//! - o tipo sai dos bytes (`image_mime`, no core), nunca do servidor. SVG e HTML não passam.
+//! - o tipo sai dos bytes (`av_core::images::mime` com `Svg::Refuse`), nunca do servidor. AVIF passa; SVG (conteúdo
+//!   de terceiros, que pode levar script) e HTML não.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
@@ -27,7 +28,9 @@ pub(crate) fn mentions(text: &str, url: &str) -> bool {
         let rest = &text[at..];
         let end = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | ')' | '`')).unwrap_or(rest.len());
         let found = rest[..rest.floor_char_boundary(end.min(4096))].replace('\\', "").replace("&amp;", "&");
-        Url::parse(&found).is_ok_and(|found| found == wanted)
+        // URL solta no fim da frase ("veja https://x/a.png."): a pontuação não faz parte dela.
+        let trimmed = found.trim_end_matches(['.', ',', ';', ':', '!', '?', ']']);
+        [found.as_str(), trimmed].iter().any(|found| Url::parse(found).is_ok_and(|found| found == wanted))
     })
 }
 
@@ -109,7 +112,7 @@ async fn follow(url: &str) -> Result<(Vec<u8>, &'static str), String> {
             .map_err(|e| e.to_string())?;
         let mut response = client
             .get(url.clone())
-            .header("accept", "image/png,image/jpeg,image/gif,image/webp,*/*;q=0.8")
+            .header("accept", "image/avif,image/png,image/jpeg,image/gif,image/webp,*/*;q=0.8")
             .send()
             .await
             .map_err(|e| format!("falha ao baixar a imagem: {}", e.without_url()))?;
@@ -126,15 +129,28 @@ async fn follow(url: &str) -> Result<(Vec<u8>, &'static str), String> {
             crate::mcp_client::BodyError::TooLarge => "a imagem passa de 10 MB".to_owned(),
             crate::mcp_client::BodyError::Transport(e) => format!("falha ao baixar a imagem: {e}"),
         })?;
-        let kind = av_core::integrations::image_mime(&bytes).ok_or("a origem não respondeu uma imagem (pode exigir login)")?;
-        return Ok((bytes, kind));
+        return image_kind(&bytes).map(|kind| (bytes, kind));
     }
     Err("redirecionamentos demais".into())
+}
+
+/// O tipo da imagem baixada. Ela é de terceiros: SVG não passa, mesmo bem formado.
+fn image_kind(bytes: &[u8]) -> Result<&'static str, String> {
+    av_core::images::mime(bytes, av_core::images::Svg::Refuse).ok_or_else(|| "a origem não respondeu uma imagem (pode exigir login)".to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imagem_de_fora_aceita_avif_e_recusa_svg() {
+        assert_eq!(image_kind(b"\x89PNG\r\n\x1a\n..."), Ok("image/png"));
+        assert_eq!(image_kind(b"\0\0\0\x14ftypavif\0\0\0\0mif1"), Ok("image/avif"));
+        for bytes in [&br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#[..], b"<!DOCTYPE html><html></html>"] {
+            assert!(image_kind(bytes).is_err());
+        }
+    }
 
     #[test]
     fn so_endereco_publico_passa() {
@@ -178,5 +194,8 @@ mod tests {
             assert!(!mentions(text, url), "{url}");
         }
         assert!(!mentions(&format!("https://{}", "é".repeat(5000)), "https://exemplo.com/"));
+        // URL solta seguida de pontuação.
+        assert!(mentions("veja https://cdn.exemplo.com/a.png.", "https://cdn.exemplo.com/a.png"));
+        assert!(mentions("https://x.com/a.png, https://x.com/b.png!", "https://x.com/b.png"));
     }
 }

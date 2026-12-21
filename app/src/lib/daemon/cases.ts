@@ -1,4 +1,4 @@
-// Chamados por etapas (ADR 0048). O quadro inteiro vem numa consulta: o daemon já confere os arquivos de cada pasta.
+// Chamados por etapas (ADR 0055). O quadro inteiro vem numa consulta: o daemon já confere os arquivos de cada pasta.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CaseBoard, type CaseChatInput, type CaseEdit, type CaseImport, type CaseInput, type CaseRunInput, type CaseService, type CaseSettings, type CaseView } from "@/api";
 

@@ -13,16 +13,15 @@
 //! id desta máquina. Ao importar:
 //!
 //! - **Vínculo** com a origem ou o destino não cadastrado aqui fica de fora, com aviso, e sai dos bots que o
-//!   citam. O mesmo par origem → destino com o mesmo nome é atualizado (mantém o id, e as lacunas e pedidos
-//!   continuam apontando para ele); sem nome, só se o resto também for igual, senão vira um vínculo novo.
-//! - **Bot** de mesmo nome (sem diferenciar maiúsculas) é atualizado, mantendo id, pedidos e lacunas, como os
+//!   citam. O mesmo par origem → destino com o mesmo nome é atualizado (mantém o id); sem nome, só se o resto também for igual, senão vira um vínculo novo.
+//! - **Bot** de mesmo nome (sem diferenciar maiúsculas) é atualizado, mantendo id, como os
 //!   presets, **menos se estiver ativo aqui** (não pausado, com gatilho ligado): aí fica como está, com aviso.
 //!   Preset ou projeto da casa que não existe aqui vira aviso e fica vazio. O avatar segue a regra do preset.
 //! - **Nada importado começa a agir sozinho nem amplia o que já age:** atualizar um vínculo nunca sobe a edição
-//!   (`off` < `propose` < `allowed`), o teto de autonomia nem afrouxa a publicação (o daqui fica, com aviso).
+//!   (`off` < `propose` < `allowed`), nem o teto de autonomia (o daqui fica, com aviso).
 //!   Gatilho de PR novo chega desligado (o que já existia no bot daqui, com o mesmo evento e ação, mantém o id e o
 //!   estado), e agendamento novo chega desligado. Agendamento de mesmo nome é atualizado e mantém o liga/desliga
-//!   daqui.
+//!   daqui, menos se estiver ligado e o pacote mudar o alvo ou a recorrência: aí fica como está, com aviso.
 
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::connections::ConnectionInput;
-use crate::docbot::{BotInput, BotKind, BotLinkInput, BotTriggerInput, LinkEdit, PublishWhen, TriggerAction, TriggerEvent};
+use crate::bots::{BotInput, BotLinkInput, BotTriggerInput, LinkEdit, TriggerAction, TriggerEvent};
 use crate::manager::{Manager, ManagerError, Result};
 use crate::model::{AgentKind, Autonomy, Avatar, LabelRule, PresetInput, Project, TemplateInput};
 use crate::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
@@ -90,13 +89,9 @@ pub struct BundleLink {
     #[serde(default)]
     pub read: Vec<String>,
     #[serde(default)]
-    pub surface: Vec<String>,
-    #[serde(default)]
     pub edit: LinkEdit,
     #[serde(default = "default_ceiling")]
     pub ceiling: Autonomy,
-    #[serde(default)]
-    pub publish: PublishWhen,
     #[serde(default)]
     pub instructions: String,
 }
@@ -114,18 +109,12 @@ fn yes() -> bool {
 pub struct BundleBot {
     pub name: String,
     #[serde(default)]
-    pub kind: BotKind,
-    #[serde(default)]
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<Avatar>,
     /// Nomes dos presets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub analyst_preset: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub editor_preset: Option<String>,
     /// A missão.
     #[serde(default)]
     pub instructions: String,
@@ -145,11 +134,19 @@ pub struct BundleBot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleTrigger {
     pub event: TriggerEvent,
-    pub action: TriggerAction,
+    /// `None`: uma ação que esta versão não tem (o `docs_review` dos arquivos antigos). O gatilho fica de fora
+    /// com aviso, sem recusar o arquivo inteiro.
+    #[serde(deserialize_with = "known_action")]
+    pub action: Option<TriggerAction>,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub prompt: String,
+}
+
+fn known_action<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Option<TriggerAction>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 /// Um agendamento; sem `enabled`: o importado novo chega desligado.
@@ -205,8 +202,6 @@ pub struct BundleProject {
     pub autonomy: Option<Autonomy>,
     #[serde(default)]
     pub isolated: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_daily_cost: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -298,7 +293,6 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                     // Ids não valem em outro banco: no arquivo, a referência a outro preset vai pelo nome.
                     instructions: crate::presets::swap_refs(&p.instructions, &presets, false),
                     delegates_to: Vec::new(),
-                    max_cost_usd: p.max_cost_usd,
                     code_index: p.code_index,
                     ai_memory: p.ai_memory,
                     mcp_servers: p.mcp_servers.clone(),
@@ -338,7 +332,6 @@ pub fn export(mgr: &Manager) -> Result<Bundle> {
                 preset: p.defaults.preset_id.as_ref().and_then(name_of),
                 autonomy: p.defaults.autonomy,
                 isolated: p.defaults.isolated,
-                max_daily_cost: p.defaults.max_daily_cost,
                 connections: p.connections.clone(),
                 skills: p.skills.clone(),
             })
@@ -376,10 +369,8 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
             to_path,
             role: link.role,
             read: link.read,
-            surface: link.surface,
             edit: link.edit,
             ceiling: link.ceiling,
-            publish: link.publish,
             instructions: link.instructions,
         });
     }
@@ -411,12 +402,9 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
         .into_iter()
         .map(|b| BundleBot {
             name: b.name,
-            kind: b.kind,
             description: b.description,
             avatar: b.avatar,
             preset: preset_name(b.preset_id),
-            analyst_preset: preset_name(b.analyst_preset_id),
-            editor_preset: preset_name(b.editor_preset_id),
             instructions: b.instructions,
             home_project: b.home_project.and_then(path_of),
             paused: b.paused,
@@ -426,7 +414,7 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
                 .into_iter()
                 // O workflow confirmado é deste computador (projeto e conteúdo), como no agendamento de workflow.
                 .filter(|t| t.action != TriggerAction::RunWorkflow)
-                .map(|t| BundleTrigger { event: t.event, action: t.action, enabled: t.enabled, prompt: t.prompt })
+                .map(|t| BundleTrigger { event: t.event, action: Some(t.action), enabled: t.enabled, prompt: t.prompt })
                 .collect(),
         })
         .collect();
@@ -591,7 +579,6 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             isolated: target.isolated,
             instructions,
             delegates_to: ids,
-            max_cost_usd: target.max_cost_usd,
             code_index: target.code_index,
             ai_memory: target.ai_memory,
             mcp_servers: target.mcp_servers.clone(),
@@ -666,7 +653,6 @@ pub fn import(mgr: &Manager, bundle: Bundle) -> Result<ImportReport> {
             preset_id,
             autonomy: item.autonomy.filter(|a| *a != Autonomy::Full),
             isolated: item.isolated,
-            max_daily_cost: item.max_daily_cost.filter(|m| m.is_finite() && *m > 0.0),
         };
         mgr.update_project(project.id, None, Some(item.instructions), Some(defaults))?;
         drop_new_skills(&mut item.skills, &new_skills, &format!("projeto {}", item.path), &mut report);
@@ -728,8 +714,8 @@ fn import_links(
                 && (!item.name.trim().is_empty() || same_link_body(l, &item))
         });
         let here = found.map(|l| l.id);
-        let (mut edit, mut ceiling, mut publish) = (item.edit, item.ceiling, item.publish);
-        // Atualizar nunca amplia o que o vínculo daqui já permite: edição, teto e publicação só descem.
+        let (mut edit, mut ceiling) = (item.edit, item.ceiling);
+        // Atualizar nunca amplia o que o vínculo daqui já permite: edição e teto só descem.
         if let Some(l) = found {
             if edit.min(l.edit) != edit {
                 report.warnings.push(format!("vínculo {}: a edição ficou a daqui, mais restrita que a do arquivo", item.key));
@@ -739,10 +725,6 @@ fn import_links(
                 report.warnings.push(format!("vínculo {}: o teto de autonomia ficou o daqui, menor que o do arquivo", item.key));
                 ceiling = l.ceiling;
             }
-            if publish.strictest(l.publish) != publish {
-                report.warnings.push(format!("vínculo {}: a publicação ficou a daqui, mais restrita que a do arquivo", item.key));
-                publish = l.publish;
-            }
         }
         let input = BotLinkInput {
             id: None,
@@ -751,10 +733,8 @@ fn import_links(
             to_project: to,
             role: item.role,
             read: item.read,
-            surface: item.surface,
             edit,
             ceiling,
-            publish,
             instructions: item.instructions,
         };
         match mgr.save_link(here, input) {
@@ -774,15 +754,13 @@ fn import_links(
 
 /// O vínculo daqui tem o mesmo conteúdo que o do arquivo (fora o nome e os projetos), com a normalização do
 /// `save_link` (pontas sem espaço).
-fn same_link_body(here: &crate::docbot::BotLink, item: &BundleLink) -> bool {
+fn same_link_body(here: &crate::bots::BotLink, item: &BundleLink) -> bool {
     let list = |v: &[String]| v.iter().map(|g| g.trim().to_owned()).collect::<Vec<_>>();
     here.role == item.role.trim()
         && here.instructions == item.instructions.trim()
         && list(&here.read) == list(&item.read)
-        && list(&here.surface) == list(&item.surface)
         && here.edit == item.edit
         && here.ceiling == item.ceiling
-        && here.publish == item.publish
 }
 
 /// Cria ou atualiza (pelo nome) os bots do pacote. Gatilho novo chega desligado; o que já existia aqui, com o mesmo
@@ -814,8 +792,6 @@ fn import_bots(
             continue;
         }
         let preset_id = preset_by_name(presets, item.preset.as_deref(), &owner, report);
-        let analyst_preset_id = preset_by_name(presets, item.analyst_preset.as_deref(), &owner, report);
-        let editor_preset_id = preset_by_name(presets, item.editor_preset.as_deref(), &owner, report);
         let home_project = item.home_project.as_deref().and_then(|path| {
             let found = projects.iter().find(|p| p.path == path).map(|p| p.id);
             if found.is_none() {
@@ -831,14 +807,19 @@ fn import_bots(
                 None => report.warnings.push(format!("{owner}: o vínculo {key} não foi importado e ficou de fora")),
             }
         }
+        let unknown = item.triggers.iter().filter(|t| t.action.is_none()).count();
+        if unknown > 0 {
+            report.warnings.push(format!("{owner}: {unknown} gatilho(s) com uma ação que esta versão não tem ficaram de fora"));
+        }
         let mut used = HashSet::new();
         let mut switched_off = false;
         let triggers = item
             .triggers
             .iter()
-            .map(|t| {
+            .filter_map(|t| t.action.map(|action| (t, action)))
+            .map(|(t, action)| {
                 let same = existing.and_then(|b| {
-                    b.triggers.iter().find(|h| h.event == t.event && h.action == t.action && !used.contains(&h.id))
+                    b.triggers.iter().find(|h| h.event == t.event && h.action == action && !used.contains(&h.id))
                 });
                 let (id, enabled) = match same {
                     Some(h) => {
@@ -850,7 +831,7 @@ fn import_bots(
                         (None, false)
                     }
                 };
-                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action: t.action, prompt: t.prompt.clone(), workflow: None }
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action, prompt: t.prompt.clone(), workflow: None }
             })
             .collect();
         let mut avatar = item.avatar;
@@ -861,15 +842,12 @@ fn import_bots(
         }
         let input = BotInput {
             name: item.name.clone(),
-            kind: Some(item.kind),
             description: item.description,
             avatar,
             preset_id,
             instructions: item.instructions,
             home_project,
             triggers,
-            analyst_preset_id,
-            editor_preset_id,
             // O bot daqui mantém o pausado daqui.
             paused: existing.is_none().then_some(item.paused),
             link_ids,
@@ -923,7 +901,17 @@ fn import_schedules(
                 ScheduleTarget::Task { project_id: project.id, preset_id, prompt }
             }
         };
-        let existing = here.iter().find(|s| same_name(&s.name, &item.name)).map(|s| s.id);
+        let current = here.iter().find(|s| same_name(&s.name, &item.name));
+        // Ligado aqui, o agendamento já age: trocar o que ele roda ou quando ampliaria isso sem o usuário ligar
+        // nada. Fica como está, com aviso, como o bot ativo.
+        if let Some(current) = current.filter(|s| s.enabled && (s.target != target || s.recurrence != item.recurrence)) {
+            report.warnings.push(format!(
+                "o agendamento {} está ligado aqui; desligue para importar por cima",
+                current.name
+            ));
+            continue;
+        }
+        let existing = current.map(|s| s.id);
         let input = ScheduleInput {
             name: item.name.clone(),
             enabled: existing.is_none().then_some(false),

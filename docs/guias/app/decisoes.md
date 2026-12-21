@@ -1,10 +1,20 @@
+---
+id: decisoes
+title_en: Decisions
+category: monitoring
+order: 50
+icon: Signpost
+routes: ["/decisions", "/decisions/series/$key"]
+keywords: [pendências, decisões, perguntas, pending, decisions, questions]
+---
+
 # Decisões
 
 A tela **Decisões** (`#/decisions`) junta as decisões que as tarefas pediram a você: as pendências. Um agent
 pede uma pendência quando chega a uma escolha que não é dele (qual caminho de uma migração, qual de três
 desenhos); ele segue com o resto ou termina, e a sua resposta volta à tarefa como mensagem, mesmo que o
 processo ou o daemon tenham reiniciado. Como funciona por dentro está na
-[decisão 0040](../../contribuir/decisoes/0040-pendencias.md).
+[decisão 0047](../../contribuir/decisoes/0047-pendencias.md).
 
 O número na navegação diz quantas esperam você (em vermelho quando alguma venceu). O aviso de decisão nova é
 uma notificação do sistema, desligada por padrão ([Notificações](notificacoes.md)).

@@ -1,4 +1,4 @@
-// Níveis de modelo (ADR 0050): em que CLI, modelo e esforço roda o leve, o médio e o forte.
+// Níveis de modelo (ADR 0057): em que CLI, modelo e esforço roda o leve, o médio e o forte.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ModelLevel, type ModelLevels } from "@/api";
 

@@ -9,18 +9,15 @@ import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { ModelPreference, SearchSelect } from "./PreferenceControls";
 import { AGENT_LABEL, type AgentKind } from "@/api";
 import { AvatarButton } from "@/components/AvatarPicker";
 import { CLI_FACE } from "@/lib/agent-faces";
 import { KeymapSettings } from "@/components/KeymapSettings";
-import { TerminalEffectsField } from "@/components/TerminalEffectsField";
 import { useAgents, usePresets } from "@/lib/daemon";
 import { cx } from "@/lib/cx";
 import { notifyTest, requestSystemPermission, systemPermission, type SystemPermission } from "@/lib/notify";
-import { setVideoAcceleration, videoAcceleration, type VideoAcceleration as VideoState } from "@/lib/video-acceleration";
 import { coordinatorPreset } from "@/lib/delegate-form";
 import {
   ACCENTS, ACCENT_PLACES, CODE_FONTS, DEFAULT_COORDINATOR, DEFAULT_MAIN_SURFACE_COLOR, FIGURE_FONTS, MAIN_SURFACES, MAX_FONT_NAME, PRESETS, TEXT_FONTS, TITLE_FONTS, UI_FONTS,
@@ -55,6 +52,7 @@ export function InlineField({ label, description, disabled, children }: {
 
 // `null`: nome próprio, igual nos dois idiomas (o id com maiúscula).
 const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
+  carbon: "settings.carbon",
   graphite: "settings.graphite",
   indigo: null,
   slate: "settings.slate",
@@ -83,14 +81,25 @@ const PRESET_LABEL: Record<(typeof PRESETS)[number], string | null> = {
   contrast: "settings.highContrast",
 };
 
+const PRESET_GROUPS: ReadonlyArray<{ id: string; presets: ReadonlyArray<(typeof PRESETS)[number]> }> = [
+  { id: "neutrals", presets: ["carbon", "graphite", "indigo", "slate", "sand", "paper"] },
+  { id: "glass", presets: ["glass", "glass3d", "glassobsidian", "glassaurora"] },
+  { id: "soft", presets: ["mist", "dusk", "olive", "orchid", "clay"] },
+  { id: "stylized", presets: ["anime", "pixel", "studio", "metro"] },
+  { id: "editors", presets: ["gruvbox", "catppuccin", "nord", "rosepine", "everforest", "kanagawa", "tokyonight"] },
+  { id: "accessibility", presets: ["contrast"] },
+];
+
 // Miniatura com as cores do tema: `data-av-preview` aplica os tokens do tema só neste elemento.
+// Mostra a faixa lateral (`--av-chrome`), o centro (`--ui-background`) e um cartão (`--av-surface`).
 function ThemePreview({ preset }: { preset: string }) {
   return (
     <span
       aria-hidden="true"
       data-av-preview={preset}
-      className="border-line bg-bg flex h-12 items-end gap-1.5 rounded-sm border p-1.5"
+      className="border-line bg-bg flex h-12 items-end gap-1.5 overflow-hidden rounded-sm border p-1.5"
     >
+      <span className="h-full w-2.5 shrink-0 rounded-xs bg-[var(--av-chrome,var(--ui-background))] ring-1 ring-[var(--av-border-subtle,var(--ui-border))]" />
       <span className="border-line flex h-full flex-1 flex-col justify-center gap-1 rounded-xs border bg-[var(--av-surface,var(--ui-background))] px-1.5">
         <span className="bg-fg h-1 w-3/4 rounded-pill" />
         <span className="bg-muted-fg h-1 w-1/2 rounded-pill" />
@@ -108,21 +117,28 @@ function Preset({ settings, update, label }: CustomProps) {
       <RadioGroup
         value={settings.preset}
         onValueChange={(v) => isOneOf(PRESETS, v) && update({ preset: v })}
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        className="flex flex-col gap-3"
       >
-        {PRESETS.map((preset) => (
-          <label
-            key={preset}
-            className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
-          >
-            <ThemePreview preset={preset} />
-            <span className="flex items-center gap-2">
-              <Radio value={preset}>
-                <RadioIndicator />
-              </Radio>
-              {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
-            </span>
-          </label>
+        {PRESET_GROUPS.map((group) => (
+          <div key={group.id} className="flex flex-col gap-1.5">
+            <span className="text-muted-fg text-xs font-medium">{t(`settings.presetGroup.${group.id}`)}</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {group.presets.map((preset) => (
+                <label
+                  key={preset}
+                  className="border-line flex flex-col gap-2 rounded-md border p-2 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-primary"
+                >
+                  <ThemePreview preset={preset} />
+                  <span className="flex items-center gap-2">
+                    <Radio value={preset}>
+                      <RadioIndicator />
+                    </Radio>
+                    {PRESET_LABEL[preset] ? t(PRESET_LABEL[preset]) : preset[0]!.toUpperCase() + preset.slice(1)}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
         ))}
       </RadioGroup>
     </Field>
@@ -166,7 +182,7 @@ function AccentPlaces({ settings, update, label, description }: CustomProps) {
     <FieldSet>
       <FieldLegend><Match text={label} /></FieldLegend>
       {description && <FieldDescription><Match text={description} /></FieldDescription>}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {ACCENT_PLACES.map((place) => (
           <label key={place} className="border-line flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[[data-checked]]:border-primary">
             <Checkbox checked={settings.accentPlaces.includes(place)} onCheckedChange={(on) => toggle(place, on === true)}>
@@ -355,17 +371,6 @@ function CodeFont(props: CustomProps) {
   return <FontChoice {...props} setting="codeFont" />;
 }
 
-function TerminalEffects({ settings, update }: CustomProps) {
-  return (
-    <TerminalEffectsField
-      effects={settings.terminalEffects}
-      code={settings.terminalShaderCode}
-      onEffectsChange={(terminalEffects) => update({ terminalEffects })}
-      onCodeChange={(terminalShaderCode) => update({ terminalShaderCode })}
-    />
-  );
-}
-
 function DefaultModels({ settings, update, label, description }: CustomProps) {
   return (
     <FieldSet className="flex flex-col gap-2">
@@ -472,16 +477,6 @@ function CostAlert({ settings, update, disabled, label, description }: CustomPro
   );
 }
 
-function ForecastBudget({ settings, update, disabled, label, description }: CustomProps) {
-  const { t } = useTranslation();
-  return (
-    <InlineField label={label} description={description} disabled={disabled}>
-      <UsdInput value={settings.forecastBudgetUsd} step="10" placeholder={t("settings.forecastBudgetOff")}
-        onChange={(forecastBudgetUsd) => update({ forecastBudgetUsd })} />
-    </InlineField>
-  );
-}
-
 function WorkItemBlockedTags({ settings, update, label, description, disabled }: CustomProps) {
   return (
     <InlineField label={label} description={description} disabled={disabled}>
@@ -528,36 +523,6 @@ function NotifyPermission({ settings, disabled, label, description }: CustomProp
       {permission === "denied" && settings.notifyChannel !== "app" && (
         <p className="text-muted-fg mt-2 text-xs">{t("settings.notifyPermissionDenied")}</p>
       )}
-    </>
-  );
-}
-
-/** Fica num arquivo do app desktop, não nas preferências: o WebKit lê a escolha antes de a tela existir. */
-function VideoAcceleration({ label, description }: CustomProps) {
-  const { t } = useTranslation();
-  const [state, setState] = useState<VideoState | null>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    videoAcceleration().then(setState, (e: unknown) => setError(String(e)));
-  }, []);
-  const change = (enabled: boolean) => {
-    setError(undefined);
-    setVideoAcceleration(enabled).then(setState, (e: unknown) => setError(String(e)));
-  };
-  const locked = !state || state.from_env;
-  const note = state === null ? "settings.videoAccelerationOnlyLinux"
-    : state?.from_env ? "settings.videoAccelerationEnv"
-    : state && state.enabled !== state.active ? "settings.videoAccelerationRestart"
-    : undefined;
-  return (
-    <>
-      <InlineField label={label} description={description} disabled={locked}>
-        <Switch checked={state ? (state.from_env ? state.active : state.enabled) : false} disabled={locked} onCheckedChange={change}>
-          <SwitchThumb />
-        </Switch>
-      </InlineField>
-      {note && <p role="status" className="text-muted-fg mt-2 text-xs">{t(note)}</p>}
-      {error && <p role="alert" className="text-failed mt-2 text-xs">{t("settings.videoAccelerationError", { error })}</p>}
     </>
   );
 }
@@ -624,14 +589,11 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   uiFont: UiFont,
   textFont: TextFont,
   codeFont: CodeFont,
-  terminalEffects: TerminalEffects,
   defaultModels: DefaultModels,
   coordinatorPreset: CoordinatorPreset,
   notifyEvents: NotifyEvents,
   costAlert: CostAlert,
-  forecastBudget: ForecastBudget,
   workItemBlockedTags: WorkItemBlockedTags,
-  videoAcceleration: VideoAcceleration,
   notifyTest: NotifyTest,
   notifyPermission: NotifyPermission,
   claudeAccount: ClaudeAccount,

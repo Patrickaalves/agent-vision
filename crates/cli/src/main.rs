@@ -21,7 +21,7 @@ use clap::{Parser, Subcommand};
 use crate::client::Client;
 
 #[derive(Parser)]
-#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi)")]
+#[command(name = "av", version, about = "Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity)")]
 struct Cli {
     /// Endereço do daemon.
     #[arg(long, global = true, env = "AV_ADDR", default_value = av_daemon::DEFAULT_ADDR)]
@@ -109,8 +109,18 @@ enum Command {
     },
     /// Lista os presets (agents pré-configurados) que dá para usar em `av run`.
     Presets,
-    /// Lista os projetos cadastrados, com pausa e teto diário.
+    /// Lista os projetos cadastrados, com estado de pausa.
     Projects,
+    /// Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas,
+    /// de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+    Deliveries {
+        /// Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
+        #[arg(default_value = ".")]
+        project: String,
+        /// Tamanho do período, em dias.
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+    },
     /// Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id
     /// ou `.` (o projeto da pasta atual).
     Pause {
@@ -166,7 +176,7 @@ enum Command {
         /// Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR).
         #[arg(long, requires = "csv", default_value_t = ',', value_parser = csv_separator)]
         sep: char,
-        /// Origem do uso (o CSV cobre o histórico de tarefas e sessões, não o diário).
+        /// Origem do uso.
         #[arg(long, default_value = "tasks", value_parser = ["tasks", "sessions", "all"])]
         source: String,
     },
@@ -380,7 +390,7 @@ enum Command {
         #[command(subcommand)]
         action: TokenAction,
     },
-    /// Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem
+    /// Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem
     /// as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
     Mcp {
         #[command(subcommand)]
@@ -407,7 +417,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum BotAction {
-    /// Lista os bots: estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+    /// Lista os bots: estado, execuções rodando, a última execução e o próximo agendamento.
     Ls,
     /// Pede ao bot: abre uma execução (uma tarefa comum, com a missão e os vínculos do bot) e mostra o id. Vale
     /// mesmo com o bot pausado.
@@ -776,7 +786,6 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 preset_id: preset.map(|p| p.id),
                 instructions: None,
                 delegates_to: None,
-                max_cost_usd: None,
                 after,
                 start_at,
                 repeat_daily: daily,
@@ -1030,6 +1039,18 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 for project in &projects {
                     println!("{}", render::project_line(project, color()));
                 }
+            }
+        }
+        Command::Deliveries { project, days } => {
+            let projects = client.projects().await?;
+            let cwd = std::env::current_dir()?.display().to_string();
+            let target = args::find_project(&projects, &project, &cwd)?;
+            let tz_offset = chrono::Local::now().offset().local_minus_utc() / 60;
+            let groups = client.project_deliveries(target.id, days, tz_offset).await?;
+            if cli.json {
+                print_json(&groups)?;
+            } else {
+                print!("{}", render::deliveries(target, &groups, days, color()));
             }
         }
         command @ (Command::Pause { .. } | Command::Resume { .. }) => {
@@ -1956,7 +1977,7 @@ mod tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            check: None, check_command: None,
         };
         let list = [project(0xab12, "Web"), project(0xcd34, "api")];
         assert_eq!(find_project(&list, "web").unwrap().name, "Web");

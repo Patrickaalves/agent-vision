@@ -1,13 +1,13 @@
 # Plugins oficiais
 
 O catálogo inclui o [My TODO](todo/README.md) e as **pontes**, as integrações do daemon ligadas por plugin
-([ADR 0055](../docs/contribuir/decisoes/0055-integracoes-como-plugins.md)):
+([ADR 0062](../docs/contribuir/decisoes/0062-integracoes-como-plugins.md)):
 
 | Plugin | Liga |
 |---|---|
 | [ai-memory](ai-memory/README.md) | memória dos projetos (servidor ou CLI) |
 | [code-index](code-index/README.md) | índice de código (servidor ou CLI) |
-| [github](github/README.md) | issues, estado dos repositórios, PRs das tarefas e do docbot (`gh`) |
+| [github](github/README.md) | issues, estado dos repositórios e PRs das tarefas (`gh`) |
 | [azure-devops](azure-devops/README.md) | work items do board (`az`) |
 | [argocd](argocd/README.md), [aws-logs](aws-logs/README.md), [opensearch](opensearch/README.md), [postman](postman/README.md) | conectores de Ambientes |
 | [dify](dify/README.md) | apps do Dify, passos `dify` e gatilhos |

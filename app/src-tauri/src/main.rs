@@ -1,9 +1,7 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod clipboard;
 mod links;
-mod video;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,32 +151,39 @@ fn confirm_close(window: tauri::Window) -> Result<(), String> {
     window.destroy().map_err(|e| e.to_string())
 }
 
-/// WebKitGTK + Wayland derruba a janela com "Error 71 (Protocol error) dispatching to Wayland
-/// display" quando o renderizador DMA-BUF esbarra na sincronização explícita do driver NVIDIA.
-/// Com NVIDIA, desliga só a sincronização explícita e mantém o DMA-BUF. O que o usuário já definiu no
-/// ambiente vale.
+/// Define `prgname` e `RESOURCE_NAME` antes do GTK4/X11 abrir a janela. O `tauri-runtime-cef` cria
+/// o `GtkEventLoop` sem `application_id`, deixando `WM_CLASS` vazio e quebrando o vínculo com o
+/// `.desktop` (`StartupWMClass=agent-vision-app`) em barras e docks no Hyprland/Wayland.
 ///
-/// Nos outros drivers não mexe em nada: quem quiser desligar o DMA-BUF usa Configurações → Geral (`video.rs`). O app desligava o DMA-BUF ali (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), herança
-/// da primeira versão, que fugia do mesmo erro em qualquer placa. Sem ele, cada quadro é copiado pela memória
-/// comum: num Intel com monitor de 3440x1440, abrir um diálogo ou trocar de tela travava uns 180 ms, e com ele, uns
-/// 60 ms. Medições em `docs/contribuir/consumo-de-recursos.md`.
+/// Antes, guarda o `RESOURCE_NAME` e o `GDK_BACKEND` (que o `tauri-runtime-cef` troca por `x11` ao subir) como
+/// vieram: os terminais, serviços, agents e o editor que o daemon embutido abre recebem esses valores, e não o
+/// `WM_CLASS` do app nem o X11 forçado (`av_core::process::restore_for_children`).
 #[cfg(target_os = "linux")]
-fn webkit_render_defaults() {
-    const KEY: &str = "__NV_DISABLE_EXPLICIT_SYNC";
-    if std::path::Path::new("/proc/driver/nvidia/version").exists() && std::env::var_os(KEY).is_none() {
+fn set_linux_app_id() {
+    av_core::process::restore_for_children(
+        ["RESOURCE_NAME", "GDK_BACKEND"].map(|key| (key.into(), std::env::var_os(key))).into(),
+    );
+    unsafe extern "C" {
+        fn g_set_prgname(prgname: *const std::ffi::c_char);
+        fn g_set_application_name(application_name: *const std::ffi::c_char);
+    }
+    if std::env::var_os("RESOURCE_NAME").is_none() {
         // SAFETY: início do main, antes de qualquer outra thread existir.
-        unsafe { std::env::set_var(KEY, "1") };
+        unsafe { std::env::set_var("RESOURCE_NAME", "agent-vision-app") };
+    }
+    // SAFETY: strings estáticas terminadas em NUL, chamadas antes de o GTK iniciar.
+    unsafe {
+        g_set_prgname(c"agent-vision-app".as_ptr());
+        g_set_application_name(c"agent-vision".as_ptr());
     }
 }
 
+#[tauri_runtime_cef::cef_entry_point]
 fn main() {
     // Primeiro de tudo: só vale para as threads que nascem depois, e o daemon embutido abre várias.
     av_daemon::limit_allocator();
     #[cfg(target_os = "linux")]
-    {
-        webkit_render_defaults();
-        video::apply();
-    }
+    set_linux_app_id();
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -187,9 +192,10 @@ fn main() {
         .init();
 
     tauri::Builder::default()
+        .runtime(tauri_runtime_cef::Cef::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![links::open_url, clipboard::clipboard_files, video::video_acceleration, video::set_video_acceleration, close_ack, confirm_close, daemon_token, daemon_embedded])
+        .invoke_handler(tauri::generate_handler![links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded])
         .on_window_event(|window, event| {
             let WindowEvent::CloseRequested { api, .. } = event else {
                 return;
@@ -197,7 +203,7 @@ fn main() {
             if !CLOSE_GUARD.lock().unwrap_or_else(|e| e.into_inner()).should_intercept(Instant::now()) {
                 return;
             }
-            // A UI decide: rascunhos fora do armazenamento e tarefas do daemon embutido pedem confirmação.
+            // A UI decide: tarefas e serviços do daemon embutido pedem confirmação.
             api.prevent_close();
             let embedded = EMBEDDED.load(Ordering::Relaxed);
             if let Err(e) = window.emit("av://close-requested", serde_json::json!({ "embedded": embedded })) {

@@ -35,7 +35,7 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("chamado-deploy", include_str!("templates/chamado-deploy.yaml")),
 ];
 
-/// Os modelos feitos para as etapas dos chamados (ADR 0048): o id, a etapa padrão em que a tela o oferece e os tipos
+/// Os modelos feitos para as etapas dos chamados (ADR 0055): o id, a etapa padrão em que a tela o oferece e os tipos
 /// (vazio: todos). Recebem `titulo`, `pasta` e `contexto`, que a tela do chamado preenche.
 const CASE_TEMPLATES: &[(&str, &str, &[&str])] = &[
     ("chamado-analise", "analysis", &["case", "analysis"]),

@@ -1,7 +1,16 @@
+---
+id: bots
+title_en: Bots
+category: automation
+order: 10
+icon: Bot
+routes: ["/bots", "/bots/$botId", "/agents", "/links"]
+---
+
 # Bots
 
 Um bot é um agent cadastrado uma vez, com nome e rosto, que você chama quando quiser ou que age sozinho quando
-algo acontece nos projetos ou numa hora marcada. Um revisa a documentação a cada PR, outro revisa o código do
+algo acontece nos projetos ou numa hora marcada. Um revisa o código do
 PR, outro faz um relatório toda segunda às 9h. Toda execução de um bot é uma tarefa comum: aparece no quadro,
 na Atividade, no Uso e nas notificações. As razões do desenho estão na
 [decisão 0034](../../contribuir/decisoes/0034-bots-genericos-vinculos-e-agendamentos.md).
@@ -23,7 +32,7 @@ Os bots ficam em [Automações](automacoes.md), na barra do cabeçalho, junto do
   e as últimas execuções.
 - **Agents**: o cadastro dos agents (os [presets](../presets-e-modelos.md#presets-de-agent)), que antes era um
   diálogo do cabeçalho. O agent aberto fica na URL (`#/agents?preset=<id>`). Cada agent mostra **Bots com este
-  agent** (e em que papel: execuções, analista ou editor) e **Criar bot com este agent**, que abre o assistente
+  agent** e **Criar bot com este agent**, que abre o assistente
   com ele já escolhido.
 - **Vínculos**: os [vínculos](#vínculos) entre projetos.
 
@@ -42,8 +51,6 @@ execuções de todos os bots que o usam.
 Em **Automações**, **Nova automação** e **Alguém que reage sozinho** (ou **Novo bot**, com o filtro **Bots**). O assistente vai em passos:
 
 1. **Ponto de partida**: escolha um modelo.
-   - **Revisor de documentação**: PRs abertos ou com commit novo disparam a
-     [revisão de documentação](bot-de-documentacao.md).
    - **Revisor de PR**: cada PR aberto vira uma tarefa de revisão.
    - **Investigador de falhas**: cada tarefa que falha vira uma investigação da causa, sem editar.
    - **Triagem de itens**: cada work item novo vira uma triagem (resumo, estimativa e próximo passo).
@@ -56,9 +63,8 @@ Em **Automações**, **Nova automação** e **Alguém que reage sozinho** (ou **
    agent **Só leitura** não roda comandos como `git log`, `gh` ou testes, e o assistente avisa. A missão vai para
    toda execução, depois das instruções do agent e do projeto.
 4. **Vínculos**: escolha os vínculos que o bot usa, ou crie um ali mesmo.
-5. **Gatilhos**: ligue os [eventos](#eventos) e escolha a ação de cada um. **Rodar** abre uma tarefa com o pedido
-   do gatilho, que aceita `{{bot.name}}`, `{{project.name}}` e as variáveis do evento (na tabela). **Revisão de
-   documentação**, só para eventos de PR, faz o parecer conferido. No mesmo passo, crie os agendamentos do bot.
+5. **Gatilhos**: escolha os [eventos](#eventos) e escreva o pedido de cada tarefa. Use `{{bot.name}}`,
+   `{{project.name}}` e as variáveis do evento. No mesmo passo, crie os agendamentos do bot.
 6. **Revisão**: o resumo, em frases, do que o bot vai fazer e quando.
 
 ## Pedir ao bot
@@ -97,7 +103,7 @@ termina, o resultado é entregue à conversa, que continua com ele num turno nov
   pedido vai ao bot logo em seguida, como subtarefa dela e sem contexto. Anexos não vão ao bot.
 
 A execução nunca roda com mais autonomia do que a conversa: numa conversa só leitura, o bot também só lê. Ela
-conta nos limites de subtarefas da conversa (níveis, quantidade e custo), como uma delegação.
+conta nos limites de subtarefas da conversa (níveis e quantidade), como uma delegação.
 
 ### Pela CLI e pelos agents
 
@@ -121,12 +127,10 @@ A tela do bot tem:
 - **Execuções**: as tarefas do bot, das mais novas para as mais antigas, com a origem (pedido, agenda, PR, tarefa
   que falhou ou item novo), o
   estado ao vivo e o custo. Clique para abrir a tarefa.
-- **Pedidos de PR** e **Pendências**: quando o bot faz revisão de documentação (ver
-  [Bot de documentação](bot-de-documentacao.md)).
 - **Histórico**: o que a vigia e você fizeram.
 
 A lista de bots mostra, em cada cartão, o rosto e a descrição, se ele está pausado, quantas execuções estão
-rodando, as pendências, os gatilhos ligados em pílulas ("PR aberto", "Dias úteis às 09:00"), as últimas cinco
+rodando, os gatilhos ligados em pílulas ("PR aberto", "Dias úteis às 09:00"), as últimas cinco
 execuções como bolinhas na cor do estado (passe o mouse para ver o título e quando; clique para abrir a tarefa), a
 última execução e o próximo agendamento.
 
@@ -172,7 +176,7 @@ Escolha o projeto, o workflow e o valor de cada entrada.
 As execuções aparecem na aba **Execuções** do bot, em **Workflows abertos por este bot**, e em
 [Automações](automacoes.md), **Execuções**.
 
-**Eventos de PR.** A vigia (`AV_DOCBOT_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
+**Eventos de PR.** A vigia (`AV_BOT_PR_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
 lista pelo `gh` os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar
 um gatilho, os PRs que já estavam abertos **não** disparam: a primeira volta só registra o que existe. O que já foi
 visto fica gravado, e reiniciar o daemon não repete nada. A mesma combinação de bot, gatilho, PR e commit abre uma
@@ -202,16 +206,13 @@ bots o usam.
 | **Nome** | opcional; sem nome, aparece como "origem → destino" |
 | **Origem e destino** | projetos cadastrados; iguais quer dizer a documentação do próprio repositório |
 | **Papel** | texto livre (`portal`, `sdk`, `readme`) que vai para o prompt e para a tela |
-| **O que pode ler no destino** | padrões (`**`, `*`, `?`). Vazio: nas execuções comuns, nenhum limite; na revisão de documentação, os `.md` e `.mdx` |
-| **Superfície pública da origem** | os arquivos da origem cuja mudança importa; vazio vale todo arquivo alterado |
-| **Edição** | **Desligada**, **Propor** (você inicia) ou **Permitida** (o daemon inicia) |
-| **Teto de autonomia** | o máximo das tarefas de edição no destino, nunca `full` |
-| **Publicar sem aviso** | **Na hora**, **Depois do merge da origem** ou **Depois do release da origem** |
+| **O que pode ler no destino** | padrões (`**`, `*`, `?`). Em branco, o bot não recebe restrição de caminhos |
+| **Edição** | **Desligada**, **Propor** ou **Permitida**, como orientação ao bot |
+| **Teto de autonomia** | o máximo das execuções automáticas, nunca `full` |
 | **Instruções** | vão para o bot quando ele trabalha com este vínculo |
 
 Nas execuções genéricas, o bot recebe a lista dos projetos vinculados, com o caminho, o papel, o que pode ler e
-se pode editar. Na revisão de documentação, o vínculo é quem diz onde procurar (ver
-[Bot de documentação](bot-de-documentacao.md#vínculos)).
+se pode editar. O teto limita a autonomia das execuções automáticas.
 
 ## Pausar e apagar
 

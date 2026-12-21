@@ -2,7 +2,7 @@
 
 > Destino: frente/av-aprovacao
 
-Desenho: seção 5.3 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0041 (`av-fundacao#FU-3`). Referência no agents-hub:
+Desenho: seção 5.3 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0048 (`av-fundacao#FU-3`). Referência no agents-hub:
 `internal/engine/internal/executor/review/approval_hash.go`, `internal/trust/internal/repo/trusted_workflows.go` e
 `web/src/features/trust/approvals/`. No agent-vision, o modelo vizinho é o resumo dos plugins (`crates/daemon/src/plugins/digest.rs`).
 

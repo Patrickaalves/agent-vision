@@ -1,4 +1,4 @@
-//! A conferência dos pré-requisitos (ADR 0053): as regras estão no `//!` de [`crate::requirements`].
+//! A conferência dos pré-requisitos (ADR 0060): as regras estão no `//!` de [`crate::requirements`].
 
 use uuid::Uuid;
 

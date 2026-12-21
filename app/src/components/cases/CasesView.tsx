@@ -1,4 +1,4 @@
-// A visão Chamados do Quadro (ADR 0048 e 0051). A etapa é do daemon: soltar um cartão só pede a mudança.
+// A visão Chamados do Quadro (ADR 0055 e 0058). A etapa é do daemon: soltar um cartão só pede a mudança.
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";

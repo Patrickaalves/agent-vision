@@ -1,6 +1,7 @@
 import { canRunService, type ServiceAction } from "./services";
 import { isTarget } from "./action-target";
 import {
+  NetworkIcon,
   ActivityIcon,
   BlocksIcon,
   ListChecksIcon,
@@ -9,7 +10,7 @@ import {
   SquareIcon,
   RotateCwIcon,
   PencilIcon,
-  BookCheckIcon,
+  BookOpenIcon,
   BotIcon,
   BotMessageSquareIcon,
   CalendarClockIcon,
@@ -61,7 +62,6 @@ import { PLUGIN_ACTIONS } from "@/lib/actions/plugins";
 import { API_TOKEN_ACTIONS } from "@/lib/actions/api-tokens";
 import { SERVICE_ACTIONS } from "@/lib/actions/services";
 import { PRESET_ACTIONS } from "@/lib/actions/presets";
-import { DOCBOT_ACTIONS } from "@/lib/actions/docbot";
 import { CLI_LINK_ACTIONS } from "@/lib/actions/cli-links";
 import { JOB_ACTIONS } from "@/lib/actions/jobs";
 
@@ -102,6 +102,7 @@ const acceptsBot = ({ payload }: ActionContext) => payload === undefined || isTa
 export const APP_ACTIONS: ActionDef[] = [
   { id: "templates.variables", title: "templates.varsTitle", category: "tasks", contextual: true },
   go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
+  go("go.orchestration", "/orchestration", { title: "orch.title", icon: NetworkIcon, keywords: ["planos", "agents", "plans", "assistente"] }),
   go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
   { ...go("go.cases", "/board", { title: "nav.cases", icon: TicketIcon, keywords: ["cases", "chamados", "tickets", "etapas", "kanban"] }), run: (ctx) => ctx.navigate("/board", { view: "cases" }) },
   go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
@@ -152,6 +153,13 @@ export const APP_ACTIONS: ActionDef[] = [
     always: true,
     allowIn: ["input"],
     palette: false,
+  },
+  {
+    id: "help.docs",
+    title: "docs.title",
+    icon: BookOpenIcon,
+    category: "help",
+    keywords: ["docs", "ajuda", "guia", "manual", "help", "por dentro"],
   },
   {
     id: "help.setup",
@@ -227,16 +235,6 @@ export const APP_ACTIONS: ActionDef[] = [
     icon: CalendarPlusIcon,
     category: "tasks",
     keywords: ["schedule", "agendar", "agenda", "cron", "recorrência", "todo dia", "daily"],
-    input: botPayload,
-  },
-  {
-    // Na tela de um bot, o diálogo já começa nele.
-    id: "docbot.analyze",
-    visible: acceptsBot,
-    title: "docbot.analyze.action",
-    icon: BookCheckIcon,
-    category: "tasks",
-    keywords: ["docs", "documentação", "documentation", "pr", "pull request", "bot", "lacuna", "gap"],
     input: botPayload,
   },
   {
@@ -451,4 +449,4 @@ export const APP_ACTIONS: ActionDef[] = [
 ];
 
 defineActions([...APP_ACTIONS, ...TASK_ACTIONS, ...SESSION_ACTIONS, ...PROJECT_ACTIONS, ...SCHEDULE_ACTIONS, ...BOT_ACTIONS, ...PLANNED_ACTIONS, ...WORK_ITEM_ACTIONS,
-  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...DOCBOT_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);
+  ...LINK_ACTIONS, ...CONNECTION_ACTIONS, ...SKILL_ACTIONS, ...PLUGIN_ACTIONS, ...API_TOKEN_ACTIONS, ...SERVICE_ACTIONS, ...PRESET_ACTIONS, ...CLI_LINK_ACTIONS, ...JOB_ACTIONS]);

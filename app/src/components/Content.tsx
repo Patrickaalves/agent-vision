@@ -2,14 +2,62 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { createContext, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { defaultTranslations, Streamdown, type Components, type StreamdownProps } from "streamdown";
+import { defaultRemarkPlugins, defaultTranslations, Streamdown, type Components, type StreamdownProps } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cx } from "@/lib/cx";
+import { useMermaid } from "@/lib/mermaid";
 import { useTextMotion } from "@/lib/text-motion";
 
+const markdownPortal = () => document.activeElement?.closest<HTMLElement>('[role="dialog"]:not([data-streamdown])') ?? document.body;
 const markdownLabels = Object.keys(defaultTranslations);
+const LOCAL_IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
+
+type MdastNode = { type?: string; url?: string; alt?: string; value?: string; children?: MdastNode[] };
+
+function localImagePathFromFileUrl(url: string): string | null {
+  if (!url.startsWith("file://")) return null;
+  let rest = url.slice("file://".length);
+  if (rest.startsWith("localhost/")) rest = rest.slice("localhost".length);
+  if (!rest.startsWith("/")) return null;
+  const clean = rest.split(/[?#]/, 1)[0] ?? "";
+  return LOCAL_IMAGE_EXT.test(clean) ? clean : null;
+}
+
+function mdastText(node: MdastNode): string {
+  if (typeof node.value === "string") return node.value;
+  return node.children?.map(mdastText).join("") ?? "";
+}
+
+/**
+ * Converte `file://` de imagens (tanto `![](file:///...)` quanto `[nome](file:///...)`, como o Antigravity escreve)
+ * em nós `image` com caminho absoluto antes do `rehype-harden` bloquear o esquema `file:`. O [`AgentImage`] e o daemon
+ * conferem se o caminho está dentro da pasta da tarefa.
+ */
+function remarkLocalFileImages() {
+  const visit = (node: MdastNode) => {
+    if (!node.children) return;
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i]!;
+      if ((child.type === "image" || child.type === "link") && typeof child.url === "string") {
+        const local = localImagePathFromFileUrl(child.url);
+        if (local) {
+          node.children[i] = {
+            type: "image",
+            url: local,
+            alt: child.type === "image" ? (child.alt ?? "") : mdastText(child),
+          };
+          continue;
+        }
+      }
+      visit(child);
+    }
+  };
+  return (tree: MdastNode) => { visit(tree); };
+}
+
+const remarkPlugins = [...Object.values(defaultRemarkPlugins), remarkLocalFileImages];
 
 /**
  * Como as tags aparecem no Markdown de uma parte do app (as imagens na conversa de uma tarefa), sem mudar o modo de
@@ -35,6 +83,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
   const motion = useTextMotion();
+  const plugins = useMermaid(text);
   const translations = useMemo(
     () => Object.fromEntries(markdownLabels.map((key) => [key, t(`content.markdown.${key}`)])),
     [t],
@@ -45,6 +94,9 @@ export function Markdown({ text, className, live = false, caret = false, compone
     <Streamdown
       className={cx("av-markdown text-sm leading-relaxed [&>*:first-child]:mt-0", className)}
       translations={translations}
+      plugins={plugins}
+      remarkPlugins={remarkPlugins}
+      portal={plugins ? markdownPortal : undefined}
       mode={components ? "static" : undefined}
       components={components ?? inherited}
       rehypePlugins={rehypePlugins}
@@ -75,8 +127,8 @@ export function CodeBlock({
     <ActionMenu target={{ kind: "code", text: value, copy: copyText }}>
       <figure
         className={cx(
-          "group relative overflow-hidden rounded-lg border text-xs",
-          error ? "border-danger/50 text-danger" : "border-input",
+          "group relative overflow-hidden rounded-lg border bg-[var(--av-chrome,var(--ui-background))] text-xs",
+          error ? "border-danger/50 text-danger" : "border-line",
         )}
       >
         <figcaption className="sr-only">{label}</figcaption>
@@ -104,7 +156,7 @@ export function CodeBlock({
               />
             }
           >
-            {copied ? <CheckIcon /> : <CopyIcon />}
+            {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
           </TooltipTrigger>
           <TooltipContent>{t(copied ? "content.copied" : "content.copy")}</TooltipContent>
         </Tooltip>

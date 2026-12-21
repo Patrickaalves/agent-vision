@@ -18,8 +18,8 @@ pub(super) mod apps;
 pub(super) mod avatars;
 pub(super) mod changes;
 pub(super) mod connections;
+pub(super) mod bots;
 pub(super) mod dify;
-pub(super) mod docbot;
 pub(super) mod jobs;
 pub(super) mod pending;
 pub(super) mod plugins;
@@ -28,6 +28,7 @@ pub(super) mod cases;
 pub(super) mod environments;
 pub(super) mod schedules;
 pub(super) mod projects;
+pub(super) mod assistant;
 pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
@@ -108,6 +109,12 @@ impl From<IntegrationError> for ApiError {
     }
 }
 
+/// `Content-Security-Policy` das respostas que servem imagem ou anexo (que pode ser SVG, com script dentro). O app
+/// mostra esses bytes num `<img>`, onde o navegador já não roda script nem busca nada; a política vale para quem
+/// abrir a URL direto: origem isolada, sem script, sem formulário e sem buscar nada fora do próprio arquivo.
+/// Vai sempre com `x-content-type-options: nosniff`.
+pub(crate) const FILE_CSP: &str = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'";
+
 /// Um arquivo para baixar: o corpo com o tipo e o nome sugerido (`Content-Disposition: attachment`).
 pub(crate) fn download(mime: &str, filename: &str, body: impl IntoResponse) -> Response {
     (
@@ -137,7 +144,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::JobNotFound(_)
         | ManagerError::ConnectionNotFound(_)
         | ManagerError::SkillNotFound(_)
-        | ManagerError::DocbotNotFound(_)
+        | ManagerError::BotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
         | ManagerError::CaseNotFound(_)
         | ManagerError::ApprovalNotFound(_)

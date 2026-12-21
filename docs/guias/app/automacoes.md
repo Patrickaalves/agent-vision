@@ -1,8 +1,18 @@
+---
+id: automacoes
+title_en: Automations
+category: automation
+order: 5
+icon: Blocks
+routes: ["/automations", "/automations/runs"]
+keywords: [bots, workflows, dify, execuções, automations, runs]
+---
+
 # Automações
 
 `#/automations` reúne tudo o que trabalha por você: os [bots](bots.md), os [workflows](../workflows.md) e os apps do
 [Dify](../integracoes/dify.md). O porquê do desenho está na
-[ADR 0051](../../contribuir/decisoes/0051-automacoes-e-quadro-num-lugar-so.md).
+[ADR 0058](../../contribuir/decisoes/0058-automacoes-e-quadro-num-lugar-so.md).
 
 ## O que é cada peça
 

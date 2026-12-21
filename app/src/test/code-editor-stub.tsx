@@ -6,16 +6,13 @@ import type { CodeEditorHandle } from "@/components/CodeEditor";
 interface Common {
   uri: string;
   label: string;
-  readOnly: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
 }
 
 type Goto = { line: number; at: number };
 
-function Field({ label, value, readOnly, onChange, onSave, ask, goto, ref }: Omit<Common, "uri"> & { value: string; goto?: Goto }) {
+function Field({ label, value, ask, goto, ref }: Omit<Common, "uri"> & { value: string; goto?: Goto }) {
   const area = useRef<HTMLTextAreaElement>(null);
   // Ir para a linha: o cursor vai para o começo dela, como no Monaco.
   useEffect(() => {
@@ -46,13 +43,8 @@ function Field({ label, value, readOnly, onChange, onSave, ask, goto, ref }: Omi
       ref={area}
       aria-label={label}
       value={value}
-      readOnly={readOnly}
-      onChange={(event) => onChange(event.target.value)}
+      readOnly
       onKeyDown={(event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
-          event.preventDefault();
-          onSave();
-        }
         // Mesmo atalho da ação do Monaco.
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "a" && ask) {
           event.preventDefault();

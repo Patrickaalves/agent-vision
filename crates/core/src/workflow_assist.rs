@@ -1,4 +1,4 @@
-//! Workflow escrito por um modelo: o "Pedir para a IA" (ADR 0050). Puro: monta o pedido e lê a resposta. Quem junta o
+//! Workflow escrito por um modelo: o "Pedir para a IA" (ADR 0057). Puro: monta o pedido e lê a resposta. Quem junta o
 //! catálogo e roda a CLI é o daemon (`crates/daemon/src/workflow_assist.rs`).
 //!
 //! - **O modelo só usa o que sabe que existe.** O pedido leva o formato inteiro (a própria referência em `docs/`, para

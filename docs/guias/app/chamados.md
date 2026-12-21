@@ -1,8 +1,19 @@
+---
+id: chamados
+title_en: Cases
+category: work
+order: 15
+icon: Ticket
+routes: ["/cases", "/cases/$caseId"]
+panels: ["files"]
+keywords: [chamado, etapas, explorador, cases, tickets, stages, explorer]
+---
+
 # Chamados
 
 A visão **Chamados** do [Quadro](quadro.md) (`#/board?view=cases`; o endereço antigo `#/cases` leva a ela) mostra cada chamado na etapa em que ele está, da análise ao deploy. Serve também para uma análise,
 uma PoC ou uma ADR que não tem item na fonte. O porquê do desenho está na
-[ADR 0048](../../contribuir/decisoes/0048-chamados-por-etapas.md).
+[ADR 0055](../../contribuir/decisoes/0055-chamados-por-etapas.md).
 
 ## O quadro
 
@@ -93,7 +104,7 @@ As entradas com estes nomes já vêm preenchidas: `titulo`, `pasta`, `contexto`,
 
 Mostra onde está a versão do que você mudou. No Linux, cada conector é ligado pelo plugin oficial dele (`argocd`,
 `aws-logs`, `opensearch`, `postman`; a esteira, pelo `github`), em **Configurações → Plugins → Plugins oficiais**: sem
-o plugin, o conector fica desligado ([ADR 0055](../../contribuir/decisoes/0055-integracoes-como-plugins.md)). Ligue antes os conectores em **Configurações → Deploy e
+o plugin, o conector fica desligado ([ADR 0062](../../contribuir/decisoes/0062-integracoes-como-plugins.md)). Ligue antes os conectores em **Configurações → Deploy e
 ambientes**: cada um usa o login da própria CLI (`argocd`, `aws`, `postman`) ou a rede (OpenSearch), tem um botão de
 teste e, com a sessão vencida, diz o comando de login. No mesmo lugar ficam os ambientes: nome, se é produção, o projeto do
 ArgoCD, o valor que a esteira espera, o índice de log e o perfil da AWS, escolhido entre os que a CLI já tem. `{product}` vira o produto do serviço. **Detectar ambientes** preenche a lista pelos nomes que os conectores mostram (projetos

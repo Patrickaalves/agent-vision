@@ -1,4 +1,4 @@
-//! Limite de CPU e memória do que o daemon abre (ADR 0047): opcional, desligado por padrão e só no Linux com systemd.
+//! Limite de CPU e memória do que o daemon abre (ADR 0054): opcional, desligado por padrão e só no Linux com systemd.
 //!
 //! # Regras
 //!

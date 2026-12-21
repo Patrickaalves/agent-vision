@@ -3,10 +3,13 @@ import { useScope, useEffectiveProjects } from "@/lib/workspaces";
 // mesmo formulário; quem chama decide para onde a conversa vai depois do primeiro envio.
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useRouterState } from "@tanstack/react-router";
+import { Button } from "@ui-sdk/react/button";
+import { NetworkIcon, ArrowUpRightIcon } from "lucide-react";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { AGENT_LABEL, api, type AgentKind, type Autonomy, type Project, type Task } from "@/api";
 import { usePersistentState } from "@/hooks/use-persistent-state";
+import { ASSISTANT_CONVERSATION, ASSISTANT_FOLDER, ASSISTANT_ROLE, PLAN_REQUEST, useAssistantSettings } from "@/lib/assistant";
 import { askBlock } from "@/lib/autonomy";
 import { cx } from "@/lib/cx";
 import { useAgents, useChats, useLiveLimits, usePrefetchModels, useProjects, useSubmitTask, useTask } from "@/lib/daemon";
@@ -79,7 +82,9 @@ export interface NewChatHeadingContext {
 
 export type OwnChatInput = { agent: AgentKind; prompt: string; cwd: string; autonomy: Autonomy; model?: string; effort?: string; attachments?: string[] };
 
-export function NewChatForm({ onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
+export function NewChatForm({ coordinate, onCoordinate, onStarted, projectId, heading, className, showOptions = true, prominent = false, input, own }: {
+  coordinate?: boolean;
+  onCoordinate?: (active: boolean) => void;
   onStarted: (task: Task) => void;
   /** O projeto em foco (a rota de onde o chat foi aberto): vale até você escolher outra pasta. */
   projectId?: string;
@@ -121,10 +126,16 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const recent = useChats(true, useScope().param).data ?? [];
   const history = [...new Set(recent.map((chat) => chat.prompt.trim()).filter(Boolean))];
   const keys = useHistoryKeys(history, prompt, setPrompt);
-  const folder = folders.find((f) => f.path === chosen) ?? folders[0];
+  // O assistente (ADR 0039): escolhido no seletor de pasta, ou a única saída quando não há projeto nenhum.
+  // A conversa ligada a outra coisa (`own`: chamado, espaço) nunca vira o assistente.
+  const assistant = !own && (coordinate || chosen === ASSISTANT_FOLDER || folders.length === 0);
+  const assistantLevel = useAssistantSettings(assistant).data?.level;
+  const folder = assistant ? undefined : (folders.find((f) => f.path === chosen) ?? folders[0]);
   // Fixe o destino quando o rascunho começar, mesmo que a pasta tenha sido sugerida.
   if (prompt && folder && !picked) setPicked(folder.path);
   const projects = useEffectiveProjects();
+  const [target, setTarget] = useState<string | null>(null);
+  const planProject = folders.find(f => f.path === (target ?? chosen)) ?? (target == null && !chosen && folders.length === 1 ? folders[0] : undefined);
   const project = folder ? projectOf(folder.path, projects) : null;
   const autonomy = chosenAutonomy ?? project?.defaults?.autonomy ?? settings.autonomy;
   // O teto das sessões vivas e os bots só importam ao escrever: pede ao daemon quando o formulário é usado, não ao
@@ -136,11 +147,44 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
   const mention = useFileMention(project?.id, prompt, setPrompt, undefined, bot.bots, context);
   const agentOk = agents.some((a) => a.kind === agent);
   const liveSessions = useLiveLimits(agent === "claude_code" && engaged).sessions;
-  const canSend = !!folder && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !sending && !draft.uploading;
+  const [opening, setOpening] = useState(false);
+  const canSend = !(coordinate && context.hasItems) && (assistant || !!folder) && agentOk && prompt.trim() !== "" && !context.busy && !submit.isPending && !opening && !sending && !draft.uploading;
+
+  /** A conversa do assistente: um chat na pasta vazia dele, com a marca que só o token mestre grava. */
+  const sendToAssistant = async () => {
+    setOpening(true);
+    try {
+      const { preset, cwd } = await api.openAssistant({ agent, model: options.model ?? null });
+      const task = await submit.mutateAsync({
+        agent,
+        prompt: coordinate ? [
+          prompt.trim(),
+          planProject && t("orch.projectName", { name: planProject.label }),
+          t("orch.template"),
+          t("orch.contract"),
+        ].filter(Boolean).join("\n\n") : prompt.trim(),
+        cwd,
+        autonomy: preset.autonomy,
+        preset_id: preset.id,
+        chat: true,
+        meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, ...(coordinate ? { [PLAN_REQUEST]: "1" } : {}) },
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.effort ? { effort: options.effort } : {}),
+        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
+      });
+      onStarted(task);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const send = async () => {
-    if (!canSend || !folder) return;
+    if (!canSend) return;
     setError(null);
+    if (assistant) return sendToAssistant();
+    if (!folder) return;
     if (bot.asked && context.hasItems) {
       setError(t("context.bot"));
       return;
@@ -188,6 +232,23 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
       {typeof heading === "function"
         ? heading({ agent, agentOk, project: project ?? null, folder })
         : (heading ?? <p className="text-muted-fg my-auto text-center text-xs">{t("panel.chatHint")}</p>)}
+      {(prominent || coordinate) && !own && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-surface px-3 py-2.5">
+        <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary"><NetworkIcon className="size-5" aria-hidden /></span>
+        <div className="min-w-40 flex-1">
+          <h2 className="text-sm font-semibold">{t(coordinate ? "orch.mode" : "orch.invite")}</h2>
+          <p className="text-xs text-muted-fg">{t(coordinate ? "orch.template" : "orch.hint")}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {onCoordinate && <Button type="button" disabled={context.hasItems || opening || submit.isPending} onClick={(event) => {
+            const field = event.currentTarget.closest("form")?.querySelector("textarea");
+            onCoordinate(!coordinate);
+            requestAnimationFrame(() => field?.focus());
+          }}>{t(coordinate ? "orch.exit" : "orch.start")}</Button>}
+          <Link to="/orchestration" search={s => s} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+            {t("orch.open")}<ArrowUpRightIcon aria-hidden className="size-3.5" />
+          </Link>
+        </div>
+      </div>}
       <MessageBox
         draft={draft}
         label={t("panel.chatPrompt")}
@@ -196,7 +257,7 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
         start={
           <>
             <AttachButton draft={draft} />
-            {mention.picker}
+            {!coordinate && mention.picker}
           </>
         }
         end={
@@ -230,11 +291,12 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
           onBlur={mention.onBlur}
           onKeyDown={keys.onKeyDown}
           onPaste={draft.onPaste}
-          placeholder={t("panel.chatPlaceholder")}
+          placeholder={t(coordinate ? "orch.placeholder" : "panel.chatPlaceholder")}
           className={cx(MESSAGE_FIELD, prominent && "min-h-16 px-4 pt-3.5 pb-1.5")}
         />
       </MessageBox>
-      {bot.hint}
+      {!coordinate && bot.hint}
+      {coordinate && context.hasItems && <p className="text-failed">{t("orch.context")}</p>}
       <ComposerLine>
         <LineSelect
           label={t("chat.agent")}
@@ -249,16 +311,25 @@ export function NewChatForm({ onStarted, projectId, heading, className, showOpti
             setOptions({});
           }}
         />
-        <LineSelect
+        {coordinate ? <LineSelect
+          label={t("orch.project")}
+          icon={<NetworkIcon aria-hidden className="size-3.5" />}
+          value={planProject?.path ?? ASSISTANT_FOLDER}
+          items={[...folders.map(f => ({ value: f.path, label: f.label })), { value: ASSISTANT_FOLDER, label: t("orch.askProject") }]}
+          onChange={setTarget}
+        /> : <LineSelect
           label={t("panel.folder")}
-          title={folder?.path}
-          value={folder?.path ?? null}
-          items={folders.map((f) => ({ value: f.path, label: f.label }))}
+          title={assistant ? t("assistant.folderHint") : folder?.path}
+          value={assistant ? ASSISTANT_FOLDER : (folder?.path ?? null)}
+          items={[...folders.map((f) => ({ value: f.path, label: f.label })), ...(own ? [] : [{ value: ASSISTANT_FOLDER, label: t("assistant.folder") }])]}
           placeholder={t("delegate.chooseProject")}
           onChange={setChosen}
-        />
-        <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />
+        />}
+        {!assistant && <LineAutonomy value={autonomy} onChange={setAutonomy} askBlocked={askBlock({ agent, liveSessions })} />}
       </ComposerLine>
+      {assistant && assistantLevel && (
+        <p className={cx("text-xs", assistantLevel === "full" ? "text-blocked" : "text-muted-fg")}>{t(coordinate && assistantLevel === "full" ? "orch.full" : `assistant.hint.${assistantLevel}`)}</p>
+      )}
     </form>
   );
 }

@@ -1,4 +1,4 @@
-// Isolamento com o ai-jail (ADR 0045): o cartão «Isolamento» das Configurações e o campo
+// Isolamento com o ai-jail (ADR 0052): o cartão «Isolamento» das Configurações e o campo
 // «Isolar com ai-jail» do formulário do preset.
 export const en = {
   "isolation.title": "Isolation",

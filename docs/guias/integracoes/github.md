@@ -7,7 +7,7 @@ item, a janela **Work items**, o comentário do resultado e a mudança de estado
 
 > **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `github` em
 > **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
-> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0062-integracoes-como-plugins.md).
 
 ## Configuração
 
@@ -26,9 +26,6 @@ usar issues em projeto nenhum, desligue **Usar o GitHub**; PRs e CI continuam ap
 
 O daemon usa a CLI oficial `gh`, com o login que você já tem nela (`gh auth login`); ele não guarda token
 nenhum. A configuração fica no SQLite do daemon (tabela `settings`, chave `integrations`).
-
-O [bot de documentação](../app/bot-de-documentacao.md) usa o mesmo `gh` para ler PRs, releases e o branch
-padrão e para publicar as edições da documentação como PR.
 
 ## Delegar a partir de um item
 

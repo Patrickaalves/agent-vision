@@ -80,6 +80,11 @@ impl Manager {
         if !self.inner.running.lock().unwrap().contains_key(&parent.id) {
             return Err(ManagerError::Invalid("só uma tarefa em execução pode delegar".into()));
         }
+        self.delegate_locked(parent, request, None)
+    }
+
+    /// Sob as travas da raiz e do pai. A supervisão só entra aqui depois do fim da tentativa anterior.
+    pub(super) fn delegate_locked(&self, parent: Task, request: Delegation, previous: Option<Uuid>) -> Result<Task> {
         self.check_tree_room(&parent)?;
 
         let allowed = self.delegable_presets(&parent)?;
@@ -103,6 +108,17 @@ impl Manager {
             return Err(ManagerError::Invalid("informe `preset` ou `agent`".into()));
         };
         if self.resolve_binary(agent).is_none() {
+            if previous.is_none() && request.work_item.is_some()
+                && let Some(next) = self.fallback(&parent, agent)?
+            {
+                let cap = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or(parent.spec.autonomy).unattended();
+                return self.delegate_locked(parent, Delegation {
+                    preset: Some(next.id.to_string()), agent: None, model: None, effort: None,
+                    autonomy: Some(cap.min(next.autonomy.unattended())),
+                    isolated: if next.isolated { Some(true) } else { request.isolated.or(preset.map(|p| p.isolated)) },
+                    ..request
+                }, None);
+            }
             return Err(ManagerError::Invalid(format!(
                 "a CLI do {} (`{}`) não está instalada; escolha outro preset ou agent em `list_agents`",
                 agent.label(),
@@ -140,7 +156,6 @@ impl Manager {
             preset_id: preset.map(|p| p.id),
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,
@@ -148,7 +163,7 @@ impl Manager {
             review_with: None,
             review_of: request.review,
             criteria: Vec::new(),
-            timeout_secs: None,
+            timeout_secs: request.work_item.and(self.inner.limits.work_timeout_secs),
             // A subtarefa de um chat fica fora do quadro como ele, e vai junto quando ele vira tarefa.
             chat: parent.spec.chat,
             chat_kind: parent.spec.chat_kind,
@@ -166,8 +181,15 @@ impl Manager {
             shared_dirs: Vec::new(),
         };
         // Uma tarefa planejada: a subtarefa responde por ela (`bind_work_execution` confere a coordenação).
-        let submit = |isolated| self.submit_inner_with(spec(isolated), None, Some(&parent), None,
+        let submit = |isolated| self.submit_inner_with(spec(isolated), previous, Some(&parent), None,
             SubmitOptions { work_id: request.work_item, invoked: true, ..SubmitOptions::default() });
+        // O relatório de leitura de um item isolado precisa da mesma base Git que a coordenação.
+        if request.work_item.is_some() && parent.spec.isolated && autonomy == Autonomy::ReadOnly {
+            if request.isolated == Some(false) {
+                return Err(ManagerError::Invalid("a revisão final do plano exige isolated=true".into()));
+            }
+            return submit(true);
+        }
         // Um preset que não pede worktree roda na pasta do pai.
         let isolated = if request.review.is_some() { Some(false) } else { request.isolated.or(preset.filter(|p| !p.isolated).map(|_| false)) };
         match isolated {
@@ -182,9 +204,10 @@ impl Manager {
     }
 
     /// Os limites da árvore antes de `parent` invocar mais uma subtarefa (`delegate` e o pedido a um bot): níveis
-    /// (`max_depth`), subtarefas criadas (`max_tree_tasks`) e custo (`max_cost`). Quem chama segura
+    /// (`max_depth`), subtarefas criadas (`max_tree_tasks`). Quem chama segura
     /// `claims.lock(parent.root())` da conferência até a gravação.
     pub(super) fn check_tree_room(&self, parent: &Task) -> Result<()> {
+        if self.plan_paused(parent) { return Err(ManagerError::Conflict("plano pausado ou cancelado".into())); }
         let limits = self.inner.limits;
         let tree = self.inner.store.tree(parent.root())?;
         if depth(&tree, parent) >= limits.max_depth {
@@ -194,9 +217,6 @@ impl Manager {
             )));
         }
         self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
-        if let Some(reason) = self.tree_over_budget(parent, Some(&tree))? {
-            return Err(ManagerError::Invalid(reason));
-        }
         Ok(())
     }
 
@@ -229,47 +249,10 @@ impl Manager {
         Ok(())
     }
 
-    /// O motivo, se a árvore (ou a sessão do terminal) já gastou o teto. `tree` é a árvore da tarefa, se quem
-    /// chama já a leu.
-    pub(super) fn tree_over_budget(&self, task: &Task, tree: Option<&[Task]>) -> Result<Option<String>> {
-        let Some(max) = self.inner.limits.max_cost else { return Ok(None) };
-        let read;
-        let (trees, what): (&[Task], _) = match (&task.terminal, task.parent_id, tree) {
-            (Some(origin), None, _) => {
-                read = self.session_trees(origin)?;
-                (&read, "a sessão")
-            }
-            (_, _, Some(tree)) => (tree, "a árvore"),
-            _ => {
-                read = self.inner.store.tree(task.root())?;
-                (&read, "a árvore")
-            }
-        };
-        let spent: f64 = trees.iter().map(Task::consumed_usd).sum();
-        Ok((spent >= max).then(|| format!("{what} já gastou US$ {spent:.2} (limite US$ {max:.2}); não dá para delegar mais")))
-    }
-
-    /// Tudo o que uma sessão do terminal delegou neste projeto, com as subtarefas.
-    pub(super) fn session_trees(&self, origin: &crate::model::TerminalOrigin) -> Result<Vec<Task>> {
-        let mut out = Vec::new();
-        for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
-            if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
-                out.extend(self.inner.store.tree(task.id)?);
-            }
-        }
-        Ok(out)
-    }
-
     /// O que se confere de novo quando a subtarefa sai da fila. Devolve a worktree, criada agora a partir do
     /// commit atual, ou o estado e o motivo com que ela termina sem abrir a CLI.
     pub(super) fn open_subtask(&self, task: &Task) -> std::result::Result<Option<crate::model::TaskWorktree>, (TaskStatus, String)> {
         let failed = |e: ManagerError| (TaskStatus::Failed, e.to_string());
-        if let Some(reason) = self.tree_over_budget(task, None).map_err(failed)? {
-            return Err((TaskStatus::Cancelled, format!("não abriu: {reason}")));
-        }
-        if let Some(max) = task.spec.max_cost_usd.filter(|max| task.consumed_usd() >= *max) {
-            return Err((TaskStatus::Cancelled, format!("não abriu: a tarefa já atingiu o teto de custo de US$ {max:.2}")));
-        }
         if let Some(target) = task.spec.review_of {
             let target = self.get_task(target).map_err(failed)?;
             self.check_review(&target, task.parent_id == Some(target.id)).map_err(failed)?;
@@ -375,6 +358,8 @@ impl Manager {
             && !Self::uses_plugin_tools(task)
             && !Self::uses_connections(task)
             && !Self::uses_skills(task)
+            // A conversa do assistente (ADR 0039) só age pelas ferramentas dele.
+            && !Self::uses_assistant_tools(task)
             && !delegate
             && !self.work_tools_scope(task).is_ok_and(|scope| scope.is_some())
         {

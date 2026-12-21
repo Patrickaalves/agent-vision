@@ -2,7 +2,7 @@
 
 > Destino: frente/av-workflows
 
-Desenho: seção 5.4 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0042 (`av-fundacao#FU-4`). Referência no agents-hub:
+Desenho: seção 5.4 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0049 (`av-fundacao#FU-4`). Referência no agents-hub:
 `docs/workflows.md` (schema v1/v2), `docs/specs/motor-workflow.md` (v3), `internal/engine/internal/executor/spec/` (parser),
 `internal/engine/internal/executor/spec/lint/` e `spec/rules.go` (validação), `internal/engine/internal/executor/` (execução).
 Workflows de projeto ficam em `<projeto>/.agent-vision/workflows/*.yaml` (leitura por `nofollow`, conteúdo não confiável);

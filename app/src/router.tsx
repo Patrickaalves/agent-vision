@@ -1,4 +1,5 @@
 import { projectScreenOf, updateColumn } from "@/lib/project-column";
+import { DocsDialog } from "@/components/DocsDialog";
 import { runAction } from "@/lib/actions";
 import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
@@ -18,7 +19,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BlocksIcon, BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon } from "lucide-react";
+import { BlocksIcon, BotIcon, ChartColumnIcon, NetworkIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -36,13 +37,11 @@ import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
 import { PresetActionHost } from "@/components/PresetActionHost";
-import { DocbotActionHost } from "@/components/DocbotActionHost";
 import { CliLinkActionHost } from "@/components/CliLinkActionHost";
 import { JobActionHost } from "@/components/JobActionHost";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Dashboard } from "@/components/Dashboard";
 import { DelegateDialog } from "@/components/DelegateDialog";
-import { AnalyzePullDialog } from "@/components/docbot/AnalyzePullDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
 import { PluginStripes, usePluginWindows } from "@/components/PluginWindows";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
@@ -83,6 +82,7 @@ import { CloseGuard } from "@/components/CloseGuard";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
+import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
 // O painel puxa o xterm (terminais): só carrega quando abre.
@@ -95,6 +95,7 @@ const FilesPanel = lazy(() => import("@/components/FilesPanel").then((m) => ({ d
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
+const Orchestration = lazyScreen(() => import("@/components/Orchestration").then((m) => m.Orchestration));
 const Board = lazyScreen(() => import("@/components/Board").then((m) => m.Board));
 const SearchView = lazyScreen(() => import("@/components/SearchView").then((m) => m.SearchView));
 const CompareView = lazyScreen(() => import("@/components/CompareView").then((m) => m.CompareView));
@@ -198,15 +199,18 @@ function AppShell() {
     <TitleTooltip />
     <div className="relative flex h-dvh flex-col overflow-clip">
       <header className="app-header border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 lg:flex-nowrap 2xl:gap-4">
-        <Button
-          aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
-          title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
-          aria-pressed={!sidebarCollapsed}
-          onClick={() => runAction("view.toggleSidebar", undefined, "button")}
-          className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
-        >
-          {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
-        </Button>
+        {/* Com as faixas, o botão "Projetos" da faixa alterna a lateral; sem elas, este é o único controle visível. */}
+        {!settings.toolWindowStripes && (
+          <Button
+            aria-label={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            title={t(sidebarCollapsed ? "layout.showSidebar" : "layout.hideSidebar")}
+            aria-pressed={!sidebarCollapsed}
+            onClick={() => runAction("view.toggleSidebar", undefined, "button")}
+            className="text-muted-fg -ml-1 border-transparent bg-transparent px-1.5 shadow-none"
+          >
+            {sidebarCollapsed ? <PanelLeftOpenIcon aria-hidden /> : <PanelLeftCloseIcon aria-hidden />}
+          </Button>
+        )}
         <div className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap">
           <span className="bg-primary/15 text-primary grid size-7 place-items-center rounded-lg">
             <BotIcon aria-hidden className="size-4" />
@@ -214,7 +218,7 @@ function AppShell() {
           <span className="max-[1650px]:sr-only">agent-vision</span>
         </div>
         <WorkspacePicker disabled={connection !== "online"} />
-        <nav aria-label={t("nav.main")} className="border-line order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
+        <nav aria-label={t("nav.main")} className="order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto border-[var(--av-border-subtle)] [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
           {DESTINATIONS.map(([to, key, Icon]) => (
             <Button key={to} title={t(key)}
               onClick={(event) => {
@@ -226,10 +230,12 @@ function AppShell() {
               }}
               render={<Link to={to} search={s => validateRootSearch(s)}
                 activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
-              className={cx(NAV_LINK, inArea(to) && "bg-muted! text-fg!")}>
+              className={cx(NAV_LINK, inArea(to) && "bg-[var(--av-surface,var(--ui-muted))] text-fg font-medium shadow-[inset_0_-2px_0_var(--ui-primary)]")}>
               <Icon aria-hidden />
-              <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
+              <span className={cx("max-sm:sr-only", to !== "/orchestration" && "lg:max-[1320px]:sr-only",
+                (to === "/approvals" || to === "/usage" || to === "/automations") && "lg:max-[1560px]:sr-only")}>{t(key)}</span>
               {to === "/decisions" && <PendingNavCount />}
+              {to === "/orchestration" && <PlanPulse />}
             </Button>
           ))}
           {pluginWindows.navigation.map((a) => <Button key={a.key}
@@ -254,9 +260,9 @@ function AppShell() {
           </Button>
           <DndButton />
           <PluginActionHost />
+          <DocsDialog pathname={pathname} maximized={layout.maximized} />
           <SettingsDialog settings={settings} onChange={updateSettings} />
           <DelegateDialog disabled={connection !== "online"} defaults={settings} />
-          <AnalyzePullDialog />
           <BotDialogs />
         </div>
       </header>
@@ -319,7 +325,6 @@ function AppShell() {
           <ApiTokenActionHost />
           <ServiceActionHost />
           <PresetActionHost />
-          <DocbotActionHost />
           <CliLinkActionHost />
           <JobActionHost />
         </TaskWorkspaceProvider>
@@ -333,6 +338,7 @@ function AppShell() {
 const DESTINATIONS = [
   ["/", "nav.home", HouseIcon],
   ["/chat", "nav.chat", MessageSquareIcon],
+  ["/orchestration", "orch.nav", NetworkIcon],
   ["/board", "nav.board", SquareKanbanIcon],
   ["/live", "nav.live", RadioIcon],
   ["/automations", "nav.automations", BlocksIcon],
@@ -342,7 +348,7 @@ const DESTINATIONS = [
 ] as const;
 
 const NAV_LINK =
-  "text-muted-fg shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-muted aria-[current=page]:text-fg border-transparent bg-transparent shadow-none";
+  "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] shrink-0 max-sm:px-2 lg:max-[1400px]:px-2 no-underline aria-[current=page]:bg-[var(--av-surface,var(--ui-muted))] aria-[current=page]:text-fg aria-[current=page]:font-medium aria-[current=page]:shadow-[inset_0_-2px_0_var(--ui-primary)] border-transparent bg-transparent shadow-none";
 
 /** O número de decisões esperando a pessoa, no item da navegação; vermelho se alguma venceu. */
 function PendingNavCount() {
@@ -389,7 +395,7 @@ function Home() {
   if (projects.data?.length === 0) {
     return (
       <section className="text-muted-fg flex flex-col items-center justify-center gap-2 p-8 text-center">
-        <FolderPlusIcon className="size-8" />
+        <FolderPlusIcon aria-hidden className="size-8" />
         <h1 className="text-fg text-lg font-semibold">{t("router.firstProject")}</h1>
         <p className="max-w-sm text-sm">
           <Trans
@@ -454,6 +460,8 @@ const taskRoute = createRoute({
   component: TaskPage,
 });
 
+const orchestrationRoute = createRoute({ getParentRoute: () => rootRoute, path: "/orchestration", component: () => <Orchestration /> });
+
 const boardRoute = createRoute({ getParentRoute: () => rootRoute, path: "/board", validateSearch: validateBoardSearch, component: () => <Board /> });
 
 const projectBoardRoute = createRoute({
@@ -470,13 +478,14 @@ const newChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
   // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele. `workspace`: a conversa no espaço.
-  validateSearch: (search: Record<string, unknown>): { project?: string; workspace?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { project?: string; workspace?: string; coordinate?: boolean } => ({
     ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
     ...(typeof search.workspace === "string" && search.workspace ? { workspace: search.workspace } : {}),
+    ...(search.coordinate === true ? { coordinate: true } : {}),
   }),
   component: function NewChatPage() {
-    const { project, workspace } = newChatRoute.useSearch();
-    return <NewChatScreen key={`${project ?? ""}:${workspace ?? ""}`} projectId={project} workspaceId={workspace} />;
+    const { project, workspace, coordinate } = newChatRoute.useSearch();
+    return <NewChatScreen key={`${project ?? ""}:${workspace ?? ""}`} projectId={project} workspaceId={workspace} coordinate={coordinate} />;
   },
 });
 
@@ -675,10 +684,9 @@ const botsRoute = createRoute({
 const botRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/bots/$botId",
-  // A aba e o pedido aberto ficam na URL; sem aba, um pedido abre em Pedidos de PR e o resto na Visão geral.
-  validateSearch: (search: Record<string, unknown>): { tab?: BotTab; request?: string } => ({
+  // A aba fica na URL; sem aba, a Visão geral.
+  validateSearch: (search: Record<string, unknown>): { tab?: BotTab } => ({
     ...(BOT_TABS.some((tab) => tab === search.tab) && search.tab !== "overview" ? { tab: search.tab as BotTab } : {}),
-    ...(typeof search.request === "string" && search.request ? { request: search.request } : {}),
   }),
   component: function BotPage() {
     const { botId } = botRoute.useParams();
@@ -688,15 +696,12 @@ const botRoute = createRoute({
       <BotScreen
         key={botId}
         botId={botId}
-        tab={search.tab ?? (search.request ? "requests" : "overview")}
-        requestId={search.request}
+        tab={search.tab ?? "overview"}
         onNavigate={(next) =>
           void navigate({
             search: (s) => ({
               ...validateRootSearch(s),
-              // Um pedido aberto já leva a Pedidos de PR: a aba só entra na URL quando diz outra coisa.
-              ...(next.tab && next.tab !== "overview" && !(next.tab === "requests" && next.request) ? { tab: next.tab } : {}),
-              ...(next.request ? { request: next.request } : {}),
+              ...(next.tab && next.tab !== "overview" ? { tab: next.tab } : {}),
             }),
           })}
       />
@@ -841,6 +846,7 @@ const routeTree = rootRoute.addChildren([
   newChatRoute,
   chatRoute,
   taskRoute,
+  orchestrationRoute,
   boardRoute,
   projectBoardRoute,
   usageRoute,

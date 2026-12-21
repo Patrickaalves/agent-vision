@@ -52,6 +52,10 @@ struct Runner {
     cli_turn: bool,
     /// O turno rodou num processo vivo: o token do MCP é do processo e não cai com o turno.
     keeps_token: bool,
+    /// Só uma retomada do plano pode repetir a abertura, antes de qualquer trabalho.
+    recoverable: bool,
+    recovering: bool,
+    missing_session: bool,
     /// O prazo do cache de prompt da conta (ADR 0028), lido no começo do turno: vai no ambiente de toda invocação.
     cache_ttl: Option<crate::model::CacheTtl>,
     /// O ai-jail da tarefa isolada, conferido no começo do turno ([`Manager::jail_for`]): vale para a sessão viva e
@@ -313,7 +317,6 @@ impl Manager {
     pub(super) fn start_runner(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart, cli_turn: bool) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
-        turn.budget_usd = task.spec.max_cost_usd.map(|max| (max - task.consumed_usd()).max(0.0));
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -343,6 +346,9 @@ impl Manager {
             unconfirmed: !start.deliveries.is_empty(),
             cli_turn,
             keeps_token: false,
+            recoverable: !start.targets.is_empty() || start.recovery.is_some(),
+            recovering: start.recovery.is_some(),
+            missing_session: false,
             cache_ttl: None,
             jail: None,
         };
@@ -394,6 +400,13 @@ impl Runner {
 
     async fn turn(&mut self, program: PathBuf, mut cancel: oneshot::Receiver<()>) {
         let id = self.task.id;
+        if self.recovering {
+            self.park(true);
+            tokio::select! {
+                _ = &mut cancel => return self.end_waiting(TaskStatus::Cancelled, None),
+                _ = tokio::time::sleep(Duration::from_secs(self.mgr.inner.limits.retry_delay_secs)) => {}
+            }
+        }
         // O turno que a CLI da sessão viva abriu sozinha já está rodando: não espera nada.
         let _permit = if self.cli_turn {
             None
@@ -404,11 +417,50 @@ impl Runner {
             }
         };
         self.task.failure = None;
-        if let Err(error) = self.mgr.begin_work(id) {
+        if self.recovering && !matches!(off_runtime(|| self.mgr.worker_context(&self.task)), Ok(Some(_))) {
+            return self.end_waiting(TaskStatus::Cancelled, Some("o plano foi pausado ou a atribuição mudou durante a espera".into()));
+        }
+        // Só o turno que responde ao usuário libera o conserto depois do diagnóstico.
+        let by_user = !self.cli_turn && !self.recovering && self.turn.deliveries.is_empty();
+        if let Err(error) = self.mgr.begin_work(id, by_user) {
             tracing::error!(task = %id, %error, "não foi possível registrar o início do trabalho");
         }
         self.mgr.inner.activity.lock().unwrap().insert(id, Utc::now());
-        let outcome = self.execute(program, &mut cancel).await;
+        match off_runtime(|| self.mgr.begin_plan_review(&self.task)) {
+            Ok(context) => self.turn.prompt.push_str(&context),
+            Err(e) => return self.end_waiting(TaskStatus::Failed, Some(e.to_string())),
+        }
+        let mut outcome = self.execute(program.clone(), &mut cancel).await;
+        if self.recoverable && self.missing_session && matches!(outcome, Ok((TaskStatus::Failed, _, _)))
+            && !self.mgr.stopping()
+            && let Ok(Some(context)) = off_runtime(|| {
+                if self.recovering { self.mgr.worker_context(&self.task) } else { self.mgr.recovery_context(&self.task) }
+            })
+        {
+            self.mgr.inner.children.lock().unwrap().remove(&id);
+            if self.keeps_token {
+                self.mgr.close_live(id, Close::Reopen);
+                self.mgr.live_wait_closing(id).await;
+                self.keeps_token = false;
+            }
+            if let Some(o) = &self.turn.orchestration { self.mgr.drop_task_token(id, &o.token); }
+            self.turn.orchestration = off_runtime(|| self.mgr.orchestration_for(&self.task));
+            self.turn.resume = None;
+            self.turn.code_mode = false;
+            self.turn.prompt.push_str(&context);
+            self.task.session_id = None;
+            self.task.meter = None;
+            self.task.summary = None;
+            self.task.context = None;
+            self.emit(EventKind::Notice { text: "Sessão indisponível. Retomando o plano em uma sessão nova.".into() });
+            self.save();
+            match off_runtime(|| self.mgr.check_plan_running(&self.task)) {
+                Ok(()) => {
+                    outcome = self.execute(program, &mut cancel).await;
+                }
+                Err(e) => outcome = Ok((TaskStatus::Cancelled, None, Some(e.to_string()))),
+            }
+        }
         self.mgr.inner.children.lock().unwrap().remove(&id);
         if let Some(o) = &self.turn.orchestration
             && !self.keeps_token
@@ -478,6 +530,23 @@ impl Runner {
                 }
             }
         }
+        let permit = loop {
+            let permit = self.wait_slot(cancel).await?;
+            if !off_runtime(|| self.mgr.plan_paused(&self.task)) {
+                break permit;
+            }
+            drop(permit);
+            if let Some(ticket) = &self.ticket { ticket.requeue(); }
+        };
+        if let Err((status, reason)) = self.open_subtask().await {
+            self.end_waiting(status, Some(reason));
+            return None;
+        }
+        Some(permit)
+    }
+
+    async fn wait_slot(&mut self, cancel: &mut oneshot::Receiver<()>) -> Option<Option<tokio::sync::OwnedSemaphorePermit>> {
+        let id = self.task.id;
         // Projeto pausado: espera retomar (ou o cancelamento) antes de disputar a vaga.
         // Assina o barramento antes de olhar: uma retomada entre a leitura e a espera não se perde.
         let mut bus = self.mgr.subscribe();
@@ -540,7 +609,7 @@ impl Runner {
             }
         }
         // Na fila: espera uma vaga do projeto (por ordem de chegada) ou o cancelamento.
-        let permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| !wake && !self.forced()) {
+        let permit = match off_runtime(|| self.mgr.slot_for(&self.task)).filter(|_| self.turn.deliveries.is_empty() && !self.forced()) {
             Some(slot) if slot.available_permits() == 0 => {
                 self.set_waiting(Some(WaitReason::Slot));
                 loop {
@@ -572,10 +641,6 @@ impl Runner {
             None => None,
         };
         self.mgr.inner.forced.lock().unwrap().remove(&id);
-        if let Err((status, reason)) = self.open_subtask().await {
-            self.end_waiting(status, Some(reason));
-            return None;
-        }
         Some(permit)
     }
 
@@ -767,8 +832,8 @@ impl Runner {
         {
             self.seq = self.seq.max(last);
         }
-        // O turno aberto pela CLI não tem mensagem: o `CliTurn` sai quando ela anuncia o começo.
-        if !self.cli_turn {
+        // A segunda abertura após perder a sessão ainda responde à mesma mensagem.
+        if !self.cli_turn && !self.missing_session {
             self.emit(match self.turn.deliveries.clone() {
                 items if !items.is_empty() => EventKind::Delivery { items },
                 _ => EventKind::UserMessage { text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone() },
@@ -814,6 +879,11 @@ impl Runner {
         // Árvore própria (grupo de processos, ou Job Object dentro do job das tarefas no Windows).
         let mut child = crate::process::spawn_agent(&mut cmd)?;
         self.mgr.inner.children.lock().unwrap().insert(self.task.id, child.tree().clone());
+        // O `shutdown` liga `stopping` antes de ler `children`: ou ele viu esta árvore, ou aqui se vê o desligamento.
+        // Sem isso, a CLI aberta no meio do desligamento ficava viva depois dele (e o banco, com dono).
+        if self.mgr.stopping() {
+            crate::process::stop_trees(std::slice::from_ref(child.tree()), Duration::from_millis(500)).await;
+        }
         self.task.started_at = Some(Utc::now());
         self.task.waiting = None;
         self.set_status(TaskStatus::Running);
@@ -893,7 +963,7 @@ impl Runner {
                         while let Some(line) = next.take() {
                             match line {
                                 Line::Text(line) if line.trim().is_empty() => {}
-                                Line::Text(line) => self.emit(adapters::of(agent).parse_stderr(line)),
+                                Line::Text(line) => self.stderr(line),
                                 Line::TooLong(bytes) => self.emit(too_long(bytes)),
                             }
                             taken += 1;
@@ -1135,7 +1205,7 @@ impl Runner {
         let session::Line { events, frame } = match out {
             Out::Line(line) => line,
             Out::Stderr(line) => {
-                self.emit(adapters::of(self.task.spec.agent).parse_stderr(line));
+                self.stderr(line);
                 return false;
             }
             Out::TooLong(bytes) => {
@@ -1425,7 +1495,19 @@ impl Runner {
         self.task.meter = Some(meter);
     }
 
+    fn stderr(&mut self, line: String) {
+        let adapter = adapters::of(self.task.spec.agent);
+        if self.recoverable && self.turn.resume.as_deref().is_some_and(|id| adapter.missing_session(line.trim(), id)) {
+            self.missing_session = true;
+        }
+        self.emit(adapter.parse_stderr(line));
+    }
+
     fn emit(&mut self, mut kind: EventKind) {
+        if matches!(kind, EventKind::ToolCall { .. } | EventKind::Message { .. } | EventKind::Thinking { .. }
+            | EventKind::ToolResult { .. } | EventKind::Result { is_error: false, .. }) {
+            self.recoverable = false;
+        }
         if let EventKind::Context { used, window } = kind {
             let old = self.task.context;
             if let Some(used) = used.or(old.map(|c| c.used)) {
@@ -1565,6 +1647,7 @@ impl Runner {
         let mut text = self.task.summary.clone().unwrap_or_default();
         for event in events.iter().rev() {
             match &event.kind {
+                EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Status { .. } => break,
                 EventKind::Stderr { line } => text.push_str(&format!("\n{line}")),
                 EventKind::Error { message } => text.push_str(&format!("\n{message}")),
                 EventKind::Result { text: Some(t), is_error: true, .. } => text.push_str(&format!("\n{t}")),
@@ -1623,7 +1706,7 @@ impl Runner {
         }
     }
 
-    /// O que mudou enquanto a subtarefa esperava a vez: os tetos, a revisada e a worktree, criada agora. `Err`
+    /// O que mudou enquanto a subtarefa esperava a vez: a revisada e a worktree, criada agora. `Err`
     /// com o estado em que ela termina sem abrir a CLI.
     async fn open_subtask(&mut self) -> std::result::Result<(), (TaskStatus, String)> {
         if !self.gated {
@@ -1636,7 +1719,6 @@ impl Runner {
             self.task.worktree = worktree;
             self.save();
         }
-        self.turn.budget_usd = self.task.spec.max_cost_usd.map(|max| (max - self.task.consumed_usd()).max(0.0));
         Ok(())
     }
 

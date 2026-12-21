@@ -4,7 +4,7 @@ import { en as foundationEn, pt as foundationPt } from "@/locales/foundation";
 import { en as homeEn, pt as homePt } from "@/locales/home";
 import { en as projectsEn, pt as projectsPt } from "@/locales/projects";
 import { en as taskEn, pt as taskPt } from "@/locales/task";
-import { en as docbotEn, pt as docbotPt } from "@/locales/docbot";
+import { en as botLinksEn, pt as botLinksPt } from "@/locales/bot-links";
 import { en as botsEn, pt as botsPt } from "@/locales/bots";
 import { en as vaultEn, pt as vaultPt } from "@/locales/vault";
 import { en as approvalsEn, pt as approvalsPt } from "@/locales/approvals";
@@ -36,8 +36,8 @@ i18n.on("languageChanged", (language) => {
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...docbotEn, ...botsEn, ...approvalsEn, ...isolationEn, ...pendingEn, ...memoryEn, ...workflowsEn, ...vaultEn, ...appsEn, ...difyEn, ...casesEn, ...environmentsEn, ...automationsEn } },
-    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...docbotPt, ...botsPt, ...approvalsPt, ...isolationPt, ...pendingPt, ...memoryPt, ...workflowsPt, ...vaultPt, ...appsPt, ...difyPt, ...casesPt, ...environmentsPt, ...automationsPt } },
+    en: { translation: { ...foundationEn, ...homeEn, ...projectsEn, ...taskEn, ...botLinksEn, ...botsEn, ...approvalsEn, ...isolationEn, ...pendingEn, ...memoryEn, ...workflowsEn, ...vaultEn, ...appsEn, ...difyEn, ...casesEn, ...environmentsEn, ...automationsEn } },
+    "pt-BR": { translation: { ...foundationPt, ...homePt, ...projectsPt, ...taskPt, ...botLinksPt, ...botsPt, ...approvalsPt, ...isolationPt, ...pendingPt, ...memoryPt, ...workflowsPt, ...vaultPt, ...appsPt, ...difyPt, ...casesPt, ...environmentsPt, ...automationsPt } },
   },
   lng: resolveLanguage(loadUserSettings().language),
   fallbackLng: "en",
@@ -49,7 +49,7 @@ void i18n.use(initReactI18next).init({
 
 // No Vite, a árvore React pode atualizar sem reinicializar o catálogo usado pelo i18next.
 if (import.meta.hot) {
-  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/docbot", "@/locales/bots", "@/locales/approvals", "@/locales/isolation", "@/locales/pending", "@/locales/memory", "@/locales/workflows", "@/locales/vault", "@/locales/apps", "@/locales/dify", "@/locales/cases", "@/locales/environments"], () => {
+  import.meta.hot.accept(["@/locales/foundation", "@/locales/home", "@/locales/projects", "@/locales/task", "@/locales/bot-links", "@/locales/bots", "@/locales/approvals", "@/locales/isolation", "@/locales/pending", "@/locales/memory", "@/locales/workflows", "@/locales/vault", "@/locales/apps", "@/locales/dify", "@/locales/cases", "@/locales/environments", "@/locales/automations"], () => {
     window.location.reload();
   });
 }

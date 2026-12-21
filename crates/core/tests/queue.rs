@@ -202,25 +202,6 @@ async fn entrega_nao_disputa_a_vaga_das_subtarefas() {
     assert_eq!(status(&s.mgr, other), TaskStatus::Running);
 }
 
-#[tokio::test]
-async fn custo_estourado_na_fila_cancela_e_entrega_o_motivo() {
-    let s = Scene::with(Limits { max_cost: Some(0.5), ..limit(1) });
-    let parent = s.submit("pai").await;
-    let a = s.delegate(parent.id, "a");
-    running(&s, a).await;
-    let b = s.delegate(parent.id, "b");
-    in_queue(&s, b).await;
-    s.go("a");
-    let b = s.until(b, |t| t.status == TaskStatus::Cancelled).await;
-    assert!(b.summary.as_deref().is_some_and(|m| m.contains("limite US$ 0.50")), "{:?}", b.summary);
-    assert!(b.started_at.is_none());
-    s.go("pai");
-    s.until(parent.id, |t| t.status == TaskStatus::Completed).await;
-    assert!(s.prompts().contains("limite US$ 0.50"), "{}", s.prompts());
-    // Quem cancelou foi o teto: o pai não pode ler que foi o usuário.
-    assert!(!s.prompts().contains("pelo usuário"), "{}", s.prompts());
-}
-
 fn commit(s: &Scene, file: &str) -> String {
     let repo = git2::Repository::open(s.dir.path().join("cwd")).unwrap();
     std::fs::write(s.dir.path().join("cwd").join(file), file).unwrap();

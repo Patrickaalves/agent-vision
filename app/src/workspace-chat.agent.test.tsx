@@ -13,7 +13,7 @@ const front: Project = { id: "front", name: "front", path: "/dev/front", created
 const back: Project = { id: "back", name: "back", path: "/dev/back", created_at: "2026-12-14T00:00:00Z" };
 const space: Workspace = {
   id: "loja", name: "Loja", projects: [front.id, back.id], primary_for: [back.id], revision: 1,
-  instructions: "", connections: [], skills: [], local_summaries: false, shared_folders: false, paused: false, defaults: {},
+  instructions: "", connections: [], skills: [], shared_folders: false, paused: false, defaults: {},
 };
 
 beforeEach(() => {

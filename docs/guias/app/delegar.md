@@ -1,3 +1,11 @@
+---
+id: delegar
+title_en: Delegate a task
+category: work
+order: 40
+icon: Send
+---
+
 # Delegar tarefa
 
 O diálogo **Delegar tarefa** monta e envia uma tarefa para uma CLI: projeto, agent, modelo, esforço,
@@ -105,7 +113,9 @@ O diálogo abre curto: projeto, **Modo**, instruções e anexos. O modo preenche
   arquivos, por isso pastas vazias ficam de fora. Citar uma pasta não anexa o conteúdo dela.
 - **Critérios de aceite** (um por linha, opcional) vão para as instruções do agent, que deve terminar
   dizendo como atendeu cada um, e para a revisão automática, que confere critério por critério. A tela
-  da tarefa mostra a lista.
+  da tarefa mostra a lista. A revisão automática termina com um veredito (aprovou sem ressalvas ou pediu mudanças),
+  que aparece como aviso na conversa da tarefa revisada. Os achados ficam na subtarefa de revisão; nada é
+  reenviado ao agent sozinho.
 
 ## Avisos antes de enviar
 

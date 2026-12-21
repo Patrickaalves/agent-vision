@@ -40,6 +40,7 @@ async fn health(State(s): State<AppState>, caller: Option<Extension<Caller>>) ->
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
+        "native_integrations": cfg!(windows),
         "uptime_secs": (chrono::Utc::now() - s.system.started_at).num_seconds().max(0),
         "tasks": health.as_ref().map(|h| json!({ "running": h.running, "queued": h.queued, "processes": h.processes })),
         "subscribers": health.as_ref().map(|h| h.subscribers),
@@ -115,19 +116,20 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "worktrees": s.manager.worktrees_dir().display().to_string(),
         "mcp_url": s.manager.orchestration_url(),
         "limits": s.manager.limits(),
+        // As suítes fixas que conferem as entregas (`check` do projeto e do plano), com o comando por extenso.
+        "check_suites": s.manager.check_suites().into_iter()
+            .map(|(value, label)| json!({ "value": value, "label": label })).collect::<Vec<_>>(),
         "editor": s.system.editor.join(" "),
         "session_scan_secs": s.system.session_scan_secs,
         "session_watch_secs": s.system.session_watch_secs,
         "work_watch_secs": s.work_watch.status().interval_secs,
-        // Vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
-        "docbot_watch_secs": s.system.docbot_watch_secs,
+        // Vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`): relê os PRs acompanhados pelo `gh`.
+        "bot_pr_watch_secs": s.system.bot_pr_watch_secs,
         "task_pr_watch_secs": s.system.task_pr_watch_secs,
         // Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada.
         "schedules_enabled": s.system.schedules,
         // Listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`): só sobe com um gatilho ligado.
         "dify_hooks_addr": s.system.dify_hooks_addr.to_string(),
-        "live_narration": s.narrator.system_settings(&s.manager).await,
-        "journal": s.summarizer.system_settings(&s.manager).await,
         "benchmarks": s.benchmarks.system_info(&s.manager).await,
         // Shell dos terminais soltos e dos comandos dos serviços (`AV_SHELL`) e a sintaxe dele.
         "shell": av_core::shell::Shell::current().program.display().to_string(),
@@ -154,12 +156,12 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         // Pontes (`plugins::bridges`): cada integração nativa e se o plugin oficial dela a liga agora.
         "bridges": s.plugin_hosts.bridges().states(),
         // A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; vazio: o `ai-memory` do PATH.
+        "native_integrations": cfg!(windows),
         "ai_memory_bin": crate::ai_memory::configured_bin(),
         // O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); vazio: o `bwrap` do PATH.
         "bwrap_bin": std::env::var("AV_BWRAP_BIN").ok().filter(|v| !v.trim().is_empty()),
         "claude_homes": s.manager.claude_homes(),
         "limits_dir": s.manager.limits_dir().map(|p| p.display().to_string()),
-        "spent_last_day": s.manager.spent_last_day().ok(),
         "formats": s.manager.formats(),
     }))
 }

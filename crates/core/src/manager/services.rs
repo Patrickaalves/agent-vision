@@ -114,7 +114,7 @@ impl Manager {
         Ok(LocalHubStatus { settings, detected, fronts, error })
     }
 
-    /// A configuração do hub, desligada enquanto o plugin oficial `local-hub` não estiver aprovado (ponte, ADR 0055):
+    /// A configuração do hub, desligada enquanto o plugin oficial `local-hub` não estiver aprovado (ponte, ADR 0062):
     /// a pasta escolhida fica guardada, só não sugere nada.
     fn local_hub_settings(&self) -> Result<LocalHubSettings> {
         let mut settings: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;

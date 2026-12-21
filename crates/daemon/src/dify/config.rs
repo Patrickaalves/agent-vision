@@ -1,4 +1,4 @@
-//! A configuração do Dify, guardada em `settings` sob a chave [`KEY`] (ADR 0044).
+//! A configuração do Dify, guardada em `settings` sob a chave [`KEY`] (ADR 0051).
 //!
 //! - **Só nomes do cofre, nunca valores.** A chave da Service API de cada app e o e-mail e a senha do console
 //!   moram no cofre (`crate::vault`); aqui fica o nome de cada um. O banco nunca vê um segredo.

@@ -1,3 +1,12 @@
+---
+id: niveis-de-modelo
+title_en: Model levels
+category: automation
+order: 45
+icon: SlidersHorizontal
+keywords: [níveis, modelos, leve, médio, forte, levels, models, light, standard, strong]
+---
+
 # Níveis de modelo
 
 Um modelo forte decide, e modelos baratos executam. Para isso, o trabalho pede um **nível**, e você diz num lugar só quem

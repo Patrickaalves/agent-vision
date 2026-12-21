@@ -261,7 +261,7 @@ struct ContinueBody {
     /// Continua como chat do painel em vez de tarefa do quadro.
     #[serde(default)]
     chat: bool,
-    /// Outra CLI (ADR 0054): a conversa segue nela, com o histórico da sessão nas instruções, em vez de retomar a
+    /// Outra CLI (ADR 0061): a conversa segue nela, com o histórico da sessão nas instruções, em vez de retomar a
     /// sessão. A mesma CLI da sessão, ou nada, retoma como antes.
     #[serde(default)]
     to: Option<AgentKind>,
@@ -298,7 +298,6 @@ async fn continue_session(
         preset_id: None,
         instructions: None,
         delegates_to: None,
-        max_cost_usd: None,
         after: None,
         start_at: None,
         repeat_daily: false,
@@ -369,7 +368,6 @@ async fn hand_off(
         preset_id: None,
         instructions: Some(instructions),
         delegates_to: None,
-        max_cost_usd: None,
         after: None,
         start_at: None,
         repeat_daily: false,

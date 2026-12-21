@@ -32,7 +32,9 @@ export const agentMarkdownComponents: Components = {
 function imagePath(src: string, root: string | null | undefined): string | null {
   let path: string;
   try { path = decodeURIComponent(src); } catch { return null; }
-  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp)$/i.test(path)) return null;
+  // `file:///C:/...` normalizado como `/C:/...` para passar pelo sanitizador do Markdown.
+  if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
+  if (!root || path.startsWith("//") || !/\.(png|jpe?g|gif|webp|avif|svg)$/i.test(path)) return null;
   if (!path.startsWith("/") && !isWindowsPath(path)) return null;
   const relative = relativeTo(path, root);
   return relative && !relative.split(/[\\/]/).includes("..") ? relative : null;
@@ -69,7 +71,8 @@ function TaskImage({ taskId, source, alt, local = false }: { taskId: string; sou
   });
   const src = useObjectUrl(image.data);
   const url = local ? undefined : source;
+  const path = local ? source : undefined;
   if (image.isError) return <ImageCard url={url} alt={alt} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
-  return <LoadedImage src={src} url={url} alt={alt} />;
+  return <LoadedImage src={src} url={url} path={path} alt={alt} />;
 }

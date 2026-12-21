@@ -1,3 +1,14 @@
+---
+id: projeto
+title: Projetos
+title_en: Projects
+category: start
+order: 40
+icon: FolderTree
+routes: ["/projects/$projectId"]
+panels: ["projects"]
+---
+
 # Visão do projeto
 
 A **visão do projeto** (`#/projects/<id>`, pelo menu `…` do projeto na lateral ou pela paleta de
@@ -13,11 +24,11 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 - O resumo do GitHub (CI, PRs e issues), quando o projeto tem remote GitHub (ver
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
-- O editor de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+- O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
 
 ## Coluna do resumo e da conversa
 
-A coluna da esquerda, ao lado do editor, tem no topo o alternador **Resumo | Conversa**:
+A coluna da esquerda, ao lado dos arquivos, tem no topo o alternador **Resumo | Conversa**:
 
 - **Resumo** é o que a tela sempre mostrou (estado, botões, tarefas, sessões).
 - **Conversa** mostra uma conversa do projeto sem fechar os arquivos: escolha um chat, uma conversa do coordenador ou uma
@@ -25,12 +36,10 @@ A coluna da esquerda, ao lado do editor, tem no topo o alternador **Resumo | Con
   para a tela dela.
 - Com a tela do projeto aberta, **Chat** na barra do topo, **Conversa do projeto** e os chats e sessões do projeto na
   lateral abrem ali, em vez de trocar de tela.
-- **Ocultar a coluna** (o ícone à direita do alternador) deixa o editor com a largura toda; a faixa estreita à esquerda a
+- **Ocultar a coluna** (o ícone à direita do alternador) deixa os arquivos com a largura toda; a faixa estreita à esquerda a
   mostra de novo.
 
 A escolha e a coluna recolhida ficam lembradas por projeto, neste navegador.
-- **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
-  recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
 
 ## Conversa do projeto
 
@@ -59,20 +68,14 @@ delega a outros agents, como num projeto do Claude Projects.
   Cada linha abre a tela da subtarefa, que tem a própria caixa de mensagem. O resultado de cada uma chega ao
   coordenador sozinho (ver [Orquestração](../orquestracao.md#o-resultado-chega-sozinho)).
 
-## Saúde do projeto
+## Entregas planejadas
 
-O bloco **Saúde do projeto** responde como os agents estão indo ali, em 7, 30 ou 90 dias (a escolha fica
-em `av.projectHealth.period`):
+A tabela mostra os últimos 30 dias por agent e modelo. Ela reúne as tarefas entregues, aceitas,
+aceitas na primeira tentativa e devolvidas, além dos resultados da suíte e da revisão e do custo por
+entrega aceita. A CLI consulta os mesmos dados com `av deliveries`.
 
-- tarefas, taxa de sucesso (concluídas ÷ terminadas), custo total, custo médio por tarefa concluída e
-  duração mediana, cada um com uma seta que compara com o período anterior de mesmo tamanho (verde
-  quando melhorou, vermelha quando piorou);
-- o custo por dia num minigráfico;
-- uma tabela por agent e modelo (tarefas, sucesso, custo e duração mediana), ordenável por coluna;
-- as **Falhas recentes**, até cinco, com a causa provável quando o daemon a reconheceu.
-
-Os números vêm de `GET /api/projects/{id}/health` e cobrem o período inteiro. **Copiar em Markdown** leva os números e a tabela por agent e
-modelo para colar num status ou numa issue.
+Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção. O painel
+**Trabalho contínuo** permite simular ou ativar a execução automática do backlog.
 
 ## Pergunta rápida sobre o projeto
 
@@ -84,18 +87,6 @@ projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
 **Padrões ao delegar** guarda o preset, o agent, a autonomia e se isola em worktree para aquele
 projeto. O [Delegar tarefa](delegar.md) preenche isso ao escolher o projeto (por cima das preferências
 do app), e ainda dá para mudar antes de enviar.
-
-### Teto de gasto diário
-
-O mesmo formulário tem o **Teto de gasto diário (US$)** do projeto: quando as tarefas dentro da pasta
-dele, mais o [diário](diario.md#gasto-do-diário) do projeto (falas, resumos e panoramas), gastarem isso
-nas últimas 24 h, os envios novos do usuário para o projeto são recusados.
-
-- Vale junto com o teto global `AV_MAX_DAILY_COST` (ver [Ambiente](../../referencia/ambiente.md)).
-- Subtarefas seguem o teto da árvore (ver [Orquestração](../orquestracao.md)).
-- Vai junto na exportação de configuração (ver [Presets e modelos](../presets-e-modelos.md#exportar-e-importar)).
-
-Mais sobre tetos e custo em [Custos e limites](../../conceitos/custos-e-limites.md).
 
 ## Instruções do projeto
 

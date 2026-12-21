@@ -1,4 +1,4 @@
-//! Os passos de workflow que rodam no daemon (a porta `av_core::manager::WorkflowSteps`): o `dify` (ADR 0044), que
+//! Os passos de workflow que rodam no daemon (a porta `av_core::manager::WorkflowSteps`): o `dify` (ADR 0051), que
 //! fala com o Dify, e os passos `http` e `command` (WF-9), que precisam de rede, de processo e do cofre. O core não
 //! tem rede; ele monta o pedido (`av_core::workflows::call` no `http` e no `command`) e espera o fim por
 //! `Manager::workflow_step_finished`.

@@ -36,7 +36,7 @@ flate2 = "1"
 which = "8"
 # A pasta só do dono em que a coleção do Postman roda (`environments.rs`): o ambiente com o token some com ela.
 tempfile = "3"
-cron = "0.15"
+cron = "0.17"
 # O cofre (`vault.rs`): o valor dos segredos fica no chaveiro do sistema (Credential Manager no Windows, Secret
 # Service no Linux). O `v1` padrão escolhe o backend nativo de cada plataforma.
 keyring = "4.2"
@@ -48,6 +48,7 @@ libc = "0.2"
 [dev-dependencies]
 # O job das tarefas próprio dos testes no Windows (ver o `//!` de `av_core::process`).
 av-core = { workspace = true, features = ["test-job"] }
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 av-fake-cli = { workspace = true }
 # O plugin de exemplo (`examples/plugin_exemplo.rs`) é escrito sobre o SDK.
 av-plugin-sdk = { workspace = true }

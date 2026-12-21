@@ -1,3 +1,12 @@
+---
+id: sessoes
+title_en: Local sessions
+category: conversations
+order: 40
+icon: History
+routes: ["/sessions", "/sessions/$agent/$sessionId"]
+---
+
 # Sessões locais
 
 As conversas que você teve com o Claude Code, o Codex e o Oh My Pi fora do app, nos projetos
@@ -40,8 +49,7 @@ A seção **Sessões** da lateral lista as sessões dos projetos cadastrados (ve
 
 Selecione uma sessão para ler a conversa e expandir as chamadas de ferramenta. As mensagens trocadas
 com outros agents aparecem como mensagens do agent, e a aba **Comunicação** mostra a árvore e o fio de
-mensagens (ver [Comunicação entre agents](comunicacao.md)). A aba **Resumo** resume a sessão sob demanda,
-como na tarefa (ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão)).
+mensagens (ver [Comunicação entre agents](comunicacao.md)).
 
 O botão **Arquivos** da sessão abre a pasta do projeto: a aba **Alterados** mostra o que mudou desde o
 último commit (com arquivos novos) e **Todos** navega pela pasta. Os arquivos abrem no mesmo editor da
@@ -87,7 +95,7 @@ no menu `…` da sessão, no menu da tarefa ou do chat parado e no aviso de falh
 **Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
 pedido original, os arquivos que a sessão tocou e as últimas mensagens (até 20 mil caracteres). A outra CLI não abre a
 sessão anterior: ela deve conferir os arquivos antes de supor o que foi feito. A conversa nova mostra no topo de qual
-sessão veio, com o link. O porquê está na [ADR 0054](../../contribuir/decisoes/0054-continuar-com-outro-agent.md).
+sessão veio, com o link. O porquê está na [ADR 0061](../../contribuir/decisoes/0061-continuar-com-outro-agent.md).
 
 ## Abrir no terminal
 

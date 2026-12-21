@@ -1,4 +1,4 @@
-//! O cliente HTTP do Dify (ADR 0044): a Service API de cada app e, opcional, o console.
+//! O cliente HTTP do Dify (ADR 0051): a Service API de cada app e, opcional, o console.
 //!
 //! # Regras
 //!

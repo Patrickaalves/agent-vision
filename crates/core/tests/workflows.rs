@@ -1,4 +1,4 @@
-//! Execução dos workflows com uma CLI falsa (ADR 0042): passos em sequência e em grafo, falha, cancelamento,
+//! Execução dos workflows com uma CLI falsa (ADR 0049): passos em sequência e em grafo, falha, cancelamento,
 //! aprovação, confirmação humana, teto de autonomia, trava contra laço e a subida do daemon no meio de uma execução.
 //!
 //! A CLI falsa responde `eco: <o que recebeu>`; com `ESPERE` no pedido, espera o arquivo `liberar` da pasta do teste;
@@ -23,10 +23,11 @@ struct Scene {
 
 fn fake_cli(dir: &Path) -> PathBuf {
     let gate = av_fake_cli::sh_path(&dir.join("liberar"));
+    let opened = av_fake_cli::sh_path(&dir.join("abriu"));
     let body = format!(
         r#"input=$(cat | tr -d '"\\' | tr '\n' ' ')
-case "$input" in *ESPERE*) while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 echo '{{"type":"system","subtype":"init","session_id":"sessao-falsa","model":"fake"}}'
+case "$input" in *ESPERE*) touch '{opened}'; while [ ! -f '{gate}' ]; do sleep 0.02; done;; esac
 case "$input" in *FALHE*) echo 'erro do passo' >&2; exit 3;; esac
 case "$input" in *JSON*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"{{\"nota\": 7}}"}}'; exit 0;; esac
 printf '{{"type":"result","subtype":"success","is_error":false,"result":"eco: %s"}}\n' "$input""#
@@ -338,6 +339,15 @@ async fn reinicio_do_daemon_nao_duplica_a_tarefa() {
     let run = s.start("queda");
     s.running(run, &["a"]).await;
     assert_eq!(s.tasks_of(run).len(), 1);
+    // A CLI do passo abriu a sessão e espera: a queda pega o passo no meio, como numa CLI real.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !s.dir.path().join("abriu").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a CLI do passo não abriu");
+    tokio::time::sleep(Duration::from_millis(100)).await;
 
     s.mgr.shutdown().await;
     tokio::time::sleep(Duration::from_millis(200)).await;

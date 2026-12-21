@@ -82,22 +82,20 @@ test("o .md abre formatado, alterna para o código pelo botão e pelo Ctrl+Shift
   expect(await within(open).findByRole("heading", { name: "Título do projeto" })).toBeTruthy();
   const toggle = within(open).getByRole("radiogroup", { name: "Como mostrar o Markdown" });
   expect(within(toggle).getByRole("radio", { name: "Formatado" }).getAttribute("aria-checked")).toBe("true");
-  expect(within(open).queryByRole("textbox", { name: "Editar README.md" })).toBeNull();
+  expect(within(open).queryByRole("textbox", { name: "Ver README.md" })).toBeNull();
 
   fireEvent.click(within(toggle).getByRole("radio", { name: "Código" }));
-  const editor = await within(open).findByRole<HTMLTextAreaElement>("textbox", { name: "Editar README.md" });
+  const editor = await within(open).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver README.md" });
   await waitFor(() => expect(editor.value).toBe(README));
   expect(within(open).queryByRole("heading", { name: "Título do projeto" })).toBeNull();
   expect(localStorage.getItem("av.markdownView")).toBe("code");
 
-  // A prévia segue o texto do editor, mesmo antes de salvar.
-  fireEvent.input(editor, { target: { value: "# Outro título\n" } });
+  // O atalho alterna dos dois lados.
   fireEvent.keyDown(editor, { key: "V", ctrlKey: true, shiftKey: true });
-  expect(await within(open).findByRole("heading", { name: "Outro título" })).toBeTruthy();
+  expect(await within(open).findByRole("heading", { name: "Título do projeto" })).toBeTruthy();
   fireEvent.keyDown(within(open).getByRole("document", { name: "README.md formatado" }), { key: "v", ctrlKey: true, shiftKey: true });
-  await within(open).findByRole("textbox", { name: "Editar README.md" });
+  await within(open).findByRole("textbox", { name: "Ver README.md" });
 
-  fireEvent.input(within(open).getByRole("textbox", { name: "Editar README.md" }), { target: { value: README } });
   fireEvent.click(within(open).getByRole("radio", { name: "Formatado" }));
   fireEvent.click(await within(open).findByRole("link", { name: "a arquitetura" }));
   expect(await within(open).findByRole("heading", { name: "Arquitetura" })).toBeTruthy();
@@ -108,7 +106,7 @@ test("arquivo que não é Markdown não tem o alternador", async () => {
   toolWindows.show("files");
   app("/");
   const open = await openFromExplorer("main.ts", "src");
-  await within(open).findByRole("textbox", { name: "Editar src/main.ts" });
+  await within(open).findByRole("textbox", { name: "Ver src/main.ts" });
   expect(within(open).queryByRole("radiogroup", { name: "Como mostrar o Markdown" })).toBeNull();
 });
 

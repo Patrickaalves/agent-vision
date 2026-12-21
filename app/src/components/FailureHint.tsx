@@ -38,7 +38,7 @@ export function FailureHint({ task }: { task: Task }) {
           </Button>
         </span>
       )}
-      {/* Cota ou login de uma CLI: a conversa pode seguir noutra, com o histórico (ADR 0054). */}
+      {/* Cota ou login de uma CLI: a conversa pode seguir noutra, com o histórico (ADR 0061). */}
       {(kind === "rate_limit" || kind === "auth") && task.session_id && !task.worktree && (
         <Button onClick={() => openHandoff({ agent: task.agent, sessionId: task.session_id!, cwd: task.cwd })}>
           <ArrowRightLeftIcon aria-hidden /> {t("session.handoff")}

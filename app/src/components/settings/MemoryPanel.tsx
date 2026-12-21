@@ -401,7 +401,7 @@ function AgentRow({ item, sharedProblem, handoff, onLink }: {
 }
 
 /**
- * O que o handoff do fim da tarefa faz nesta CLI, como o daemon decide (ADR 0045): desligado na preferência, a cargo
+ * O que o handoff do fim da tarefa faz nesta CLI, como o daemon decide (ADR 0052): desligado na preferência, a cargo
  * dos hooks quando eles estão ligados, parado sem o servidor pronto, ou gravado pelo agent-vision.
  */
 function endOfTaskState(item: AiMemoryAgentWiring, handoff: HandoffState): "off" | "hooks" | "down" | "on" {

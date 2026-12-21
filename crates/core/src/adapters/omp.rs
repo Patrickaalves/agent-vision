@@ -6,6 +6,10 @@ use crate::model::{Autonomy, StopReason};
 pub(super) struct Omp;
 
 impl Adapter for Omp {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!(r#"Error: Session "{id}" not found."#)
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         omp_invocation(spec, program, turn)
     }
@@ -61,9 +65,6 @@ fn omp_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     }
     if let Some(persona) = persona(spec, turn) {
         args.push(format!("--append-system-prompt={persona}"));
-    }
-    if let Some(budget) = turn.budget_usd {
-        args.push(format!("--max-cost={budget:.4}"));
     }
     args.extend(spec.shared_dirs.iter().map(|dir| format!("--add-dir={dir}")));
     let approval = match spec.autonomy {

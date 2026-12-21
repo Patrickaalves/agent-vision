@@ -18,6 +18,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Ir para a visão geral | `G` depois `H` | Ir para | - | sim | `go.home` |
+| Central de orquestração | - | Ir para | - | sim | `go.orchestration` |
 | Ir para o quadro | `G` depois `B` | Ir para | - | sim | `go.board` |
 | Chamados | - | Ir para | - | sim | `go.cases` |
 | Todas as tarefas | - | Ir para | - | sim | `go.table` |
@@ -51,8 +52,8 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Novo bot | - | Tarefas | - | sim | `bots.new` |
 | Pedir ao bot… | - | Tarefas | - | sim | `bots.run` |
 | Novo agendamento | - | Tarefas | - | sim | `schedules.new` |
-| Analisar documentação de um PR | - | Tarefas | - | sim | `docbot.analyze` |
 | Paleta de comandos | `Ctrl+K` | Ajuda | campo de texto | não | `palette.open` |
+| Documentação | - | Ajuda | - | sim | `help.docs` |
 | Idioma e tema, agents, projeto, padrões de delegação, ligações e a primeira tarefa. | - | Ajuda | - | sim | `help.setup` |
 | Esta lista de atalhos | `?` | Ajuda | - | sim | `help.shortcuts` |
 | Perguntar ao assistente (code-index) | `Alt+3` | Ajuda | - | sim | `help.assistant` |

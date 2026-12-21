@@ -9,6 +9,10 @@ use crate::model::{Autonomy, LimitStatus, ModelTurn, StopReason, Cumulative};
 pub(super) struct ClaudeCode;
 
 impl Adapter for ClaudeCode {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!("No conversation found with session ID: {id}")
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         claude_invocation(spec, program, turn)
     }
@@ -161,9 +165,6 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
     }
     if let Some(persona) = persona(spec, turn) {
         args.extend(["--append-system-prompt".into(), persona]);
-    }
-    if let Some(budget) = turn.budget_usd {
-        args.extend(["--max-budget-usd".into(), format!("{budget:.4}")]);
     }
     let mut env = Vec::new();
     if let Some(o) = &turn.orchestration {
@@ -327,7 +328,6 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 is_error,
                 duration_ms: v["duration_ms"].as_u64(),
                 stop: match subtype {
-                    "error_max_budget_usd" => Some(StopReason::Budget),
                     "error_max_turns" => Some(StopReason::MaxTurns),
                     _ if aborted => Some(StopReason::Aborted),
                     _ => is_error.then_some(StopReason::Error),

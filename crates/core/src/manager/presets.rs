@@ -40,9 +40,6 @@ impl Manager {
         if effort.as_deref().is_some_and(|e| !crate::model::valid_effort(e)) {
             return invalid("esforço inválido");
         }
-        if input.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
-            return invalid("o teto de custo precisa ser maior que zero");
-        }
         if input.autonomy == crate::model::Autonomy::Ask && input.agent != crate::model::AgentKind::ClaudeCode {
             return invalid("`ask` só existe no Claude Code");
         }
@@ -82,7 +79,6 @@ impl Manager {
             isolated: input.isolated,
             instructions: input.instructions.trim().to_owned(),
             delegates_to,
-            max_cost_usd: input.max_cost_usd,
             code_index: input.code_index,
             ai_memory: input.ai_memory,
             mcp_servers: Vec::new(),
@@ -209,7 +205,6 @@ impl Manager {
                         isolated: input.isolated,
                         instructions: input.instructions,
                         delegates_to: delegates,
-                        max_cost_usd: input.max_cost_usd,
                         code_index: input.code_index,
                         ai_memory: input.ai_memory,
                         mcp_servers: Vec::new(),
@@ -277,7 +272,6 @@ impl Manager {
             isolated: original.isolated,
             instructions: original.instructions.clone(),
             delegates_to: original.delegates_to.clone(),
-            max_cost_usd: original.max_cost_usd,
             code_index: original.code_index,
             ai_memory: original.ai_memory,
             mcp_servers: original.mcp_servers.clone(),
@@ -355,7 +349,7 @@ impl Manager {
 
     /// Primeiro nome "<nome> (cópia)", "<nome> (cópia 2)"... que não está em `taken` (sem
     /// diferenciar maiúsculas), encurtando `name` para caber em `max` caracteres.
-    fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
+    pub(super) fn copy_name<'a>(name: &str, taken: impl Iterator<Item = &'a str>, max: usize) -> String {
         let taken: std::collections::HashSet<String> = taken.map(str::to_lowercase).collect();
         (1..)
             .map(|n| {
@@ -417,7 +411,6 @@ impl Manager {
             preset_id,
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,

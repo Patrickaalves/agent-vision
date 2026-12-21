@@ -1,3 +1,5 @@
+import { docIndex } from "./build/doc-index.ts";
+import mdx from "@mdx-js/rollup";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -31,8 +33,8 @@ function authorization(): string | undefined {
 
 // Porta fixa: o Tauri aponta para ela e o daemon a aceita como origem.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  plugins: [docIndex(path.resolve(import.meta.dirname, "../docs")), mdx({ include: /\.mdx$/ }), react(), tailwindcss()],
+  resolve: { dedupe: ["react", "react-dom"], alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   clearScreen: false,
   server: {
     port: 1420,
@@ -58,9 +60,8 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "es2022",
-    // Nenhum arquivo embutido como `data:`. O Vite embute os de até 4 KB, e a CSP do app desktop (`img-src 'self' blob:`
-    // em `src-tauri/tauri.conf.json`) os bloqueia: os ícones do Claude e do Codex, de 2,5 KB, viravam um quadrado vazio,
-    // e só no app instalado, porque no navegador e no `pnpm dev` não há essa CSP.
+    // A CSP do app desktop (`img-src 'self' blob:`) bloqueia `data:` no Chromium/CEF; manter SVGs
+    // e outros arquivos pequenos como arquivos locais garante que ícones como `claude.svg` carreguem.
     assetsInlineLimit: 0,
     rolldownOptions: {
       output: {

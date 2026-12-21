@@ -59,7 +59,7 @@ export function useEffectiveProjects() {
   return useMemo(() => projects.data?.map(p => effectiveProject(p, spaces)) ?? [], [projects.data, spaces]);
 }
 
-/** Os projetos do espaço na ordem da conversa no espaço (ADR 0052): os que herdam dele primeiro, depois por nome. */
+/** Os projetos do espaço na ordem da conversa no espaço (ADR 0059): os que herdam dele primeiro, depois por nome. */
 export function workspaceMembers(space: Workspace, projects: readonly Project[], locale?: string): Project[] {
   const primary = (p: Project) => (space.primary_for.includes(p.id) ? 0 : 1);
   return projects

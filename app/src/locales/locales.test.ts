@@ -3,7 +3,7 @@ import * as foundation from "./foundation";
 import * as home from "./home";
 import * as projects from "./projects";
 import * as task from "./task";
-import * as docbot from "./docbot";
+import * as botLinks from "./bot-links";
 import * as bots from "./bots";
 import * as approvals from "./approvals";
 import * as isolation from "./isolation";
@@ -12,14 +12,13 @@ import * as workflows from "./workflows";
 import * as vault from "./vault";
 import * as apps from "./apps";
 import { BOT_TEMPLATES } from "@/lib/bots";
-import { EVENT_KINDS } from "@/lib/docbot";
 import * as memory from "./memory";
 import * as dify from "./dify";
 import * as cases from "./cases";
 import * as automations from "./automations";
 import * as environments from "./environments";
 
-const files = { foundation, home, projects, task, docbot, bots, approvals, isolation, pending, workflows, vault, memory, apps, dify, cases, environments, automations };
+const files = { foundation, home, projects, task, botLinks, bots, approvals, isolation, pending, workflows, vault, memory, apps, dify, cases, environments, automations };
 
 // O i18n junta os arquivos num dicionário só: uma chave repetida em dois arquivos faz um texto
 // sobrescrever o outro sem erro nenhum (o título do Resumo do dia já virou "Resumo" assim).
@@ -39,9 +38,9 @@ test("nenhuma chave de texto se repete entre os arquivos de idioma", () => {
 });
 
 // O histórico do bot mostra o rótulo do `kind` em todo idioma (o texto do evento só vem em português).
-test("todo evento do bot de documentação tem rótulo em inglês e em português", () => {
-  const missing = EVENT_KINDS.flatMap((kind) =>
-    (["en", "pt"] as const).filter((language) => !(`docbot.event.${kind}` in docbot[language])).map((language) => `${language}: ${kind}`),
+test("todo evento do bot tem rótulo em inglês e em português", () => {
+  const missing = ["trigger_fired", "trigger_failed"].flatMap((kind) =>
+    (["en", "pt"] as const).filter((language) => !(`botLinks.event.${kind}` in botLinks[language])).map((language) => `${language}: ${kind}`),
   );
   expect(missing).toEqual([]);
 });

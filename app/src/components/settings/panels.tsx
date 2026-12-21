@@ -1,3 +1,4 @@
+import { AssistantSettings } from "@/components/AssistantSettings";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
@@ -12,9 +13,7 @@ import { WebhookSettings } from "@/components/WebhookSettings";
 import { ApiTokensPanel } from "@/components/settings/ApiTokensPanel";
 import { BenchmarksPanel } from "@/components/settings/BenchmarksPanel";
 import { ConnectionsPanel } from "@/components/settings/ConnectionsPanel";
-import { LiveNarrationPanel } from "@/components/settings/LiveNarrationPanel";
 import { MemoryPanel } from "@/components/settings/MemoryPanel";
-import { SummarySettingsPanel } from "@/components/settings/SummarySettingsPanel";
 import { SkillsPanel } from "@/components/settings/SkillsPanel";
 import { LocalHubPanel } from "@/components/settings/LocalHubPanel";
 import { ResourceLimitsPanel } from "@/components/settings/ResourceLimitsPanel";
@@ -25,7 +24,7 @@ import { VaultPanel } from "@/components/settings/VaultPanel";
 import { EnvironmentsPanel } from "@/components/settings/EnvironmentsPanel";
 import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
-import { BotsPanel } from "@/components/docbot/BotsPanel";
+import { BotsPanel } from "@/components/bots/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
 import { WandSparklesIcon } from "lucide-react";
 import { runAction } from "@/lib/actions";
@@ -96,11 +95,10 @@ function IntegrationsPanel() {
 
 export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   webhook: () => <WebhookSettings />,
-  liveNarration: () => <LiveNarrationPanel />,
-  journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
   blockedModels: () => <BlockedModelsSettings />,
+  assistantLevel: () => <AssistantSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
   connections: () => <ConnectionsPanel />,

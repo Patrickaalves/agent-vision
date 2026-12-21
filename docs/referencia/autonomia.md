@@ -67,8 +67,7 @@ todo comando negado (`permission_denials`), a menos que a configuração do usu�
 
 ### Exceção: Claude Code só leitura com ferramentas do daemon
 
-Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com **Consulta o
-code-index**, **Consulta o ai-memory**, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
+Uma tarefa `read-only` do Claude Code que recebe o MCP do daemon sem poder delegar (preset com integrações nativas, conexões, skills, servidores MCP antigos ou ferramentas de plugin)
 roda com:
 
 ```sh
@@ -133,12 +132,6 @@ A função (`--role`) e as instruções (do preset e do projeto) viram um texto 
 
 A função entra como "Você foi delegado pelo orquestrador agent-vision para atuar com a função: …",
 seguida das instruções.
-
-## Teto de custo por tarefa
-
-O que ainda resta do teto de custo da tarefa (ver [Custos e limites](../conceitos/custos-e-limites.md#tetos-de-gasto))
-vai como `--max-budget-usd` no Claude Code e `--max-cost` no Oh My Pi. O Codex e o Antigravity não têm opção
-equivalente.
 
 ## Retomar a sessão
 

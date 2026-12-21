@@ -1,4 +1,4 @@
-//! Chamados (ADR 0048): um pedido acompanhado por etapas, da análise ao deploy.
+//! Chamados (ADR 0055): um pedido acompanhado por etapas, da análise ao deploy.
 //!
 //! # Regras
 //!
@@ -526,7 +526,7 @@ pub struct Case {
     /// A última gravação no ai-memory.
     #[serde(default)]
     pub memory: Option<CaseMemory>,
-    /// Os serviços que o chamado mexe, para o deploy e os logs (ADR 0049).
+    /// Os serviços que o chamado mexe, para o deploy e os logs (ADR 0056).
     #[serde(default)]
     pub services: Vec<CaseService>,
     pub created_at: DateTime<Utc>,
@@ -1087,7 +1087,7 @@ pub fn memory_page(view: &CaseView, settings: &CaseSettings, files: Option<&Case
         let shown: Vec<String> = files.list().iter().take(MAX_FILES).map(|f| format!("- {f}")).collect();
         out.push_str(&format!("\n## Arquivos\n\n{}\n", shown.join("\n")));
     }
-    crate::journal::redact(&out)
+    crate::redaction::redact(&out)
 }
 
 /// O começo do primeiro arquivo que cumpre um passo, para tirar título e endereço.

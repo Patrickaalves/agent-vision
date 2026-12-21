@@ -10,6 +10,9 @@ import { keys, type TaskPages } from "./cache";
 import { cachedTask } from "./tasks";
 
 export function upsertTask(qc: QueryClient, task: Task) {
+  // As duas superfícies compartilham a consulta da coordenadora.
+  refreshSoon(qc, ["planned-work", "plan", task.id]);
+  if (task.parent_id) refreshSoon(qc, ["planned-work", "plan", task.parent_id]);
   const before = qc.getQueryData<Task | null>(keys.task(task.id)) ?? cachedTask(qc, task.id);
   const changed = !before || before.status !== task.status || !!before.chat !== !!task.chat;
   const finished = isIdle(task.status) && (changed || before?.finished_at !== task.finished_at || before?.turns !== task.turns);
@@ -19,7 +22,11 @@ export function upsertTask(qc: QueryClient, task: Task) {
     refreshSoon(qc, ["scoped", "tasks"]);
     refreshSoon(qc, ["scoped", "chats"]);
   }
-  if (changed || finished || before?.title !== task.title) refreshSoon(qc, ["scoped", "search"]);
+  if (changed || finished || before?.title !== task.title) {
+    refreshSoon(qc, ["scoped", "search"]);
+    // A busca global (sem projeto) não tem o prefixo `scoped`.
+    refreshSoon(qc, ["search"]);
+  }
   qc.setQueriesData<TaskPages>({ queryKey: ["scoped", "tasks"] }, data => {
     if (!data?.pages.some(page => page.tasks.some(t => t.id === task.id))) return data;
     if (task.chat) return withoutTask(data, task.id);
@@ -86,7 +93,7 @@ export function upsertTask(qc: QueryClient, task: Task) {
   syncConversations(qc, task);
   if (changed) refreshSoon(qc, keys.counts);
   // O estado da execução muda o que o item planejado aceita (`blocked`).
-  if (before && before.status !== task.status) void qc.invalidateQueries({ queryKey: ["planned-work"] });
+  if ((before && before.status !== task.status) || worktreeChanged) void qc.invalidateQueries({ queryKey: ["planned-work"] });
   // Um turno que terminou provavelmente mexeu nos arquivos.
   if (finished || worktreeChanged) {
     refreshSoon(qc, ["git"]);
@@ -150,6 +157,7 @@ export function removeTask(qc: QueryClient, id: string) {
   qc.setQueriesData<TaskPages>({ queryKey: ["scoped", "tasks"] }, data => data && withoutTask(data, id));
   qc.setQueriesData<Task[]>({ queryKey: ["scoped", "chats"] }, data => data?.filter(t => t.id !== id));
   qc.setQueriesData<SearchResult[]>({ queryKey: ["scoped", "search"] }, data => data?.filter(hit => hit.task.id !== id));
+  qc.setQueriesData<SearchResult[]>({ queryKey: ["search"] }, data => data?.filter(hit => hit.task.id !== id));
   void qc.invalidateQueries({ queryKey: keys.dashboard });
   qc.setQueryData<TaskPages>(keys.tasks, (old) =>
     old && {

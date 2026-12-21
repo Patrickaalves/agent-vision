@@ -17,12 +17,11 @@ mod case_services;
 mod environments;
 mod connections;
 mod credentials;
+mod bots;
 mod dify;
-mod docbot;
 mod editor;
 mod files;
-mod journal;
-mod live_narration;
+mod benchmark_key;
 mod mcp;
 mod mcp_client;
 mod integrations;
@@ -39,6 +38,7 @@ mod scheduler;
 pub(crate) mod scopes;
 mod service;
 mod service_assist;
+mod assistant_tools;
 mod service_tools;
 mod stdio_mcp;
 mod terminal;
@@ -120,20 +120,17 @@ pub struct Config {
     pub stdio_idle_secs: u64,
     /// Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
     pub work_watch_secs: u64,
-    /// Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
-    pub docbot_watch_secs: u64,
+    /// Intervalo da vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`, padrão 300, mínimo 60; 0 desliga).
+    pub bot_pr_watch_secs: u64,
     /// Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`, padrão 120; 0 desliga).
     pub task_pr_watch_secs: u64,
     /// Relógio dos agendamentos (`AV_SCHEDULES`, padrão ligado; `0` desliga).
     pub schedules: bool,
-    /// Dias que as falas do narrador ficam no diário (`AV_JOURNAL_SPEECH_DAYS`, padrão 30; 0 guarda para
-    /// sempre).
-    pub journal_speech_days: u32,
     /// Validade em horas do cache local de benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`,
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
     /// Endereço do listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`, padrão `127.0.0.1:7318`): só loopback ou IP
-    /// privado, e só sobe com um gatilho ligado (ADR 0044, `dify/hooks.rs`).
+    /// privado, e só sobe com um gatilho ligado (ADR 0051, `dify/hooks.rs`).
     pub dify_hooks_addr: SocketAddr,
 }
 
@@ -205,13 +202,9 @@ impl Config {
                 .filter(|secs| *secs > 0)
                 .unwrap_or(stdio_mcp::DEFAULT_IDLE_SECS),
             work_watch_secs: work_watch::interval_from(std::env::var("AV_WORK_WATCH_SECS").ok().as_deref()),
-            docbot_watch_secs: docbot::watch_interval_from(std::env::var("AV_DOCBOT_WATCH_SECS").ok().as_deref()),
+            bot_pr_watch_secs: bots::watch_interval_from(std::env::var("AV_BOT_PR_WATCH_SECS").ok().as_deref()),
             task_pr_watch_secs: task_pulls::watch_interval_from(std::env::var("AV_TASK_PR_WATCH_SECS").ok().as_deref()),
             schedules: scheduler::enabled_from(std::env::var("AV_SCHEDULES").ok().as_deref()),
-            journal_speech_days: std::env::var("AV_JOURNAL_SPEECH_DAYS")
-                .ok()
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(journal::DEFAULT_SPEECH_DAYS),
             benchmarks_ttl_hours: std::env::var("AV_BENCHMARKS_TTL_HOURS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -247,10 +240,9 @@ impl Config {
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
-            docbot_watch_secs: 0,
+            bot_pr_watch_secs: 0,
             task_pr_watch_secs: 0,
             schedules: false,
-            journal_speech_days: journal::DEFAULT_SPEECH_DAYS,
             benchmarks_ttl_hours: benchmarks::DEFAULT_TTL_HOURS,
             dify_hooks_addr: "127.0.0.1:0".parse().expect("endereço de teste"),
         }
@@ -303,15 +295,14 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
-    // Handoff do ai-memory no fim da tarefa (ADR 0045): assina o barramento antes de religar as tarefas.
+    // Handoff do ai-memory no fim da tarefa (ADR 0052): assina o barramento antes de religar as tarefas.
     let ai_memory_handoff = ai_memory_handoff::spawn(manager.clone(), ai_memory::bin());
-    // A memória dos chamados (ADR 0048): reescreve a página a cada resposta das conversas deles.
+    // A memória dos chamados (ADR 0055): reescreve a página a cada resposta das conversas deles.
     let case_memory = cases::spawn(manager.clone(), ai_memory::bin());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
-    let task_failures = docbot::spawn_task_failures(manager.clone());
+    let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
     spawn_trim_changes(manager.clone());
-    journal::spawn_prune(manager.clone(), config.journal_speech_days);
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -324,11 +315,6 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         n => tracing::info!("{n} tarefa(s) interrompida(s) pelo reinício continuaram sozinhas"),
     }
     manager.resume_deliveries();
-    match manager.docbot_interrupt_running() {
-        Ok(0) => {}
-        Ok(n) => tracing::info!("{n} análise(s) do bot de documentação interrompida(s) pelo reinício"),
-        Err(e) => tracing::warn!("não deu para marcar as análises do bot de documentação interrompidas: {e}"),
-    }
     tracing::info!(
         addr = %config.addr,
         db = %config.db_path.display(),
@@ -343,7 +329,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         0 => {}
         n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
     }
-    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0044).
+    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0051).
     let hooks = state.hooks.clone();
     hooks.sync().await;
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
@@ -354,10 +340,10 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     plugin_hosts.start();
     plugin_hosts.sync().await;
     let work_watch = work_watch::spawn(state.clone());
-    let docbot_watch = docbot::spawn_watch(manager.clone(), config.docbot_watch_secs);
+    let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
-    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0044), também a respondida com o daemon parado.
+    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0051), também a respondida com o daemon parado.
     let dify_follow = dify::proposal::spawn_follow(state.dify.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -379,7 +365,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff), Some(case_memory), Some(dify_follow)]
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff), Some(case_memory), Some(dify_follow)]
             .into_iter()
             .flatten()
         {
@@ -478,9 +464,6 @@ fn spawn_trim_changes(manager: Manager) {
 
 #[derive(Clone)]
 struct AppState {
-    narrator: std::sync::Arc<live_narration::Narrator>,
-    /// Modelo de resumo do diário (`journal.rs`).
-    summarizer: std::sync::Arc<journal::Summarizer>,
     /// Benchmarks de modelos do Artificial Analysis (`benchmarks.rs`).
     benchmarks: std::sync::Arc<benchmarks::Benchmarks>,
     manager: Manager,
@@ -542,7 +525,7 @@ struct SystemStatic {
     task_services_max: usize,
     credential_ttl_secs: u64,
     stdio_idle_secs: u64,
-    docbot_watch_secs: u64,
+    bot_pr_watch_secs: u64,
     task_pr_watch_secs: u64,
     schedules: bool,
     addr: SocketAddr,
@@ -622,10 +605,6 @@ pub(crate) fn router_parts(
         std::time::Duration::from_secs(config.credential_ttl_secs),
         std::time::Duration::from_secs(config.stdio_idle_secs),
     ));
-    let narrator = std::sync::Arc::new(live_narration::Narrator::from_env(
-        std::time::Duration::from_secs(config.credential_ttl_secs),
-        &config.db_path,
-    ));
     let vault = std::sync::Arc::new(
         vault::Vault::system(std::sync::Arc::new(|key: &str| std::env::var(key).ok())).with_names(std::sync::Arc::new(manager.clone())),
     );
@@ -633,10 +612,10 @@ pub(crate) fn router_parts(
     // As propostas de importação do Dify ficam ao lado do banco; sem banco em arquivo (testes), sem pasta.
     let dify_dir = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("dify"));
     let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
-    // Os passos `dify`, `http` e `command` dos workflows rodam aqui: o core não tem rede (ADR 0044), e os segredos
+    // Os passos `dify`, `http` e `command` dos workflows rodam aqui: o core não tem rede (ADR 0051), e os segredos
     // do cofre só existem no daemon (`workflow_steps.rs`).
     manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone(), vault.clone())));
-    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0045).
+    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0052).
     manager.set_workflow_memory(std::sync::Arc::new(ai_memory::brief_provider(manager.clone(), ai_memory::bin())));
     let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let memory = ai_memory::AiMemory::default();
@@ -677,7 +656,7 @@ pub(crate) fn router_parts(
             task_services_max: config.task_services_max,
             credential_ttl_secs: config.credential_ttl_secs,
             stdio_idle_secs: config.stdio_idle_secs,
-            docbot_watch_secs: config.docbot_watch_secs,
+            bot_pr_watch_secs: config.bot_pr_watch_secs,
             task_pr_watch_secs: config.task_pr_watch_secs,
             schedules: config.schedules,
             addr: config.addr,
@@ -686,14 +665,7 @@ pub(crate) fn router_parts(
             started_at: chrono::Utc::now(),
         }),
         sessions,
-        summarizer: std::sync::Arc::new(journal::Summarizer::new(
-            std::time::Duration::from_secs(config.credential_ttl_secs),
-            &config.db_path,
-            config.journal_speech_days,
-            narrator.keys(),
-        )),
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours)),
-        narrator,
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),
@@ -718,9 +690,9 @@ pub(crate) fn router_parts(
     let app = Router::new()
         .route("/api/tasks/{id}/file-image", get(files::image))
         .route("/api/tasks/{id}/files", get(files::list))
-        .route("/api/tasks/{id}/file", get(files::read).put(files::save))
+        .route("/api/tasks/{id}/file", get(files::read))
         .route("/api/projects/{id}/files", get(files::project_list))
-        .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save));
+        .route("/api/projects/{id}/file", get(files::project_read));
 
     let app = app
         .merge(routes::system::routes())
@@ -734,6 +706,7 @@ pub(crate) fn router_parts(
         .merge(routes::sessions::routes())
         .merge(routes::terminals::routes())
         .merge(routes::services::routes())
+        .merge(routes::assistant::routes())
         .merge(routes::ws::routes())
         .merge(routes::jobs::routes())
         .merge(routes::work::routes())
@@ -741,12 +714,6 @@ pub(crate) fn router_parts(
         .merge(service_assist::routes())
         .merge(workflow_assist::routes())
         .merge(case_services::routes())
-        .route("/api/live/narration", get(live_narration::upgrade))
-        .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
-        .route("/api/live/narration/test", post(live_narration::test_settings))
-        .route("/api/live/narration/key", axum::routing::put(live_narration::save_key).delete(live_narration::delete_key))
-        .route("/api/live/narration/models", post(live_narration::list_models))
-        .merge(journal::routes())
         .merge(routes::pending::routes())
         .merge(benchmarks::routes())
         .merge(routes::changes::routes())
@@ -755,7 +722,7 @@ pub(crate) fn router_parts(
         .merge(routes::connections::routes())
         .merge(routes::vault::routes())
         .merge(routes::dify::routes())
-        .merge(routes::docbot::routes())
+        .merge(routes::bots::routes())
         .merge(routes::ai_memory::routes())
         .merge(routes::schedules::routes())
         .merge(routes::cases::routes())
@@ -1278,6 +1245,34 @@ JSON
     }
 
     #[tokio::test]
+    async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = av_core::paths::canonicalize(tmp.path()).unwrap();
+        let project = root.join("projeto");
+        let repo = git2::Repository::init(&project).unwrap();
+        let author = git2::Signature::now("Teste", "teste@example.org").unwrap();
+        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+        repo.commit(Some("HEAD"), &author, &author, "início", &tree, &[]).unwrap();
+        let mut task = context_task(&project, "isolada", None, false);
+        let wt = root.join("isolada");
+        task.worktree = Some(av_core::git::create_worktree(&project, &wt, &task.id.to_string()).unwrap());
+        std::fs::write(project.join("texto"), "projeto").unwrap();
+        std::fs::write(wt.join("texto"), "tarefa").unwrap();
+        let store = av_core::Store::in_memory().unwrap();
+        store.save_task(&task).unwrap();
+        let manager = Manager::new(store).unwrap();
+        let id = manager.add_project(project.to_str().unwrap(), None).unwrap().id;
+        let app = router(manager, &Config::for_tests());
+        for (scope, expected) in [(format!("projects/{id}"), "projeto"), (format!("tasks/{}", task.id), "tarefa")] {
+            let uri = format!("/api/{scope}/file?path=texto");
+            assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::METHOD_NOT_ALLOWED);
+            let (status, body) = call(&app, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body, json!({"text":expected}));
+        }
+    }
+
+    #[tokio::test]
     async fn abrir_no_editor_usa_o_editor_configurado_e_so_pastas_conhecidas() {
         let dir = std::env::temp_dir().join(format!("av-editor-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1343,12 +1338,6 @@ JSON
         assert_eq!(call(&app, Method::GET, "/api/limits", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=all", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/stats/usage?source=x", None).await.0, StatusCode::BAD_REQUEST);
-        // Sem histórico, a projeção vem sem total, com o realizado zerado.
-        let (status, forecast) = call(&app, Method::GET, "/api/stats/usage/forecast?metric=spent&period=next30&budget=10&tz_offset=-180", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!((forecast["method"].as_str(), forecast["total"].is_null(), forecast["realized"].as_f64()), (Some("insufficient"), true, Some(0.0)));
-        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?budget=-1", None).await.0, StatusCode::BAD_REQUEST);
-        assert_eq!(call(&app, Method::GET, "/api/stats/usage/forecast?period=ano", None).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::GET, "/api/sessions/stats", None).await, (StatusCode::OK, json!([])));
         assert_eq!(call(&app, Method::GET, "/api/sessions/active?minutes=5", None).await, (StatusCode::OK, json!([])));
         let scan = run_job(&app, Method::POST, "/api/sessions/scan", None).await;
@@ -1430,6 +1419,30 @@ JSON
         assert_eq!((&copy["name"], &copy["prompt"]), (&json!("Rodar testes (cópia)"), &json!("rode os testes")));
         let missing = format!("/api/templates/{}/duplicate", Uuid::new_v4());
         assert_eq!(call(&app, Method::POST, &missing, None).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn trabalho_continuo_grava_a_politica_e_so_o_token_mestre_alcanca() {
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap().id;
+        manager.create_work_item(project, av_core::work::WorkKind::Task, av_core::work::WorkFields { title: "Antiga".into(), ..Default::default() }).unwrap();
+        let app = router(manager, &Config::for_tests());
+        let uri = format!("/api/projects/{project}/work/continuous");
+        let (status, state) = call(&app, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        assert_eq!((&state["policy"]["mode"], &state["policy"]["sources"], &state["clock"]), (&json!("off"), &json!(["local"]), &json!(false)));
+        let (status, state) = call(&app, Method::PUT, &uri, Some(json!({ "mode": "simulate", "per_hour": 1, "since": "2020-01-01T00:00:00Z" }))).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        assert_ne!(state["policy"]["since"], json!("2020-01-01T00:00:00Z"), "a data de início é do daemon");
+        assert_eq!(state["decisions"][0]["reason"], json!("baseline"));
+        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({ "mode": "active", "per_hour": 0 }))).await.0, StatusCode::BAD_REQUEST);
+        let missing = format!("/api/projects/{}/work/continuous", Uuid::new_v4());
+        assert_eq!(call(&app, Method::GET, &missing, None).await.0, StatusCode::NOT_FOUND);
+        let every: Vec<&str> = scopes::ALL.iter().map(|(name, _)| *name).collect();
+        let (_, token) = scoped_token(&app, &every).await;
+        assert_eq!(call_with(&app, Method::GET, &uri, None, Some(&token)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(call_with(&app, Method::PUT, &uri, Some(json!({ "mode": "active" })), Some(&token)).await.0, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
@@ -1572,7 +1585,7 @@ JSON
         let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
         for (field, value) in [("projects", json!([])), ("skills", json!(["x"])),
-            ("connections", json!(["x"])), ("local_summaries", json!(true))] {
+            ("connections", json!(["x"]))] {
             let mut update = saved.clone();
             update[field] = value;
             let (status, _) = call_with(&app, Method::PUT, &uri, Some(update), Some(&token)).await;
@@ -1922,6 +1935,8 @@ JSON
         assert!(system["limits"]["max_running"].is_null());
         assert!(system["limits"]["prune_days"].is_null());
         assert_eq!(system["limits"]["bot_runs_per_hour"], av_core::BOT_RUNS_PER_HOUR);
+        assert!(system["check_suites"].as_array().unwrap().iter()
+            .any(|s| s["value"] == "cargo" && s["label"] == "cargo test --locked"), "a lista das suítes vem do daemon");
         assert!(system["pid"].is_number() && system["worktrees"].is_string());
         assert!(system["mcp_url"].is_null(), "só `serve` liga a orquestração");
         assert_eq!((&system["session_scan_secs"], &system["session_watch_secs"]), (&json!(0), &json!(0)));
@@ -1935,10 +1950,10 @@ JSON
         assert_eq!((&preset["autonomy"], &preset["delegates_to"]), (&json!("edit"), &json!([])));
         assert_eq!(call(&app, Method::POST, "/api/presets", Some(body)).await.0, StatusCode::CONFLICT);
         let uri = format!("/api/presets/{}", preset["id"].as_str().unwrap());
-        let edited = json!({ "name": "Poeta", "agent": "omp", "max_cost_usd": 2.5 });
+        let edited = json!({ "name": "Poeta", "agent": "omp" });
         let (status, preset) = call(&app, Method::PUT, &uri, Some(edited.clone())).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!((&preset["agent"], &preset["max_cost_usd"]), (&json!("omp"), &json!(2.5)));
+        assert_eq!(preset["agent"], "omp");
         let bad = json!({ "name": "claude", "agent": "omp" });
         assert_eq!(call(&app, Method::PUT, &uri, Some(bad)).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(&app, Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
@@ -2894,144 +2909,6 @@ JSON
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
-    #[tokio::test]
-    async fn resumo_da_tarefa_pela_cli_estima_grava_versao_e_recusa_atualizar_sem_novidade() {
-        let dir = tempfile::tempdir().unwrap();
-        // A mesma CLI falsa roda a tarefa e o resumo: responde sempre o JSON do resumo.
-        let summary = r#"{\"requested\":[{\"text\":\"Pedido de teste\",\"sources\":[1,999]}],\"done\":[{\"text\":\"Respondeu\",\"sources\":[]}],\"decisions\":[],\"pending\":[],\"files\":[],\"tests\":[],\"risks\":[]}"#;
-        let bin = av_fake_cli::sh(
-            &dir.path().join("claude"),
-            &format!("cat > /dev/null\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{summary}\",\"total_cost_usd\":0.01}}'"),
-        );
-        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
-        let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": "claude_code", "prompt": "Pedido de teste", "cwd": dir.path(), "autonomy": "read_only"
-        }))
-        .unwrap();
-        let task = manager.submit(spec).unwrap();
-        let mut bus = manager.subscribe();
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_settled() {
-                let _ = bus.recv().await;
-            }
-        })
-        .await
-        .expect("a tarefa não terminou");
-        let target = json!({ "target": { "kind": "task", "task_id": task.id } });
-
-        let (status, estimate) = call(&app, Method::POST, "/api/journal/summaries/estimate", Some(target.clone())).await;
-        assert_eq!(status, StatusCode::OK, "{estimate}");
-        assert_eq!(estimate["provider"]["name"], "cli:claude_code");
-        assert_eq!(estimate["provider"]["external"], false);
-        assert_eq!(estimate["calls"], 1);
-        assert!(estimate["blocked"].is_null(), "{estimate}");
-
-        let job = run_job(&app, Method::POST, "/api/journal/summaries", Some(target.clone())).await;
-        assert_eq!((job["kind"].as_str(), job["status"].as_str()), (Some("journal.summary"), Some("done")), "{job}");
-        assert_eq!(job["subject"], "Pedido de teste");
-        assert_eq!(job["cost_usd"], 0.01);
-        assert_eq!(job["progress"], json!({ "step": 1, "total": 1 }));
-        let uri = format!("/api/journal?task={}&level=summary", task.id);
-        let entry_of = |job: serde_json::Value, list: serde_json::Value| {
-            list.as_array().unwrap().iter().find(|e| e["id"] == job["result"]["entry_id"]).cloned().expect("a entrada do job")
-        };
-        let entry = entry_of(job, call(&app, Method::GET, &uri, None).await.1);
-        assert_eq!(entry["level"], "summary");
-        assert_eq!(entry["version"], 1);
-        assert_eq!(entry["cost_usd"], 0.01);
-        assert_eq!(entry["data"]["requested"][0]["text"], "Pedido de teste");
-        // A fonte que não estava na evidência sai.
-        assert_eq!(entry["data"]["requested"][0]["sources"], json!([1]));
-
-        let (_, list) = call(&app, Method::GET, &uri, None).await;
-        assert_eq!(list.as_array().unwrap().len(), 1);
-
-        // Atualizar sem nada novo é recusado; gerar de novo cria a versão 2.
-        let update = json!({ "target": { "kind": "task", "task_id": task.id }, "update": true });
-        let (status, body) = call(&app, Method::POST, "/api/journal/summaries", Some(update)).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        let again = run_job(&app, Method::POST, "/api/journal/summaries", Some(target)).await;
-        let again = entry_of(again, call(&app, Method::GET, &uri, None).await.1);
-        assert_eq!(again["version"], 2);
-
-        // O gasto dos resumos aparece na tela de Uso, na origem do diário, como da CLI do Claude Code.
-        let (status, usage) = call(&app, Method::GET, "/api/stats/usage?source=journal", None).await;
-        assert_eq!(status, StatusCode::OK, "{usage}");
-        let rows = usage.as_array().unwrap();
-        assert_eq!(rows.len(), 1, "{usage}");
-        assert_eq!((rows[0]["source"].as_str(), rows[0]["agent"].as_str(), rows[0]["provider"].as_str()), (Some("journal"), Some("claude_code"), Some("cli:claude_code")));
-        assert_eq!((rows[0]["tasks"].as_u64(), rows[0]["cost_usd"].as_f64()), (Some(2), Some(0.02)));
-        let (_, tasks_only) = call(&app, Method::GET, "/api/stats/usage?source=tasks", None).await;
-        assert!(tasks_only.as_array().unwrap().iter().all(|row| row["source"] == "task"));
-
-        let (status, _) = call(&app, Method::DELETE, &format!("/api/journal/{}", entry["id"].as_str().unwrap()), None).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (_, list) = call(&app, Method::GET, &uri, None).await;
-        assert_eq!(list.as_array().unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn panorama_segue_pela_evidencia_quando_o_resumo_de_uma_origem_falha() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = av_core::paths::canonicalize(dir.path()).unwrap();
-        // A CLI falsa responde texto sem JSON: serve à tarefa e ao panorama, mas o resumo da origem falha.
-        let bin = av_fake_cli::sh(
-            &root.join("claude"),
-            "cat > /dev/null\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Feito: migração\",\"total_cost_usd\":0.01}'",
-        );
-        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
-        let project = manager.add_project(root.to_str().unwrap(), None).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
-        let spec: av_core::TaskSpec = serde_json::from_value(json!({
-            "agent": "claude_code", "prompt": "Migrar o banco", "cwd": root, "autonomy": "read_only"
-        }))
-        .unwrap();
-        let task = manager.submit(spec).unwrap();
-        let mut bus = manager.subscribe();
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            while !manager.get_task(task.id).unwrap().status.is_settled() {
-                let _ = bus.recv().await;
-            }
-        })
-        .await
-        .expect("a tarefa não terminou");
-
-        let now = chrono::Utc::now();
-        let request = json!({ "project_id": project.id, "from": now - chrono::Duration::days(1), "to": now + chrono::Duration::minutes(1), "missing": "summarize" });
-        let job = run_job(&app, Method::POST, "/api/journal/overviews", Some(request)).await;
-        assert_eq!(job["status"], "done", "{job}");
-        let (_, list) = call(&app, Method::GET, &format!("/api/journal?project={}&level=overview", project.id), None).await;
-        let overview = &list[0];
-        assert_eq!(overview["text"], "Feito: migração");
-        let failed = overview["data"]["failed"].as_array().unwrap();
-        assert_eq!(failed.len(), 1, "{overview}");
-        assert_eq!(failed[0]["target"]["task_id"], task.id.to_string());
-        assert_eq!(failed[0]["title"], "Migrar o banco");
-        assert!(failed[0]["error"].as_str().unwrap().contains("não tem JSON"));
-        assert_eq!(overview["data"]["from_evidence"][0]["task_id"], task.id.to_string());
-    }
-
-    #[tokio::test]
-    async fn projeto_que_recusa_provedor_externo_bloqueia_o_resumo_pela_api() {
-        let dir = tempfile::tempdir().unwrap();
-        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
-        let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
-        manager.set_project_local_summaries(project.id, true).unwrap();
-        let app = router(manager.clone(), &Config::for_tests());
-        let settings = json!({ "provider": { "kind": "openai", "base_url": "https://opencode.ai/inference/go/openai/v1", "model": "beam-free" } });
-        let (status, saved) = call(&app, Method::PUT, "/api/journal/settings", Some(settings)).await;
-        assert_eq!(status, StatusCode::OK, "{saved}");
-        assert_eq!(saved["provider"]["external"], true);
-        let now = chrono::Utc::now();
-        let request = json!({ "project_id": project.id, "from": now - chrono::Duration::days(1), "to": now });
-        let (status, estimate) = call(&app, Method::POST, "/api/journal/overviews/estimate", Some(request.clone())).await;
-        assert_eq!(status, StatusCode::OK, "{estimate}");
-        assert!(estimate["blocked"].as_str().unwrap().contains("recusa provedor externo"), "{estimate}");
-        let (status, _) = call(&app, Method::POST, "/api/journal/overviews", Some(request)).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
     /// Manda um pedido de upgrade cru e devolve o cabeçalho da resposta.
     async fn ws_handshake(addr: SocketAddr, protocols: &str) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -3419,6 +3296,7 @@ esac"#
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "image/gif");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["content-security-policy"], crate::routes::FILE_CSP);
         assert_eq!(response.headers()["cache-control"], "private, max-age=3600");
         assert_eq!(axum::body::to_bytes(response.into_body(), 1024).await.unwrap().as_ref(), b"GIF89a...");
 
@@ -3702,6 +3580,42 @@ esac"#
             (resp.status(), axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(), kind)
         };
         assert_eq!((status, &bytes[..], kind.as_deref()), (StatusCode::OK, &b"\x89PNG\r\n\x1a\n"[..], Some("image/png")));
+        // SVG (com script) entra como imagem e volta com `nosniff` e a política que isola quem abrir a URL direto.
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        let (status, body, _) = call_bytes(&app, &format!("{uri}?name=diagrama.svg"), "image/svg+xml", svg, TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let attachment: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(attachment["mime"], "image/svg+xml");
+        let (status, _, _) = call_bytes(&app, &format!("{uri}?name=pagina.svg"), "image/svg+xml", b"<!DOCTYPE html><html></html>", TEST_TOKEN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        {
+            use tower::ServiceExt;
+            let req = axum::http::Request::builder()
+                .uri(format!("{uri}/{}", attachment["name"].as_str().unwrap()))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
+            assert!(crate::routes::FILE_CSP.starts_with("sandbox;") && crate::routes::FILE_CSP.contains("default-src 'none'"));
+            // A imagem da pasta da tarefa que o agent citou sai do mesmo jeito.
+            std::fs::write(dir.path().join("diagrama.svg"), svg).unwrap();
+            let req = axum::http::Request::builder()
+                .uri(format!("/api/tasks/{}/file-image?path=diagrama.svg", task.id))
+                .header(header::HOST, "127.0.0.1:7317")
+                .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(resp.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert_eq!(resp.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(resp.headers()[header::CONTENT_SECURITY_POLICY], crate::routes::FILE_CSP);
+        }
         let (status, _) = call(&app, Method::GET, &format!("{uri}/..%2F..%2Fetc%2Fpasswd"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 

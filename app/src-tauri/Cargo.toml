@@ -5,22 +5,19 @@ edition.workspace = true
 license.workspace = true
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "3.0.0-alpha.5", features = [] }
 
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
-tauri-plugin-notification = "2"
-tokio = { version = "1", features = ["sync", "time"] }
+tauri = { version = "3.0.0-alpha.7", features = ["gtk4"] }
+tauri-runtime-cef = "3.0.0-alpha.8"
+tauri-plugin-dialog = { version = "3.0.0-alpha.4", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-notification = "3.0.0-alpha.3"
+tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # O daemon embutido (`start_daemon` em `src/main.rs`), no Linux e no Windows.
-av-daemon = { workspace = true }
-
-# A área de transferência (`src/clipboard.rs`), pela mesma versão do GTK que o Tauri já usa.
-[target.'cfg(target_os = "linux")'.dependencies]
 av-core = { workspace = true }
-gtk = "0.19"
+av-daemon = { workspace = true }

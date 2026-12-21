@@ -1,4 +1,4 @@
-//! Rotas de deploy e ambientes (ADR 0049). As regras ficam em `crate::environments` e `av_core::environments`.
+//! Rotas de deploy e ambientes (ADR 0056). As regras ficam em `crate::environments` e `av_core::environments`.
 //!
 //! - **Só o token mestre** (sem linha em `scopes.rs`): elas usam o login do usuário no ArgoCD, na AWS e no GitHub.
 //! - Gerar e enviar conferem que o serviço ainda é o que a tela mostrava (`repo` e `branch` no corpo): o cadastro pode

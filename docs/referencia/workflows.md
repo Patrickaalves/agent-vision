@@ -99,7 +99,7 @@ Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de q
 | --- | --- | --- | --- | --- |
 | `level` | texto: `light`, `standard`, `strong` ou uma referência que dê um deles, como `{{ item.level }}` | não | — | O [nível de modelo](../guias/niveis-de-modelo.md) do passo: diz CLI, modelo e esforço no lugar de `agent` e `model`, que não podem vir junto (`level_with_agent`). `effort` ainda sobrescreve. Com `preset`, dele ficam as instruções, a autonomia e o isolamento. Um valor que não é nível dá `invalid_level`, ou falha o passo quando vem de uma referência. |
 | `agent` | texto: `claude`, `claude_code`, `codex`, `antigravity`, `agy` ou `omp` | não | a CLI do `level` ou do `preset` | A CLI do passo. Sem `level` nem `preset`, é obrigatório (`missing_agent`). `claude_code` e `agy` são apelidos; `opencode` e `kiro` dão `unsupported_agent`. |
-| `preset` | texto | não | — | Nome de um preset: traz agent, modelo, esforço, instruções e teto de custo. `agent`, `model` e `effort` do passo sobrescrevem os do preset. |
+| `preset` | texto | não | — | Nome de um preset: traz agent, modelo, esforço e instruções. `agent`, `model` e `effort` do passo sobrescrevem os do preset. |
 | `model` | texto | não | o do preset ou o padrão da CLI | Modelo. |
 | `effort` | texto | não | o do preset | Esforço de raciocínio. Até 32 caracteres entre letras, dígitos, `-` e `_` (como `low`, `medium`, `high`); fora disso, `invalid_effort`. |
 | `skills` | lista de textos | não | — | Skills da [biblioteca](../guias/conexoes.md#skills) que o agent carrega antes de começar, além das que a tarefa já teria. Uma que falta recusa a execução antes do primeiro passo. |

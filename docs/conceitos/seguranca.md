@@ -50,7 +50,7 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 
 Não afrouxe essas checagens.
 
-**A exceção: os gatilhos do Dify** (decisão 0044). Para o Dify em contêiner
+**A exceção: os gatilhos do Dify** (decisão 0051). Para o Dify em contêiner
 chamar um workflow (`on: dify`), o daemon pode ouvir num endereço da rede local, mas **num servidor separado**
 (`crates/daemon/src/dify/hooks.rs`), nunca na porta da API: desligado por padrão, só loopback ou IP privado
 (`AV_DIFY_HOOKS_ADDR`), uma rota só (`POST /hooks/v1/<id>`), um token por gatilho guardado no cofre (o token mestre
@@ -143,7 +143,7 @@ continuam confiáveis dentro da autonomia escolhida.
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
 - O **terminal** com shell solto só abre em pastas (e subpastas) de projetos e de chamados cadastrados ou de worktrees de tarefas
   (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
-- Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só leem e gravam dentro da
+- Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só permitem leitura dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as
   mesmas regras.
@@ -175,6 +175,14 @@ continuam confiáveis dentro da autonomia escolhida.
   provedor é sempre o id do plugin, o link só `https://` (o resto vira vazio), as datas são conferidas, e um
   item fora do formato é descartado com aviso no log do plugin. O id do item é `[A-Za-z0-9._:#/-]{1,128}`.
   Cada pedido tem 30 s.
+- **Imagens** (`crates/core/src/images.rs`): o tipo sai dos bytes, nunca da extensão ou do que a origem diz.
+  PNG, JPEG, GIF, WebP e AVIF valem em todo lugar. SVG é texto que pode levar script e buscar recurso de fora,
+  então só vale para o que nasce na máquina (imagens das ferramentas, anexos, arquivos da tarefa, sessões locais),
+  até 5 MiB, com o elemento raiz `<svg` no namespace do SVG e sem DOCTYPE com entidades; HTML com nome de SVG não
+  passa. Imagem baixada da internet, anexo de work item e avatar recusam SVG. O SVG aceito não é limpo: o app só o
+  mostra num `<img>` com URL `blob:` (onde o navegador não roda script nem busca nada) e nunca o abre numa aba, e
+  toda resposta do daemon que serve imagem ou anexo vai com `x-content-type-options: nosniff` e
+  `Content-Security-Policy: sandbox; default-src 'none'`, para quem abrir a URL direto.
 - **URL de saúde dos serviços**: só host local, conferido de novo antes de cada consulta, sem
   redirecionamento nem proxy.
 - **Links no app desktop**: o comando `open_url` (`app/src-tauri/src/links.rs`) só abre `https://` e,
@@ -195,19 +203,6 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em só cinco lugares:
   credencial é a referência da conexão ([abaixo](#conexões-e-skills)), e só o token mestre cadastra uma
   conexão: quem pode criar tarefas escolhe conexões pelo nome, mas não qual credencial vai para qual URL.
 - **Saúde dos serviços** (`crates/daemon/src/service.rs`): só host local, como descrito acima.
-- **Narrador do mural** (`crates/daemon/src/live_narration.rs`): só com o mural aberto, para a API
-  configurada: `http://` só em loopback (sem proxy) ou `https://`, sem redirecionamento. Só o token
-  mestre muda a configuração, porque os eventos do lote saem da máquina quando a API é externa. A chave
-  é uma referência, como nas conexões (variável, comando ou nome do [cofre](#cofre-de-segredos)), ou a
-  chave colada no app: esta é a exceção à regra de só guardar referência, gravada como o arquivo `token`
-  (0600, em `secrets/` 0700 ao lado do banco, fora do banco e dos bundles), presa ao host em que foi
-  salva e nunca devolvida pela API.
-- **Modelo de resumo do diário** (`crates/daemon/src/journal.rs`, decisão 0014): só por pedido do
-  usuário, depois da estimativa. Usa as mesmas regras de endereço do narrador; a chave salva fica num
-  arquivo próprio (`secrets/summary.key`) e, sem ela, vale a chave salva do narrador, só para o mesmo host. A evidência passa por um filtro de segredos antes de ir a
-  qualquer modelo, e um projeto pode recusar provedor externo (`local_summaries`), que só o token mestre
-  muda. O provedor CLI roda a CLI pelo adapter dela, só leitura e sem as ferramentas de orquestração, numa
-  pasta de dados fora dos projetos. Todas as rotas `/api/journal*` são só do token mestre.
 
 GitHub e Azure DevOps passam pelas CLIs `gh` e `az`, que já têm o login; o daemon roda essas CLIs e
 não guarda tokens. As CLIs dos agents falam com os provedores por conta própria.
@@ -227,7 +222,7 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
   O daemon não lê arquivo de credencial; o Oh My Pi, sem comando de status, não é conferido. Só o token
   mestre.
 - **O daemon não guarda o valor de um segredo em banco nem em arquivo.** O próprio token mestre fica
-  num arquivo `0600` (acima), e as três chaves do narrador, do resumo do diário e dos benchmarks ficam
+  num arquivo `0600` (acima), e a chave dos benchmarks fica
   em `secrets/` ([Saídas de rede](#saídas-de-rede)); um segredo novo vai para o
   [cofre](#cofre-de-segredos), e nenhum arquivo novo entra ali. GitHub e Azure DevOps passam pelas CLIs
   `gh` e `az`, que já têm o login. O token do code-index vem do ambiente ou do arquivo do `code-index
@@ -237,7 +232,7 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
 
 ### Cofre de segredos
 
-Decisão: [ADR 0039](../contribuir/decisoes/0039-cofre-no-chaveiro-do-sistema.md). Código em
+Decisão: [ADR 0046](../contribuir/decisoes/0046-cofre-no-chaveiro-do-sistema.md). Código em
 `crates/daemon/src/vault.rs` e `crates/daemon/src/routes/vault.rs`.
 
 O cofre é o lugar de um segredo que a pessoa entrega ao agent-vision, como a chave de uma API usada por

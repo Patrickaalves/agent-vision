@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `workflows` (execução dos workflows, ADR 0042, `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `workflows` (execução dos workflows, ADR 0049, `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -27,16 +27,14 @@
 //! - **Chats do painel** (`TaskSpec.chat`): o daemon filtra `chat = Some(false)` quando a query não traz
 //!   `chat`, então listas, contagens e CSV ficam sem eles; `promote_chat` desliga a marca.
 //! - **Envio** (`prepare_spec`, também usado pela prévia `preview`): copia o preset (`role`,
-//!   `instructions`, `delegates_to`, `max_cost_usd`) e acrescenta as `instructions` do projeto mais
+//!   `instructions`, `delegates_to`) e acrescenta as `instructions` do projeto mais
 //!   específico que contém a pasta, então editar um preset nunca muda tarefas existentes. Critérios de
 //!   aceite (`criteria`) vão normalizados para as instruções, sem repetir no reenvio, e para o prompt da
 //!   revisão. `account` é validada aqui e herdada por subtarefas e pela revisão.
-//! - **Teto diário:** `Limits.max_daily_cost` e `ProjectDefaults.max_daily_cost`; `submit_inner` recusa
-//!   envios do usuário (sem pai) acima do teto.
 //! - **Esperas antes de abrir a CLI**, nesta ordem, cada uma gravada em `Task.waiting` (`WaitReason`) e
 //!   limpa quando a CLI abre: horário (`start_at`, relendo o relógio a cada minuto; `repeat_daily` cria a
 //!   próxima com `schedule_next`), dependência (`after`: bus + checagem a cada 2 s; se a anterior falhar, a
-//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas não param) e vaga
+//!   tarefa é cancelada sem abrir a CLI), pausa do projeto (`Project.paused`; subtarefas sem item não param) e vaga
 //!   (`Limits.max_running`: um `Semaphore` FIFO por projeto em `slot_for`; subtarefas não entram na fila, o
 //!   pai ocupa a vaga). `start_now` marca a tarefa em `forced` e acorda o `Runner` (`force_wake`), que pula
 //!   todas.
@@ -95,11 +93,9 @@ mod api_tokens;
 mod connections;
 mod delegation;
 mod deliveries;
-mod docbot;
+mod bot_registry;
 pub mod hub;
-mod forecast;
 mod jobs;
-mod journal;
 mod limits;
 mod live;
 mod login;
@@ -112,6 +108,7 @@ mod runner;
 mod cases;
 mod schedules;
 mod pulls;
+mod assistant;
 mod services;
 mod sessions;
 mod settings;
@@ -129,7 +126,6 @@ mod workflow_uses;
 
 pub use deliveries::Reader;
 pub use pending::{PendingCreated, PendingWaitOutcome};
-pub use docbot::{PreparedAnalysis, RefreshOutcome};
 pub use live::PermissionAnswer;
 pub use terminal::TerminalTurn;
 pub use services::TaskServices;
@@ -190,9 +186,8 @@ pub enum ManagerError {
     SkillNotFound(String),
     #[error("job não encontrado: {0}")]
     JobNotFound(Uuid),
-    /// Bot, pedido, análise ou lacuna do bot de documentação que não existe (ADR 0033).
-    #[error("não encontrado no bot de documentação: {0}")]
-    DocbotNotFound(Uuid),
+    #[error("bot ou vínculo não encontrado: {0}")]
+    BotNotFound(Uuid),
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
@@ -216,8 +211,6 @@ pub enum ManagerError {
     /// O modelo pedido está na lista de bloqueados do usuário (`Manager::blocked_models`).
     #[error("{0}")]
     ModelBlocked(String),
-    /// Publicar a lacuna antes do que o vínculo pede (`docbot::state::publish_gate`); o motivo vai para o
-    /// usuário, que pode confirmar.
     #[error("{0}")]
     PublishWarn(String),
     /// Não dá para abrir um turno na tarefa; o motivo vira o `reason_code` da entrega retida. Para o cliente é
@@ -250,7 +243,7 @@ impl ManagerError {
             ManagerError::ConnectionNotFound(_) => "connection_not_found",
             ManagerError::SkillNotFound(_) => "skill_not_found",
             ManagerError::JobNotFound(_) => "job_not_found",
-            ManagerError::DocbotNotFound(_) => "docbot_not_found",
+            ManagerError::BotNotFound(_) => "bot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
             ManagerError::CaseNotFound(_) => "case_not_found",
             ManagerError::CaseIncomplete(_) => "case_incomplete",
@@ -308,6 +301,7 @@ pub type JailProbe = dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Outpu
     + Sync;
 
 struct Inner {
+    bot_gh: std::sync::RwLock<Option<std::path::PathBuf>>,
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
     /// Quem diz se uma integração nativa está ligada pelo plugin oficial dela (o daemon, `plugins::bridges`).
@@ -317,7 +311,6 @@ struct Inner {
     jail_probe: OnceLock<Arc<JailProbe>>,
     store: Store,
     bus: broadcast::Sender<BusMessage>,
-    local_session_events: broadcast::Sender<crate::sessions::LocalSessionEvent>,
     running: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
     /// Processo vivo do Claude Code de cada tarefa (ADR 0028), com ou sem turno: separado de `running`, que é o
     /// turno. Trava folha, como `running` ([`live`]).
@@ -344,8 +337,6 @@ struct Inner {
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
     avatars_dir: std::sync::RwLock<PathBuf>,
-    /// Pacotes das análises do bot de documentação e o `gh` que ele usa ([`docbot::Paths`]).
-    docbot: std::sync::RwLock<docbot::Paths>,
     /// Listar modelos abre a CLI (o Claude Code sobe inteiro); o catálogo muda pouco.
     models: TtlCache<AgentKind, Vec<crate::ModelInfo>>,
     /// `<cli> --version`: abrir a CLI demora e a versão muda raramente.
@@ -389,6 +380,7 @@ struct Inner {
     /// Uma decisão por tarefa (ou por árvore) de cada vez: quem confere o estado e depois age segura
     /// a trava da chave entre as duas coisas ([`KeyLocks`]).
     claims: KeyLocks,
+    verifying: KeyLocks,
     /// Tarefas com a worktree sendo mesclada ou descartada: ninguém abre um turno nelas até o fim.
     merging: Mutex<std::collections::HashSet<Uuid>>,
     /// Vagas das subtarefas ([`slots`]).
@@ -418,6 +410,10 @@ struct KeyGuard<'a> {
 }
 
 impl KeyLocks {
+    fn try_lock(&self, key: Uuid) -> Option<KeyGuard<'_>> {
+        self.held().insert(key).then(|| KeyGuard { locks: self, key })
+    }
+
     fn lock(&self, key: Uuid) -> KeyGuard<'_> {
         if !self.held().insert(key) {
             // Quem espera aqui pode estar numa task do runtime (o MCP delegando).
@@ -503,16 +499,15 @@ pub struct Limits {
     pub max_active: usize,
     /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
     pub max_tree_tasks: usize,
-    /// Custo somado, em dólares, a partir do qual não se delega mais (`AV_MAX_TREE_COST`).
-    pub max_cost: Option<f64>,
+    /// Supervisão das tarefas de um plano, por coordenadora e item.
+    pub work_retries: u8,
+    pub work_corrections: u8,
+    pub work_timeout_secs: Option<u32>,
+    pub work_fallback_preset: Option<Uuid>,
     /// Tarefas do usuário rodando ao mesmo tempo por projeto (`AV_MAX_RUNNING`); as outras
     /// esperam na fila, na ordem de envio. `None`: sem limite.
     #[serde(default)]
     pub max_running: Option<usize>,
-    /// Gasto somado das tarefas criadas nas últimas 24 h a partir do qual novos envios do usuário
-    /// são recusados (`AV_MAX_DAILY_COST`, em dólares). `None`: sem teto.
-    #[serde(default)]
-    pub max_daily_cost: Option<f64>,
     /// Espera antes de cada tentativa automática, multiplicada pelo número da tentativa
     /// (`AV_RETRY_DELAY`, em segundos).
     pub retry_delay_secs: u64,
@@ -540,6 +535,10 @@ pub struct Limits {
     /// trava do bot (`AV_BOT_RUNS_PER_HOUR`); acima disso o disparo é recusado e fica no histórico. `0`: sem teto.
     #[serde(default)]
     pub bot_runs_per_hour: u32,
+    /// Mudanças que o assistente executa por hora sem o clique do usuário, por conversa
+    /// (`AV_ASSISTANT_ACTIONS_PER_HOUR`, ADR 0039); acima disso a ferramenta recusa com o motivo. `0`: sem teto.
+    #[serde(default)]
+    pub assistant_actions_per_hour: u32,
 }
 
 /// Padrão de [`Limits::bot_runs_per_hour`].
@@ -554,9 +553,11 @@ impl Default for Limits {
             max_depth: 2,
             max_active: 4,
             max_tree_tasks: 50,
-            max_cost: None,
+            work_retries: 1,
+            work_corrections: 2,
+            work_timeout_secs: None,
+            work_fallback_preset: None,
             max_running: None,
-            max_daily_cost: None,
             retry_delay_secs: 10,
             prune_days: None,
             resume_interrupted: false,
@@ -567,6 +568,7 @@ impl Default for Limits {
             live_background_secs: 9000,
             permission_timeout_secs: 1800,
             bot_runs_per_hour: BOT_RUNS_PER_HOUR,
+            assistant_actions_per_hour: crate::assistant::ACTIONS_PER_HOUR,
         }
     }
 }
@@ -582,9 +584,11 @@ impl Limits {
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
             max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
-            max_cost: var("AV_MAX_TREE_COST"),
+            work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
+            work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
+            work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),
+            work_fallback_preset: var("AV_WORK_FALLBACK_PRESET"),
             max_running: var::<usize>("AV_MAX_RUNNING").filter(|n| *n > 0),
-            max_daily_cost: var::<f64>("AV_MAX_DAILY_COST").filter(|c| c.is_finite() && *c > 0.0),
             retry_delay_secs: var("AV_RETRY_DELAY").unwrap_or(default.retry_delay_secs),
             prune_days: var::<u32>("AV_PRUNE_DAYS").filter(|d| *d > 0),
             resume_interrupted: std::env::var("AV_RESUME_INTERRUPTED")
@@ -596,6 +600,7 @@ impl Limits {
             live_background_secs: var("AV_LIVE_BACKGROUND_SECS").unwrap_or(default.live_background_secs).max(1),
             permission_timeout_secs: var("AV_PERMISSION_TIMEOUT_SECS").unwrap_or(default.permission_timeout_secs).max(1),
             bot_runs_per_hour: var("AV_BOT_RUNS_PER_HOUR").unwrap_or(default.bot_runs_per_hour),
+            assistant_actions_per_hour: var("AV_ASSISTANT_ACTIONS_PER_HOUR").unwrap_or(default.assistant_actions_per_hour),
         }
     }
 }
@@ -626,7 +631,7 @@ pub struct SubmitOptions {
     pub invoked: bool,
     /// Conversa de um chamado (`manager/cases.rs`): entra depois do preset, que senão apagaria as instruções.
     pub case: Option<CaseExtra>,
-    /// Conversa no espaço de trabalho (`manager/workspaces.rs`, ADR 0052): o mapa do espaço e as pastas dos outros
+    /// Conversa no espaço de trabalho (`manager/workspaces.rs`, ADR 0059): o mapa do espaço e as pastas dos outros
     /// projetos, tirados do cadastro. Entra como a do chamado, depois do preset.
     pub workspace: Option<CaseExtra>,
     /// Skills da biblioteca que o agent precisa carregar antes de começar (passo de workflow, etapa de chamado).
@@ -728,9 +733,11 @@ impl Manager {
             task.status = TaskStatus::Failed;
             task.finished_at = Some(Utc::now());
             task.summary = Some(INTERRUPTED_SUMMARY.into());
-            task.interrupted = task.session_id.is_some();
+            // Uma executora planejada também pode recuperar o pedido sem sessão registrada.
+            task.interrupted = task.session_id.is_some() || (task.parent_id.is_some()
+                && store.read_work(|conn| crate::store::work::execution_item_id(conn, task.id))?.is_some());
             task.closed_at = None;
-            store.save_task(&task)?;
+            store.save_task_state(&mut task)?;
             if task.interrupted && task.parent_id.is_none() {
                 interrupted.push(task.id);
             }
@@ -754,7 +761,6 @@ impl Manager {
                 bridges: OnceLock::new(),
                 store,
                 bus,
-                local_session_events: broadcast::channel(1024).0,
                 running: Mutex::new(HashMap::new()),
                 live: Mutex::default(),
                 terminal_turns: Mutex::new(HashMap::new()),
@@ -775,7 +781,7 @@ impl Manager {
                 avatars_dir: std::sync::RwLock::new(
                     std::env::temp_dir().join(format!("agent-vision-avatars-{}", Uuid::new_v4())),
                 ),
-                docbot: std::sync::RwLock::new(docbot::Paths::temporary()),
+                bot_gh: std::sync::RwLock::new(None),
                 worktrees,
                 models: TtlCache::new(MODELS_TTL),
                 versions: TtlCache::new(MODELS_TTL),
@@ -799,6 +805,7 @@ impl Manager {
                 session_lifecycle: Default::default(),
                 jobs: crate::jobs::Jobs::default(),
                 claims: KeyLocks::default(),
+                verifying: KeyLocks::default(),
                 send_now: Mutex::default(),
                 merging: Mutex::default(),
                 subtask_slots: Default::default(),
@@ -829,7 +836,6 @@ impl Manager {
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
-        manager.set_docbot_dir(db_path.parent().unwrap_or(Path::new(".")).join("docbot"));
         manager.set_workflows_dir(db_path.parent().unwrap_or(Path::new(".")).join("workflows"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
@@ -874,7 +880,7 @@ impl Manager {
         let _ = self.inner.default_plugins.set(select);
     }
 
-    /// Registra quem liga as integrações nativas que viraram plugin (pontes, ADR 0055). Uma vez só.
+    /// Registra quem liga as integrações nativas que viraram plugin (pontes, ADR 0062). Uma vez só.
     pub fn set_bridge_gate(&self, gate: Arc<BridgeGate>) {
         let _ = self.inner.bridges.set(gate);
     }

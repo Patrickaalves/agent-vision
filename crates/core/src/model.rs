@@ -106,7 +106,7 @@ impl std::str::FromStr for Autonomy {
     }
 }
 
-/// Isolamento da CLI da tarefa no sistema (ADR 0045). Desligado por padrão; com
+/// Isolamento da CLI da tarefa no sistema (ADR 0052). Desligado por padrão; com
 /// [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
 /// começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
@@ -168,7 +168,7 @@ pub struct TaskSpec {
     #[ts(optional, as = "Option<Vec<WorkItemRef>>")]
     pub related: Vec<WorkItemRef>,
     /// Preset de onde a tarefa saiu. No envio, o daemon copia dele `role` (o nome),
-    /// `instructions`, `delegates_to` e `max_cost_usd`: a tarefa não muda se o preset for editado.
+    /// `instructions` e `delegates_to`: a tarefa não muda se o preset for editado.
     #[serde(default)]
     pub preset_id: Option<Uuid>,
     /// Instruções de sistema do preset.
@@ -178,9 +178,6 @@ pub struct TaskSpec {
     /// lista vazia: não delega.
     #[serde(default)]
     pub delegates_to: Option<Vec<Uuid>>,
-    /// Teto de gasto da tarefa, em dólares, somando os turnos.
-    #[serde(default)]
-    pub max_cost_usd: Option<f64>,
     /// Só começa quando esta outra tarefa terminar com sucesso; se ela falhar ou for cancelada,
     /// esta é cancelada sem rodar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -255,7 +252,7 @@ pub struct TaskSpec {
     #[serde(default, skip_serializing_if = "Isolation::is_none")]
     pub isolation: Isolation,
     /// Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
-    /// 0046): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+    /// 0053): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
     /// descartado.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
@@ -327,8 +324,6 @@ pub struct Preset {
     /// Presets que este pode chamar. Vazio: não delega.
     #[serde(default)]
     pub delegates_to: Vec<Uuid>,
-    #[serde(default)]
-    pub max_cost_usd: Option<f64>,
     /// As tarefas do preset consultam o code-index (ver [`TaskSpec::code_index`]).
     #[serde(default)]
     pub code_index: bool,
@@ -385,8 +380,6 @@ pub struct PresetInput {
     pub instructions: String,
     #[serde(default)]
     pub delegates_to: Vec<Uuid>,
-    #[serde(default)]
-    pub max_cost_usd: Option<f64>,
     #[serde(default)]
     pub code_index: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -759,7 +752,7 @@ pub struct TaskPull {
     /// O último commit que o daemon pôs no branch. Atualizar o PR só move o branch se ele ainda estiver aqui.
     pub commit: String,
     #[serde(default)]
-    pub state: crate::docbot::PublishedState,
+    pub state: crate::bots::PublishedState,
     /// Os checks do último commit, na última consulta; `None` antes da primeira.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -924,7 +917,7 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cost_estimated: bool,
     /// Quanto os turnos feitos num plano por assinatura custariam pela API. Não entra em `cost_usd`,
-    /// mas conta nos tetos de gasto (ver [`Task::consumed_usd`]).
+    /// mas entra no consumo total (ver [`Task::consumed_usd`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_equivalent_usd: Option<f64>,
     /// Modelo que a CLI informou ter usado no último turno (pode diferir de `spec.model`, que fica
@@ -1063,8 +1056,7 @@ impl Task {
         self.worktree.as_ref().map_or(&self.spec.cwd, |w| &w.dir)
     }
 
-    /// Consumo da tarefa para os tetos de gasto: o gasto mais o equivalente em API dos turnos por
-    /// assinatura. Assim um teto continua limitando quem usa plano por assinatura.
+    /// Consumo da tarefa, somando gasto e equivalente em API dos turnos por assinatura.
     pub fn consumed_usd(&self) -> f64 {
         self.cost_usd.unwrap_or(0.0) + self.api_equivalent_usd.unwrap_or(0.0)
     }
@@ -1190,9 +1182,10 @@ pub fn validate_meta(meta: &std::collections::BTreeMap<String, String>) -> Resul
     Ok(())
 }
 
-/// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`) e dos agendamentos
-/// (`schedule:`) e dos passos de workflow (`workflow:`). Quem envia pela API não pode ocupá-los antes (o envio idempotente devolveria a tarefa dele).
-pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 3] = ["bot:", "schedule:", "workflow:"];
+/// Prefixos de `client_ref` que só o daemon usa: as execuções dos bots (`bot:`), dos agendamentos (`schedule:`), dos
+/// passos de workflow (`workflow:`) e do trabalho contínuo (`continuous:`). Quem envia pela API não pode ocupá-los antes
+/// (o envio idempotente devolveria a tarefa dele).
+pub const RESERVED_CLIENT_REF_PREFIXES: [&str; 4] = ["bot:", "schedule:", "workflow:", "continuous:"];
 
 /// O `client_ref` que veio de fora (rota, plugin, token com escopo): válido e sem prefixo reservado
 /// ([`RESERVED_CLIENT_REF_PREFIXES`], sem diferenciar maiúsculas).
@@ -1576,11 +1569,10 @@ pub enum SuggestedMode {
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
-    /// Teto de custo da CLI.
-    Budget,
     /// Limite de passos da CLI.
     MaxTurns,
     Aborted,
+    #[serde(other)]
     Error,
 }
 
@@ -1650,10 +1642,15 @@ pub struct Attachment {
     pub mime: String,
 }
 
+/// Os tipos de imagem que os modelos recebem como imagem (o bloco `image` da API do Claude, o `--image` do Codex).
+/// SVG e AVIF ficam de fora: vão pelo caminho, e a CLI lê o arquivo como os outros anexos.
+pub const MODEL_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
 impl Attachment {
-    /// Imagem (as CLIs que recebem imagem à parte, como o Codex, usam isto).
-    pub fn is_image(&self) -> bool {
-        self.mime.starts_with("image/")
+    /// Imagem que o modelo recebe como imagem ([`MODEL_IMAGE_TYPES`]); as CLIs que mandam imagem à parte, como o
+    /// Codex, usam isto.
+    pub fn is_model_image(&self) -> bool {
+        MODEL_IMAGE_TYPES.contains(&self.mime.as_str())
     }
 }
 
@@ -1733,9 +1730,6 @@ pub enum BusMessage {
     /// Os plugins mudaram: estado de execução (subiu, caiu, parou) ou ligar e desligar. O cliente relê
     /// a lista (`GET /api/plugins`). O daemon avisa por [`crate::Manager::notify_plugins_changed`].
     PluginsChanged,
-    /// O diário de uma origem ganhou ou perdeu uma entrada (decisão 0014). `target` é a chave da origem
-    /// ([`crate::journal::JournalTarget::key`]); o cliente relê o diário dela.
-    JournalChanged { target: String, level: crate::journal::JournalLevel },
     /// Um job começou, andou, recebeu pedido de cancelamento ou terminou (decisão 0017). O daemon só
     /// repassa a quem tem o escopo do job.
     JobChanged(crate::jobs::Job),
@@ -1753,6 +1747,10 @@ pub enum BusMessage {
     PendingCancelled(crate::pending::PendingRef),
     /// Mudou a recomendação, a entrega da resposta ou a leitura pela tarefa.
     PendingUpdated(crate::pending::PendingRef),
+    /// As mudanças que o assistente pediu numa conversa mudaram (ADR 0039): um pedido novo, uma resposta, uma
+    /// execução. Só o id: o cliente relê a lista (`GET /api/tasks/{id}/assistant/actions`). O daemon só repassa
+    /// ao token mestre.
+    AssistantActions { task_id: Uuid },
 }
 
 /// Sessão local de uma CLI citada num aviso do barramento.
@@ -1790,10 +1788,14 @@ pub struct Project {
     /// Skills que toda tarefa do projeto recebe, e as sessões do terminal abertas na pasta dele.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
-    /// Recusa provedor externo no diário (decisão 0014): só modelo local ou CLI resumem as tarefas e
-    /// sessões do projeto e geram o panorama dele.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub local_summaries: bool,
+    /// Suíte que o daemon roda antes de aceitar a declaração de entrega de uma tarefa planejada do projeto
+    /// (`cargo`, `python`, `go`, `node` ou `custom`, com `check_command`). Só o token mestre escolhe: a suíte
+    /// executa código do projeto. Tarefa comum que termina bem também passa por ela, como aviso.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    /// O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_command: Option<String>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
@@ -1808,9 +1810,6 @@ pub struct ProjectDefaults {
     pub autonomy: Option<Autonomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated: Option<bool>,
-    /// Teto de gasto das tarefas do projeto nas últimas 24 h, em dólares; passou, novas são recusadas.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_daily_cost: Option<f64>,
 }
 
 impl ProjectDefaults {
@@ -1861,8 +1860,6 @@ pub enum DeliveryReason {
     ParentCancelled,
     /// Quem invocou não registrou sessão.
     NoSession,
-    /// Quem invocou chegou ao teto de custo.
-    CostLimit,
     /// A worktree de quem invocou foi encerrada.
     WorktreeClosed,
     /// A CLI de quem invocou não foi encontrada.
@@ -1884,7 +1881,6 @@ impl DeliveryReason {
             Self::ParentFailed => "parent_failed",
             Self::ParentCancelled => "parent_cancelled",
             Self::NoSession => "no_session",
-            Self::CostLimit => "cost_limit",
             Self::WorktreeClosed => "worktree_closed",
             Self::CliMissing => "cli_missing",
             Self::ChildDeleted => "child_deleted",
@@ -1927,7 +1923,7 @@ pub struct Delivery {
     pub reason_code: Option<DeliveryReason>,
     /// O turno do pai que a levou.
     pub sent_turn: Option<u32>,
-    /// O usuário cancelou a subtarefa (e não um teto ou uma dependência).
+    /// O usuário cancelou a subtarefa (e não uma dependência).
     pub cancelled_by_user: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -1946,21 +1942,43 @@ pub struct TaskCounts {
     pub cancelled: u64,
 }
 
+/// O que aconteceu com as entregas de uma CLI e modelo, depois de a execução terminar. É registro, não
+/// recomendação: com poucas entregas, a diferença entre dois grupos não quer dizer nada.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct DeliveryGroup {
+    pub agent: AgentKind,
+    pub model: Option<String>,
+    /// Tarefas planejadas que tiveram a primeira entrega declarada no período.
+    pub delivered: u64,
+    pub accepted: u64,
+    /// Aceitas com uma execução só e sem nenhuma devolução antes.
+    pub first_try: u64,
+    /// Devoluções: pedido de ajuste, devolução da coordenadora ou reabertura.
+    pub returned: u64,
+    /// Execuções em que a suíte do projeto rodou, e em quantas passou na primeira rodada.
+    pub checks: u64,
+    pub checks_first: u64,
+    /// Revisões que deram veredito sobre a entrega, e quantas aprovaram sem ressalvas.
+    pub reviews: u64,
+    pub reviews_approved: u64,
+    /// O consumo das entregas aceitas, somando as tentativas descartadas de cada item. `null` sem custo medido.
+    pub accepted_cost: Option<f64>,
+}
+
 /// Uso agregado por dia, agent, modelo e pasta (`GET /api/stats/usage`). Só tarefas do usuário
-/// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local. As linhas do diário
-/// (`source: journal`) somam as entradas com custo: falas, resumos e panoramas.
+/// e subtarefas contam igual: cada linha soma as tarefas criadas naquele dia local.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct UsageRow {
     /// Dia no fuso pedido, `AAAA-MM-DD`.
     pub day: String,
-    /// `None` numa linha do diário feita por API (sem CLI); aí quem gerou está em `provider`.
     pub agent: Option<AgentKind>,
     pub model: Option<String>,
     pub cwd: String,
     pub tasks: u64,
     pub failed: u64,
-    /// Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais e diário ficam em 0.
+    /// Tarefas canceladas (já contadas em `tasks`, nunca em `failed`). Sessões locais ficam em 0.
     #[serde(default)]
     pub cancelled: u64,
     pub cost_usd: f64,
@@ -1984,7 +2002,7 @@ pub struct UsageRow {
     /// desconhecido. Só as sessões locais, cujo custo é calculado na consulta, preenchem.
     #[serde(default)]
     pub unpriced_tokens: u64,
-    /// Linhas do diário: o host da API ou `cli:<agent>` que gerou as entradas.
+    /// Provedor registrado na medição do consumo, quando informado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub provider: Option<String>,
@@ -2013,8 +2031,6 @@ pub enum UsageSource {
     #[default]
     Task,
     Session,
-    /// Falas, resumos e panoramas do diário (decisão 0014).
-    Journal,
 }
 
 /// Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -2827,15 +2843,14 @@ pub struct Workspace {
     pub connections: Vec<String>,
     pub skills: Vec<String>,
     pub paused: bool,
-    pub local_summaries: bool,
-    /// As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0046).
+    /// As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0053).
     pub shared_folders: bool,
     pub projects: Vec<Uuid>,
     pub primary_for: Vec<Uuid>,
     pub revision: u32,
 }
 
-/// Pedido de uma conversa no espaço de trabalho (ADR 0052). As outras pastas e o mapa do espaço saem do cadastro,
+/// Pedido de uma conversa no espaço de trabalho (ADR 0059). As outras pastas e o mapa do espaço saem do cadastro,
 /// nunca daqui.
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

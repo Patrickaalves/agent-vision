@@ -1,4 +1,4 @@
-//! O catálogo oficial de apps, embutido no build (ADR 0043): a fonte [`OFFICIAL_SOURCE`], sempre presente e sem rede.
+//! O catálogo oficial de apps, embutido no build (ADR 0050): a fonte [`OFFICIAL_SOURCE`], sempre presente e sem rede.
 //!
 //! - O índice é o `apps/catalog.json` do repositório (o mesmo formato do `index.yaml`, contrato 1), gerado por
 //!   `python3 scripts/plugin-catalog.py`. O `build.rs` confere o SHA-256 e o tamanho de **cada** arquivo listado e

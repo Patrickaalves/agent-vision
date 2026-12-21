@@ -21,6 +21,7 @@ import { api, type PluginInfo, type PluginManifest, type PluginRuntime, type Plu
 import { PROBED_BRIDGES, generalField } from "@/lib/bridges";
 import { PluginCatalog } from "./PluginCatalog";
 import { PluginExtensions } from "./PluginExtensions";
+import { CodeIndexSettings } from "@/components/CodeIndexSettings";
 import { InlineField } from "@/components/settings/custom";
 import { cx } from "@/lib/cx";
 import { useSystem } from "@/lib/daemon";
@@ -209,6 +210,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
       {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} />}
+      {open === "config" && plugin.id === "code-index" && plugin.status === "enabled" && <CodeIndexSettings />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li></RowMenu>
   );

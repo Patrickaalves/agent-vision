@@ -12,7 +12,6 @@ import type { SkillTarget } from "@/lib/actions/skills";
 import type { OfficialPluginTarget, PluginTarget } from "@/lib/actions/plugins";
 import type { ApiTokenTarget } from "@/lib/actions/api-tokens";
 import type { PresetTarget, TemplateTarget } from "@/lib/actions/presets";
-import type { DocRequestTarget, GapTarget } from "@/lib/actions/docbot";
 import type { CliLinkTarget } from "@/lib/actions/cli-links";
 import type { JobTarget } from "@/lib/actions/jobs";
 
@@ -35,17 +34,33 @@ export type ActionTarget =
   | ApiTokenTarget
   | PresetTarget
   | TemplateTarget
-  | DocRequestTarget
-  | GapTarget
   | CliLinkTarget
   | JobTarget
-  | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; edit?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void } & Open & Copy)
+  | ({ kind: "file"; path: string; scope: { kind: "task" | "project"; id: string }; view?: () => void; diff?: () => void; ask?: () => void; reference?: () => void; close?: () => void; closeOthers?: () => void; closeRight?: () => void } & Open & Copy)
   | ({ kind: "code"; text: string; cwd?: string } & Copy)
   | ({ kind: "message"; text: string; cwd: string; chat?: () => void; quote?: (text: string) => void } & Copy)
   | { kind: "service"; id: string; prepare?: boolean; service?: Service;
       source?: { service: Service; busy: boolean; perform: (action: ServiceAction) => void } }
   | { kind: "bot"; id: string; bot?: Bot }
-  | { kind: "tab"; terminal: boolean; close: () => void; maximize: () => void; maximized: boolean };
+  | {
+      kind: "tab";
+      terminal: boolean;
+      close: () => void;
+      closeOthers?: () => void;
+      closeRight?: () => void;
+      duplicate?: () => void;
+      restart?: () => void;
+      copyPath?: () => void;
+      maximize: () => void;
+      maximized: boolean;
+    }
+  | ({
+      kind: "image";
+      src: string;
+      filename: string;
+      path?: string;
+      url?: string;
+    } & Open & Copy);
 
 export function isTarget<K extends "bot" | "service">(value: unknown, kind: K): value is Extract<ActionTarget, { kind: K }> {
   return !!value && typeof value === "object" && "kind" in value && value.kind === kind

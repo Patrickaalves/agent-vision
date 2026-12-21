@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, CircleAlertIcon, InfoIcon, SaveIcon, ShieldCheckIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
@@ -19,8 +19,6 @@ import { useRequestWorkflowApproval, useSaveWorkflowYaml, useValidateWorkflow, u
 import { readWorkflowDoc, stepOfPath } from "@/lib/workflow-yaml";
 import { validateRootSearch } from "@/router-search";
 
-// O Monaco é grande: só carrega quando o editor abre.
-const CodeEditor = lazy(() => import("@/components/CodeEditor").then((m) => ({ default: m.CodeEditor })));
 
 /** Quanto esperar depois da última tecla antes de pedir a validação ao daemon. */
 const VALIDATE_DELAY_MS = 400;
@@ -222,10 +220,7 @@ function EditorBody({ initial, project }: { initial: WorkflowYaml; project: stri
         <WorkflowInspector key={step ?? "none"} step={step === null ? undefined : doc.steps[step]} steps={doc.steps}
           onEdit={edit} onReveal={reveal} />
         <div className="border-line h-[60vh] min-h-72 overflow-hidden rounded-lg border lg:h-auto">
-          <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-3 text-sm">{t("workflows.editor.loading")}</p>}>
-            <CodeEditor uri={`workflow://${initial.scope}/${initial.name}.yaml`} label={t("workflows.editor.yaml")} readOnly={false}
-              value={source} goto={goto} onChange={setSource} onSave={write} />
-          </Suspense>
+          <YamlField label={t("workflows.editor.yaml")} value={source} goto={goto} onChange={setSource} onSave={write} />
         </div>
       </div>
       <ProblemsPanel diagnostics={diagnostics} checking={checking} onOpen={(d) => {
@@ -282,5 +277,47 @@ function ProblemsPanel({ diagnostics, checking, onOpen }: {
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * O YAML do workflow num campo de texto: o editor de código do app (Monaco) é só leitura. `goto` põe o cursor no começo
+ * da linha (um problema clicado); Ctrl+S (⌘S) salva, como no editor.
+ */
+function YamlField({ label, value, goto, onChange, onSave }: {
+  label: string;
+  value: string;
+  goto?: { line: number; at: number };
+  onChange: (text: string) => void;
+  onSave: () => void;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el || !goto) return;
+    const lines = el.value.split("\n");
+    const line = Math.min(goto.line, lines.length);
+    const start = lines.slice(0, line - 1).reduce((n, text) => n + text.length + 1, 0);
+    el.focus();
+    el.setSelectionRange(start, start);
+    // Rola até a linha: a altura de uma linha vezes as linhas antes dela, com a linha no meio.
+    const height = parseFloat(getComputedStyle(el).lineHeight) || 18;
+    el.scrollTop = Math.max(0, (line - 1) * height - el.clientHeight / 2);
+  }, [goto?.line, goto?.at]);
+  return (
+    <textarea
+      ref={area}
+      aria-label={label}
+      value={value}
+      spellCheck={false}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          onSave();
+        }
+      }}
+      className="bg-bg text-fg h-full w-full resize-none p-3 font-mono text-xs leading-5 outline-none"
+    />
   );
 }

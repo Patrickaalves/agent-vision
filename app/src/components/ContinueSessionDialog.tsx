@@ -26,7 +26,7 @@ type Target = "chat" | "task";
 
 /**
  * Continua uma sessão local da CLI como chat do painel ou tarefa do daemon, com uma nova instrução. Em "Continuar
- * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0054). `handoff` abre já
+ * com", a mesma CLI retoma a sessão; outra recebe o histórico dela como contexto (ADR 0061). `handoff` abre já
  * numa outra CLI instalada.
  */
 export function ContinueSessionDialog({ agent, sessionId, cwd, onDismiss, handoff = false }: {

@@ -453,15 +453,48 @@ pub fn model(m: &av_core::ModelInfo) {
     }
 }
 
+/// O desfecho das entregas planejadas do projeto, uma linha por agent e modelo. É registro, não recomendação.
+pub fn deliveries(project: &av_core::Project, groups: &[av_core::model::DeliveryGroup], days: u32, color: bool) -> String {
+    let suite = match &project.check {
+        Some(check) => project.check_command.clone().unwrap_or_else(|| check.clone()),
+        None => "nenhuma".to_owned(),
+    };
+    let mut out = format!("{}: entregas planejadas dos últimos {days} dias (suíte: {suite})\n", project.name);
+    if groups.is_empty() {
+        out.push_str("nenhuma tarefa planejada foi entregue no período\n");
+        return out;
+    }
+    let of = |part: u64, whole: u64| if whole == 0 { "-".to_owned() } else { format!("{part}/{whole}") };
+    let rows: Vec<Vec<String>> = groups.iter().map(|g| vec![
+        g.agent.label().to_owned(),
+        g.model.clone().unwrap_or_else(|| "padrão".into()),
+        g.delivered.to_string(),
+        g.accepted.to_string(),
+        of(g.first_try, g.accepted),
+        g.returned.to_string(),
+        of(g.checks_first, g.checks),
+        of(g.reviews_approved, g.reviews),
+        match g.accepted_cost.filter(|_| g.accepted > 0) {
+            Some(cost) => format!("US$ {:.2}", cost / g.accepted as f64),
+            None => "-".into(),
+        },
+    ]).collect();
+    let header = [("AGENT", false), ("MODELO", false), ("ENTREGUES", true), ("ACEITAS", true), ("DE PRIMEIRA", true),
+        ("DEVOLVIDAS", true), ("SUÍTE 1ª", true), ("REVISÃO OK", true), ("CUSTO/ACEITA", true)];
+    out.push_str(&table(&header, &rows, color));
+    out.push_str("com poucas entregas, a diferença entre duas linhas não quer dizer nada\n");
+    out
+}
+
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
-/// Uma linha por projeto: nome, pasta e o que muda o envio (pausa, teto diário).
+/// Uma linha por projeto: nome, pasta e o que muda o envio (pausa).
 pub fn project_line(p: &av_core::Project, color: bool) -> String {
     let mut marks = Vec::new();
     if p.paused {
         marks.push("pausado".to_owned());
     }
-    if let Some(max) = p.defaults.max_daily_cost {
-        marks.push(format!("teto US$ {max:.2}/dia"));
+    if let Some(check) = &p.check {
+        marks.push(format!("suíte: {}", p.check_command.as_deref().unwrap_or(check)));
     }
     let marks = if marks.is_empty() { String::new() } else { format!("  [{}]", marks.join(", ")) };
     if color {
@@ -886,10 +919,17 @@ pub fn diff_text(r: &TaskReview, color: bool) -> String {
             push_line(&mut out, paint(color, &note, |s| s.bold().yellow().to_string()));
             continue;
         }
+        // Dentro de um trecho (`@@`), `--- x` é a linha `-- x` removida, não cabeçalho de arquivo.
+        let mut in_hunk = false;
         for line in f.patch.lines() {
+            if line.starts_with("diff --git") {
+                in_hunk = false;
+            } else if line.starts_with("@@") {
+                in_hunk = true;
+            }
             let painted = if line.starts_with("diff --git") {
                 paint(color, line, |s| s.bold().yellow().to_string())
-            } else if HEADERS.iter().any(|p| line.starts_with(p)) {
+            } else if !in_hunk && HEADERS.iter().any(|p| line.starts_with(p)) {
                 paint(color, line, |s| s.bold().to_string())
             } else if line.starts_with("@@") {
                 paint(color, line, |s| s.cyan().to_string())
@@ -1142,6 +1182,16 @@ mod tests {
         // `---`/`+++` são cabeçalho, não linha removida/adicionada.
         assert!(colored.contains(&"--- a/a.rs".bold().to_string()));
         assert!(colored.contains(&"+++ b/a.rs".bold().to_string()));
+    }
+
+    #[test]
+    fn diff_pinta_linha_removida_que_parece_cabecalho() {
+        let patch = "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- comentário\n+++ novo\n";
+        let r = review(vec![file("q.sql", FileChange::Modified, 1, 1, patch)]);
+        let colored = diff_text(&r, true);
+        assert!(colored.contains(&"--- comentário".red().to_string()), "{colored}");
+        assert!(colored.contains(&"+++ novo".green().to_string()), "{colored}");
+        assert!(colored.contains(&"--- a/q.sql".bold().to_string()));
     }
 
     #[test]
@@ -1716,12 +1766,12 @@ pub fn usage_text(groups: &[UsageGroup], days: u32, by: UsageBy, color: bool) ->
     out
 }
 
-/// O agent de uma linha de uso; numa linha do diário feita por API, quem a gerou.
+/// O agent de uma linha de uso ou o provedor informado.
 fn usage_agent_label(row: &av_core::UsageRow) -> String {
     match (row.agent, &row.provider) {
         (Some(agent), _) => agent.label().to_string(),
         (None, Some(provider)) => provider.clone(),
-        (None, None) => "(diário)".to_string(),
+        (None, None) => "(desconhecido)".to_string(),
     }
 }
 
@@ -1780,8 +1830,8 @@ pub fn relative(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     if secs > 0 { format!("em {amount}") } else { format!("há {amount}") }
 }
 
-/// `av bot ls`: nome, estado, execuções rodando, pendências, a última execução e o próximo agendamento.
-pub fn bots_text(bots: &[av_core::docbot::BotSummary], now: DateTime<Utc>, color: bool) -> String {
+/// `av bot ls`: nome, estado, execuções rodando, a última execução e o próximo agendamento.
+pub fn bots_text(bots: &[av_core::bots::BotSummary], now: DateTime<Utc>, color: bool) -> String {
     if bots.is_empty() {
         let empty = "nenhum bot (crie um pelo app, em Bots)";
         return format!("{}\n", paint(color, empty, |s| s.dimmed().to_string()));
@@ -1794,7 +1844,6 @@ pub fn bots_text(bots: &[av_core::docbot::BotSummary], now: DateTime<Utc>, color
                 s.bot.name.clone(),
                 if s.bot.paused { "pausado" } else { "ativo" }.to_owned(),
                 s.running.to_string(),
-                s.pending.to_string(),
                 when(s.last_run),
                 when(s.next_schedule),
                 short(s.bot.id),
@@ -1806,7 +1855,6 @@ pub fn bots_text(bots: &[av_core::docbot::BotSummary], now: DateTime<Utc>, color
             ("NOME", false),
             ("ESTADO", false),
             ("RODANDO", true),
-            ("PENDÊNCIAS", true),
             ("ÚLTIMA", false),
             ("PRÓXIMA AGENDA", false),
             ("ID", false),
@@ -1909,7 +1957,7 @@ pub fn recurrence_text(r: &av_core::schedules::Recurrence) -> String {
 /// `av schedule ls`: nome, estado, recorrência, a próxima, o alvo e a última; os erros da última vez vão embaixo.
 pub fn schedules_text(
     schedules: &[av_core::schedules::Schedule],
-    bots: &[av_core::docbot::Bot],
+    bots: &[av_core::bots::Bot],
     projects: &[av_core::Project],
     now: DateTime<Utc>,
     color: bool,
@@ -1994,7 +2042,7 @@ mod bot_tests {
         "2026-12-06T12:00:00Z".parse().unwrap()
     }
 
-    fn bot(n: u128, name: &str, paused: bool) -> av_core::docbot::Bot {
+    fn bot(n: u128, name: &str, paused: bool) -> av_core::bots::Bot {
         serde_json::from_value(serde_json::json!({
             "id": Uuid::from_u128(n << 96), "name": name, "paused": paused,
             "created_at": now(), "updated_at": now(),
@@ -2049,20 +2097,19 @@ mod bot_tests {
 
     #[test]
     fn lista_de_bots_mostra_estado_contagens_e_datas() {
-        let summary = |bot, running, pending, last: Option<i64>, next: Option<i64>| av_core::docbot::BotSummary {
+        let summary = |bot, running, last: Option<i64>, next: Option<i64>| av_core::bots::BotSummary {
             bot,
             running,
             last_run: last.map(|m| now() - Duration::minutes(m)),
-            pending,
             next_schedule: next.map(|h| now() + Duration::hours(h)),
             recent: Vec::new(),
         };
-        let list = [summary(bot(0xab, "Revisor", false), 2, 5, Some(10), Some(3)), summary(bot(0xcd, "Docs", true), 0, 0, None, None)];
+        let list = [summary(bot(0xab, "Revisor", false), 2, Some(10), Some(3)), summary(bot(0xcd, "Docs", true), 0, None, None)];
         let text = bots_text(&list, now(), false);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "NOME     ESTADO   RODANDO  PENDÊNCIAS  ÚLTIMA     PRÓXIMA AGENDA  ID");
-        assert_eq!(lines[1], "Revisor  ativo          2           5  há 10 min  em 3 h          000000ab");
-        assert_eq!(lines[2], "Docs     pausado        0           0  -          -               000000cd");
+        assert_eq!(lines[0], "NOME     ESTADO   RODANDO  ÚLTIMA     PRÓXIMA AGENDA  ID");
+        assert_eq!(lines[1], "Revisor  ativo          2  há 10 min  em 3 h          000000ab");
+        assert_eq!(lines[2], "Docs     pausado        0  -          -               000000cd");
         assert!(bots_text(&[], now(), false).starts_with("nenhum bot"));
     }
 
@@ -2111,7 +2158,7 @@ mod bot_tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            check: None, check_command: None,
         }];
         let mut report = schedule(
             1,
@@ -2168,7 +2215,7 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), local_summaries: false }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), check: None, check_command: None }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {
@@ -2373,8 +2420,20 @@ mod cli_tests {
         .unwrap();
         assert_eq!(project_line(&project, false), "app  /w/app");
         project.paused = true;
-        project.defaults.max_daily_cost = Some(5.0);
-        assert_eq!(project_line(&project, false), "app  /w/app  [pausado, teto US$ 5.00/dia]");
+        assert_eq!(project_line(&project, false), "app  /w/app  [pausado]");
+        project.check = Some("custom".into());
+        project.check_command = Some("pnpm test".into());
+        assert_eq!(project_line(&project, false), "app  /w/app  [pausado, suíte: pnpm test]");
+
+        let group: av_core::model::DeliveryGroup = serde_json::from_value(serde_json::json!({
+            "agent": "codex", "model": null, "delivered": 5, "accepted": 4, "first_try": 3, "returned": 2,
+            "checks": 4, "checks_first": 1, "reviews": 0, "reviews_approved": 0, "accepted_cost": 6.0,
+        })).unwrap();
+        let text = deliveries(&project, &[group], 30, false);
+        assert!(text.starts_with("app: entregas planejadas dos últimos 30 dias (suíte: pnpm test)\n"), "{text}");
+        let line = text.lines().find(|line| line.starts_with("Codex")).unwrap();
+        assert_eq!(line.split_whitespace().skip(1).collect::<Vec<_>>(), ["padrão", "5", "4", "3/4", "2", "1/4", "-", "US$", "1.50"]);
+        assert!(deliveries(&project, &[], 7, false).contains("nenhuma tarefa planejada"));
     }
 
     #[test]

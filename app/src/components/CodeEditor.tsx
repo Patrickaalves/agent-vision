@@ -34,6 +34,7 @@ const THEME = "av";
 function applyTheme() {
   const colors = colorResolver(document.body);
   const bg = colors.resolve("--ui-background");
+  const chrome = colors.resolve("--av-chrome");
   const fg = colors.resolve("--ui-foreground");
   const muted = colors.resolve("--ui-muted");
   const mutedFg = colors.resolve("--ui-muted-foreground");
@@ -47,7 +48,8 @@ function applyTheme() {
     colors: {
       "editor.background": bg.hex,
       "editor.foreground": fg.hex,
-      "editorGutter.background": bg.hex,
+      "editorGutter.background": chrome.hex,
+      "minimap.background": bg.hex,
       "editorLineNumber.foreground": mutedFg.hex,
       "editorLineNumber.activeForeground": fg.hex,
       "editorCursor.foreground": primary.hex,
@@ -55,18 +57,19 @@ function applyTheme() {
       "editor.inactiveSelectionBackground": `${primary.hex}30`,
       "editor.lineHighlightBackground": `${muted.hex}99`,
       "editor.lineHighlightBorder": "#00000000",
-      "editorWidget.background": bg.hex,
+      "editorWidget.background": chrome.hex,
       "editorWidget.border": line.hex,
-      "editorSuggestWidget.background": bg.hex,
+      "editorSuggestWidget.background": chrome.hex,
       "editorSuggestWidget.border": line.hex,
-      "editorHoverWidget.background": bg.hex,
+      "editorHoverWidget.background": chrome.hex,
       "editorHoverWidget.border": line.hex,
-      "input.background": bg.hex,
+      "input.background": chrome.hex,
       "input.border": line.hex,
       "focusBorder": primary.hex,
       "scrollbarSlider.background": `${mutedFg.hex}33`,
       "scrollbarSlider.hoverBackground": `${mutedFg.hex}55`,
-      "editorIndentGuide.background1": `${line.hex}`,
+      // `--av-border-subtle` é translúcido e o `colorResolver` só devolve a cor opaca: aqui vale a borda do tema.
+      "editorIndentGuide.background1": line.hex,
     },
   });
   monaco.editor.setTheme(THEME);
@@ -106,12 +109,9 @@ export interface CodeEditorHandle {
 }
 
 interface Common {
-  /** Identifica o modelo: desfazer e posição sobrevivem à troca de aba. */
+  /** Identifica o modelo: a posição sobrevive à troca de aba. */
   uri: string;
   label: string;
-  readOnly: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
   /** "Pedir ao agent": vira ação do menu de contexto e atalho (Ctrl/⌘+Shift+A) com este rótulo. */
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
@@ -158,14 +158,13 @@ function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { curren
   });
 }
 
-export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask, goto, ref }: Common & {
+export function CodeEditor({ uri, label, value, ask, goto, ref }: Common & {
   value: string;
   /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
   goto?: { line: number; at: number };
 }) {
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const save = useLatest(onSave);
   const asking = useLatest(ask);
   useEffect(() => {
     if (!mounted || !goto) return;
@@ -186,11 +185,9 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask,
       theme={THEME}
       keepCurrentModel
       loading={null}
-      options={{ ...baseOptions(), readOnly, ariaLabel: label }}
-      onChange={(text) => { if (text !== undefined) onChange(text); }}
+      options={{ ...baseOptions(), readOnly: true, ariaLabel: label }}
       onMount={(instance) => {
         editor.current = instance;
-        instance.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
         addAskAction(instance, asking);
         setMounted(instance);
       }}
@@ -198,13 +195,11 @@ export function CodeEditor({ uri, label, value, readOnly, onChange, onSave, ask,
   );
 }
 
-export function CodeDiff({ uri, label, original, modified, readOnly, onChange, onSave, ask, ref }: Common & {
+export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & {
   original: string;
   modified: string;
 }) {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
-  const save = useLatest(onSave);
-  const change = useLatest(onChange);
   const asking = useLatest(ask);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
@@ -231,7 +226,7 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
       loading={null}
       options={{
         ...baseOptions(),
-        readOnly,
+        readOnly: true,
         originalEditable: false,
         renderSideBySideInlineBreakpoint: 700,
         ariaLabel: label,
@@ -239,8 +234,6 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
       onMount={(instance) => {
         editor.current = instance;
         const modifiedEditor = instance.getModifiedEditor();
-        modifiedEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current());
-        modifiedEditor.onDidChangeModelContent(() => change.current(modifiedEditor.getValue()));
         // No diff avulso, os editores internos também são standalone (têm `addAction`).
         addAskAction(modifiedEditor as monaco.editor.IStandaloneCodeEditor, asking);
       }}
@@ -248,7 +241,7 @@ export function CodeDiff({ uri, label, original, modified, readOnly, onChange, o
   );
 }
 
-/** Libera o modelo (texto e histórico de desfazer) de um arquivo cuja aba fechou. */
+/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. */
 export function disposeModel(uri: string) {
   for (const path of [uri, `${uri}.base`]) monaco.editor.getModel(monaco.Uri.parse(path))?.dispose();
 }

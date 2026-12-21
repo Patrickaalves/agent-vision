@@ -1,3 +1,4 @@
+import { categories, pages } from "virtual:av-docs";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -22,6 +23,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import {
+  BookOpenIcon,
   FolderIcon,
   HashIcon,
   PlayIcon,
@@ -51,6 +53,7 @@ import { GLOBAL_SCOPE, keysOf } from "@/lib/keymap";
 import { ActionKeys, BindingList } from "@/components/ActionKeys";
 import { shortId } from "@/lib/format";
 import { SETTINGS } from "@/lib/settings-registry";
+import { useNativeIntegrations } from "@/lib/plugins";
 import { TaskMark } from "./TaskFace";
 
 const RECENT_TASKS = 30;
@@ -80,9 +83,11 @@ async function findTaskById(hex: string, loaded: readonly Task[]): Promise<Task 
 }
 
 export function CommandPalette() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage?.startsWith("pt") ? "pt" : "en";
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const native = useNativeIntegrations(open);
   const [helpOpen, setHelpOpen] = useState(false);
   const [query, setQuery] = useState("");
   const projects = useProjects().data ?? [];
@@ -121,6 +126,7 @@ export function CommandPalette() {
       const template = templates.find((tpl) => tpl.id === id);
       if (template) void launch(template);
     } else if (kind === "setting") setTimeout(() => runAction("app.settings", { field: id }), 0);
+    else if (kind === "doc") setTimeout(() => runAction("help.docs", id, "palette"), 0);
     else if (kind === "search") void navigate({ to: "/search", search: query.trim() ? { q: query.trim() } : {} });
     else if (kind === "open-id") {
       void findTaskById(id, tasks).then((task) => {
@@ -257,6 +263,7 @@ export function CommandPalette() {
                 <CommandGroup>
                   <CommandGroupLabel>{t("palette.group.settings")}</CommandGroupLabel>
                   {SETTINGS.map((def) => {
+                    if (!native && def.section === "codeIndex") return null;
                     const label = t(def.label);
                     const section = t(`settings.tab.${def.section}`);
                     return (
@@ -268,6 +275,19 @@ export function CommandPalette() {
                       </CommandItem>
                     );
                   })}
+                </CommandGroup>
+              )}
+              {query.trim() && (
+                <CommandGroup>
+                  <CommandGroupLabel>{t("docs.title")}</CommandGroupLabel>
+                  {pages.map((page) => (
+                    <CommandItem key={page.id} value={`doc:${page.id}`} label={page[language]}
+                      keywords={[page.pt, page.en, categories[page.category][language], ...page.keywords]}>
+                      <CommandItemIcon><BookOpenIcon aria-hidden /></CommandItemIcon>
+                      <span className="min-w-0 flex-1 truncate">{page[language]}</span>
+                      <span className="text-muted-fg text-xs">{t("docs.title")}</span>
+                    </CommandItem>
+                  ))}
                 </CommandGroup>
               )}
             </CommandList>

@@ -1,6 +1,6 @@
 //! O filtro da interface nunca decide as permissões ou a herança.
 //!
-//! A conversa no espaço (ADR 0052) roda na pasta de um projeto dele e recebe as dos outros e o mapa do espaço, tudo
+//! A conversa no espaço (ADR 0059) roda na pasta de um projeto dele e recebe as dos outros e o mapa do espaço, tudo
 //! tirado do cadastro: o pedido só escolhe qual das pastas do espaço é a da conversa.
 use super::{CaseExtra, Manager, ManagerError, Result, SubmitOptions};
 use crate::{Autonomy, BusMessage, Project, Task, TaskSpec, Workspace, WorkspaceChatInput, connections, paths, skills};
@@ -55,9 +55,6 @@ impl Manager {
             || w.name.chars().count() > 100
             || w.instructions.chars().count() > 20000
             || w.defaults.autonomy == Some(Autonomy::Full)
-            || w.defaults
-                .max_daily_cost
-                .is_some_and(|v| !v.is_finite() || v <= 0.)
         {
             return Err(ManagerError::Invalid(
                 "configuração de espaço inválida".into(),
@@ -113,7 +110,6 @@ impl Manager {
     pub fn effective_project(&self, mut project: Project) -> Result<Project> {
         for (w, inherited) in self.inner.store.workspace_policies(project.id)? {
             project.paused |= w.paused;
-            project.local_summaries |= w.local_summaries;
             if inherited {
                 if !w.instructions.trim().is_empty() {
                     project.instructions =
@@ -158,22 +154,7 @@ impl Manager {
         Ok(dirs)
     }
 
-    pub(super) fn check_workspace_cost(&self, id: Uuid) -> Result<()> {
-        for w in self.workspaces()? {
-            if w.projects.contains(&id)
-                && let Some(max) = w.defaults.max_daily_cost
-                && self.inner.store.workspace_cost(&w, &self.projects()?)? >= max
-            {
-                return Err(ManagerError::Invalid(format!(
-                    "teto diário do espaço {} atingido",
-                    w.name
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    /// Abre uma conversa no espaço (ADR 0052). `input.cwd` precisa ser a pasta de um projeto do espaço; as outras
+    /// Abre uma conversa no espaço (ADR 0059). `input.cwd` precisa ser a pasta de um projeto do espaço; as outras
     /// entram como pastas extras, com a autonomia escolhida, e o mapa do espaço vai nas instruções.
     pub fn open_workspace_chat(&self, id: Uuid, input: WorkspaceChatInput) -> Result<Task> {
         let space = self

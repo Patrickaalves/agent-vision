@@ -1,8 +1,7 @@
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
 
 use av_core::model::WorktreeState;
 use axum::Json;
@@ -18,18 +17,11 @@ use crate::routes::{error, manager_error};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 2000;
-static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 pub(crate) struct FileQuery {
     #[serde(default)]
     path: String,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct SaveBody {
-    text: String,
-    revision: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,7 +39,6 @@ struct Listing {
 #[derive(Debug, Serialize)]
 struct Document {
     text: String,
-    revision: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -102,7 +93,12 @@ pub(crate) async fn image(
 ) -> Response {
     run_response(state, Scope::Task, id, move |root| {
         let (mime, bytes) = read_image(root, &query.path)?;
-        Ok(([("content-type", mime), ("x-content-type-options", "nosniff")], bytes).into_response())
+        let headers = [
+            ("content-type", mime),
+            ("x-content-type-options", "nosniff"),
+            ("content-security-policy", crate::routes::FILE_CSP),
+        ];
+        Ok((headers, bytes).into_response())
     }).await
 }
 
@@ -114,17 +110,9 @@ fn read_image(root: &Path, path: &str) -> Result<(&'static str, Vec<u8>), FileEr
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit { return Err(FileError::Image); }
-    let mime = av_core::integrations::image_mime(&bytes).ok_or(FileError::Image)?;
+    // A pasta é da tarefa, na máquina: SVG vale (a resposta vai com `FILE_CSP`).
+    let mime = av_core::images::mime(&bytes, av_core::images::Svg::Accept).ok_or(FileError::Image)?;
     Ok((mime, bytes))
-}
-
-pub(crate) async fn save(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<Uuid>,
-    Query(query): Query<FileQuery>,
-    Json(body): Json<SaveBody>,
-) -> Response {
-    run(state, Scope::Task, id, move |root| save_text(root, &query.path, body)).await
 }
 
 pub(crate) async fn project_list(
@@ -141,15 +129,6 @@ pub(crate) async fn project_read(
     Query(query): Query<FileQuery>,
 ) -> Response {
     run(state, Scope::Project, id, move |root| read_path(root, &query.path)).await
-}
-
-pub(crate) async fn project_save(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<Uuid>,
-    Query(query): Query<FileQuery>,
-    Json(body): Json<SaveBody>,
-) -> Response {
-    run(state, Scope::Project, id, move |root| save_text(root, &query.path, body)).await
 }
 
 /// `path` (relativo a `root`) é um arquivo regular que dá para abrir pelas mesmas regras do editor:
@@ -260,7 +239,7 @@ fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if nofollow::is_git(OsStr::new(name)) || name.starts_with(".av-save-") {
+        if nofollow::is_git(OsStr::new(name)) {
             continue;
         }
         if !matches!(kind, Kind::File | Kind::Dir) {
@@ -300,7 +279,7 @@ fn revision(meta: &std::fs::Metadata) -> String {
 }
 
 /// Muda sempre que o arquivo (ou o que está no nome) muda no disco. Sem inode estável na biblioteca
-/// padrão do Windows: a criação muda quando o salvamento troca o arquivo pelo temporário.
+/// padrão do Windows, a hora de criação ajuda a detectar uma substituição durante a leitura.
 #[cfg(windows)]
 fn revision(meta: &std::fs::Metadata) -> String {
     use std::os::windows::fs::MetadataExt;
@@ -323,7 +302,7 @@ fn read_text(dir: &Dir, name: &OsStr) -> Result<Document, FileError> {
     if revision(&file.metadata()?) != version || current_revision(dir, name)? != version {
         return Err(FileError::Conflict);
     }
-    Ok(Document { text, revision: version })
+    Ok(Document { text })
 }
 
 fn current_revision(dir: &Dir, name: &OsStr) -> Result<String, FileError> {
@@ -332,43 +311,6 @@ fn current_revision(dir: &Dir, name: &OsStr) -> Result<String, FileError> {
         Err(FileError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(FileError::Conflict),
         Err(err) => Err(err),
     }
-}
-
-fn save_text(root: &Path, path: &str, body: SaveBody) -> Result<Document, FileError> {
-    if body.text.len() > MAX_TEXT || body.text.contains('\0') {
-        return Err(FileError::Text);
-    }
-    let (dir, name) = parent(root, path)?;
-    let _save = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if current_revision(&dir, name)? != body.revision {
-        return Err(FileError::Conflict);
-    }
-    let current = read_text(&dir, name)?;
-    if current.revision != body.revision {
-        return Err(FileError::Conflict);
-    }
-    if current.text == body.text {
-        return Ok(current);
-    }
-    dir.check_writable(name)?;
-    let meta = open_file(&dir, name)?.metadata()?;
-    let temp = format!(".av-save-{}", Uuid::new_v4());
-    let temp = OsStr::new(&temp);
-    let mut file = dir.create_new(temp)?;
-    let result = (|| {
-        file.write_all(body.text.as_bytes())?;
-        Dir::copy_permissions(&file, &meta)?;
-        file.sync_all()?;
-        if current_revision(&dir, name)? != body.revision {
-            return Err(FileError::Conflict);
-        }
-        dir.rename(temp, name)?;
-        Ok(Document { text: body.text, revision: revision(&file.metadata()?) })
-    })();
-    if result.is_err() {
-        let _ = dir.remove_file(temp);
-    }
-    result
 }
 
 #[cfg(test)]
@@ -383,6 +325,7 @@ mod tests {
         let linked = av_fake_cli::symlink(outside.path(), &root.path().join("link"));
         std::fs::create_dir(root.path().join(".git")).unwrap();
         std::fs::write(root.path().join("texto"), "dentro").unwrap();
+        assert_eq!(read_path(root.path(), "texto").unwrap().text, "dentro");
         let lista = list_dir(root.path(), "").unwrap();
         assert_eq!(lista.entries.len(), 1);
         assert_eq!(lista.entries[0].name, "texto");
@@ -409,22 +352,16 @@ mod tests {
         assert!(read_image(root.path(), "../icone.png").is_err());
         std::fs::write(&path, "<svg/>").unwrap();
         assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
+        // SVG de verdade e AVIF valem, pelo conteúdo; HTML com nome de SVG, não.
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#;
+        std::fs::write(root.path().join("diagrama.svg"), svg).unwrap();
+        assert_eq!(read_image(root.path(), "diagrama.svg").unwrap(), ("image/svg+xml", svg.to_vec()));
+        std::fs::write(root.path().join("foto.avif"), b"\0\0\0\x14ftypavif\0\0\0\0mif1").unwrap();
+        assert_eq!(read_image(root.path(), "foto.avif").unwrap().0, "image/avif");
+        std::fs::write(root.path().join("pagina.svg"), "<!DOCTYPE html><html><script>alert(1)</script></html>").unwrap();
+        assert!(matches!(read_image(root.path(), "pagina.svg"), Err(FileError::Image)));
         File::create(&path).unwrap().set_len(av_core::manager::MAX_ATTACHMENT_BYTES as u64 + 1).unwrap();
         assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
     }
 
-    #[test]
-    fn salva_com_a_revisao_atual_e_preserva_edicao_externa() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("codigo");
-        std::fs::write(&path, "primeiro").unwrap();
-        let (dir, name) = parent(root.path(), "codigo").unwrap();
-        let doc = read_text(&dir, name).unwrap();
-        let saved = save_text(root.path(), "codigo", SaveBody { text: "segundo".into(), revision: doc.revision }).unwrap();
-        assert_eq!(read_text(&dir, name).unwrap().revision, saved.revision);
-        std::fs::write(&path, "outro processo").unwrap();
-        let result = save_text(root.path(), "codigo", SaveBody { text: "terceiro".into(), revision: saved.revision });
-        assert!(matches!(result, Err(FileError::Conflict)));
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "outro processo");
-    }
 }

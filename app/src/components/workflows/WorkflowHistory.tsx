@@ -8,7 +8,7 @@ import type { WorkflowHistoryEvent } from "@/api";
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useWorkflowHistory } from "@/lib/daemon/workflow-schedules";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { dateTime, shortTime, weekdayDay } from "@/lib/format";
 import {
   HISTORY_GROUPS, RUN_PERIODS, groupByDay, historyTone, matchesHistory, periodStart,

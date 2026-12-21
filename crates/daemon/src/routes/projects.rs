@@ -30,6 +30,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
         .route("/api/projects/{id}/pause", post(pause_project))
+        .route("/api/projects/{id}/check", put(project_check))
         .route("/api/projects/{id}/file-index", get(project_file_index))
         .route("/api/projects/{id}/base", get(project_file_base))
 }
@@ -64,10 +65,9 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
             || old.projects != body.projects
             || old.connections != body.connections
             || old.skills != body.skills
-            || old.local_summaries != body.local_summaries
             || old.shared_folders != body.shared_folders
         {
-            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas, pastas compartilhadas e resumos locais");
+            return crate::scopes::forbidden("só o token mestre altera vínculos, ferramentas e pastas compartilhadas");
         }
         body.projects = old.projects;
     }
@@ -81,7 +81,7 @@ async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Re
     respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
 }
 
-/// Conversa no espaço (ADR 0052). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
+/// Conversa no espaço (ADR 0059). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
 /// espaço, então só o token mestre a abre.
 async fn open_workspace_chat(
     State(s): State<AppState>,
@@ -114,9 +114,6 @@ struct ProjectUpdate {
     /// Conexões e skills que o projeto entrega às tarefas e ao terminal (decisão 0013).
     connections: Option<Vec<String>>,
     skills: Option<Vec<String>>,
-    /// Recusa provedor externo no diário (decisão 0014). Só o token mestre muda: afrouxar deixa o
-    /// conteúdo do projeto sair da máquina.
-    local_summaries: Option<bool>,
 }
 
 async fn update_project(
@@ -126,13 +123,10 @@ async fn update_project(
     Json(body): Json<ProjectUpdate>,
 ) -> Response {
     let tools = body.connections.is_some() || body.skills.is_some();
-    if let Some(denied) = super::tools_need_master(&caller, tools || body.local_summaries.is_some()) {
+    if let Some(denied) = super::tools_need_master(&caller, tools) {
         return denied;
     }
-    let mut updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
-    if let (Ok(_), Some(local)) = (&updated, body.local_summaries) {
-        updated = s.manager.set_project_local_summaries(id, local);
-    }
+    let updated = s.manager.update_project(id, body.name, body.instructions, body.defaults);
     match updated {
         Ok(_) if tools => respond(s.manager.set_project_tools(id, body.connections, body.skills)),
         other => respond(other),
@@ -225,6 +219,21 @@ async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(
 #[derive(Deserialize)]
 struct PauseBody {
     paused: bool,
+}
+
+#[derive(Deserialize)]
+struct CheckBody {
+    /// `cargo`, `python`, `go`, `node` ou `custom`; `null` desliga.
+    check: Option<String>,
+    /// O comando, quando `check` é `custom`.
+    #[serde(default)]
+    command: Option<String>,
+}
+
+/// A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada. Sem linha em `scopes.rs`:
+/// a suíte executa código do projeto, então só o token mestre a escolhe.
+async fn project_check(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<CheckBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.set_project_check(id, body.check, body.command)).await)
 }
 
 async fn pause_project(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<PauseBody>) -> Response {

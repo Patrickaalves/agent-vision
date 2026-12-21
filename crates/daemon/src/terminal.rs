@@ -419,6 +419,7 @@ impl Terminals {
         av_core::process::check_pty_args(&program, &args).map_err(TerminalError::Invalid)?;
         let mut cmd = CommandBuilder::new(program);
         cmd.args(&args);
+        pty_restored_env(&mut cmd);
         for (key, value) in &spec.extra_env {
             cmd.env(key, value);
         }
@@ -459,6 +460,17 @@ impl Terminals {
 
 /// O shell do daemon ([`Shell::current`]: no Unix `AV_SHELL`, `$SHELL` ou `/bin/sh`; no Windows
 /// `AV_SHELL`, `pwsh`, `powershell` ou `%COMSPEC%`).
+/// O ambiente de antes que o processo do daemon mudou só para si (`av_core::process::restore_for_children`):
+/// o `CommandBuilder` começa do ambiente atual, então volta aqui, antes das variáveis que quem chama define.
+pub(crate) fn pty_restored_env(cmd: &mut CommandBuilder) {
+    for (key, value) in av_core::process::restored_env() {
+        match value {
+            Some(value) => cmd.env(key, value),
+            None => cmd.env_remove(key),
+        }
+    }
+}
+
 pub fn shell_program() -> PathBuf {
     Shell::current().program.clone()
 }

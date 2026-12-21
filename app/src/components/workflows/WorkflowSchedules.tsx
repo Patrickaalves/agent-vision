@@ -18,7 +18,7 @@ import {
   useReconfirmSchedule, useRunWorkflowScheduleNow, useWorkflowSchedules, type WorkflowSchedule,
 } from "@/lib/daemon/workflow-schedules";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { dateTime, fromNow, relative } from "@/lib/format";
 import { recurrenceText, scheduleInputOf } from "@/lib/schedules";
 import { validateRootSearch } from "@/router-search";

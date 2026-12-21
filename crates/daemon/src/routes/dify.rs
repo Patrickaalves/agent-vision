@@ -1,4 +1,4 @@
-//! As rotas do Dify (`/api/dify/*`, ADR 0044): a ligação, o teste, os apps, «Usar no agent-vision» e a gestão dos
+//! As rotas do Dify (`/api/dify/*`, ADR 0051): a ligação, o teste, os apps, «Usar no agent-vision» e a gestão dos
 //! gatilhos de entrada (`/api/dify/triggers*`: listar, ligar, trocar o token e desligar; o listener que recebe os
 //! disparos é outro servidor, `dify/hooks.rs`). O token de um gatilho só aparece na resposta de ligar ou trocar.
 //!

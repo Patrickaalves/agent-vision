@@ -788,7 +788,7 @@ fn read_png(task: &Task, raw: &str) -> std::result::Result<Vec<u8>, String> {
     if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
         return Err(format!("passa de {} MiB", MAX_ATTACHMENT_BYTES >> 20));
     }
-    if crate::integrations::image_mime(&bytes) != Some("image/png") {
+    if crate::images::mime(&bytes, crate::images::Svg::Refuse) != Some("image/png") {
         return Err("o conteúdo não é um PNG".into());
     }
     Ok(bytes)

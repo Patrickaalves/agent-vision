@@ -1,4 +1,4 @@
-//! Os chamados no `Manager` (ADR 0048): junta o cadastro, as etapas do usuário e o que a pasta mostra. As regras
+//! Os chamados no `Manager` (ADR 0055): junta o cadastro, as etapas do usuário e o que a pasta mostra. As regras
 //! puras ficam em `crate::cases`.
 //!
 //! A conversa de uma etapa é uma tarefa comum de chat (`ChatKind::Case`), com `meta` `case.id` e `case.stage`, que só
@@ -161,7 +161,7 @@ impl Manager {
                 None
             }
             CaseRunKind::Postman | CaseRunKind::Deploy => return Err(invalid("esta execução é registrada pelo próprio agent-vision")),
-            CaseRunKind::Dify | CaseRunKind::Logs => input.output.map(|text| crate::journal::redact(&text)),
+            CaseRunKind::Dify | CaseRunKind::Logs => input.output.map(|text| crate::redaction::redact(&text)),
         };
         let run = CaseRun { kind: input.kind, stage: input.stage, target: input.target, title: input.title, at: Utc::now(), output };
         self.change_case(id, |case| cases::push_run(case, run))
@@ -169,7 +169,7 @@ impl Manager {
 
     /// Registra o que o daemon fez para o chamado (pedido à esteira, coleção do Postman), na etapa em que ele está.
     pub fn record_case_run(&self, id: Uuid, kind: CaseRunKind, target: String, title: String, output: String) -> Result<CaseView> {
-        let output = Some(crate::journal::redact(&output));
+        let output = Some(crate::redaction::redact(&output));
         self.change_case(id, |case| {
             let stage = case.stage.clone();
             cases::push_run(case, CaseRun { kind, stage, target, title, at: Utc::now(), output });
@@ -181,7 +181,7 @@ impl Manager {
         self.change_case(id, |case| case.services = services)
     }
 
-    /// A configuração dos conectores, dos ambientes e da esteira (ADR 0049).
+    /// A configuração dos conectores, dos ambientes e da esteira (ADR 0056).
     pub fn environment_settings(&self) -> Result<EnvironmentSettings> {
         self.load_setting(environments::SETTINGS_KEY)
     }
@@ -275,7 +275,7 @@ impl Manager {
         let root = case.path.unwrap_or_default();
         let bytes = cases::read_bytes(Path::new(&root), file, crate::manager::MAX_ATTACHMENT_BYTES as u64)
             .map_err(|e| invalid(format!("não foi possível ler {file}: {e}")))?;
-        let mime = crate::integrations::image_mime(&bytes).ok_or_else(|| invalid(format!("{file} não é uma imagem que o app mostra")))?;
+        let mime = crate::images::mime(&bytes, crate::images::Svg::Refuse).ok_or_else(|| invalid(format!("{file} não é uma imagem que o app mostra")))?;
         Ok((mime, bytes))
     }
 

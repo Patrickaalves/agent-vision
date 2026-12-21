@@ -1,3 +1,13 @@
+---
+id: plugins
+title_en: Plugins
+category: automation
+order: 50
+icon: Puzzle
+routes: ["/plugins/$pluginId/$screenId"]
+panels: ["plugins"]
+---
+
 # Plugins
 
 Um plugin é um programa de terceiros que conversa com o daemon: recebe as mudanças das tarefas, oferece
@@ -18,11 +28,15 @@ cada CLI e o cofre; o pacote não recebe credenciais, não abre rede nem roda co
 ponte liga a integração**, e desligar o plugin a desliga. O daemon só atende o pacote idêntico ao do catálogo: uma
 cópia alterada, mesmo aprovada, não liga nada. A aba **Sistema** mostra quais pontes estão ligadas. No Windows, sem
 sandbox, as integrações seguem nativas. O porquê está na
-[ADR 0055](../contribuir/decisoes/0055-integracoes-como-plugins.md); para transformar outra integração em ponte, veja
+[ADR 0062](../contribuir/decisoes/0062-integracoes-como-plugins.md); para transformar outra integração em ponte, veja
 [Adicionar uma ponte](../contribuir/adicionar-ponte.md).
 
-ai-memory e Code Index ainda escolhem o caminho até o serviço (servidor MCP ou CLI) na configuração do plugin; teste
-com `POST /api/plugins/{id}/probe`.
+### Ferramentas externas
+
+[ai-memory](integracoes/ai-memory.md) e [Code Index](integracoes/code-index.md) são pontes que também oferecem
+ferramentas aos agents. Cada pacote usa Python 3 do sistema e o sandbox do AV. Instale e configure a ferramenta externa separadamente. Depois de ligar o plugin, abra **Configurações** no cartão dele, escolha **Automático**, **Servidor MCP** ou **CLI** e salve. **Verificar transporte** (`POST /api/plugins/{id}/probe`) consulta o catálogo do servidor ou detecta a CLI. O teste usa a configuração global e não executa uma tarefa.
+
+Em **Agents**, marque o plugin no preset desejado. Presets e tarefas anteriores que já tinham acesso voltam a recebê-lo quando você aprova o pacote oficial. Não há instalação automática. Desativar ou remover o plugin revoga a ponte do AV e mantém intactos o programa externo, a configuração e os hooks das CLIs. No Windows os controles nativos continuam disponíveis.
 
 ### Integrar uma tela ao app
 

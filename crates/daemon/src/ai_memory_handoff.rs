@@ -1,4 +1,4 @@
-//! Handoff do ai-memory no fim da tarefa (ADR 0045): quando uma tarefa de um projeto assenta
+//! Handoff do ai-memory no fim da tarefa (ADR 0052): quando uma tarefa de um projeto assenta
 //! (`TaskStatus::is_settled`), a CLI dela não tem os hooks do ai-memory e o handoff está ligado em
 //! `settings` (`ai_memory.handoff`), o daemon chama `memory_handoff_begin` pela ponte da CLI
 //! ([`crate::ai_memory::call_tool`]), com o projeto fixado pela pasta do projeto.
@@ -442,7 +442,8 @@ mod tests {
             paused: false,
             connections: Vec::new(),
             skills: Vec::new(),
-            local_summaries: false,
+            check: None,
+            check_command: None,
         };
         let (call_log, uninstall_log) = (dir.join("call.json"), dir.join("uninstall.log"));
         let bin = fake_memory(&dir, "echo 'Nothing to remove. ai-memory wiring not found.'", &call_log, &uninstall_log);

@@ -1,3 +1,13 @@
+---
+id: tarefa
+title: Detalhes da tarefa
+title_en: Task details
+category: work
+order: 50
+icon: ListChecks
+routes: ["/tasks/$taskId"]
+---
+
 # Tela da tarefa
 
 A tela de uma tarefa (`#/tasks/<id>`) mostra a conversa com o agent, a linha do tempo, a comunicação
@@ -12,10 +22,9 @@ botão que mostra ou esconde o painel ao lado. A conversa fica sempre no centro.
 cabeçalho, com título, estado e ações nas mesmas posições; em largura estreita as ações descem juntas para a linha
 de baixo. Na tarefa encerrada, **Reenviar como nova** e **Continuar em tarefa nova** ficam no menu **Mais**.
 
-O painel ao lado tem quatro abas: **Detalhes | Linha do tempo | Comunicação | Resumo**. Escolher uma aba abre o
+O painel ao lado tem três abas: **Detalhes | Linha do tempo | Comunicação**. Escolher uma aba abre o
 painel, e a escolha fica em `av.taskView`. O agent, o papel, o id, **Copiar pedido** e os links para a tarefa
-refeita e para quem delegou ficam no topo de **Detalhes**. O **Resumo** só roda quando você pede, depois da
-estimativa; ver [Diário](diario.md#resumo-de-uma-tarefa-ou-sessão).
+refeita e para quem delegou ficam no topo de **Detalhes**.
 
 **Detalhe da conversa** escolhe quanto a conversa mostra, e a escolha vale para todas as conversas (também em
 Configurações → Conversa):
@@ -24,7 +33,7 @@ Configurações → Conversa):
 - **Pensamento** (padrão): também o raciocínio.
 - **Detalhado**: também as linhas técnicas da CLI (sessão aberta, stderr, erros).
 
-O que cada parte mostra:
+## Conversa, linha do tempo e comunicação
 
 - **Conversa**: o chat da tarefa. Enviar mensagem continua a conversa na mesma sessão. A resposta do
   Claude Code e do Oh My Pi aparece enquanto é escrita; a do Codex, quando cada bloco termina. Cada
@@ -44,12 +53,16 @@ O que cada parte mostra:
   mesmo com o bloco fechado, e nunca como texto. Clicar abre o visualizador: **Tamanho real** (ou clicar na
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
-  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF e WebP de até 10 MB, até 8 por chamada (a sobra vira uma
-  nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
+  ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
+  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
   durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
   resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
-  conversa aberta no terminal, a imagem fica só como `[imagem]` na saída.
+  conversa aberta no terminal, a imagem fica só como `[imagem]` na saída. Um SVG (um diagrama do Excalidraw, um
+  Mermaid exportado) aparece só como imagem, nunca como página: o script que ele leve não roda, e o anexo SVG não
+  abre numa aba nova. O app desktop no Linux desenha AVIF só se o WebKitGTK instalado tiver suporte; sem ele, a
+  miniatura vira **Imagem indisponível** (o anexo, o cartão com o nome). Uma imagem de fora citada na resposta pode
+  ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
@@ -91,10 +104,11 @@ O que cada parte mostra:
   caixa sem ir ao agent, para você rever; a que tem anexo fica na fila, porque o anexo não volta para o campo. Com
   subtarefas ativas, parar também as cancelaria: o campo não oferece, e o cabeçalho (ou o topo do chat) mostra
   **Cancelar tudo**, que pergunta antes. O atalho muda em Configurações → Atalhos.
-- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP), PDF ou texto
-  (código, logs, CSV, JSON...), até 10 MB. O Codex recebe as imagens direto, e a sessão viva do Claude Code
-  também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto, e tudo no Oh My Pi, vai pelo
-  caminho e a CLI lê o arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
+- **Anexar arquivo** (ou colar, ou arrastar para o campo): imagem (PNG, JPEG, GIF, WebP, AVIF, SVG), PDF ou texto
+  (código, logs, CSV, JSON...), até 10 MB (SVG até 5 MB). O Codex recebe as imagens PNG, JPEG, GIF e WebP direto,
+  e a sessão viva do Claude Code também, dentro da mensagem (até 3,75 MB cada e 12 MB somadas); o resto (SVG e
+  AVIF, que os modelos não recebem como imagem, também), e tudo no Oh My Pi, vai pelo caminho e a CLI lê o
+  arquivo. Imagens aparecem em miniatura, e um clique abre em tamanho grande; os
   outros, como cartão com o nome.
 - **Colar** (**Ctrl+V**) anexa a imagem copiada (captura de tela, imagem do navegador) ou os arquivos copiados no
   gerenciador de arquivos, até 20 por vez; pastas ficam de fora. Se a cópia tem texto e imagem, como a de uma
@@ -121,7 +135,7 @@ O que cada parte mostra:
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
 - Depois de um turno que falhou ou foi cancelado, **Repetir a última mensagem** manda o último pedido de
   novo, com os anexos.
-- Se o envio for recusado (teto de custo, worktree encerrada), o texto continua no campo.
+- Se o envio for recusado (por exemplo, worktree encerrada), o texto continua no campo.
 - O rascunho fica guardado por tarefa, mesmo ao fechar o app.
 
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na

@@ -228,7 +228,11 @@ struct PrefixQuery {
 }
 
 async fn resolve_task_prefix(State(s): State<AppState>, Query(q): Query<PrefixQuery>) -> ApiResult {
-    let prefix = q.prefix;
+    let prefix = q.prefix.trim().to_string();
+    // Prefixo vazio casaria com toda tarefa: com uma só no banco, `av show ""` abriria essa.
+    if prefix.is_empty() {
+        return Err(error(StatusCode::BAD_REQUEST, "informe o começo do id da tarefa").into());
+    }
     let lookup = prefix.clone();
     let (id, count) = blocking(&s.manager, move |m| m.task_prefix_matches(&lookup)).await?;
     Ok(match (id, count) {
@@ -343,11 +347,19 @@ async fn promote_chat(State(s): State<AppState>, Path(id): Path<Uuid>) -> Respon
     respond(s.manager.promote_chat(id))
 }
 
-async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> ApiResult {
-    if let Some(title) = body.title {
-        s.manager.rename_task(id, Some(title))?;
-    }
-    Ok(respond(s.manager.annotate(id, body.pinned, body.notes, body.labels)))
+async fn annotate_task(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<AnnotateBody>) -> Response {
+    respond(
+        blocking(&s.manager, move |m| {
+            // Notas e etiquetas são conferidas antes de renomear: uma inválida (400) não pode deixar o título trocado.
+            // O nome longo demais o `rename_task` recusa antes de gravar.
+            av_core::Manager::check_annotation(body.notes.as_deref(), body.labels.as_deref())?;
+            if let Some(title) = body.title {
+                m.rename_task(id, Some(title))?;
+            }
+            m.annotate(id, body.pinned, body.notes, body.labels)
+        })
+        .await,
+    )
 }
 
 #[derive(Deserialize)]
@@ -405,8 +417,10 @@ pub(crate) fn reserved_namespace(state: &AppState, namespace: &str) -> bool {
     plain && state.plugins.dir().is_some_and(|dir| dir.join(namespace).join("plugin.toml").is_file())
 }
 
-/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots, agendamentos e workflows.
-const DAEMON_META_NAMESPACES: [&str; 3] = ["bot", "schedule", "workflow"];
+/// Namespaces de `meta` que só o daemon (e o token mestre) grava: a origem das execuções de bots, agendamentos,
+/// workflows e do trabalho contínuo, e o papel, o nível e a origem das conversas do assistente (ADR 0039), que é o
+/// que dá a uma tarefa o poder de mudar o agent-vision.
+const DAEMON_META_NAMESPACES: [&str; 5] = ["bot", "schedule", "workflow", "continuous", av_core::assistant::META_NAMESPACE];
 
 /// Confere se `caller` pode gravar estas chaves de `meta`: o plugin só no próprio namespace (menos a
 /// marca de origem, [`ORIGIN_KEY`], que é do daemon), o token externo fora dos namespaces de plugins, o
@@ -485,11 +499,20 @@ fn inside_project(s: &AppState, cwd: &str) -> bool {
 
 /// Para as rotas que continuam uma tarefa existente (`/retry`, `/messages`): o teto do plugin vale para
 /// a tarefa como ela está. Tarefa que não existe segue para o handler, que responde 404.
+///
+/// A conversa do assistente (ADR 0039) só é continuada pelo token mestre: quem fala com ela dirige um agent que
+/// muda o agent-vision, então um token com `tasks:write` não manda mensagem, não reenvia nem fura a fila dela.
 fn plugin_limits_for_task(s: &AppState, caller: &Caller, id: Uuid) -> Option<Response> {
-    if !matches!(caller, Caller::Plugin { .. }) {
+    if caller.is_master() {
         return None;
     }
     let task = s.manager.get_task(id).ok()?;
+    if av_core::Manager::uses_assistant_tools(&task) {
+        return Some(forbidden("a conversa do assistente só é continuada pelo token mestre"));
+    }
+    if !matches!(caller, Caller::Plugin { .. }) {
+        return None;
+    }
     plugin_task_limits(s, caller, task.spec.autonomy, &task.spec.cwd)
 }
 
@@ -804,6 +827,7 @@ async fn remote_image(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q):
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=3600"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
         bytes,
     )
@@ -881,12 +905,14 @@ async fn get_attachment(State(s): State<AppState>, Path((id, name)): Path<(Uuid,
         Ok((bytes, mime))
     })
     .await?;
-    // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script.
+    // Texto sai como texto puro e `nosniff` impede o navegador de tratá-lo como HTML ou script; a política isola
+    // quem abrir a URL direto (um anexo SVG leva script).
     Ok((
         [
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "private, max-age=86400"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, super::FILE_CSP),
         ],
         bytes,
     )
@@ -1023,7 +1049,8 @@ mod tests {
                 scopes: vec!["tasks:read".into(), "tasks:write".into()],
                 max_autonomy: av_core::Autonomy::Edit,
             };
-            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" })] {
+            // `assistant.*` é o que faz de uma tarefa a conversa do assistente (ADR 0039).
+            for meta in [json!({ "bot.terminal": "x" }), json!({ "schedule.id": "x" }), json!({ "assistant.role": "conversation" }), json!({ "assistant.level": "full" })] {
                 let body = json!({ "agent": "claude_code", "prompt": "x", "cwd": projeto, "autonomy": "edit",
                     "start_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "meta": meta });
                 let params = json!({ "method": "POST", "path": "/api/tasks", "body": body });

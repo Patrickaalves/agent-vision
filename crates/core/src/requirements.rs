@@ -1,4 +1,4 @@
-//! Pré-requisitos de skills e workflows (ADR 0053): os programas de que eles precisam na máquina, conferidos
+//! Pré-requisitos de skills e workflows (ADR 0060): os programas de que eles precisam na máquina, conferidos
 //! antes de rodar, com o jeito de instalar quando falta.
 //!
 //! # Regras

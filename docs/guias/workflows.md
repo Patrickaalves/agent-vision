@@ -1,3 +1,13 @@
+---
+id: workflows
+title_en: Workflows
+category: automation
+order: 15
+icon: Workflow
+routes: ["/workflows", "/workflows/$name/edit", "/approvals"]
+keywords: [workflow, yaml, passos, aprovações, steps, approvals]
+---
+
 # Workflows
 
 Um workflow é um arquivo YAML com uma sequência de passos já combinada pelo usuário. Cada passo `agent` vira
@@ -154,11 +164,11 @@ Aprovar, Refazer ou Rejeitar. Todos os passos usam a permissão padrão, só lei
 ## Como cada passo roda
 
 - **Cada passo `agent` é uma tarefa comum**, criada na pasta do projeto (ou numa worktree própria com
-  `worktree: true`), com o título `<workflow>: <nome ou id do passo>`. Ela entra na fila, conta no custo e no teto
-  diário, tem conversa ao vivo e aparece no quadro como qualquer tarefa.
+  `worktree: true`), com o título `<workflow>: <nome ou id do passo>`. Ela entra na fila, conta no custo, tem conversa
+  ao vivo e aparece no quadro como qualquer tarefa.
 - **Skills obrigatórias:** `skills: [nome]` manda o agent carregar cada skill da biblioteca antes de começar. Se
   faltar uma, o workflow não começa.
-- **Preset ou CLI:** `preset` traz agent, modelo, esforço, instruções e teto de custo; `agent`, `model` e
+- **Preset ou CLI:** `preset` traz agent, modelo, esforço e instruções; `agent`, `model` e
   `effort` do passo sobrescrevem os do preset.
 - **Autonomia:** o passo declara um teto em `permission` (`read-only`, o padrão; `edit`; ou `unattended`, que vale
   como `full`). A tarefa recebe a autonomia do preset — com `ask` trocado por `edit`, porque dentro do workflow
@@ -310,17 +320,15 @@ prazo), a pendência aberta é cancelada junto. Nenhuma ferramenta MCP responde 
 ## Execuções: cancelar e retomar
 
 Cada execução guarda o YAML que rodou, as entradas, o estado e a saída de cada passo. O estado da execução é
-`running`, `waiting_human` (esperando uma decisão), `succeeded`, `failed`, `cancelled` ou `halted_budget` (parada
-pelo teto diário de custo). O estado de cada passo é `pending`, `running`, `succeeded`, `failed`, `skipped` ou
+`running`, `waiting_human` (esperando uma decisão), `succeeded`, `failed`, `cancelled` ou `halted_budget` (só em
+execuções antigas, de quando havia teto diário de custo). O estado de cada passo é `pending`, `running`, `succeeded`, `failed`, `skipped` ou
 `cancelled`.
 
 - **Cancelar:** no detalhe da execução, em **Execuções** do app, os passos pendentes ficam `cancelled` e as
   tarefas vivas são canceladas. A execução vai para `cancelled`.
-- **Teto de custo:** se o teto diário impede o próximo passo de abrir, a execução para em `halted_budget` e pode
-  ser retomada depois.
 - **Retomar:** a opção **Retomar** no detalhe da execução cria uma **execução nova** pelo mesmo portão de aprovação,
-  com as mesmas entradas. Só vale para execução que acabou sem sucesso (falhou, foi cancelada, parou no teto ou
-  terminou com falhas); recusa enquanto não terminou (inclusive esperando uma decisão) e quando terminou limpa. O
+  com as mesmas entradas. Só vale para execução que acabou sem sucesso (falhou, foi cancelada, parou no teto antigo
+  ou terminou com falhas); recusa enquanto não terminou (inclusive esperando uma decisão) e quando terminou limpa. O
   arquivo precisa ser o mesmo que rodou (o hash tem de bater): se o YAML mudou desde então, rode de novo em vez de
   retomar. Os passos `succeeded` cuja saída confere com o hash gravado e cujas dependências também foram
   reaproveitadas são copiados para a execução nova (marcados como reaproveitados); os demais rodam.
@@ -370,7 +378,7 @@ lista e para as execuções:
   [Agendamentos](app/agendamentos.md#workflows-agendados)). Cada linha mostra a regra, o estado, a próxima vez, a
   última execução (que abre nas Execuções) e o histórico; **Rodar agora**, ligar e pausar, **Editar** e **Apagar**.
 - **Histórico:** o que aconteceu com os workflows, agrupado por dia: pedidos de aprovação, aprovações, recusas e
-  revogações, execuções (começo, fim, falha, cancelamento, parada no teto de custo, com o motivo) e as respostas às
+  revogações, execuções (começo, fim, falha, cancelamento, com o motivo) e as respostas às
   confirmações (aprovar, refazer, rejeitar, cancelada). Filtra pelo tipo, pelo período e por busca, e abre a execução.
   Só leitura: é montado do que o banco já guarda, sem registro próprio.
 - **Rascunhos:** os arquivos da pasta `drafts/`, com **Adotar**.

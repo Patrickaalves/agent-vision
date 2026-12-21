@@ -1,4 +1,4 @@
-//! Os gatilhos de entrada do Dify (`on: dify`, ADR 0044): o Dify chama `POST /hooks/v1/<id>` e o daemon inicia a
+//! Os gatilhos de entrada do Dify (`on: dify`, ADR 0051): o Dify chama `POST /hooks/v1/<id>` e o daemon inicia a
 //! execução do workflow que declara o gatilho.
 //!
 //! # Regras (não afrouxe: este é o único lugar em que o daemon ouve fora do loopback)
@@ -700,7 +700,7 @@ impl Hooks {
         .unwrap_or_else(|_| Err((StatusCode::INTERNAL_SERVER_ERROR, "failed", "a execução não abriu".into())));
         let (run, wait) = match started {
             Ok(started) => started,
-            Err((status, code, message)) => return refuse(status, code, &cut(&av_core::journal::redact(&message))),
+            Err((status, code, message)) => return refuse(status, code, &cut(&av_core::redaction::redact(&message))),
         };
         tracing::info!(trigger = %entry.id, ip = %ip, run = %run, "gatilho do Dify abriu a execução");
         let Some(wait) = wait else {
@@ -736,7 +736,7 @@ impl Hooks {
 fn finished(detail: &av_core::manager::WorkflowRunDetail, workflow: Option<&workflows::Workflow>) -> Value {
     let mut body = json!({ "run_id": detail.run.id, "status": detail.run.status });
     if let Some(error) = &detail.run.error {
-        body["error"] = Value::String(cut(&av_core::journal::redact(error)));
+        body["error"] = Value::String(cut(&av_core::redaction::redact(error)));
     }
     if detail.run.status != WorkflowRunStatus::Succeeded {
         return body;
@@ -748,10 +748,10 @@ fn finished(detail: &av_core::manager::WorkflowRunDetail, workflow: Option<&work
         .filter_map(|id| detail.steps.iter().find(|r| r.step == *id))
         .find(|r| r.status == WorkflowStepStatus::Succeeded && r.output.is_some());
     if let Some(row) = last {
-        let full = av_core::journal::redact(row.output.as_deref().unwrap_or_default());
+        let full = av_core::redaction::redact(row.output.as_deref().unwrap_or_default());
         let text = cut(&full);
         let mut output = json!({ "step": row.step, "text": text, "truncated": row.truncated || text.chars().count() < full.chars().count() });
-        let typed = row.outputs.as_ref().map(|o| av_core::journal::redact(&o.to_string()));
+        let typed = row.outputs.as_ref().map(|o| av_core::redaction::redact(&o.to_string()));
         if let Some(typed) = typed.filter(|t| t.chars().count() <= MAX_OUTPUT_CHARS)
             && let Ok(value) = serde_json::from_str::<Value>(&typed)
         {

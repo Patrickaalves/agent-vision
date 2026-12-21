@@ -1,4 +1,4 @@
-//! A busca do índice e dos arquivos de uma fonte de apps (ADR 0043). O core não tem rede: o texto chega aqui e é
+//! A busca do índice e dos arquivos de uma fonte de apps (ADR 0050). O core não tem rede: o texto chega aqui e é
 //! conferido por `av_core::apps`.
 //!
 //! - **Índice** (`<base>/index.yaml`): guardado por fonte em `<cache>/index/<fonte>.yaml`, com o `ETag` e a hora da

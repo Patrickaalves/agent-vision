@@ -12,7 +12,7 @@ import { WorkflowRunDetail, WorkflowRunStatusBadge, runDuration } from "@/compon
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { elapsed, relative } from "@/lib/format";
 import {
   DEFAULT_RUN_FILTERS, RUN_KINDS, RUN_ORIGINS, RUN_PERIODS, RUN_STATES, filterRuns, mergeRuns, progressRatio, sameFilters, workflowRow,

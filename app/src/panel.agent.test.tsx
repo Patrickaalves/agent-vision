@@ -652,6 +652,44 @@ test("aplicar um layout restaura a expansão mesmo sem lembrar as seções", asy
   expect(ambiente.getAttribute("aria-expanded")).toBe("true");
 });
 
+test("a documentação preserva o rascunho do chat e exibe métricas no modo ao vivo", async () => {
+  setup({ route: `/chat?project=${project.id}` });
+  vi.spyOn(api, "health").mockResolvedValue({ ok: true, version: "0.19.0", subscribers: 7 });
+  const submit = vi.spyOn(api, "submit");
+  const page = await screen.findByRole("region", { name: "Chat" });
+  const input = within(page).getByRole("textbox", { name: "Mensagem" });
+  fireEvent.input(input, { target: { value: "rascunho" } });
+  fireEvent.click(screen.getByRole("button", { name: "Documentação" }));
+  const map = within(await screen.findByRole("dialog", { name: "Documentação" }));
+  await map.findByRole("heading", { name: "Por dentro do Chat" });
+  expect(map.getByRole("heading", { name: "Onde começa" })).toBeTruthy();
+  expect(map.getByRole("heading", { name: "Contexto na mensagem" })).toBeTruthy();
+  expect(map.getByRole("button", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
+  expect(map.queryByText("Dados reais do daemon")).toBeNull();
+  expect(within(map.getByRole("article")).getByRole("button", { name: "Visão geral" })).toBeTruthy();
+  const nav = within(map.getByRole("navigation", { name: "Documentação" }));
+  expect(await nav.findByRole("button", { name: "Por dentro do Chat" })).toBeTruthy();
+  fireEvent.click(nav.getByRole("button", { name: "Chat" }));
+  expect(nav.queryByRole("button", { name: "Por dentro do Chat" })).toBeNull();
+  fireEvent.click(within(map.getByRole("article")).getByRole("button", { name: "Arquitetura" }));
+  const architecture = within(await map.findByRole("region", { name: "Mapa de arquitetura" }));
+  expect(architecture.queryByRole("button", { name: "Simular" })).toBeNull();
+  expect(architecture.queryByText("Ouvintes")).toBeNull();
+  fireEvent.click(architecture.getByRole("button", { name: "Explorar por dentro · Manager" }));
+  fireEvent.click(architecture.getByRole("button", { name: "Sistema" }));
+  fireEvent.click(architecture.getByRole("button", { name: "Ao vivo" }));
+  expect(await map.findByText("Ouvintes")).toBeTruthy();
+  expect(architecture.getByText("7")).toBeTruthy();
+  const store = within(map.getByRole("region", { name: "Onde fica cada atualização?" }));
+  fireEvent.click(store.getByRole("button", { name: "Resposta parcial" }));
+  expect(store.getByText("task_partial")).toBeTruthy();
+  fireEvent.click(map.getByRole("button", { name: "Página anterior" }));
+  await map.findByRole("heading", { name: "Por dentro do Chat" });
+  fireEvent.click(map.getByRole("button", { name: "Fechar documentação" }));
+  expect(within(page).getByDisplayValue("rascunho")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+});
+
 test("navegar para outra tela restaura o painel com a aba aberta", async () => {
   setup();
   const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });

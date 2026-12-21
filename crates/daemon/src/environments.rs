@@ -1,4 +1,4 @@
-//! Deploy e ambientes (ADR 0049): roda as CLIs dos conectores (`argocd`, `aws`, `postman` e o `gh` das integrações) e
+//! Deploy e ambientes (ADR 0056): roda as CLIs dos conectores (`argocd`, `aws`, `postman` e o `gh` das integrações) e
 //! fala com o OpenSearch. Os pedidos e a leitura das respostas são do core (`av_core::environments`).
 //!
 //! - **Só leitura, por construção.** Cada chamada é uma lista fixa de argumentos: `argocd app list|logs|…`,
@@ -144,7 +144,7 @@ fn cli_error(name: &str, stderr: &str, login: &str) -> String {
     }
     let text = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("saiu com erro, sem dizer o motivo");
     let text: String = text.chars().filter(|c| !c.is_control()).take(400).collect();
-    format!("{name}: {}", av_core::journal::redact(&text))
+    format!("{name}: {}", av_core::redaction::redact(&text))
 }
 
 type AppList = Result<Arc<Vec<ArgoApp>>, String>;
@@ -194,7 +194,7 @@ impl Environments {
             return Some(bin.clone());
         }
         if name == "gh" {
-            return which::which(av_core::docbot::pr::gh_program()).ok();
+            return which::which(av_core::bots::pr::gh_program()).ok();
         }
         let var = Connector::ALL.iter().filter_map(|c| c.cli()).find(|(cli, _)| *cli == name).map(|(_, var)| var)?;
         let configured = std::env::var_os(var).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| name.into());

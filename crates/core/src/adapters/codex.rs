@@ -6,6 +6,10 @@ use crate::model::{Autonomy, Cumulative, PlanItem, PlanStatus, StopReason};
 pub(super) struct Codex;
 
 impl Adapter for Codex {
+    fn missing_session(&self, line: &str, id: &str) -> bool {
+        line == format!("Error: thread/resume: thread/resume failed: no rollout found for thread id {id} (code -32600)")
+    }
+
     fn invocation(&self, spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
         codex_invocation(spec, program, turn)
     }
@@ -211,8 +215,9 @@ fn codex_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocatio
         args.extend(mcp);
         env = token;
     }
-    // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes.
-    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_image()).map(|a| a.path.as_str()).collect();
+    // `--image` aceita vários valores: com `=` e vírgula ele não engole os argumentos seguintes. SVG e AVIF vão pelo
+    // caminho no prompt, como texto e PDF.
+    let images: Vec<&str> = turn.attachments.iter().filter(|a| a.is_model_image()).map(|a| a.path.as_str()).collect();
     if !images.is_empty() {
         args.push(format!("--image={}", images.join(",")));
     }

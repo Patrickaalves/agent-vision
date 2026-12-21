@@ -15,7 +15,7 @@ import { ApprovalSummary } from "@/components/approvals/ApprovalSummary";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
 import { useProjects, useSchedules } from "@/lib/daemon";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { PendingDetail } from "@/components/pending/PendingDetail";
 import { usePendingList } from "@/lib/daemon/pending";
 import { canResume, isActive, useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, waitsDecision } from "@/lib/daemon/workflows";

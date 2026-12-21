@@ -1,8 +1,18 @@
+---
+id: loja
+title_en: App store
+category: automation
+order: 65
+icon: Store
+routes: ["/apps", "/app-screens", "/app-screens/$source/$app/$screen"]
+keywords: [apps, loja, catálogo, telas, store, catalog, screens]
+---
+
 # Loja de apps e telas de apps
 
 A tela **Apps** (`#/apps`) instala apps declarativos: pacotes que trazem skills, presets, modelos de tarefa,
 conexões, workflows, guias de ferramenta e telas. Um app não executa código: cada item vira algo que o
-agent-vision já tem, e nada liga sozinho. As regras estão na [ADR 0043](../../contribuir/decisoes/0043-loja-de-apps.md)
+agent-vision já tem, e nada liga sozinho. As regras estão na [ADR 0050](../../contribuir/decisoes/0050-loja-de-apps.md)
 e as rotas em [API REST](../../referencia/api-rest.md).
 
 ## Descobrir

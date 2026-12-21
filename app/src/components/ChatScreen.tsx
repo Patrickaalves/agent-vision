@@ -10,6 +10,7 @@ import {
   CompassIcon,
   FlaskConicalIcon,
   GitCompareArrowsIcon,
+  NetworkIcon,
   MessageSquareIcon,
 } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
@@ -35,8 +36,8 @@ const SUGGESTIONS = [
 
 const RECENT_LIMIT = 4;
 
-/** `workspaceId`: a conversa no espaço (ADR 0052), nas pastas dos projetos dele e com o mapa que o daemon monta. */
-export function NewChatScreen({ projectId, workspaceId }: { projectId?: string; workspaceId?: string }) {
+/** `workspaceId`: a conversa no espaço (ADR 0059), nas pastas dos projetos dele e com o mapa que o daemon monta. */
+export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [prompt, setPrompt] = useState("");
@@ -84,7 +85,12 @@ export function NewChatScreen({ projectId, workspaceId }: { projectId?: string; 
           {space && spaceFolders.length === 0 && <p role="alert" className="text-failed text-center text-sm">{t("ws.chatEmpty")}</p>}
           <NewChatForm
             projectId={projectId}
-            {...(space ? { own: { folders: spaceFolders, send: ({ attachments = [], ...input }) => api.openWorkspaceChat(space.id, { ...input, attachments }) } } : {})}
+            {...(space
+              ? { own: { folders: spaceFolders, send: ({ attachments = [], ...input }) => api.openWorkspaceChat(space.id, { ...input, attachments }) } }
+              : {
+                coordinate,
+                onCoordinate: (active: boolean) => void navigate({ to: "/chat", search: s => ({ ...s, coordinate: active || undefined }), replace: true }),
+              })}
             prominent
             className="max-w-none p-0"
             input={{ prompt, setPrompt }}
@@ -92,7 +98,7 @@ export function NewChatScreen({ projectId, workspaceId }: { projectId?: string; 
               <header className="mb-3 flex flex-col items-center gap-2.5 text-center">
                 <PluginChat key={project?.id} project={project?.id}
                   insert={(text) => setPrompt((old) => [old, text].filter(Boolean).join("\n\n"))} />
-                {agentOk && (
+                {coordinate ? <NetworkIcon aria-hidden className="size-10 text-primary" /> : agentOk && (
                   <div className="mb-0.5 flex items-center justify-center">
                     <AgentFace
                       agent={agent}
@@ -106,16 +112,16 @@ export function NewChatScreen({ projectId, workspaceId }: { projectId?: string; 
                   </div>
                 )}
                 <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                  {space ? t("ws.chatTitle", { name: space.name }) : t("chat.newTitle")}
+                  {space ? t("ws.chatTitle", { name: space.name }) : t(coordinate ? "orch.goal" : "chat.newTitle")}
                 </h1>
-                <p className="text-muted-fg max-w-lg text-sm">{t(space ? "ws.chatHint" : "chat.newHint")}</p>
+                <p className="text-muted-fg max-w-lg text-sm">{t(space ? "ws.chatHint" : coordinate ? "orch.goalHint" : "chat.newHint")}</p>
                 {space && spaceFolders.length > 1 && <p className="text-muted-fg max-w-lg text-xs">{t("ws.chatWarn")}</p>}
               </header>
             )}
             onStarted={(task) => void navigate({ to: "/chat/$taskId", params: { taskId: task.id }, search: (s) => s })}
           />
 
-          <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
+          {!coordinate && <div aria-label={t("chat.suggestions")} className="flex flex-wrap items-center justify-center gap-2">
             {SUGGESTIONS.map(({ key, icon: Icon }) => (
               <button
                 key={key}
@@ -127,7 +133,7 @@ export function NewChatScreen({ projectId, workspaceId }: { projectId?: string; 
                 <span>{t(`chat.suggest.${key}`)}</span>
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
         {recentChats.length > 0 && (

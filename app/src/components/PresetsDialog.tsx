@@ -31,7 +31,7 @@ import {
   type PresetUsage,
 } from "@/api";
 import { usePresetUsage, usePresets, useSavePreset } from "@/lib/daemon";
-import { usePlugins } from "@/lib/plugins";
+import { useNativeIntegrations, usePlugins } from "@/lib/plugins";
 import { count, money } from "@/lib/format";
 import { presetCost, useCostDisplay } from "@/lib/cost";
 import type { UserSettings } from "@/lib/user-settings";
@@ -62,7 +62,6 @@ function blank(defaults: UserSettings): PresetInput {
     isolated: false,
     instructions: "",
     delegates_to: [],
-    max_cost_usd: null,
     code_index: false,
     ai_memory: false,
     mcp_servers: [],
@@ -102,19 +101,18 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 }) {
   const { t } = useTranslation();
   const { data: presets = [], isPending: presetsLoading } = usePresets();
+  const native = useNativeIntegrations(active);
   const usage = usePresetUsage(30, active).data ?? [];
   const save = useSavePreset();
   // Id do preset em edição, `NEW` para um novo, `null` enquanto nada foi escolhido.
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<PresetInput>(() => blank(defaults));
-  const [cost, setCost] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const edit = (preset: Preset | null) => {
     setSelected(preset?.id ?? NEW);
     onSelect?.(preset?.id ?? null);
     setDraft(preset ? inputOf(preset) : blank(defaults));
-    setCost(preset?.max_cost_usd != null ? String(preset.max_cost_usd) : "");
     setError(null);
   };
   // Ao abrir, começa pelo preset pedido (`initialId`), senão pelo primeiro (ou por um novo, se não houver nenhum).
@@ -151,9 +149,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
     duplicated: edit,
     used: onUse,
   }, active);
-  const maxCost = cost.trim() === "" ? null : Number(cost.replace(",", "."));
-  const costInvalid = maxCost != null && !(Number.isFinite(maxCost) && maxCost > 0);
-  const canSave = draft.name.trim() !== "" && !costInvalid && !save.isPending;
+  const canSave = draft.name.trim() !== "" && !save.isPending;
 
   const submit = async () => {
     if (!canSave) return;
@@ -165,7 +161,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           ...draft,
           model: draft.model?.trim() || null,
           effort: draft.effort?.trim() || null,
-          max_cost_usd: maxCost,
         },
       });
       edit(saved);
@@ -178,14 +173,14 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 
   // Até abrir o primeiro preset, um formulário em branco pareceria "novo" e receberia o que o usuário digitasse.
   if (selected === null) {
-    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
+    return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("botLinks.loading")}</p>;
   }
   return (
-    <div className={cx("flex min-h-0 flex-1 gap-5", className)}>
-      <div className="flex w-52 shrink-0 flex-col gap-2">
+    <div className={cx("flex min-h-0 flex-1 overflow-hidden", className)}>
+      <div className="flex w-64 shrink-0 flex-col border-e border-[var(--av-border-subtle)] bg-[var(--av-chrome,var(--ui-background))]">
         <Listbox
           aria-label={t("presets.list")}
-          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
+          className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto border-0 bg-transparent p-2"
           value={selected}
           onValueChange={(id) => {
             if (typeof id !== "string" || id === selected) return;
@@ -197,37 +192,44 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
               key={p.id}
               value={p.id}
               label={p.name}
-              className="border-line data-highlighted:bg-muted data-selected:border-primary flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left"
+              className="hover:bg-[var(--av-hover-surface)] data-highlighted:bg-[var(--av-hover-surface)] data-selected:bg-[var(--av-surface,var(--ui-muted))] data-selected:shadow-[inset_2px_0_var(--ui-primary)] flex flex-col items-start gap-1 rounded-md border-0 px-2.5 py-2 text-left"
             >
               <span className="flex w-full min-w-0 items-center gap-2">
                 <EntityAvatar avatar={p.avatar} name={p.name} size="sm" />
                 <span className="truncate text-sm font-medium">{p.name}</span>
-              </span>
-              <span className="flex flex-wrap items-center gap-1">
-                <AgentChip agent={p.agent} />
                 {p.builtin && (
-                  <span className="border-line text-muted-fg rounded-pill border px-2 text-xs" title={t("presets.builtinHint")}>
+                  <span className="text-muted-fg ms-auto shrink-0 text-[11px]" title={t("presets.builtinHint")}>
                     {t("presets.builtin")}
                   </span>
                 )}
               </span>
-              <PresetUsageLine usage={usage.find((u) => u.preset_id === p.id)} />
+              <span className="flex w-full flex-wrap items-center gap-1.5 ps-8">
+                <AgentChip agent={p.agent} />
+              </span>
+              <span className="ps-8">
+                <PresetUsageLine usage={usage.find((u) => u.preset_id === p.id)} />
+              </span>
             </ListboxItem>
           ))}
         </Listbox>
-        <Button onClick={() => edit(null)} className="shrink-0">
-          <PlusIcon aria-hidden /> {t("presets.new")}
-        </Button>
+        <div className="shrink-0 border-t border-[var(--av-border-subtle)] p-2.5">
+          <Button onClick={() => edit(null)} className="w-full">
+            <PlusIcon aria-hidden /> {t("presets.new")}
+          </Button>
+        </div>
       </div>
 
       <form
         aria-label={current ? t("presets.editing", { name: current.name }) : t("presets.new")}
-        className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-y-contain pe-1"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-6 py-5">
+        <div className="mx-auto flex max-w-3xl flex-col divide-y divide-[var(--av-border-subtle)] [&>div]:py-5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
+        <div className="flex flex-col gap-4">
         <div className="flex items-end gap-3">
           <AvatarButton value={draft.avatar ?? null} onChange={(avatar) => set("avatar", avatar)} name={draft.name} />
           <Field className="min-w-0 flex-1">
@@ -243,14 +245,18 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
         </div>
         <Field>
           <FieldLabel>{t("presets.when")}</FieldLabel>
-          <Input
+          <Textarea
+            rows={2}
             value={draft.description}
             onValueChange={(value) => set("description", value)}
             placeholder={t("presets.whenPlaceholder")}
+            className="min-h-14"
           />
           <FieldDescription>{t("presets.whenHint")}</FieldDescription>
         </Field>
-        {current && aside?.(current)}
+        </div>
+
+        <div className="flex flex-col gap-4">
 
         <FieldSet>
           <FieldLegend>{t("delegate.agent")}</FieldLegend>
@@ -304,7 +310,9 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
           </SegmentedControl>
           <FieldDescription>{t(`delegate.autonomyHint.${draft.autonomy}`)}</FieldDescription>
         </FieldSet>
+        </div>
 
+        <div className="flex flex-col gap-4">
         <PresetCommands
           // Um preset por vez: o aviso de autonomia e o campo livre não passam para o próximo.
           key={selected}
@@ -329,33 +337,35 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 
         <IsolationField value={draft.isolation} onChange={(value) => set("isolation", value)} enabled={active} />
 
-        <Field>
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
-              <FieldLabel>{t("presets.codeIndex")}</FieldLabel>
-              <FieldDescription>
-                {draft.agent === "omp" ? t("presets.codeIndexOmp") : t("presets.codeIndexHint")}
-              </FieldDescription>
+        {native && <>
+          <Field>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <FieldLabel>{t("presets.codeIndex")}</FieldLabel>
+                <FieldDescription>
+                  {draft.agent === "omp" ? t("presets.codeIndexOmp") : t("presets.codeIndexHint")}
+                </FieldDescription>
+              </div>
+              <Switch checked={draft.code_index} onCheckedChange={(value) => set("code_index", value)}>
+                <SwitchThumb />
+              </Switch>
             </div>
-            <Switch checked={draft.code_index} onCheckedChange={(value) => set("code_index", value)}>
-              <SwitchThumb />
-            </Switch>
-          </div>
-        </Field>
+          </Field>
 
-        <Field>
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
-              <FieldLabel>{t("presets.aiMemory")}</FieldLabel>
-              <FieldDescription>
-                {draft.agent === "omp" ? t("presets.aiMemoryOmp") : t("presets.aiMemoryHint")}
-              </FieldDescription>
+          <Field>
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <FieldLabel>{t("presets.aiMemory")}</FieldLabel>
+                <FieldDescription>
+                  {draft.agent === "omp" ? t("presets.aiMemoryOmp") : t("presets.aiMemoryHint")}
+                </FieldDescription>
+              </div>
+              <Switch checked={draft.ai_memory ?? false} onCheckedChange={(value) => set("ai_memory", value)}>
+                <SwitchThumb />
+              </Switch>
             </div>
-            <Switch checked={draft.ai_memory ?? false} onCheckedChange={(value) => set("ai_memory", value)}>
-              <SwitchThumb />
-            </Switch>
-          </div>
-        </Field>
+          </Field>
+        </>}
 
         <ConnectionChoices
           selected={draft.connections ?? []}
@@ -373,11 +383,19 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
 
         <PluginToolsFields
           selected={draft.plugin_tools ?? []}
+          legacy={native ? [] : [draft.ai_memory && "ai-memory", draft.code_index && "code-index"].filter((id): id is string => !!id)}
           omp={draft.agent === "omp"}
           open={active}
-          onChange={(next) => set("plugin_tools", next)}
+          onChange={(next, id) => setDraft((prev) => ({
+            ...prev, plugin_tools: next,
+            ...(id === "ai-memory" && { ai_memory: false }),
+            ...(id === "code-index" && { code_index: false }),
+          }))}
         />
 
+        </div>
+
+        <div className="flex flex-col gap-4">
         <Field>
           <FieldLabel>{t("presets.instructions")}</FieldLabel>
           <Textarea
@@ -422,21 +440,14 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             {t(draft.autonomy === "read_only" ? "presets.delegatesReadOnly" : "presets.delegatesHint")}
           </FieldDescription>
         </FieldSet>
+        </div>
 
-        <Field invalid={costInvalid}>
-          <FieldLabel>{t("presets.maxCost")}</FieldLabel>
-          <Input
-            value={cost}
-            onValueChange={setCost}
-            inputMode="decimal"
-            placeholder={t("presets.noLimit")}
-            className="w-40"
-          />
-          <FieldDescription>{t("presets.maxCostHint")}</FieldDescription>
-        </Field>
+        {current && aside && <div className="flex flex-col gap-4">{aside(current)}</div>}
 
         {error && <p role="alert" className="text-failed text-sm">{error}</p>}
-        <div className="border-line bg-bg sticky bottom-0 flex flex-wrap justify-end gap-2 border-t pt-4">
+        </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--av-border-subtle)] bg-[var(--av-chrome,var(--ui-background))] px-6 py-3">
           {current && (
             <>
               <ActionButton id="preset.delete" target={{ kind: "preset", preset: current }} className="text-failed mr-auto" />
@@ -494,14 +505,16 @@ const MAX_PLUGIN_TOOLS = 8;
  */
 function PluginToolsFields({
   selected,
+  legacy,
   omp,
   open,
   onChange,
 }: {
   selected: string[];
+  legacy: string[];
   omp: boolean;
   open: boolean;
-  onChange: (ids: string[]) => void;
+  onChange: (ids: string[], id: string) => void;
 }) {
   const { t } = useTranslation();
   const plugins = usePlugins(open);
@@ -512,15 +525,15 @@ function PluginToolsFields({
     ...missing.map((id) => ({ id, name: id, gone: true })),
   ];
   const toggle = (id: string, on: boolean) =>
-    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id));
+    onChange(on ? [...selected.filter((s) => s !== id), id] : selected.filter((s) => s !== id), id);
+  if (!rows.length && !plugins.isError) return null;
   return (
     <FieldSet>
       <FieldLegend>{t("presets.plugins")}</FieldLegend>
       <FieldDescription>{omp ? t("presets.pluginsOmp") : t("presets.pluginsHint")}</FieldDescription>
       {plugins.isError && <p role="alert" className="text-failed text-sm">{plugins.error.message}</p>}
-      {plugins.isSuccess && rows.length === 0 && <p className="text-muted-fg text-sm">{t("presets.pluginsNone")}</p>}
       {rows.map((row) => {
-        const checked = selected.includes(row.id);
+        const checked = selected.includes(row.id) || legacy.includes(row.id);
         return (
           <label key={row.id} className="flex items-start gap-2 text-sm">
             <Checkbox

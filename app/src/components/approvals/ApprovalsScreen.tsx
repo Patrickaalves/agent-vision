@@ -18,7 +18,7 @@ import { runAction } from "@/lib/actions";
 import { approvalSubject, previousApproval, summaryDiff } from "@/lib/approval-diff";
 import { useProjects } from "@/lib/daemon";
 import { useApprovalPolicy, useApprovals, useApprove, useRevokeApproval, useSetApprovalPolicy } from "@/lib/daemon/approvals";
-import { projectName } from "@/lib/docbot";
+import { projectName } from "@/lib/bot-links";
 import { count, relative } from "@/lib/format";
 import { usePlugins } from "@/lib/plugins";
 import { useNow } from "@/hooks/use-now";

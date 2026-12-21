@@ -10,6 +10,16 @@ e as decisões de arquitetura em `docs/contribuir/decisoes/`. Este arquivo traz 
 que não podem ser quebradas e as convenções. **Cada módulo do Rust explica as próprias regras no `//!` do
 topo: leia antes de mexer.**
 
+## Documentação
+
+**Antes de criar, editar, mover, remover ou revisar documentação, leia o
+[Guia de documentação](docs/contribuir/documentacao.md).** Isso também vale para mudanças de código
+que exigem atualizar a documentação, conteúdo MDX e componentes da central em `app/src/docs/`.
+O Markdown em `docs/` é a fonte compartilhada pelo repositório e pelo app. O cabeçalho YAML alimenta
+o menu, a busca, a paleta e a ajuda contextual. Roteiros MDX ficam em `docs/interativos/` e componentes
+reutilizáveis em `app/src/docs/`. Não duplique o catálogo em React. Em `app/`, confira o conteúdo com
+`pnpm vitest run src/documentation.test.ts`.
+
 ## Mapa do repositório
 
 ```
@@ -23,7 +33,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 
 - **O daemon é o dono dos processos.** Tarefas e terminais rodam nele. Fechar a CLI ou a UI não
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
-- `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux precisa de webkit2gtk.
+- `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux usa GTK4 + CEF (Tauri 3).
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
 - **Plugins oficiais** (`plugins/`): o build do daemon confere o SHA-256 de cada arquivo em `plugins/catalog.json`,
   e cada plugin leva uma cópia do SDK. Mudou um arquivo de plugin oficial ou um SDK de `crates/plugin-sdk`? Rode
@@ -89,33 +99,27 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   a tarefa alcança estas ferramentas pelo MCP do usuário.
 - `work.rs` + `manager/work.rs`: o planejamento. O que o item aceita (`blocked`), o prompt de execução e o nível
   em que um tipo da fonte é trazido saem daqui; o app só mostra, não repita a regra lá.
-- `health.rs`: saúde do projeto, pura, com o período inteiro.
-- `docbot/` + `manager/docbot.rs` + `store/docbot.rs` (ADR 0033): o bot de documentação. **Quem diz onde
-  procurar é o vínculo, nunca o modelo**; o PR é lido pelo `gh` (`docbot/pr.rs`) e os arquivos com `git2` de um
-  commit fixado (`evidence.rs`), e o parecer só vale conferido (`report::verify`: citação que não está no blob
-  cai). Transições de pedido e lacuna são funções puras em `state.rs`; pedido e lacuna gravam com `version`. A
-  edição no destino é um item planejado de lá, nunca `delegate`, e publicar é sempre clique do usuário.
 - `manager/bots.rs` (ADR 0034): bots genéricos. **A execução de um bot é uma tarefa comum** (`bot_run`, por
   `submit`, com `meta` `bot.*`); sem usuário na frente (evento, agenda), autonomia `unattended`. Vínculos são
   cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
   Nenhum evento dispara pelo passado (PR já aberto, item antigo: a primeira volta só registra), execução de bot
   nunca dispara `task_failed`, e há teto por hora por bot (`AV_BOT_RUNS_PER_HOUR`). Meta `bot.*`/`schedule.*` e
-  `client_ref` `bot:`/`schedule:` são só do daemon. O gatilho também pode abrir um workflow (`run_workflow`, ADR 0051): conteúdo
+  `client_ref` `bot:`/`schedule:` são só do daemon. O gatilho também pode abrir um workflow (`run_workflow`, ADR 0058): conteúdo
   confirmado por hash, autonomia até `edit`, só dados curtos do evento nas entradas, e a falha dele não dispara `task_failed`.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
-- `cases.rs` + `manager/cases.rs` + `store/cases.rs` (ADR 0048): os chamados por etapas. **Só o usuário muda a etapa, e a
+- `cases.rs` + `manager/cases.rs` + `store/cases.rs` (ADR 0055): os chamados por etapas. **Só o usuário muda a etapa, e a
   pasta do chamado é só leitura** (a única escrita é criar a de um chamado novo). Etapas, passos e pasta raiz ficam em
   `settings` (`cases`); nome de empresa, time ou skill nunca entra no padrão do código.
   O contexto passa entre as etapas por código (`cases::context`), e quem fala com o ai-memory é o `cases.rs` do daemon,
   sempre com o projeto por nome. Teste que muda etapa desliga a memória, senão grava na de quem roda.
-- `environments.rs` (+ `environments.rs` do daemon, ADR 0049): versões, esteira, logs e Postman dos serviços de um chamado,
+- `environments.rs` (+ `environments.rs` do daemon, ADR 0056): versões, esteira, logs e Postman dos serviços de um chamado,
   pelas CLIs que já têm o login. **Ambiente de produção só consulta**, e a recusa é do core (`deploy_target`); enviar é só
   clique do usuário, nunca ferramenta de agent. Nome de ambiente, projeto ou índice é configuração, nunca padrão do código.
-- `levels.rs` (ADR 0050): os níveis `light`, `standard` e `strong`, e quem atende cada um. Workflow pronto usa `level`, não
+- `levels.rs` (ADR 0057): os níveis `light`, `standard` e `strong`, e quem atende cada um. Workflow pronto usa `level`, não
   CLI e modelo; o nível vira os dois só na abertura da tarefa.
-- `workflow_assist.rs` (+ `workflow_assist.rs` do daemon, ADR 0050): o "Pedir para a IA". O formato vai ao modelo pela própria
+- `workflow_assist.rs` (+ `workflow_assist.rs` do daemon, ADR 0057): o "Pedir para a IA". O formato vai ao modelo pela própria
   `docs/referencia/workflows.md`, embutida; recurso novo que um passo possa usar entra no `Catalog`. Nada é salvo nem rodado.
 - `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
   em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
@@ -128,14 +132,25 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   comando**, nem no `env_file` (conteúdo do projeto); quem dá a porta e a pasta é o daemon. Serviço sem nenhuma
   marca não sobe para uma tarefa.
 - `task_pull.rs` + `manager/pulls.rs` (ADR 0038): o pull request da tarefa isolada. **Publicar é sempre pedido do
-  usuário**, pelo publicador do docbot (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
+  usuário**, pelo publicador de tarefas (`gh api`, sem `git push`); a tarefa segue em revisão com a worktree de pé,
   e a consulta do CI só grava com a tarefa parada. A publicação ocupa a worktree por `hold_worktree` (sem fechar a
   sessão viva) e entrega o que chegou também quando falha; refazer o branch só com `rebuild`, depois do
-  `PublishWarn`. O texto que vai ao GitHub passa por `journal::redact` e sai com as menções desarmadas.
+  `PublishWarn`. O texto que vai ao GitHub passa por `redaction::redact` e sai com as menções desarmadas.
+- `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
+  **O poder é da conversa**: só a tarefa com a meta `assistant.role` chama as ferramentas (`reach_of`: a do chat,
+  sem mãe, alcança tudo; a do `@assistente`, subtarefa de quem chamou, só o projeto em `assistant.scope`), e o
+  namespace `assistant.*` é do daemon. Só o token mestre fala com uma conversa dessas e só ele chama o assistente. Ferramenta nova entra em `assistant::TOOLS` com a classe decidida: ler executa, mudar
+  passa pelo nível, e o que não tem volta, sai para fora ou grava um comando (`Guarded`) pede o clique em
+  qualquer nível. **Sem o clique, só o que uma rota com linha na tabela de escopos já faz**; a execução roda fora
+  da trava da conversa. Mudança pendente devolve na
+  hora e fica em `assistant_actions`; **todo pedido tem um fim só**, e nada ali muda o nível. **A autonomia da conversa é a do
+  nível** (`full` no total, só leitura em perguntar), imposta no envio e a cada turno. **O que ele delega é
+  subtarefa da conversa** (o resultado volta por entrega, ADR 0022) e nasce `full` até o teto do projeto; o que
+  uma leitura traz de fora (itens de trabalho) sai marcado como texto de terceiros.
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
-- `limits.rs` (ADR 0047): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
+- `limits.rs` (ADR 0054): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `local_hub.rs`: o Local Hub, opcional, que sugere subir fronts por um proxy do usuário. Só lê a pasta do hub, e o
   caminho dela vai no ambiente do serviço, nunca no comando.
@@ -154,9 +169,6 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
 - `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
   cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
-- `journal.rs` + `manager/journal.rs` (ADR 0014): o diário. Monta a evidência compacta do log por código, com
-  o filtro de segredos (`redact`), e confere o resumo do modelo (`Summary::sanitize`); **não chama modelo**.
-  Mudou o formato de log de uma CLI? Ajuste o `Builder` com teste.
 - `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
   (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
   trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
@@ -180,6 +192,10 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   afrouxe a checagem de endereço público: a URL é de quem escreveu o item). No app,
   `WorkItemMarkdown` mostra esse texto. O provedor de um item é `ProviderId` (texto); fontes de fora do core (plugins) entram por
   `ExternalSources`, e o que devolvem passa por `untrusted`.
+- `images.rs`: o tipo de uma imagem pelos bytes, para todo chamador. **SVG só com `Svg::Accept`, e só para o que
+  nasce na máquina** (ferramentas, anexos, arquivos da tarefa, sessões locais); imagem de fora, anexo de work item e
+  avatar usam `Svg::Refuse`. O app mostra SVG só em `<img>` com URL `blob:` e nunca o abre numa aba
+  (`canOpenInTab`), e o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`).
 - Outros: `catalog.rs` (modelos e preços), `cost.rs` (regra única de custo), `process.rs` (`CappedLines`;
   `spawn`/`spawn_agent` e `Tree`: todo processo que o daemon abre, encerrado com a árvore, pelo grupo no Unix e
   por Job Object no Windows), `template_vars.rs` (o app repete em `lib/template-vars.ts`), `bundle.rs`, `export.rs`,
@@ -222,7 +238,7 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   abre processo de plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop`. O manifesto é
   conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o
   token mestre.
-- `plugins/bridges.rs` + `plugins/integration.rs` (ADR 0055): **toda integração com serviço de fora é uma ponte**,
+- `plugins/bridges.rs` + `plugins/integration.rs` (ADR 0062): **toda integração com serviço de fora é uma ponte**,
   ligada pelo plugin oficial dela (`plugins/<id>`) e listada em `BRIDGES`; nunca escreva o id de uma ponte fora dali.
   O daemon faz o trabalho; o código nativo pergunta ao portão (`Gate::enabled`, ou `Manager::bridge_enabled` no core)
   num ponto de corte só, e o plugin só é atendido se for idêntico ao embutido. Windows e `Config::for_tests()` ficam no
@@ -235,22 +251,20 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
 - `service_tools.rs` (ADR 0032): os serviços como ferramentas MCP das tarefas e do terminal (a tarefa isolada opera a execução da worktree dela, ADR 0037). **O agent só opera os
   serviços que o usuário cadastrou**: nada ali cria ou edita um (o `service_propose` só confere e devolve um rascunho,
   que o usuário salva pelo diálogo), e o log passa pelo filtro de segredos.
+- `assistant_tools.rs` + `routes/assistant.rs` (ADR 0039): as ferramentas do assistente como fonte MCP da conversa
+  dele e as rotas de nível e de resposta aos pedidos, **todas só do token mestre**.
 - `ai_memory.rs`: ferramentas do ai-memory por preset (`ai_memory`). **O daemon chama a CLI (`ai-memory call`)
   na pasta da tarefa, nunca na worktree, e não guarda credencial do ai-memory**; escopo e lista de ferramentas
   fixos, regras no `//!`.
-- `journal.rs` (ADR 0014): modelo de resumo e rotas `/api/journal*`, só do token mestre. **Resumo e panorama
-  só rodam por pedido, depois da estimativa**; a chave salva fica em arquivo próprio, e projeto com
-  `local_summaries` recusa API fora do loopback. As falas são gravadas pelo `live_narration.rs`.
 - `work_watch.rs` (+ `av_core::work_watch`, que compara): a vigia dos work items. Relê cada board das fontes
   embutidas de tempos em tempos (`AV_WORK_WATCH_SECS`) e avisa pelo barramento; **tudo só em memória**.
-- `docbot.rs` + `routes/docbot.rs` (ADR 0033): o job `docbot_analysis` (o analista só leitura pelo `agent_cli`,
-  na pasta do pacote; toda análise aberta termina gravada) e a vigia `AV_DOCBOT_WATCH_SECS`. Rotas só do token
-  mestre; publicar fora da política do vínculo sem `confirm` é `409` `publish_warn`.
+- `bots.rs` e `routes/bots.rs` (ADR 0034) recebem os gatilhos e expõem o cadastro de bots e vínculos.
+  A vigia de PRs usa `AV_BOT_PR_WATCH_SECS`. As rotas dos bots exigem o token mestre.
 - `scheduler.rs` + `routes/schedules.rs` (ADR 0034): o relógio dos agendamentos (a cada 15 s, `AV_SCHEDULES`);
   as regras ficam no core. `routes/avatars.rs`: envio e leitura de avatares, só do token mestre.
 - `service_assist.rs` (+ `av_core::service_assist`, pedido e conferência): o "Configurar com IA" do diálogo de
   serviço, um job que pergunta a uma CLI só leitura e devolve um rascunho; **nada é salvo nem executado**.
-  `agent_cli.rs` roda essa pergunta única (também a do diário).
+  `agent_cli.rs` roda essa pergunta única.
 - `webhook.rs`, `code_index.rs`, `mcp_client.rs`, `usage.rs`, `token.rs`: regras no `//!` de cada um.
   O core continua sem rede: HTTP de saída fica no daemon.
 
@@ -281,11 +295,11 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
   `useActionHandler(id, run)`. Operação sobre um alvo (tarefa...) é declarada uma vez, com alvo só de dado, e
   executada pelo host do domínio (`TaskActionHost`); botões e menus usam `ActionButton`/`MenuItems`. Escopo vem
   de `data-scope` no foco e da rota. Detalhes em `docs/contribuir/desenvolvimento.md`.
-- Quadro (`components/board/`, ADR 0024): quatro visões (`plan/`, `work/`, `executions/` e os chamados, `components/cases/CasesView.tsx`, ADR 0051) e o detalhe do item;
+- Quadro (`components/board/`, ADR 0024): quatro visões (`plan/`, `work/`, `executions/` e os chamados, `components/cases/CasesView.tsx`, ADR 0058) e o detalhe do item;
   a visão e o item abertos ficam na URL. Colunas e grupos são o estado, que é do daemon. Soltar um cartão só
   pede a ação; **não guarde ordem ou coluna de cartão no app.** No Trabalho só tarefas são cartões (feature e
   épico, só quando esperam o usuário), e trazer um item de fora é sempre ação explícita.
-- Automações (`components/automations/`, ADR 0051): bots, workflows e Dify numa lista só, com navegação comum (`AutomationNav`).
+- Automações (`components/automations/`, ADR 0058): bots, workflows e Dify numa lista só, com navegação comum (`AutomationNav`).
   Tela nova desse assunto entra ali, não como item do menu; a junção dos três é pura, em `lib/automations.ts`.
 - Work items: o provedor é um id de texto, **nunca compare com uma lista fechada**; a apresentação de cada
   fonte fica em `lib/work-item-sources.ts`.
@@ -304,9 +318,6 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
 `main.rs` usa um daemon já rodando ou sobe o embutido (o `serve` do `av-daemon` numa task do runtime do
 Tauri, no Linux e no Windows) e o desliga no `RunEvent::Exit`, que para os serviços e as CLIs pela árvore de
 processos. `links.rs` (`open_url`) abre só `https://` (e `http://` em host local).
-`video.rs`: a opção de aceleração de vídeo do Linux, num arquivo lido antes de a janela existir.
-`clipboard.rs` (`clipboard_files`) lê a imagem ou os arquivos copiados quando o WebKitGTK não os entrega ao `paste`
-(o motivo está no `//!`); a tela só o chama por `lib/clipboard.ts`.
 
 ## Adicionar ou mudar um agent
 
@@ -403,6 +414,19 @@ cd app && pnpm typecheck       # tsc -b (pnpm build também roda)
   relacionados à mudança: `pnpm typecheck` + `pnpm vitest run src/<arquivo>.agent.test.tsx` no frontend, ou
   `cargo test -p <crate> <filtro>` no Rust. Não rode a suíte inteira (`pnpm test`, `cargo test`) a menos que
   o usuário peça; o CI roda tudo.
+
+## Pull requests
+
+- Ao abrir ou atualizar um PR, leia [o modelo do repositório](.github/pull_request_template.md)
+  e confira o diff completo contra a branch de destino. Preencha a descrição em português, inclusive
+  ao usar a CLI ou a API. Com `gh pr create`, passe o texto preenchido por `--body-file`.
+- Use os [exemplos preenchidos](docs/contribuir/pull-requests.md) para ajustar o detalhe ao impacto.
+  Informe no resumo qualquer ação exigida na atualização. Para correções, registre como reproduzir o
+  erro e qual teste o detecta. Para mudanças maiores, explique a decisão, o risco e onde revisar.
+- Preencha a validação com comandos e resultados observados. Identifique simulações e lacunas.
+  Marque apenas verificações realizadas. Não copie resultados dos exemplos nem antecipe o CI.
+- Remova comentários de orientação e seções vazias. Ao editar um PR existente, preserve as
+  contribuições de outras pessoas, os vínculos com issues e as informações que continuam válidas.
 
 ## Convenções
 

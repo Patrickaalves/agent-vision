@@ -77,15 +77,13 @@ import { Composer } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { TaskTimeline } from "./TaskTimeline";
 import { TranscriptLevelMenu } from "./TranscriptLevelMenu";
-import { SummaryPanel } from "./SummaryPanel";
-import { taskTitle } from "@/lib/task-actions";
 import { CommsPanel } from "./CommsPanel";
 import { useBotRequests } from "./BotRequestCards";
 import { pluginOrigin } from "@/lib/task-origin";
 
 /** O que o painel ao lado da conversa mostra; a conversa fica sempre no centro. */
-type TaskPanelView = "details" | "timeline" | "comms" | "summary";
-const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms", "summary"];
+type TaskPanelView = "details" | "timeline" | "comms";
+const PANEL_VIEWS: readonly TaskPanelView[] = ["details", "timeline", "comms"];
 
 export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) {
   const { t } = useTranslation();
@@ -164,7 +162,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
     />
   ) : (
     <ActionButton id="task.cancel" target={target} className="text-failed">
-      <SquareIcon /> {t("task.cancel")}
+      <SquareIcon aria-hidden /> {t("task.cancel")}
     </ActionButton>
   );
   const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1 py-0 text-xs shadow-none";
@@ -302,7 +300,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               aria-label={t("task.scrollToEnd")}
               className="bg-bg absolute right-6 bottom-4 transition-opacity not-data-visible:pointer-events-none not-data-visible:opacity-0"
             >
-              <ArrowDownIcon />
+              <ArrowDownIcon aria-hidden />
             </ScrollAreaScrollToEnd>
           </ScrollArea>
         </EditorSplit>}
@@ -352,14 +350,11 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
               <SegmentedControlItem value="details" className="flex-auto px-1.5 text-xs">{t("task.details")}</SegmentedControlItem>
               <SegmentedControlItem value="timeline" className="flex-auto px-1.5 text-xs">{t("task.view.timeline")}</SegmentedControlItem>
               <SegmentedControlItem value="comms" className="flex-auto px-1.5 text-xs">{t("task.view.comms")}</SegmentedControlItem>
-              <SegmentedControlItem value="summary" className="flex-auto px-1.5 text-xs">{t("task.view.summary")}</SegmentedControlItem>
             </SegmentedControl>
           }
         >
           <h2 className="sr-only">{t(view === "details" ? "task.details" : `task.view.${view}`)}</h2>
-          {view === "summary" ? (
-            <div className="px-4 py-4"><SummaryPanel target={{ kind: "task", task_id: task.id }} title={taskTitle(task)} /></div>
-          ) : view === "comms" ? (
+          {view === "comms" ? (
             <div className="px-4 py-4"><CommsPanel node={{ kind: "task", id: task.id }} taskAgents={taskAgents} tasks={tree} /></div>
           ) : view === "timeline" ? (
             <div className="px-4 py-4"><TaskTimeline task={task} events={events} /></div>

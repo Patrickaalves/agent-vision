@@ -1,3 +1,12 @@
+---
+id: app
+title: Navegação no app
+title_en: App navigation
+category: start
+order: 20
+icon: BookOpen
+---
+
 # App desktop
 
 Guias de cada tela e janela do app (Tauri + React) e os conceitos comuns da interface: projetos,
@@ -7,6 +16,16 @@ veja [Daemon e app](../../comecar/daemon-e-app.md).
 Como compilar e abrir o app está em [Instalação](../../comecar/instalacao.md#app-desktop). O app usa um
 daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha; para que os agents
 sobrevivam ao app, rode `av daemon` separadamente.
+
+## Documentação no app
+
+O livro na barra superior abre **Documentação** no assunto da tela atual. A mesma ação está na paleta
+(`Ctrl+K`). Para consultar um painel específico, abra **Documentação** no menu de opções dele.
+A busca filtra títulos, categorias e palavras-chave. A paleta também encontra guias pelo assunto. `Enter` abre o primeiro resultado. Com a busca vazia, o guia ativo
+mostra as seções na lateral. Clique em uma para ir ao trecho ou no nome do guia para recolher a lista.
+Use **Página anterior** para
+voltar ao guia anterior ou `Esc` para fechar a documentação sem sair da tela de trabalho.
+No guia **Chat**, a seção [Por dentro do Chat](chat.md#por-dentro-do-chat) explica quando o app captura o contexto de uma mensagem.
 
 ## Telas e janelas
 
@@ -23,15 +42,14 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Comunicação entre agents](comunicacao.md) | a aba **Comunicação** e as mensagens entre agents na conversa |
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
-| [Diário](diario.md) | falas gravadas, resumo de tarefa e sessão, panorama do projeto, modelo de resumo |
+| [Assistente](assistente.md) | O agent que cuida do agent-vision: cadastra projetos e delega, os níveis e o registro das mudanças |
 | [Automações](automacoes.md) | `#/automations`: bots, workflows e apps do Dify numa lista só, as execuções e por onde criar |
 | [Bots](bots.md) | `#/automations?type=bot`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
 | [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot, uma tarefa ou um workflow numa hora marcada, de uma vez ou sempre |
-| [Bot de documentação](bot-de-documentacao.md) | a ação **Revisão de documentação**: parecer de um PR sobre a documentação, pendências, preparar e publicar |
-| [Visão do projeto](projeto.md) | `#/projects/<id>`: saúde, commits, padrões, instruções, teto, pausa |
+| [Visão do projeto](projeto.md) | `#/projects/<id>`: entregas, commits, padrões, instruções, pausa |
 | [Sessões locais](sessoes.md) | as conversas das CLIs fora do app: ler, buscar, continuar, exportar |
 | [Uso](uso.md) | `#/usage`: custo, tokens, gráficos, CSV e a regra de custo |
-| [Terminais](terminais.md) | a TUI do agent e o shell num PTY do daemon, efeitos do terminal |
+| [Terminais](terminais.md) | a TUI do agent e o shell num PTY do daemon |
 | [Painel inferior](painel-inferior.md) | a janela **Chats e terminais** |
 | [Contas do Claude Code](contas.md) | várias pastas de configuração do Claude Code e os limites de cada uma |
 | [Atividade](atividade.md) | a janela **Atividade**: jobs em segundo plano, tarefas, serviços e terminais rodando |
@@ -90,9 +108,7 @@ As abas **Padrões** e **Ferramentas** reúnem as opções compartilhadas. Os pr
 O primeiro espaço fornece os padrões. No projeto, use **Usar padrões de** para trocar a
 origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a usar só
 suas configurações. As instruções do espaço vêm antes das do projeto. As escolhas locais
-de agent, preset, autonomia e isolamento têm prioridade. Pausas, limites de gasto e a
-exigência de resumos locais continuam valendo em todos os espaços vinculados.
-O teto do espaço considera as últimas 24 horas, inclusive turnos recentes de conversas antigas.
+de agent, preset, autonomia e isolamento têm prioridade. As pausas valem em todos os espaços vinculados.
 
 Para consultar a API numa conversa de Front, digite `@`, escolha API em **Projetos do espaço**
 e selecione um arquivo de texto. Confira a prévia antes de enviar. Se o trecho mudar,
@@ -123,7 +139,7 @@ formulário) e aparece em **Conversas** desse projeto.
   espaço já é a escolha. A autonomia vale em todas (só leitura só lê), e o ai-jail continua preso à própria pasta.
 - Como acima, o que mudar nas outras pastas vai direto para elas, fora da revisão.
 
-A decisão está na [ADR 0052](../../contribuir/decisoes/0052-conversa-no-espaco-de-trabalho.md).
+A decisão está na [ADR 0059](../../contribuir/decisoes/0059-conversa-no-espaco-de-trabalho.md).
 
 ## Lateral
 
@@ -167,7 +183,7 @@ No cabeçalho de projeto também dá para usar o botão ⋯ ou focar o nome e pr
 | Projeto na lateral | Abrir visão geral, conversa, quadro, planejamento, arquivos ou configurações. Delegar, abrir editor ou terminal, copiar caminho, exportar CSV, pausar, retomar, parar tarefas ou remover o projeto. Uma pasta fora dos projetos oferece cadastro. |
 | Tarefa ou chat | Abrir a tarefa completa, renomear, fixar, editar e reenviar, copiar prompt, link ou conversa, baixar Markdown, encerrar ou reabrir. Conforme o estado, iniciar agora, continuar em nova tarefa, comparar, revisar, comentar na origem, abrir editor ou terminal, reenviar, cancelar ou excluir. Um chat pode virar tarefa do quadro. |
 | Sessão e subagent | Abrir e copiar ID. Para sessões disponíveis, copiar ou baixar a conversa e abrir no terminal quando há pasta. **Continuar sessão** pede o destino (chat ou tarefa) e a próxima instrução. |
-| Arquivo na árvore, na lista de alterações ou na aba | Abrir, editar, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. A barra do arquivo aberto permite salvar o rascunho. Fechar a aba com rascunho pede confirmação. |
+| Arquivo na árvore, na lista de alterações ou na aba | Abrir, comparar mudanças, copiar caminho relativo, referenciar no chat, pedir ao agent ou abrir a pasta de trabalho no editor externo. |
 | Mensagem ou código | Copiar e abrir uma tarefa com o texto preenchido. **Continuar em novo chat** abre a mensagem em um formulário para revisar antes do envio. Em conversa editável, **Citar na resposta** acrescenta a mensagem ao rascunho. Selecionar parte do texto preserva o menu nativo. |
 | Plano, trabalho e backlog da lateral | Abrir, copiar ID, editar, criar item filho, decompor, delegar ou coordenar, responder, aceitar, solicitar ajustes, concluir ou reabrir conforme o estado. As verificações de dependências e integração continuam valendo. |
 | Entrada e work items | Copiar ID ou URL, trazer para o planejamento, trazer e delegar ou vincular uma execução compatível. A lista de work items também permite mudar o estado na origem. |
@@ -300,14 +316,14 @@ responde) e os valores em uso das variáveis do daemon. Detalhes em
 
 ## Wayland e NVIDIA
 
-O WebKitGTK pode derrubar a janela com
-`Error 71 (Protocol error) dispatching to Wayland display`. A causa é o renderizador DMA-BUF com a
-sincronização explícita do driver NVIDIA.
+O app desktop usa **Tauri 3** com o runtime **CEF** (Chromium embutido), no lugar do WebKitGTK. Com isso,
+não há mais necessidade de `__NV_DISABLE_EXPLICIT_SYNC=1` nem `WEBKIT_DISABLE_DMABUF_RENDERER=1` para evitar
+o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monitores de alta frequência.
 
-- Com o driver NVIDIA (`/proc/driver/nvidia`), o app define `__NV_DISABLE_EXPLICIT_SYNC=1` e mantém o
-  DMA-BUF, o caminho rápido de renderização.
-- Com outros drivers (Intel, AMD), não muda nada: o DMA-BUF fica ligado.
-- **Configurações → Geral → Aceleração de vídeo** desliga o DMA-BUF sem usar o terminal; vale ao reabrir o app.
-- Valores que você já tenha no ambiente têm a vez. `WEBKIT_DISABLE_DMABUF_RENDERER=1` resolve o erro em
-  qualquer driver, e também uma janela que abra em branco, mas deixa o app visivelmente mais lento, ainda mais em
-  monitores grandes ou de alta frequência.
+- No Linux, o `tauri-runtime-cef` roda o host GTK4 em X11/Xwayland (`--ozone-platform=x11` e
+  `GDK_BACKEND=x11`) e o diálogo de pasta usa o `xdg-portal` (sem misturar GTK3 no processo).
+- O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
+  o `WM_CLASS` da janela com o arquivo `.desktop`.
+- As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon
+  embutido recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o app abriu. Um programa gráfico
+  rodado num terminal do app continua no Wayland e com o próprio ícone na barra.

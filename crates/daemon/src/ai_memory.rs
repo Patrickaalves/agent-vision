@@ -1,12 +1,10 @@
-//! Integração com o [ai-memory](https://github.com/akitaonrails/ai-memory) (memória de longo prazo dos
-//! projetos: outro projeto, com servidor próprio). Liga por preset (`Preset::ai_memory`), como o
-//! code-index, e as ferramentas chegam à tarefa pelo MCP do daemon (`mcp.rs`).
+//! Transporte pela CLI do [ai-memory](https://github.com/akitaonrails/ai-memory) e regras
+//! de escopo comuns ao plugin e à integração nativa do Windows. A ponte HTTP do plugin
+//! fica em `plugins/integration.rs`.
 //!
-//! **O daemon não fala com o servidor do ai-memory.** Ele chama a CLI, `ai-memory call <ferramenta>
-//! <json>` (`AV_AI_MEMORY_BIN`, padrão `ai-memory` do `PATH`), com a pasta da tarefa como diretório de
-//! trabalho. A CLI resolve sozinha o servidor, o token e o projeto pelas regras dela (`.ai-memory.toml`,
-//! remote do git, nome da pasta): o daemon não lê nem guarda credencial do ai-memory, e uma tarefa numa
-//! worktree (`av-<id>`) cai no projeto do repositório, porque a pasta é a da tarefa, não a da worktree.
+//! A CLI recebe `ai-memory call <ferramenta> <json>` (`AV_AI_MEMORY_BIN`, padrão `ai-memory`
+//! do PATH). O diretório é a pasta original da tarefa. A CLI resolve servidor, credencial
+//! e projeto pelas regras dela mesmo quando a tarefa usa uma worktree.
 //!
 //! - **Escopo fixo no projeto da tarefa.** Os campos de escopo ([`SCOPE_FIELDS`]) saem do `inputSchema`
 //!   e dos argumentos; `global` (todos os projetos) e `scopes` (projetos irmãos, só leitura) ficam.
@@ -137,13 +135,13 @@ pub(crate) async fn spawn_when_not_busy(command: &mut tokio::process::Command) -
 }
 
 #[cfg(unix)]
-fn text_busy(e: &std::io::Error) -> bool {
+pub(crate) fn text_busy(e: &std::io::Error) -> bool {
     e.raw_os_error() == Some(libc::ETXTBSY)
 }
 
 /// `ETXTBSY` é do Unix: o filho que herda o descritor entre o `fork` e o `exec` não existe no Windows.
 #[cfg(not(unix))]
-fn text_busy(_: &std::io::Error) -> bool {
+pub(crate) fn text_busy(_: &std::io::Error) -> bool {
     false
 }
 

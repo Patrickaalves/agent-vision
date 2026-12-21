@@ -6,7 +6,7 @@
 
 Todos os comandos, argumentos e opções da `av`. Para os fluxos de uso, veja o [guia da CLI](../guias/cli.md). Todo comando aceita `-h`/`--help`, e `av --version` mostra a versão. Onde o comando pede o id de uma tarefa, vale também o começo dele (prefixo).
 
-`av`: Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi).
+`av`: Orquestrador de agents de IA (Claude Code, Codex, Oh My Pi, Antigravity).
 
 ## Opções globais
 
@@ -23,7 +23,8 @@ Valem em qualquer posição da linha de comando.
 - [`av agents`](#av-agents): Lista as CLIs de agents suportadas e se estão instaladas.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
-- [`av projects`](#av-projects): Lista os projetos cadastrados, com pausa e teto diário.
+- [`av projects`](#av-projects): Lista os projetos cadastrados, com estado de pausa.
+- [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
 - [`av ps`](#av-ps): Lista tarefas.
@@ -57,7 +58,7 @@ Valem em qualquer posição da linha de comando.
 - [`av config`](#av-config): Exporta ou importa presets e modelos de tarefa (para levar a outra máquina).
 - [`av favorites`](#av-favorites): Lista os prompts favoritos; `add` acrescenta e `rm <número>` tira.
 - [`av token`](#av-token): Token mestre da API do daemon (arquivo `token` ao lado do banco, modo 0600) e tokens com escopo, para sistemas externos.
-- [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+- [`av mcp`](#av-mcp): Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 - [`av connections`](#av-connections): Lista as conexões (servidores MCP que o daemon entrega às tarefas e ao terminal); `import` traz as configuradas no Claude Code, no Codex e no Oh My Pi.
 - [`av skills`](#av-skills): Lista as skills da biblioteca do daemon; `import` copia as das pastas de skills das CLIs.
 - [`av plugin`](#av-plugin): Plugins do daemon (listar, ligar com aprovação, desligar, logs e configuração) e, para quem escreve um plugin, conferir uma pasta.
@@ -147,11 +148,27 @@ av presets
 
 ### `av projects`
 
-Lista os projetos cadastrados, com pausa e teto diário.
+Lista os projetos cadastrados, com estado de pausa.
 
 ```sh
 av projects
 ```
+
+### `av deliveries`
+
+Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
+
+```sh
+av deliveries [opções] [PROJECT]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[PROJECT]` | não | Nome, pasta, prefixo do id ou `.` (o projeto da pasta atual). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--days <DAYS>` | `30` | Tamanho do período, em dias. |
 
 ### `av pause`
 
@@ -222,7 +239,7 @@ av usage [opções]
 | `--by <BY>` | `project` | Como agrupar as linhas. Valores: `project`, `agent`, `model`. |
 | `--csv` | - | Exporta observações e tentativas do histórico em CSV, para planilhas. |
 | `--sep <SEP>` | `,` | Separador do CSV: `,` (decimal com ponto) ou `;` (decimal com vírgula, Excel em pt-BR). |
-| `--source <SOURCE>` | `tasks` | Origem do uso (o CSV cobre o histórico de tarefas e sessões, não o diário). Valores: `tasks`, `sessions`, `all`. |
+| `--source <SOURCE>` | `tasks` | Origem do uso. Valores: `tasks`, `sessions`, `all`. |
 
 ### `av templates`
 
@@ -265,7 +282,7 @@ Subcomandos: `av bot ls`, `av bot run`, `av bot runs`.
 
 ### `av bot ls`
 
-Lista os bots: estado, execuções rodando, pendências, a última execução e o próximo agendamento.
+Lista os bots: estado, execuções rodando, a última execução e o próximo agendamento.
 
 ```sh
 av bot ls
@@ -811,7 +828,7 @@ av token revoke <ID>
 
 ### `av mcp`
 
-Servidor MCP das sessões do terminal: o Claude Code, o Codex e o Oh My Pi abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
+Servidor MCP das sessões do terminal: o Claude Code, o Codex, o Oh My Pi e o Antigravity abrem `av mcp` e recebem as conexões e skills marcadas para o terminal e as do projeto da pasta. `install` liga as CLIs.
 
 ```sh
 av mcp [subcomando]

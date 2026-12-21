@@ -70,7 +70,7 @@ export function WorkflowRunForm({ workflow, project, known, onStarted }: {
         e.preventDefault();
         submit();
       }}>
-      {/* Falta de programa avisa, não bloqueia: o agent pode dar outro jeito, e a pessoa decide (ADR 0053). */}
+      {/* Falta de programa avisa, não bloqueia: o agent pode dar outro jeito, e a pessoa decide (ADR 0060). */}
       <Requirements workflows={[workflow.name]} project={project} />
       {workflow.inputs.length === 0 && <p className="text-muted-fg text-sm">{t("workflows.run.noInputs")}</p>}
       {workflow.inputs.map((input) => (

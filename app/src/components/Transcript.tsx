@@ -37,10 +37,11 @@ import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { fileChanges, inputFiles, workCounts, workKind, type FileChange, type WorkKind } from "@/lib/work-summary";
 import { cost, count, elapsed, shortId, timeOfDay, toolSummary } from "@/lib/format";
-import { attachmentLabel, isImage, useAttachmentUrl } from "@/lib/attachments";
+import { attachmentLabel, canOpenInTab, isImage, useAttachment } from "@/lib/attachments";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type NoticeLine, type PermissionEntry, type TechnicalLine } from "@/lib/transcript";
 import type { Attachment, ToolImage } from "@/api";
 import { CodeBlock, Markdown, MarkdownComponents } from "./Content";
+import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { MessageButtons, MessageMenu } from "./PluginSurfaces";
 import { CopyButton } from "./CopyButton";
 import { PermissionBlock } from "./PermissionCard";
@@ -141,11 +142,18 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     <AgentImageTask value={taskId ?? null}>
       <ChangeRoots value={roots}>
       <MarkdownComponents value={agentMarkdownComponents}>
-        <ol className="flex flex-col gap-5" aria-label={t("transcript.label")}>
+        <ol className="flex flex-col gap-6" aria-label={t("transcript.label")}>
           {extrasAt(-1)}
           {messages.map((m, index) => (
             <Fragment key={m.id}>
-              <li className={cx(metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3")}>
+              <li
+                className={cx(
+                  metadataOf(m)?.terminal && "border-primary/60 border-s-2 ps-3",
+                  // A última mensagem e a resposta mais recente ficam fora do `content-visibility: auto`
+                  // para não atrasar o streaming, pedidos de permissão nem o `scrollIntoView` do resultado.
+                  index < messages.length - 1 && m.id !== last?.id && "av-transcript-item",
+                )}
+              >
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
                 {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
@@ -188,7 +196,10 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
             </li>
           )}
           {running && messages.at(-1)?.role === "user" && !metadataOf(messages.at(-1)!)?.streaming && (
-            <li className="text-running text-sm">{t("transcript.starting")}</li>
+            <li role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+              <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+              <span className="av-shimmer">{t("transcript.starting")}</span>
+            </li>
           )}
         </ol>
       </MarkdownComponents>
@@ -341,7 +352,7 @@ const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { 
       {taskId && attachments.length > 0 && <UserAttachments taskId={taskId} attachments={attachments} />}
       {text && (
         <MessageMenu text={text}>
-          <div className="bg-muted max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+          <div className="av-user-bubble max-w-[85%] rounded-2xl rounded-br-md border border-[var(--av-border-subtle)] bg-[var(--av-surface,var(--ui-muted))] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-xs">
             {text}
           </div>
         </MessageMenu>
@@ -379,16 +390,17 @@ function UserAttachments({ taskId, attachments }: { taskId: string; attachments:
 }
 
 /** Arquivo anexado a um pedido: imagem em miniatura (abre o visualizador), o resto como cartão com o nome, que abre
- * numa aba nova. */
+ * numa aba nova. Uma imagem que o navegador não desenha (AVIF num WebKitGTK antigo) vira o cartão. */
 function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attachment: Attachment; onOpen: () => void }) {
   const { t } = useTranslation();
-  const url = useAttachmentUrl(taskId, attachment.name);
+  const { url, type } = useAttachment(taskId, attachment.name);
+  const [broken, setBroken] = useState(false);
   const label = attachmentLabel(attachment.name);
-  if (!isImage(attachment.mime)) {
+  if (!isImage(attachment.mime) || broken) {
     return (
       <li className="border-line bg-muted flex h-12 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm">
         <FileTextIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
-        {url
+        {url && canOpenInTab(type)
           ? <a href={url} target="_blank" rel="noreferrer" className="min-w-0 truncate" aria-label={t("transcript.openAttachment", { name: label })}>{label}</a>
           : <span className="min-w-0 truncate">{label}</span>}
       </li>
@@ -397,10 +409,12 @@ function AttachmentImage({ taskId, attachment, onOpen }: { taskId: string; attac
   return (
     <li className="border-line bg-muted size-24 overflow-hidden rounded-lg border">
       {url && (
-        <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
-          aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
-          <img src={url} alt={label} className="size-full object-cover" />
-        </button>
+        <ActionMenu target={{ kind: "image", src: url, filename: label, path: attachment.path, open: onOpen, copy: copyText }}>
+          <button type="button" onClick={onOpen} className="block size-full cursor-zoom-in"
+            aria-label={t("transcript.viewAttachment", { name: label })} title={t("transcript.viewAttachment", { name: label })}>
+            <img src={url} alt={label} onError={() => setBroken(true)} className="size-full object-cover" />
+          </button>
+        </ActionMenu>
       )}
     </li>
   );
@@ -712,10 +726,19 @@ const AssistantMessage = memo(function AssistantMessage({
     };
   };
   const items = drawn.filter((item) => !spawns.has(parents[item.key] ?? "")).map(draw);
+  const hasPendingTool = running && message.parts.some((p) => p.type === "tool-call" && !results.has(p.id));
+  const showWorking = running && !turn?.outcome && !liveText && !hasPendingTool && !hasOpenPermission(message);
 
   return (
     <div className="group flex flex-col gap-2.5">
       {[...groupWork(items, running && !liveText), liveText]}
+
+      {showWorking && (
+        <p role="status" className="text-muted-fg flex items-center gap-2 text-sm">
+          <LoaderCircleIcon aria-hidden className="text-running size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+          <span className="av-shimmer">{t("task.turn.working")}</span>
+        </p>
+      )}
 
       {level === "detailed" &&
         turn?.technical.map((line) => <TechnicalRow key={line.seq} line={line} />)}
@@ -724,7 +747,7 @@ const AssistantMessage = memo(function AssistantMessage({
         // O mesmo erro pode repetir no turno (tentativas): a posição é a chave, e a lista só cresce no fim.
         turn?.errors.map((error, i) => (
           <p key={i} className="text-failed flex items-center gap-2 text-sm">
-            <AlertTriangleIcon className="size-4 shrink-0" />
+            <AlertTriangleIcon aria-hidden className="size-4 shrink-0" />
             {error}
           </p>
         ))}
@@ -738,9 +761,9 @@ const AssistantMessage = memo(function AssistantMessage({
             )}
           >
             {turn.outcome.isError ? (
-              <XCircleIcon className="size-4" />
+              <XCircleIcon aria-hidden className="size-4" />
             ) : (
-              <CheckCircle2Icon className="size-4" />
+              <CheckCircle2Icon aria-hidden className="size-4" />
             )}
             {t(turn.outcome.isError ? "transcript.failed" : "transcript.completed")}
             {turn.outcome.stop && <span>{t(`transcript.stop.${turn.outcome.stop}`)}</span>}
@@ -934,7 +957,7 @@ function Activity({
         )}
       >
         {/* Erro discreto: o ícone e uma marca em vermelho; a saída do erro fica a um clique. */}
-        <span className={cx("flex", tone === "error" && "text-failed")}>{icon}</span>
+        <span aria-hidden className={cx("flex", tone === "error" && "text-failed")}>{icon}</span>
         <span className={cx("shrink-0", compact ? "text-fg/80" : "text-fg font-medium")}>{title}</span>
         {detail && <span className="min-w-0 truncate font-mono text-xs"> {detail}</span>}
         {tone === "error" && <span className="text-failed shrink-0 text-xs">{t("transcript.callFailed")}</span>}
@@ -1021,7 +1044,7 @@ function TechnicalRow({ line }: { line: TechnicalLine }) {
         line.kind === "error" ? "text-failed" : line.kind === "stderr" ? "text-cancelled" : "text-muted-fg",
       )}
     >
-      <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+      <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="shrink-0 tabular-nums opacity-70">{timeOfDay(line.ts)}</span>
       <span>
         {line.kind === "session"

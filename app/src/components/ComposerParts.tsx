@@ -20,7 +20,6 @@ import {
 } from "@ui-sdk/react/menu";
 import { AGENT_LABEL, type AgentKind, type Attachment, type Bot, type Autonomy, type ModelInfo, type Task } from "@/api";
 import { attachableFiles, isImage, useObjectUrl } from "@/lib/attachments";
-import { hasUris, insertText, mayHaveNativeFiles, readNativeClipboard } from "@/lib/clipboard";
 import { providerBrand } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { useBots, useModels, usePrefetchModels, useRunBot } from "@/lib/daemon";
@@ -55,23 +54,6 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
   const { t } = useTranslation();
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Leituras da área de transferência em andamento: o envio espera, senão a mensagem sairia sem a imagem.
-  const [reading, setReading] = useState(0);
-
-  /** O que a página não recebeu no `paste`, pedido ao app. Sem arquivo nenhum, cola o texto que o evento trazia. */
-  const pasteNative = async (field: HTMLTextAreaElement, text: string) => {
-    setError(null);
-    setReading((n) => n + 1);
-    try {
-      const files = attachableFiles(await readNativeClipboard(t("task.composer.pastedImage")));
-      if (files.length) addFiles(files);
-      else insertText(field, text);
-    } catch (e) {
-      setError(`${t("task.composer.uploadError")}: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setReading((n) => n - 1);
-    }
-  };
 
   const addFiles = (files: File[]) => {
     if (disabled || !files.length) return;
@@ -93,7 +75,7 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
     pending,
     disabled,
     error,
-    uploading: reading > 0 || pending.some((p) => !p.saved),
+    uploading: pending.some((p) => !p.saved),
     ready: pending.flatMap((p) => (p.saved ? [p.saved] : [])),
     addFiles,
     remove: (key: string) => setPending((list) => list.filter((p) => p.key !== key)),
@@ -106,16 +88,9 @@ export function useAttachmentDraft(upload: (file: File) => Promise<Attachment>, 
     restore: (list: PendingAttachment[]) => setPending(list),
     onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
       const files = attachableFiles(e.clipboardData?.files);
-      if (files.length) {
-        e.preventDefault();
-        addFiles(files);
-        return;
-      }
-      if (disabled || !mayHaveNativeFiles(e.clipboardData)) return;
-      // Só o endereço precisa ser segurado, senão o caminho do arquivo entraria como texto. O resto cola normalmente.
-      const held = hasUris(e.clipboardData);
-      if (held) e.preventDefault();
-      void pasteNative(e.currentTarget, held ? e.clipboardData.getData("text/plain") || e.clipboardData.getData("text/uri-list") : "");
+      if (!files.length) return;
+      e.preventDefault();
+      addFiles(files);
     },
     onDragOver: (e: DragEvent<HTMLElement>) => {
       if (!disabled && e.dataTransfer?.types.includes("Files")) e.preventDefault();
@@ -144,8 +119,10 @@ export function AttachmentStrip({ draft }: { draft: AttachmentDraft }) {
 
 function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: () => void }) {
   const { t } = useTranslation();
-  const image = isImage(item.file.type);
-  const url = useObjectUrl(image ? item.file : null);
+  // A imagem que o navegador não desenha (AVIF num WebKitGTK antigo) fica como cartão com o nome.
+  const [broken, setBroken] = useState(false);
+  const image = isImage(item.file.type) && !broken;
+  const url = useObjectUrl(isImage(item.file.type) ? item.file : null);
   const name = item.file.name || t("task.composer.attachmentAlt");
   return (
     <li
@@ -157,7 +134,7 @@ function PendingThumb({ item, onRemove }: { item: PendingAttachment; onRemove: (
       title={name}
     >
       {image ? (
-        url && <img src={url} alt={name} className="size-full object-cover" />
+        url && <img src={url} alt={name} onError={() => setBroken(true)} className="size-full object-cover" />
       ) : (
         <>
           <FileTextIcon aria-hidden className="text-muted-fg size-5 shrink-0" />
@@ -276,7 +253,7 @@ export function MessageBox({ draft, label, error, start, end, prominent = false,
           "av-message-box border-line flex flex-col border transition-colors",
           prominent
             ? "focus-within:border-primary/60 rounded-xl"
-            : "bg-bg focus-within:border-muted-fg rounded-lg",
+            : "bg-[var(--av-surface,var(--ui-background))] focus-within:border-muted-fg rounded-lg",
         )}
       >
         {draft.pending.length > 0 && (

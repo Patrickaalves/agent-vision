@@ -1,3 +1,13 @@
+---
+id: dify
+title_en: Dify
+category: automation
+order: 35
+icon: Plug
+routes: ["/dify"]
+keywords: [dify, gatilhos, integração, triggers, integration]
+---
+
 # Dify
 
 O agent-vision fala com o Dify nos dois sentidos: um workflow ou uma tarefa pode rodar um app do Dify e
@@ -7,7 +17,7 @@ ouve os gatilhos é o daemon (o core não tem rede).
 
 > **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `dify` em
 > **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
-> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0062-integracoes-como-plugins.md).
 
 ## Ligar o Dify
 

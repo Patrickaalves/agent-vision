@@ -53,6 +53,8 @@ impl Manager {
         let ids = std::mem::take(&mut *self.inner.interrupted.lock().unwrap());
         let mut resumed = 0;
         for id in ids {
+            // A coordenação reconstrói o aviso específico em resume_deliveries.
+            if self.inner.store.read_work(|conn| crate::store::work::resuming(conn, id)).unwrap_or(false) { continue; }
             match self.send_message(id, RESUME_MESSAGE.to_owned()) {
                 Ok(_) => resumed += 1,
                 Err(e) => tracing::warn!(task = %id, "não deu para continuar a tarefa interrompida: {e}"),
@@ -67,8 +69,18 @@ impl Manager {
         let mut waiting = self.inner.store.tasks_with_status(TaskStatus::Queued)?;
         waiting.retain(Task::waits_again);
         waiting.sort_by_key(|t| t.created_at);
-        for task in waiting {
-            let program = self.program_for(task.spec.agent)?;
+        for mut task in waiting {
+            let program = match self.program_for(task.spec.agent) {
+                Ok(program) => program,
+                Err(e) if task.parent_id.is_some() && self.work_for_execution(task.id)?.is_some() => {
+                    task.summary = Some(e.to_string());
+                    task.finished_at = Some(Utc::now());
+                    let done = self.close_turn(&mut task, TaskStatus::Failed, None);
+                    self.turn_ended(&task, done);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             let seq = self.inner.store.last_seq(task.id)?;
             let mut turn = Turn::first(&task.spec);
             turn.attachments = self.first_attachments(task.id);
@@ -202,7 +214,7 @@ impl Manager {
             format!("\n\nConfira cada critério de aceite (cumprido ou não, e por quê):\n{}", list.join("\n"))
         };
         let prompt = format!(
-            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}",
+            "Revise as mudanças que a tarefa anterior fez nesta worktree (branch {}). O pedido era:\n\n{}\n\nDiff:\n```diff\n{}\n```\n\nAponte bugs, riscos e o que falta; {}não edite arquivos.{}\n\nTermine com uma linha só: AV_APPROVED se aprova sem ressalvas, ou AV_CHANGES se algo precisa mudar antes de aceitar.",
             wt.branch, task.spec.prompt, diff,
             // Com comandos no preset, a revisão roda o shell (`adapters::review_shell`).
             if preset.commands.is_empty() { "" } else { "rode os testes e os comandos que ajudarem a confirmar, mas " },
@@ -222,7 +234,6 @@ impl Manager {
             preset_id: Some(preset.id),
             instructions: None,
             delegates_to: None,
-            max_cost_usd: None,
             after: None,
             start_at: None,
             repeat_daily: false,
@@ -382,6 +393,9 @@ impl Manager {
         let mut senders = Vec::new();
         for target in targets.iter().map(|t| t.id) {
             let _claim = self.inner.claims.lock(target);
+            if self.inner.store.write_work(|conn| Ok(crate::store::work::stop_coordination(conn, target)?))? {
+                stopped.insert(target);
+            }
             if self.inner.store.get_task(target)?.is_some_and(|t| !t.status.is_settled()) {
                 self.inner.store.mark_cancelled_by_user(target)?;
             }
@@ -451,7 +465,7 @@ impl Manager {
             spec.role = Some(preset.name);
             // A missão e os vínculos de um bot (`Manager::bot_run`) ficam depois das instruções do preset, também
             // no reenvio, que recompõe as instruções a partir do preset.
-            let bot = spec.instructions.as_deref().and_then(crate::docbot::bot_block).map(str::to_owned);
+            let bot = spec.instructions.as_deref().and_then(crate::bots::bot_block).map(str::to_owned);
             // Outro preset citado por id (`{{preset:<id>}}`) vai com o nome que tem agora.
             spec.instructions = Some(crate::presets::expand_refs(&preset.instructions, &presets)).filter(|text| !text.is_empty());
             if let Some(bot) = bot {
@@ -461,7 +475,6 @@ impl Manager {
                 });
             }
             spec.delegates_to = Some(preset.delegates_to);
-            spec.max_cost_usd = preset.max_cost_usd;
             spec.code_index = preset.code_index;
             spec.ai_memory = preset.ai_memory;
             spec.mcp_servers = preset.mcp_servers;
@@ -498,9 +511,6 @@ impl Manager {
         }
         if spec.timeout_secs.is_some_and(|s| s == 0 || s > 86_400) {
             return Err(ManagerError::Invalid("o tempo máximo precisa ficar entre 1 segundo e 24 horas".into()));
-        }
-        if spec.max_cost_usd.is_some_and(|max| !max.is_finite() || max <= 0.0) {
-            return Err(ManagerError::Invalid("o teto de custo precisa ser maior que zero".into()));
         }
         spec.effort = spec.effort.map(|e| e.trim().to_owned()).filter(|e| !e.is_empty());
         if let Some(effort) = spec.effort.as_deref().filter(|e| !crate::model::valid_effort(e)) {
@@ -638,10 +648,10 @@ impl Manager {
             }
             // Subtarefa: o projeto é o do item que o pai coordena (o pai pode estar numa worktree).
             let project = match parent {
-                Some(parent) => self.work_coordinated(parent.id)?
+                Some(parent) if !crate::assistant::is_conversation(parent) => self.work_coordinated(parent.id)?
                     .ok_or_else(|| ManagerError::Invalid("só a execução que coordena uma feature ou um épico delega itens planejados".into()))?
                     .project_id,
-                None => {
+                _ => {
                     let cwd = expand_home(&spec.cwd);
                     let path = crate::paths::canonicalize(&cwd).map_err(anyhow::Error::from)?;
                     self.project_for(&path.to_string_lossy())?
@@ -686,37 +696,12 @@ impl Manager {
                 }
             }
         }
+        // A conversa do assistente roda com a autonomia do nível dela (ADR 0039), venha o que vier do cliente.
+        if let Some(autonomy) = self.assistant_spec_autonomy(&options.meta, parent)? {
+            spec.autonomy = autonomy;
+        }
         let spec = self.check_ask(spec, parent.is_some() || options.terminal.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
-        // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
-        if parent.is_none()
-            && let Some(max) = self.inner.limits.max_daily_cost
-        {
-            let spent = self.spent_last_day()?;
-            if spent >= max {
-                return Err(ManagerError::Invalid(format!(
-                    "o teto de gasto diário de US$ {max:.2} foi atingido (US$ {spent:.2} nas últimas 24 h)"
-                )));
-            }
-        }
-        if parent.is_none()
-            && let Some(project) = self.project_for(&spec.cwd)?
-        {
-            self.check_workspace_cost(project.id)?;
-        }
-        // Teto diário do projeto (o mais específico que contém a pasta), também só para o usuário.
-        if parent.is_none()
-            && let Some(project) = self.project_for(&spec.cwd)?
-            && let Some(max) = project.defaults.max_daily_cost
-        {
-            let spent = self.project_spent_last_day(&project)?;
-            if spent >= max {
-                return Err(ManagerError::Invalid(format!(
-                    "o teto diário do projeto {} (US$ {max:.2}) foi atingido (US$ {spent:.2} nas últimas 24 h)",
-                    project.name
-                )));
-            }
-        }
         if let Some(id) = spec.review_with
             && !self.presets()?.iter().any(|p| p.id == id)
         {
@@ -816,8 +801,12 @@ impl Manager {
             terminal: options.terminal,
         };
         turn.attachments = self.claim_pending_attachments(id, &options.attachments)?;
+        let mut start = TurnStart {
+            invoked_by: parent.map(|p| p.id).filter(|_| options.invoked),
+            gated, fallback: retry_of.is_some() && options.work_id.is_some(), ..TurnStart::default()
+        };
         if let Some((project, work)) = &work
-            && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task)
+            && let Err(e) = self.bind_work_execution(*project, work.id, work.revision, &task, &start)
         {
             // O item mudou entre a conferência e o vínculo: a worktree criada para a tarefa não fica órfã.
             if let Some(wt) = &task.worktree
@@ -827,8 +816,11 @@ impl Manager {
             }
             return Err(e);
         }
-        let invoked_by = parent.map(|p| p.id).filter(|_| options.invoked);
-        Ok(self.start(task, program, turn, 0, TurnStart { invoked_by, gated, ..TurnStart::default() })?)
+        if work.is_some() {
+            // Já gravada junto com a atribuição.
+            start.invoked_by = None;
+        }
+        Ok(self.start(task, program, turn, 0, start)?)
     }
 
     pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<crate::model::TaskWorktree> {

@@ -1,4 +1,4 @@
-//! Os chamados e o ai-memory (ADR 0048): o core monta os textos (`av_core::cases`), e aqui eles vão e vêm pela CLI.
+//! Os chamados e o ai-memory (ADR 0055): o core monta os textos (`av_core::cases`), e aqui eles vão e vêm pela CLI.
 //!
 //! - **Uma página por chamado**, reescrita a cada mudança de etapa e a cada resposta de uma conversa dele. O conteúdo
 //!   é montado por código, sem chamar modelo, e passa pelo filtro de segredos.

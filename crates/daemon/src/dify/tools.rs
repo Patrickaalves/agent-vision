@@ -9,7 +9,7 @@
 //! - `dify_run` fica de fora da tarefa só leitura (o app do Dify pode agir fora daqui). O prazo é
 //!   [`DIFY_RUN_DEFAULT_SECS`], até [`DIFY_RUN_MAX_SECS`]; as entradas são um objeto de até [`MAX_INPUT_BYTES`].
 //! - `dify_propose_import` só vale numa tarefa (abre uma pendência em nome dela, `proposal.rs`); fora do terminal.
-//! - As saídas são texto de fora: passam pelo filtro de segredos (`av_core::journal::redact`) e são cortadas em
+//! - As saídas são texto de fora: passam pelo filtro de segredos (`av_core::redaction::redact`) e são cortadas em
 //!   [`MAX_OUTPUT_CHARS`].
 
 use std::sync::Arc;
@@ -136,7 +136,7 @@ pub(crate) fn run_text(outcome: &RunOutcome) -> String {
         "total_tokens": outcome.total_tokens,
         "nodes": outcome.nodes.iter().map(|n| n.title.clone().unwrap_or_else(|| n.node_id.clone())).collect::<Vec<_>>(),
     });
-    let text = av_core::journal::redact(&pretty(&value));
+    let text = av_core::redaction::redact(&pretty(&value));
     if text.chars().count() <= MAX_OUTPUT_CHARS {
         return text;
     }
@@ -169,7 +169,7 @@ pub(crate) fn run_view(outcome: &RunOutcome) -> Value {
 
 fn redact_strings(value: &mut Value) {
     match value {
-        Value::String(text) => *text = av_core::journal::redact(text),
+        Value::String(text) => *text = av_core::redaction::redact(text),
         Value::Array(items) => items.iter_mut().for_each(redact_strings),
         Value::Object(map) => map.values_mut().for_each(redact_strings),
         _ => {}

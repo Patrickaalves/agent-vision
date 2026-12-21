@@ -1,4 +1,4 @@
-//! Loja de apps no daemon (ADR 0043). O contrato (`app.yaml`, `index.yaml`, plano e registro) fica em
+//! Loja de apps no daemon (ADR 0050). O contrato (`app.yaml`, `index.yaml`, plano e registro) fica em
 //! `av_core::apps`; aqui fica o que precisa de rede, disco e jobs.
 //!
 //! - [`catalog`]: o catálogo oficial embutido no build (`apps/catalog.json`), a fonte `official`, sem rede.

@@ -19,9 +19,9 @@
 //!
 //! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
 //!
-//! - as do Dify (`dify/tools.rs`, ADR 0044), só com o Dify configurado e o plugin oficial `dify` ligado
+//! - as do Dify (`dify/tools.rs`, ADR 0051), só com o Dify configurado e o plugin oficial `dify` ligado
 //!   (`plugins::bridges`), também nas sessões do terminal; `dify_run` fica de fora da tarefa só leitura;
-//! - as de Ambientes (`environments.rs`, ADR 0049), na conversa de um chamado, com ao menos um conector ligado.
+//! - as de Ambientes (`environments.rs`, ADR 0056), na conversa de um chamado, com ao menos um conector ligado.
 //!
 //! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
 //! catálogo ele alcança por `av_call`).
@@ -125,11 +125,11 @@ struct TaskRead {
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,
-    /// O projeto da memória, na conversa de um chamado (ADR 0048).
+    /// O projeto da memória, na conversa de um chamado (ADR 0055).
     memory_scope: Option<crate::ai_memory::MemoryScope>,
-    /// O chamado da conversa, quando ele tem serviços e há ambientes configurados (ADR 0049).
+    /// O chamado da conversa, quando ele tem serviços e há ambientes configurados (ADR 0056).
     environments: Option<Uuid>,
-    /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0044).
+    /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0051).
     dify: bool,
 }
 
@@ -210,6 +210,10 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
     }
     if Manager::uses_review(&task) {
         out.sources.push(Box::new(ReviewSource { manager: s.manager.clone(), task: id }));
+    }
+    // A conversa do assistente (ADR 0039): a marca é do daemon e a tarefa não tem mãe.
+    if Manager::uses_assistant_tools(&task) {
+        out.sources.push(Box::new(crate::assistant_tools::AssistantSource { manager: s.manager.clone(), task: id }));
     }
     if Manager::uses_parent_tools(&task) {
         out.sources.push(Box::new(ParentSource { manager: s.manager.clone(), task: id }));
@@ -758,7 +762,6 @@ mod tests {
                 isolated: false,
                 instructions: String::new(),
                 delegates_to: Vec::new(),
-                max_cost_usd: None,
                 code_index: false,
                 ai_memory: false,
                 mcp_servers: vec![server("fora", &down), server("docs", &url)],

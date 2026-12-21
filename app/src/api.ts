@@ -8,13 +8,6 @@ import type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
-  JournalEntry,
-  JournalLevel,
-  JournalTarget,
-  OverviewData,
-  OverviewFormat,
-  Summary,
-  SummaryItem,
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
@@ -94,6 +87,9 @@ import type {
   ResourceLimits,
   ResourceLimitsStatus,
   LabelCount,
+  AssistantAction,
+  AssistantLevel,
+  AssistantSettings,
   BlockedModels,
   LabelRule,
   LimitStatus,
@@ -172,8 +168,6 @@ import type {
 } from "@/bindings/core";
 import type { WorkflowAppUse } from "@/bindings/core";
 export type { WorkflowAppUse };
-import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
-export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
 import type { NeededBy, ProgramNeed, ProgramStatus, RequirementsReport } from "@/bindings/core";
 export type { NeededBy, ProgramNeed, ProgramStatus, RequirementsReport };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
@@ -181,8 +175,10 @@ export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated }
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
-import type { HealthGroup, HealthNumbers, ProjectHealth } from "@/bindings/core";
-export type { HealthGroup, HealthNumbers, ProjectHealth };
+import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
+export type { DeliveryGroup, PlannedWorkCheck };
+import type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState } from "@/bindings/core";
+export type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState };
 import type { ServiceDraft } from "@/bindings/core";
 export type { ServiceDraft };
 import type { Approval, ApprovalKind, ApprovalPolicy, ApprovalScope, ApprovalState, ApprovalStep, ApprovalSummary } from "@/bindings/core";
@@ -208,58 +204,22 @@ export type { AccountLogin, AgentLogin, LoginMethod, LoginState, SessionFolder }
 import type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus } from "@/bindings/core";
 export type { WorkItemChange, WorkItemChangeKind, WorkItemMention, WorkWatchBoard, WorkWatchStatus };
 import type {
-  Analysis,
-  AnalysisStatus,
   BotEvent,
   BotEventKind,
-  BotPending,
-  Citation,
-  CoverageState,
-  CoveredFinding,
-  DocRequest,
-  Fact,
-  Gap,
-  GapFinding,
-  GapState,
   LinkEdit,
   PublishedPull,
   PublishedState,
-  PublishWhen,
   PullRef,
-  RejectedCitation,
-  Report,
-  RequestDetail,
-  RequestState,
-  TargetCoverage,
-  Verdict,
 } from "@/bindings/core";
 export type {
-  Analysis,
-  AnalysisStatus,
   BotEvent,
   BotEventKind,
-  BotPending,
-  Citation,
-  CoverageState,
-  CoveredFinding,
-  DocRequest,
-  Fact,
-  Gap,
-  GapFinding,
-  GapState,
   LinkEdit,
   PublishedPull,
   PublishedState,
-  PublishWhen,
   PullRef,
-  RejectedCitation,
-  Report,
-  RequestDetail,
-  RequestState,
-  TargetCoverage,
-  Verdict,
 };
-// Chamados por etapas (ADR 0048).
+// Chamados por etapas (ADR 0055).
 import type { Builds, CaseService, Connector, DetectedEnvironments, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, PostmanFiles } from "@/bindings/core";
 export type { Builds, CaseService, Connector, Environment, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, LogSource, PipelineRun, PostmanFiles, PostmanReport, RunningApp } from "@/bindings/core";
 import type { ImageSuggestions, RemoteBranches, RepoSuggestion } from "@/bindings/core";
@@ -269,7 +229,7 @@ export interface ConnectorStatus {
   connector: Connector;
   binary: string | null;
   path: string | null;
-  /** O plugin oficial que liga o conector (ponte, ADR 0055) e se ele está ligado; ausentes num daemon antigo. */
+  /** O plugin oficial que liga o conector (ponte, ADR 0062) e se ele está ligado; ausentes num daemon antigo. */
   plugin?: string;
   enabled?: boolean;
 }
@@ -283,7 +243,6 @@ import type {
   Avatar,
   Bot,
   BotInput,
-  BotKind,
   BotLink,
   BotLinkInput,
   BotRef,
@@ -373,7 +332,7 @@ type WorkflowInfo = {
   inputs: WorkflowInput[];
   steps: number;
   errors: WorkflowDiagnostic[];
-  /** Os programas que o workflow declara em `requires` (ADR 0053). */
+  /** Os programas que o workflow declara em `requires` (ADR 0060). */
   requires?: ProgramNeed[];
   /** As skills que os passos mandam carregar. */
   skills?: string[];
@@ -443,7 +402,6 @@ export type {
   Avatar,
   Bot,
   BotInput,
-  BotKind,
   BotLink,
   BotLinkInput,
   BotRef,
@@ -463,19 +421,10 @@ export type {
   TriggerWorkflow,
   TriggerEvent,
 };
-/** `POST /bots/{id}/requests`: o pedido aberto (ou o que já existia) e o job da análise, se começou um. */
-export type DocAnalysisStarted = { request: DocRequest; job: Job | null };
 export type { Job, JobProgress, JobStatus, UsageAttempt };
 
 export type {
   AccountInfo,
-  JournalEntry,
-  JournalLevel,
-  JournalTarget,
-  OverviewData,
-  OverviewFormat,
-  Summary,
-  SummaryItem,
   Attachment,
   Delivery,
   DeliveryReason,
@@ -544,6 +493,9 @@ export type {
   ResourceLimits,
   ResourceLimitsStatus,
   LabelCount,
+  AssistantAction,
+  AssistantLevel,
+  AssistantSettings,
   BlockedModels,
   LabelRule,
   LimitStatus,
@@ -651,7 +603,6 @@ export interface TaskFileListing {
 
 export interface TaskFile {
   text: string;
-  revision: string;
 }
 
 /** O que `POST /tasks/{id}/annotate` aceita; campos ausentes não mudam. */
@@ -747,10 +698,12 @@ export interface SystemInfo {
   limits: {
     max_depth: number;
     max_active: number;
+    work_retries?: number;
+    work_corrections?: number;
+    work_timeout_secs?: number | null;
+    work_fallback_preset?: string | null;
     max_tree_tasks: number;
-    max_cost: number | null;
     max_running: number | null;
-    max_daily_cost?: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;
     resume_interrupted?: boolean;
@@ -764,6 +717,8 @@ export interface SystemInfo {
     live_background_secs?: number;
     /** Execuções que um bot abre por hora a partir de eventos (`AV_BOT_RUNS_PER_HOUR`); 0 é sem teto. */
     bot_runs_per_hour?: number;
+    /** Mudanças do assistente sem aprovação por hora, por conversa (`AV_ASSISTANT_ACTIONS_PER_HOUR`); 0 é sem teto. */
+    assistant_actions_per_hour?: number;
     /** Quanto um pedido de permissão espera o usuário, em segundos (`AV_PERMISSION_TIMEOUT_SECS`). */
     permission_timeout_secs?: number;
   };
@@ -772,23 +727,18 @@ export interface SystemInfo {
   /** Endereço configurado do listener dos gatilhos do Dify (opcional: um daemon mais antigo não manda). */
   dify_hooks_addr?: string;
   /** Gasto das tarefas criadas nas últimas 24 h. */
-  spent_last_day?: number | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
   session_watch_secs?: number;
   /** Intervalo da vigia dos work items (`AV_WORK_WATCH_SECS`), em segundos; 0 = desligada. */
   work_watch_secs?: number;
-  /** Intervalo da vigia do bot de documentação (`AV_DOCBOT_WATCH_SECS`), em segundos; 0 = desligada. */
-  docbot_watch_secs?: number;
+  /** Intervalo da vigia de PRs dos bots (`AV_BOT_PR_WATCH_SECS`), em segundos; 0 = desligada. */
+  bot_pr_watch_secs?: number;
   /** Intervalo da vigia dos pull requests das tarefas (`AV_TASK_PR_WATCH_SECS`); 0 é desligada. */
   task_pr_watch_secs?: number;
   /** Relógio dos agendamentos (`AV_SCHEDULES`): desligado, nada roda sozinho na hora marcada. */
   schedules_enabled?: boolean;
-  /** Modelo local e endereço aceito pelo daemon para a narração do mural. */
-  live_narration?: { base_url: string | null; model: string };
-  /** Modelo de resumo do diário e retenção das falas (`AV_JOURNAL_SPEECH_DAYS`; 0 guarda para sempre). */
-  journal?: { provider: SummaryProviderInfo; speech_days: number };
   /** Benchmarks do Artificial Analysis (`AV_BENCHMARKS_TTL_HOURS`, cache local). */
   benchmarks?: {
     ttl_hours: number;
@@ -805,6 +755,8 @@ export interface SystemInfo {
   shell?: string;
   /** Sintaxe desse shell: o comando de um serviço é escrito nela. */
   shell_kind?: ShellKind;
+  /** As suítes fixas que conferem as entregas: o nome e o comando por extenso. */
+  check_suites?: { value: string; label: string }[];
   /** Intervalo entre consultas de saúde de um serviço com `health_url` (`AV_SERVICE_HEALTH_SECS`). */
   service_health_secs?: number;
   /** Teto de serviços de tarefas de pé (`AV_TASK_SERVICES_MAX`). */
@@ -819,11 +771,12 @@ export interface SystemInfo {
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
   plugin_sandbox?: PluginSandbox;
-  /** Integrações nativas ligadas por plugin oficial (pontes, ADR 0055): no Windows, todas ligadas. */
+  /** Integrações nativas ligadas por plugin oficial (pontes, ADR 0062): no Windows, todas ligadas. */
   bridges?: BridgeState[];
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
   /** A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; `null` usa a do PATH. */
+  native_integrations?: boolean;
   ai_memory_bin?: string | null;
   /** Linhas de log das CLIs lidas e as que nenhum parser reconheceu, desde a subida. */
   formats?: FormatStats[];
@@ -1217,6 +1170,7 @@ export interface PluginLogLine {
 
 /** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
 export interface DaemonHealth {
+  native_integrations?: boolean;
   ok: boolean;
   version: string;
   uptime_secs?: number;
@@ -1335,15 +1289,7 @@ export interface TerminalInfo extends TerminalTarget {
 }
 
 /** De onde vêm as linhas de uso (`?source=`). */
-export type UsageSource = "tasks" | "sessions" | "journal" | "all";
-export type UsageForecastParams = {
-  /** O diário não entra na projeção. */
-  source: Exclude<UsageSource, "journal">;
-  metric: ForecastMetric;
-  period: ForecastPeriod;
-  /** Orçamento do período, na unidade da métrica. */
-  budget?: number | null;
-};
+export type UsageSource = "tasks" | "sessions" | "all";
 
 /** Token com escopo da API, para um sistema externo (`GET /tokens`; nunca traz o valor nem o hash).
  * Escrito à mão: o tipo do Rust (`av_core::store::ApiToken`) não é exportado pelo ts-rs. */
@@ -1487,129 +1433,6 @@ export interface AiMemoryMarker {
   path: string;
   workspace: string;
   project: string;
-}
-
-export interface LiveNarrationSettings {
-  base_url: string;
-  model: string;
-  temperature: number;
-  max_tokens: number;
-  timeout_secs: number;
-  prompt: string;
-  /** Minutos até a conversa do narrador recomeçar; 0 faz de cada lote um chat novo. */
-  context_minutes: number;
-  /** Tamanho do contexto (tokens) a partir do qual a conversa recomeça. */
-  context_tokens: number;
-  /** Esforço de raciocínio (`reasoning_effort`); `null` não manda o campo e, no llama-swap, desliga o raciocínio. */
-  effort?: string | null;
-  /** De onde vem a chave da API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. */
-  credential?: ApiCredential | null;
-}
-
-export interface LiveNarrationConfiguration {
-  settings: LiveNarrationSettings;
-  defaults: LiveNarrationSettings;
-  /** A chave salva no daemon (só o host a que ela pertence). */
-  key?: { host: string } | null;
-}
-
-/**
- * De onde vem a chave de uma API: a chave salva no daemon, uma variável dele ou um comando. Nunca o valor. O cofre
- * vale só nas conexões: a narração e o resumo não o aceitam.
- */
-export type ApiCredential = Exclude<CredentialSource, { from: "vault" }> | { from: "stored" };
-
-/** Provedor do modelo de resumo do diário (decisão 0014). */
-export type SummaryProvider =
-  | { kind: "openai"; base_url: string; model: string; credential?: ApiCredential | null }
-  | { kind: "anthropic"; model: string; credential?: ApiCredential | null }
-  | { kind: "cli"; agent: AgentKind; model?: string | null };
-
-export interface SummarySettings {
-  provider: SummaryProvider;
-  /** Limite da resposta de cada chamada. */
-  max_tokens: number;
-  timeout_secs: number;
-  /** Tamanho máximo da evidência por chamada, em tokens; acima disso, trechos. */
-  budget_tokens: number;
-  /** Esforço de raciocínio; `null` usa o padrão do modelo. */
-  effort?: string | null;
-}
-
-/** De onde a chamada do resumo sai. */
-export interface SummaryProviderInfo {
-  kind: "openai" | "anthropic" | "cli";
-  /** O host da API ou `cli:<agent>`. */
-  name: string;
-  model: string | null;
-  /** O conteúdo sai da máquina. */
-  external: boolean;
-}
-
-export interface SummaryConfiguration {
-  settings: SummarySettings;
-  defaults: SummarySettings;
-  key?: { host: string } | null;
-  /** A chave salva do narrador (só o host): o resumo usa quando não tem a dele para o mesmo host. */
-  narrator_key?: { host: string } | null;
-  provider: SummaryProviderInfo;
-}
-
-/** Estimativa de um resumo antes de rodar. */
-export interface SummaryEstimate {
-  provider: SummaryProviderInfo;
-  items: number;
-  chars: number;
-  chunks: number;
-  calls: number;
-  input_tokens: number;
-  /** Teto: o limite da resposta por chamada. */
-  output_tokens: number;
-  cost_usd: number | null;
-  /** Há um resumo anterior e o pedido lê só o que veio depois. */
-  update: boolean;
-  since: number | null;
-  /** Por que não dá para rodar. */
-  blocked: string | null;
-}
-
-export interface OverviewRequest {
-  project_id: string;
-  from: string;
-  to: string;
-  format: OverviewFormat;
-  /** Origens sem resumo: resumir antes ou usar a evidência encurtada. */
-  missing: "summarize" | "evidence";
-  language?: "pt-BR" | "en";
-}
-
-export interface OverviewEstimate {
-  provider: SummaryProviderInfo;
-  sources: { target: JournalTarget; title: string; at: string; summarized: boolean }[];
-  missing: number;
-  summaries: SummaryEstimate | null;
-  input_tokens: number;
-  output_tokens: number;
-  cost_usd: number | null;
-  blocked: string | null;
-}
-
-/** Filtro de `GET /api/journal`. */
-export interface JournalQuery {
-  level?: JournalLevel;
-  task?: string;
-  agent?: AgentKind;
-  session?: string;
-  project?: string;
-  q?: string;
-  limit?: number;
-}
-
-export interface LiveNarrationModel {
-  id: string;
-  name?: string;
-  /** Quando a API informa se o modelo segue um esquema JSON. */
-  structured_output?: boolean;
 }
 
 export type CodeIndexOrigin = "settings" | "env" | "file";
@@ -1919,7 +1742,7 @@ const ERROR_CODES = new Set([
   "approval_mismatch",
   "plugin_not_enabled",
   "plugin_already_installed",
-  "docbot_not_found",
+  "bot_not_found",
   "schedule_not_found",
   "case_not_found",
   "approval_not_found",
@@ -2107,6 +1930,30 @@ export interface ListedWorkItem extends WorkItem {
 
 export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
 
+export interface PlanState {
+  decisions?: string[];
+  verifying?: boolean;
+  stages?: Record<string, "delivered" | "reviewing" | "changes" | "integrating">;
+  steps?: { at: string; action: "initial" | "retry" | "answer" | "correction" | "fallback"; item: string; agent: string }[];
+  /** O que o registro de desfechos guarda sobre as tarefas do plano: entrega, aceite, devolução, suíte e revisão. */
+  outcomes?: { at: string; item: string; agent: AgentKind | null; execution: string | null;
+    event: "delivered" | "accepted" | "changes" | "reopened" | "check_passed" | "check_failed" | "review_approved" | "review_changes" }[];
+  version: string;
+  policy: { paused: boolean; cancelled?: boolean; check: string | null };
+  lead: PlannedWorkItem;
+  items: PlannedWorkItem[];
+  tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
+    asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
+    review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
+  history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
+  spent: number;
+  unknown: boolean;
+  required: boolean;
+  verified: boolean;
+  proof: { ok: boolean; command?: string; stamp?: string; code?: number | null } | null;
+  next: string;
+}
+
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
   ready: loadToken,
@@ -2153,12 +2000,6 @@ export const api = {
     request<UsageRow[]>(
       `/stats/usage?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}${source === "tasks" ? "" : `&source=${source}`}`,
     ),
-  /** Projeção do uso até o fim do período, no fuso do navegador (`crates/core/src/forecast.rs`). */
-  usageForecast: ({ source, metric, period, budget }: UsageForecastParams) => {
-    const params = new URLSearchParams({ source, metric, period, tz_offset: String(-new Date().getTimezoneOffset()) });
-    if (budget != null) params.set("budget", String(budget));
-    return request<UsageForecast>(`/stats/usage/forecast?${params}`);
-  },
   exportUsageHistory,
   usageHistorySummary: ({ source, from, to }: UsageHistoryScope) =>
     request<UsageHistorySummary>(`/stats/usage/history?${new URLSearchParams({ source, from, to, limit: "1" })}`),
@@ -2195,7 +2036,7 @@ export const api = {
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
   /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
-  /** Com `to` (outra CLI), a conversa segue nela com o histórico da sessão nas instruções, em vez de retomar (ADR 0054). */
+  /** Com `to` (outra CLI), a conversa segue nela com o histórico da sessão nas instruções, em vez de retomar (ADR 0061). */
   continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean; to?: AgentKind }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
@@ -2271,7 +2112,7 @@ export const api = {
   disableDifyTrigger: (id: string) =>
     request<{ id: string; enabled: false }>(`/dify/triggers/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   skills:() => request<Skill[]>("/skills"),
-  /** Os programas de que skills e workflows precisam e se estão instalados (ADR 0053). Só procura no PATH. */
+  /** Os programas de que skills e workflows precisam e se estão instalados (ADR 0060). Só procura no PATH. */
   checkRequirements: (body: { skills?: string[]; workflows?: string[]; project?: string | null }) =>
     request<RequirementsReport>("/requirements/check", { method: "POST", body: JSON.stringify(body) }),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
@@ -2344,39 +2185,6 @@ export const api = {
   /** Cria o `.ai-memory.toml` do projeto com os padrões do daemon; já existindo, `409`. */
   createAiMemoryMarker: (project: string) =>
     request<AiMemoryMarker>(`/projects/${project}/ai-memory-marker`, { method: "POST", body: "{}" }),
-  liveNarrationSettings: () => request<LiveNarrationConfiguration>("/live/narration/settings"),
-  saveLiveNarrationSettings: (settings: LiveNarrationSettings) =>
-    request<LiveNarrationConfiguration>("/live/narration/settings", { method: "PUT", body: JSON.stringify(settings) }),
-  testLiveNarrationSettings: (settings: LiveNarrationSettings, language: "pt-BR" | "en") =>
-    request<{ text: string | null; elapsed_ms: number }>("/live/narration/test", {
-      method: "POST", body: JSON.stringify({ settings, language }),
-    }),
-  saveLiveNarrationKey: (key: string, baseUrl: string) =>
-    request<{ host: string }>("/live/narration/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
-  deleteLiveNarrationKey: () => request<void>("/live/narration/key", { method: "DELETE" }),
-  journal: (query: JournalQuery) => {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(key, String(value));
-    return request<JournalEntry[]>(`/journal?${params}`);
-  },
-  deleteJournal: (id: string) => request<void>(`/journal/${id}`, { method: "DELETE" }),
-  summarySettings: () => request<SummaryConfiguration>("/journal/settings"),
-  saveSummarySettings: (settings: SummarySettings) =>
-    request<SummaryConfiguration>("/journal/settings", { method: "PUT", body: JSON.stringify(settings) }),
-  /** Salva a chave do resumo; sem endereço, ela é da API da Anthropic. */
-  saveSummaryKey: (key: string, baseUrl?: string) =>
-    request<{ host: string }>("/journal/key", { method: "PUT", body: JSON.stringify({ key, base_url: baseUrl }) }),
-  deleteSummaryKey: () => request<void>("/journal/key", { method: "DELETE" }),
-  summaryModels: (settings: SummarySettings) =>
-    request<{ models: LiveNarrationModel[] }>("/journal/models", { method: "POST", body: JSON.stringify({ settings }) }),
-  estimateSummary: (target: JournalTarget, update: boolean) =>
-    request<SummaryEstimate>("/journal/summaries/estimate", { method: "POST", body: JSON.stringify({ target, update }) }),
-  createSummary: (target: JournalTarget, update: boolean, language: "pt-BR" | "en") =>
-    request<Job>("/journal/summaries", { method: "POST", body: JSON.stringify({ target, update, language }) }),
-  estimateOverview: (request_: OverviewRequest) =>
-    request<OverviewEstimate>("/journal/overviews/estimate", { method: "POST", body: JSON.stringify(request_) }),
-  createOverview: (request_: OverviewRequest) =>
-    request<Job>("/journal/overviews", { method: "POST", body: JSON.stringify(request_) }),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSettings: (settings: BenchmarkSettings) =>
     request<BenchmarkSnapshot>("/benchmarks/settings", { method: "PUT", body: JSON.stringify(settings) }),
@@ -2388,8 +2196,6 @@ export const api = {
   deleteBenchmarkKey: () => request<void>("/benchmarks/key", { method: "DELETE" }),
   refreshBenchmarks: () => request<Job>("/benchmarks/refresh", { method: "POST" }),
   clearBenchmarkCache: () => request<void>("/benchmarks/cache", { method: "DELETE" }),
-  liveNarrationModels: (settings: LiveNarrationSettings) =>
-    request<{ models: LiveNarrationModel[] }>("/live/narration/models", { method: "POST", body: JSON.stringify({ settings }) }),
   saveCodeIndex: (settings: CodeIndexSettings) =>
     request<{ settings: CodeIndexSettings; connection: CodeIndexConnection }>("/code-index", { method: "POST", body: JSON.stringify(settings) }),
   /** Confere a conexão com a configuração da tela, sem salvar. */
@@ -2454,25 +2260,34 @@ export const api = {
     request<ProjectDiscoveryResult>(`/projects/discover?${new URLSearchParams({ path })}`),
   updateProject: (
     id: string,
-    body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[]; local_summaries?: boolean },
+    body: { name?: string; instructions?: string; defaults?: ProjectDefaults; connections?: string[]; skills?: string[] },
   ) =>
     request<Project>(`/projects/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   pauseProject: (id: string, paused: boolean) =>
     request<Project>(`/projects/${id}/pause`, { method: "POST", body: JSON.stringify({ paused }) }),
+  /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
+  setProjectCheck: (id: string, check: string | null, command?: string) =>
+    request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check, command }) }),
+  /** Trabalho contínuo do projeto: a política, o que seria iniciado agora e o que já foi aberto. */
+  continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
+  setContinuousWork: (id: string, policy: ContinuousPolicy) =>
+    request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
   removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
+  projectDeliveries: (id: string) =>
+    request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
   githubStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
+  planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
+  planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
+    request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),
   /** O prompt com que o item é executado, com os rótulos no idioma pedido. */
   plannedWorkPrompt: (projectId: string, id: string, lang: "en" | "pt") =>
     request<{ prompt: string }>(`/projects/${projectId}/work/${id}/prompt?lang=${lang}`),
-  /** Saúde do projeto em `days` dias, com o período anterior de mesmo tamanho. */
-  projectHealth: (id: string, days: number, cost: "equivalent" | "spent") =>
-    request<ProjectHealth>(`/projects/${id}/health?days=${days}&tz_offset=${-new Date().getTimezoneOffset()}&cost=${cost}`),
   createPlannedWork: (projectId: string, body: PlannedWorkFields & { kind: PlannedWorkKind }) =>
     request<PlannedWorkItem>(`/projects/${projectId}/work`, { method: "POST", body: JSON.stringify(body) }),
   updatePlannedWork: (projectId: string, id: string, body: PlannedWorkFields) =>
@@ -2589,8 +2404,6 @@ export const api = {
   uploadAvatar,
   avatarBlob,
   wsUrl: () => `${wsBase()}/ws`,
-  liveNarrationWsUrl: (interval: number, language: "en" | "pt-BR") =>
-    `${wsBase()}/live/narration?interval_secs=${interval}&language=${language}`,
   deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
   /** Solta as entregas retidas e tenta entregar de novo. */
   retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
@@ -2599,11 +2412,6 @@ export const api = {
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>
     request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
-  saveTaskFile: (id: string, path: string, file: TaskFile) =>
-    request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`, {
-      method: "PUT",
-      body: JSON.stringify(file),
-    }),
   /** O que mudou na pasta do projeto desde o HEAD; `null` fora de um repositório git. */
   projectChanges: (id: string) => request<TaskReview | null>(`/projects/${id}/changes`),
   /** Conteúdo do arquivo no HEAD do projeto (`null` se não existia), para o diff do editor. */
@@ -2625,11 +2433,6 @@ export const api = {
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
   projectFile: (id: string, path: string) =>
     request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`),
-  saveProjectFile: (id: string, path: string, file: TaskFile) =>
-    request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`, {
-      method: "PUT",
-      body: JSON.stringify(file),
-    }),
   /** Sessões locais das CLIs dentro dos projetos cadastrados. */
   sessions: () => request<SessionList>("/sessions"),
   sessionStats: () => request<SessionStats[]>("/sessions/stats"),
@@ -2734,6 +2537,23 @@ export const api = {
   setTerminalDelegation: (project: string, autonomy: Autonomy | null) =>
     request<Record<string, Autonomy | null>>(`/hub/delegation/${project}`, { method: "PUT", body: JSON.stringify({ autonomy }) }),
   /** Modelos que nenhuma tarefa nova pode pedir, por CLI (o daemon recusa no envio). */
+  /** O nível padrão do assistente e o teto por hora (ADR 0039). Só o token mestre. */
+  assistant: () => request<AssistantSettings>("/assistant"),
+  setAssistantLevel: (level: AssistantLevel) =>
+    request<AssistantSettings>("/assistant", { method: "PUT", body: JSON.stringify({ level }) }),
+  /** O preset do assistente (criado na primeira vez, com a CLI e o modelo dados) e a pasta vazia da conversa. */
+  openAssistant: (first: { agent?: AgentKind; model?: string | null } = {}) =>
+    request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
+  /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
+  assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
+  decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
+  /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
+  askAssistant: (taskId: string, prompt: string) =>
+    request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt }) }),
+  /** O nível só desta conversa; `null` devolve ao padrão. */
+  setAssistantConversationLevel: (taskId: string, level: AssistantLevel | null) =>
+    request<Task>(`/tasks/${taskId}/assistant/level`, { method: "PUT", body: JSON.stringify({ level }) }),
   blockedModels: () => request<BlockedModels>("/blocked-models"),
   setBlockedModels: (blocked: BlockedModels) =>
     request<BlockedModels>("/blocked-models", { method: "PUT", body: JSON.stringify(blocked) }),
@@ -2741,37 +2561,18 @@ export const api = {
   /** Troca a lista inteira de regras; o daemon valida, normaliza e devolve. */
   setLabelRules: (rules: LabelRule[]) =>
     request<LabelRule[]>("/label-rules", { method: "PUT", body: JSON.stringify(rules) }),
-  // Bot de documentação (ADR 0033): tudo só com o token mestre.
+  // Bots (ADR 0034): tudo só com o token mestre.
   bots: () => request<Bot[]>("/bots"),
   bot: (id: string) => request<Bot>(`/bots/${id}`),
   createBot: (input: BotInput) => request<Bot>("/bots", { method: "POST", body: JSON.stringify(input) }),
   updateBot: (id: string, input: BotInput) => request<Bot>(`/bots/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   deleteBot: (id: string) => request<void>(`/bots/${id}`, { method: "DELETE" }),
-  botRequests: (id: string) => request<DocRequest[]>(`/bots/${id}/requests`),
-  /** Abre o pedido do PR (idempotente) e começa a análise do head atual. */
-  analyzeDocPull: (botId: string, body: { url: string; force?: boolean }) =>
-    request<DocAnalysisStarted>(`/bots/${botId}/requests`, { method: "POST", body: JSON.stringify(body) }),
-  botPending: (id: string) => request<BotPending[]>(`/bots/${id}/pending`),
-  botEvents: (id: string, opts: { request?: string; limit?: number } = {}) => {
+  botEvents: (id: string, opts: { limit?: number } = {}) => {
     const query = new URLSearchParams();
-    if (opts.request) query.set("request", opts.request);
     if (opts.limit) query.set("limit", String(opts.limit));
     const qs = query.toString();
     return request<BotEvent[]>(`/bots/${id}/events${qs ? `?${qs}` : ""}`);
   },
-  botRequest: (id: string) => request<RequestDetail>(`/bot-requests/${id}`),
-  analyzeBotRequest: (id: string, force = false) =>
-    request<{ job: Job | null }>(`/bot-requests/${id}/analyze`, { method: "POST", body: JSON.stringify({ force }) }),
-  refreshBotRequest: (id: string) => request<RequestDetail>(`/bot-requests/${id}/refresh`, { method: "POST" }),
-  markBotRequestReleased: (id: string) => request<DocRequest>(`/bot-requests/${id}/released`, { method: "POST" }),
-  prepareGap: (id: string) => request<Gap>(`/bot-gaps/${id}/prepare`, { method: "POST" }),
-  ignoreGap: (id: string, reason: string) =>
-    request<Gap>(`/bot-gaps/${id}/ignore`, { method: "POST", body: JSON.stringify({ reason }) }),
-  gapFeedback: (id: string, useful: boolean) =>
-    request<Gap>(`/bot-gaps/${id}/feedback`, { method: "POST", body: JSON.stringify({ useful }) }),
-  /** Sem `confirm`, o daemon recusa com 409 `publish_warn` quando a política pede cuidado (o motivo vem no texto). */
-  publishGap: (id: string, confirm = false) =>
-    request<Gap>(`/bot-gaps/${id}/publish`, { method: "POST", body: JSON.stringify({ confirm }) }),
   // Bots genéricos (ADR 0034): resumo da lista, pedido direto e execuções.
   botSummaries: () => request<BotSummary[]>("/bots/summary"),
   /** Pede ao bot: abre a tarefa da execução e a devolve. */
@@ -2926,7 +2727,7 @@ export const api = {
   caseContext: (id: string, stage: string) => request<string>(`/cases/${id}/context?stage=${encodeURIComponent(stage)}`),
   /** Liga ao chamado um workflow ou app do Dify que rodou para ele. */
   addCaseRun: (id: string, input: CaseRunInput) => request<CaseView>(`/cases/${id}/runs`, { method: "POST", body: JSON.stringify(input) }),
-  /** Quem atende cada nível de modelo (ADR 0050). */
+  /** Quem atende cada nível de modelo (ADR 0057). */
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
   /** "Pedir para a IA": abre o job que devolve o YAML conferido (`WorkflowProposal`) em `result`. */
