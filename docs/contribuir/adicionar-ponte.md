@@ -45,6 +45,11 @@ desligado"), some das listas e não entra no catálogo de ferramentas das tarefa
 tela continua mostrando o que o usuário escolheu, e só o uso é cortado. Uma ponte por ponto de corte: não espalhe a
 checagem por rotas e telas.
 
+**Vigia da integração.** Um laço que acorda sozinho (consulta periódica) ou trabalha ao subir não roda com a ponte
+desligada: suba-o por `bridges::supervise(gate, id::JIRA, || spawn_watch(...))` no `serve` (`lib.rs`), que o
+sobe quando a ponte liga e o derruba quando desliga. Quem só escuta o barramento e precisa assinar antes de o daemon
+religar as tarefas (como o handoff do ai-memory) fica de pé e confere o portão na hora de agir.
+
 ## 4. Testes e documentação
 
 - Os testes do roteador usam `Config::for_tests()`, com `native_bridges = true`: tudo nativo, como no Windows. Para

@@ -340,11 +340,23 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     plugin_hosts.start();
     plugin_hosts.sync().await;
     let work_watch = work_watch::spawn(state.clone());
-    let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
-    let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
+    // As vigias de uma integração só rodam com a ponte dela ligada (ADR 0062): desligar o plugin as derruba.
+    let gate = plugin_hosts.bridges();
+    let github = plugins::bridges::id::GITHUB;
+    let bot_pr_watch = {
+        let (manager, secs) = (manager.clone(), config.bot_pr_watch_secs);
+        Some(plugins::bridges::supervise(gate.clone(), github, move || bots::spawn_watch(manager.clone(), secs)))
+    };
+    let pull_watch = {
+        let (manager, secs) = (manager.clone(), config.task_pr_watch_secs);
+        Some(plugins::bridges::supervise(gate.clone(), github, move || task_pulls::spawn_watch(manager.clone(), secs)))
+    };
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
     // A importação no Dify que a pessoa aprovou numa pendência (ADR 0051), também a respondida com o daemon parado.
-    let dify_follow = dify::proposal::spawn_follow(state.dify.clone());
+    let dify_follow = {
+        let dify = state.dify.clone();
+        plugins::bridges::supervise(gate, plugins::bridges::id::DIFY, move || Some(dify::proposal::spawn_follow(dify.clone())))
+    };
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
     // antes de fechar as conexões: nada do que o daemon abriu fica rodando sem ele.

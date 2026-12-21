@@ -54,6 +54,9 @@ Cada integração nativa vira uma **ponte**: um plugin do catálogo oficial cujo
 
 ## Consequências
 
+- Desligar uma ponte para de gastar: as vigias periódicas dela (os pull requests das tarefas e dos bots, o
+  acompanhamento das importações no Dify) só rodam com a ponte ligada (`bridges::supervise`). O código continua no
+  binário; tirá-lo exigiria features de compilação por integração, fora desta decisão.
 - Integração nova é uma linha em `BRIDGES`, a pasta em `plugins/<id>` e a checagem do portão no código dela
   (`docs/contribuir/adicionar-ponte.md`).
 - Quem atualiza para esta versão no Linux precisa instalar e aprovar os plugins das integrações que usa. A aba

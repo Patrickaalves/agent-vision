@@ -14,6 +14,9 @@
 //! - **O portão é uma foto em memória** ([`Gate`]), refeita a cada reconciliação do hospedeiro
 //!   (`Hosts::sync`): o código nativo consulta sem ir ao banco nem esperar. Com o sandbox indisponível nenhum
 //!   plugin roda, então nenhuma ponte vale.
+//! - **Vigia de ponte desligada não roda** ([`supervise`]): a vigia periódica de uma integração sobe quando a ponte
+//!   liga e é derrubada quando desliga, pelo aviso de mudança do portão ([`Gate::subscribe`]). Quem só escuta o
+//!   barramento e precisa começar cedo (o handoff do ai-memory) confere o portão na hora de agir.
 //! - **Windows (e os testes) ficam no nativo** ([`Gate::native`]): sem sandbox, os plugins não rodam lá, e
 //!   as integrações continuam como sempre foram, sem pedir o pacote.
 
@@ -105,12 +108,19 @@ pub(crate) struct BridgeState {
 pub(crate) struct Gate {
     native: bool,
     on: Arc<RwLock<HashSet<&'static str>>>,
+    /// Avisa quem supervisiona uma vigia que o conjunto de pontes ligadas mudou.
+    changed: Arc<tokio::sync::watch::Sender<()>>,
 }
 
 impl Gate {
     /// `native`: todas valem sem plugin (Windows e testes).
     pub(crate) fn new(native: bool) -> Self {
-        Self { native, on: Arc::default() }
+        Self { native, on: Arc::default(), changed: Arc::new(tokio::sync::watch::channel(()).0) }
+    }
+
+    /// Recebe um aviso a cada mudança do conjunto de pontes ligadas.
+    pub(crate) fn subscribe(&self) -> tokio::sync::watch::Receiver<()> {
+        self.changed.subscribe()
     }
 
     pub(crate) fn native(&self) -> bool {
@@ -126,12 +136,53 @@ impl Gate {
     /// Troca a foto: os ids aprovados com o pacote oficial, se o sandbox está pronto.
     pub(crate) fn set<'a>(&self, approved: impl IntoIterator<Item = &'a str>) {
         let on: HashSet<&'static str> = approved.into_iter().filter_map(|id| get(id).map(|b| b.id)).collect();
-        *self.on.write().unwrap_or_else(|e| e.into_inner()) = on;
+        let mut current = self.on.write().unwrap_or_else(|e| e.into_inner());
+        if *current != on {
+            *current = on;
+            drop(current);
+            self.changed.send_replace(());
+        }
     }
 
     pub(crate) fn states(&self) -> Vec<BridgeState> {
         BRIDGES.iter().map(|b| BridgeState { id: b.id, enabled: self.enabled(b.id) }).collect()
     }
+}
+
+/// A tarefa da vigia, abortada quando sai de cena (o supervisor abortado leva a vigia junto).
+struct Running(tokio::task::JoinHandle<()>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Mantém uma vigia da ponte `id` rodando só enquanto a ponte está ligada: `start` a sobe (ou devolve `None`, como
+/// a vigia com intervalo 0), e desligar a ponte a aborta. Religar chama `start` de novo, e a vigia recomeça do zero.
+pub(crate) fn supervise(
+    gate: Gate,
+    id: &'static str,
+    mut start: impl FnMut() -> Option<tokio::task::JoinHandle<()>> + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    let mut changed = gate.subscribe();
+    tokio::spawn(async move {
+        let mut running: Option<Running> = None;
+        loop {
+            match (gate.enabled(id), running.is_some()) {
+                (true, false) => running = start().map(Running),
+                (false, true) => {
+                    running = None;
+                    tracing::info!("plugin {id} desligado: a vigia dele parou");
+                }
+                _ => {}
+            }
+            // Sem a vigia (intervalo 0) e com a ponte ligada, nada muda até a ponte mudar.
+            if changed.changed().await.is_err() {
+                return;
+            }
+        }
+    })
 }
 
 /// O texto de erro de uma integração desligada, igual em todo lugar (o app reconhece pelo começo).
@@ -141,6 +192,51 @@ pub(crate) fn disabled(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[tokio::test]
+    async fn a_vigia_so_roda_com_a_ponte_ligada() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let gate = Gate::new(false);
+        let starts = Arc::new(AtomicUsize::new(0));
+        let (alive_tx, alive) = tokio::sync::watch::channel(false);
+        let alive_tx = Arc::new(alive_tx);
+        let counted = starts.clone();
+        let supervisor = supervise(gate.clone(), id::GITHUB, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let alive_tx = alive_tx.clone();
+            Some(tokio::spawn(async move {
+                // Viva enquanto não for abortada; o `Drop` do guarda avisa a saída.
+                struct Flag(Arc<tokio::sync::watch::Sender<bool>>);
+                impl Drop for Flag {
+                    fn drop(&mut self) { self.0.send_replace(false); }
+                }
+                alive_tx.send_replace(true);
+                let _flag = Flag(alive_tx);
+                std::future::pending::<()>().await;
+            }))
+        });
+        let until = |want: bool| {
+            let mut alive = alive.clone();
+            async move { tokio::time::timeout(std::time::Duration::from_secs(2), alive.wait_for(|v| *v == want)).await.unwrap().unwrap(); }
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(starts.load(Ordering::SeqCst), 0, "desligada, não sobe");
+        gate.set(["github"]);
+        until(true).await;
+        // Outra ponte mudar não sobe outra cópia.
+        gate.set(["github", "dify"]);
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(starts.load(Ordering::SeqCst), 1);
+        gate.set(["dify"]);
+        until(false).await;
+        gate.set(["github"]);
+        until(true).await;
+        assert_eq!(starts.load(Ordering::SeqCst), 2, "religar sobe de novo");
+        // Abortar o supervisor (desligamento do daemon) leva a vigia junto.
+        supervisor.abort();
+        until(false).await;
+    }
+
     use super::*;
 
     #[test]
