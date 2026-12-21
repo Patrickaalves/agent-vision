@@ -97,6 +97,14 @@ impl Store {
         Ok(rows)
     }
 
+    /// Os pedidos que esperam o clique, de todas as conversas, do mais antigo para o mais novo.
+    pub(crate) fn assistant_pending_actions(&self) -> anyhow::Result<Vec<AssistantAction>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM assistant_actions WHERE state = ?1 ORDER BY created_at, id"))?;
+        let rows = stmt.query_map([ActionState::Pending.as_str()], action)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     /// Fecha um pedido que esperava o usuário. `false`: ele já não estava pendente, e nada mudou.
     pub(crate) fn close_assistant_action(
         &self,

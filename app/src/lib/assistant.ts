@@ -34,6 +34,8 @@ export function proposalPhase(task: Task, actions: AssistantAction[]) {
 
 export const ASSISTANT_KEY = ["assistant"] as const;
 export const assistantActionsKey = (taskId: string) => ["assistant-actions", taskId] as const;
+/** Os pedidos abertos de todas as conversas: a seção do assistente em Decisões e o número no menu. */
+export const ASSISTANT_OPEN_KEY = ["assistant-actions-open"] as const;
 
 /** Na conversa aberta por `@assistente`: subtarefa de quem chamou, com o alcance de um projeto. */
 export const ASSISTANT_SCOPED = "scoped";
@@ -78,9 +80,16 @@ export function useAssistantActions(taskId: string, enabled: boolean) {
   return useQuery({ queryKey: assistantActionsKey(taskId), queryFn: () => api.assistantActions(taskId), enabled });
 }
 
-/** O aviso do barramento (`assistant_actions`) relê a lista da conversa. */
+export function useAssistantOpenActions() {
+  return useQuery({ queryKey: ASSISTANT_OPEN_KEY, queryFn: () => api.assistantOpenActions(), retry: false });
+}
+
+/** O aviso do barramento (`assistant_actions`) relê a lista da conversa e a dos pedidos abertos. */
 export const invalidateAssistantActions = (qc: QueryClient, taskId: string) =>
-  qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) });
+  Promise.all([
+    qc.invalidateQueries({ queryKey: assistantActionsKey(taskId) }),
+    qc.invalidateQueries({ queryKey: ASSISTANT_OPEN_KEY }),
+  ]);
 
 /**
  * A resposta do usuário a um pedido pendente. `taskId` é a conversa cuja lista está na tela; o pedido pode ser de

@@ -1,6 +1,7 @@
 // As mudanças que o assistente pediu, acima do campo da conversa dele (ADR 0039): o que espera o clique do
 // usuário, com aprovar e recusar, o nível desta conversa e o registro do que já foi feito. Quem decide o que
 // pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta.
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -64,32 +65,7 @@ export function AssistantActions({ task, prepare }: { task: Task; prepare: () =>
       {pending.length > 0 && (
         <ul aria-label={t("assistant.actions.pendingList")} className="flex flex-col gap-1.5">
           {pending.map((action) => (
-            <li key={action.id} className={cx("flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
-              action.guarded ? "border-cancelled/40 bg-cancelled/5" : "border-primary/40 bg-primary/5")}>
-              <div className="flex min-w-0 items-start gap-2">
-                {action.guarded
-                  ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
-                  : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
-                <p className="min-w-0 flex-1 break-words">{action.summary}</p>
-              </div>
-              <AssistantPlanPreview action={action} />
-              {action.guarded && <p className="text-cancelled ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
-              {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
-              <div className="flex flex-wrap gap-1.5 ps-6">
-                <Button disabled={decide.isPending} onClick={() => answer(action, true)}
-                  className="bg-primary text-primary-fg border-primary h-7 gap-1 px-2 text-xs"
-                  aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
-                  <CheckIcon aria-hidden className="size-3.5" />
-                  <span>{t("assistant.actions.approve")}</span>
-                </Button>
-                <Button disabled={decide.isPending} onClick={() => answer(action, false)}
-                  className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
-                  aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
-                  <XIcon aria-hidden className="size-3.5" />
-                  <span>{t("assistant.actions.deny")}</span>
-                </Button>
-              </div>
-            </li>
+            <AssistantRequest key={action.id} action={action} busy={decide.isPending} onAnswer={(approve) => answer(action, approve)} />
           ))}
         </ul>
       )}
@@ -114,6 +90,45 @@ export function AssistantActions({ task, prepare }: { task: Task; prepare: () =>
         </Collapsible>
       )}
     </section>
+  );
+}
+
+/**
+ * Um pedido que espera o clique: o que faz, por que pede, aprovar e recusar. Aparece na conversa e na seção do
+ * assistente em Decisões; `children` leva o que cada lugar acrescenta (o link da conversa).
+ */
+export function AssistantRequest({ action, busy, onAnswer, children }: {
+  action: AssistantAction; busy: boolean; onAnswer: (approve: boolean) => void; children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <li className={cx("flex flex-col gap-1.5 rounded-lg border p-2.5 text-sm",
+      action.guarded ? "border-cancelled/40 bg-cancelled/5" : "border-primary/40 bg-primary/5")}>
+      <div className="flex min-w-0 items-start gap-2">
+        {action.guarded
+          ? <TriangleAlertIcon aria-hidden className="text-cancelled mt-0.5 size-4 shrink-0" />
+          : <ShieldQuestionIcon aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />}
+        <p className="min-w-0 flex-1 break-words">{action.summary}</p>
+      </div>
+      <AssistantPlanPreview action={action} />
+      {action.guarded && <p className="text-cancelled ps-6 text-xs font-medium">{t("assistant.actions.guarded")}</p>}
+      {action.reason && <p className="text-muted-fg ps-6 text-xs">{t("assistant.actions.reason", { reason: action.reason })}</p>}
+      <div className="flex flex-wrap items-center gap-1.5 ps-6">
+        <Button disabled={busy} onClick={() => onAnswer(true)}
+          className="bg-primary text-primary-fg border-primary h-7 gap-1 px-2 text-xs"
+          aria-label={t("assistant.actions.approveNamed", { summary: action.summary })}>
+          <CheckIcon aria-hidden className="size-3.5" />
+          <span>{t("assistant.actions.approve")}</span>
+        </Button>
+        <Button disabled={busy} onClick={() => onAnswer(false)}
+          className="text-muted-fg h-7 gap-1 border-transparent bg-transparent px-2 text-xs shadow-none"
+          aria-label={t("assistant.actions.denyNamed", { summary: action.summary })}>
+          <XIcon aria-hidden className="size-3.5" />
+          <span>{t("assistant.actions.deny")}</span>
+        </Button>
+        {children}
+      </div>
+    </li>
   );
 }
 

@@ -16,8 +16,16 @@ desenhos); ele segue com o resto ou termina, e a sua resposta volta à tarefa co
 processo ou o daemon tenham reiniciado. Como funciona por dentro está na
 [decisão 0047](../../contribuir/decisoes/0047-pendencias.md).
 
-O número na navegação diz quantas esperam você (em vermelho quando alguma venceu). O aviso de decisão nova é
+O número na navegação diz quantas esperam você, somando os [pedidos do assistente](#pedidos-do-assistente) (em
+vermelho quando alguma decisão venceu). O aviso de decisão nova é
 uma notificação do sistema, desligada por padrão ([Notificações](notificacoes.md)).
+
+## Pedidos do assistente
+
+Com o filtro **Abertas**, o topo da tela mostra as mudanças que o [assistente](assistente.md) pediu e que esperam
+o seu clique, de todas as conversas, as mais antigas primeiro. Cada pedido traz o que faz, por que pede o clique,
+**Aprovar**, **Recusar** e **Abrir conversa**. É a mesma resposta da conversa: responder num lugar fecha o pedido
+no outro, e o que passou do prazo some da lista.
 
 ## A lista
 

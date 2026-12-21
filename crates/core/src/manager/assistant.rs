@@ -315,12 +315,27 @@ impl Manager {
         } else {
             return Err(invalid("esta tarefa não é uma conversa do assistente"));
         };
-        let now = Utc::now();
         let mut actions = Vec::new();
         for conversation in conversations {
             actions.extend(self.inner.store.assistant_actions(conversation)?);
         }
         actions.sort_by_key(|action| action.created_at);
+        self.expire_overdue(&mut actions)?;
+        Ok(actions)
+    }
+
+    /// Os pedidos de todas as conversas que ainda esperam o clique do usuário, para a caixa única de pendências. O
+    /// que passou do prazo vence aqui e fica de fora.
+    pub fn assistant_open_actions(&self) -> Result<Vec<AssistantAction>> {
+        let mut actions = self.inner.store.assistant_pending_actions()?;
+        self.expire_overdue(&mut actions)?;
+        actions.retain(|action| action.state == ActionState::Pending);
+        Ok(actions)
+    }
+
+    /// Vence os pedidos que passaram do prazo, uma vez cada, e avisa a conversa.
+    fn expire_overdue(&self, actions: &mut [AssistantAction]) -> Result<()> {
+        let now = Utc::now();
         let mut expired = Vec::new();
         for action in actions.iter_mut().filter(|action| action.overdue(now)) {
             if self.inner.store.close_assistant_action(action.id, ActionState::Expired, DecidedBy::Timeout, None, now)? {
@@ -333,7 +348,7 @@ impl Manager {
         for action in &expired {
             self.assistant_report(action);
         }
-        Ok(actions)
+        Ok(())
     }
 
     /// Uma ferramenta do assistente, chamada pela conversa `task`. Devolve o texto que vai para a CLI.

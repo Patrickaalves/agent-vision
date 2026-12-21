@@ -51,6 +51,7 @@ import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import { usePendingCount } from "@/lib/daemon/pending";
+import { useAssistantOpenActions } from "@/lib/assistant";
 import { TaskView } from "@/components/TaskView";
 import {
   useDaemonSync,
@@ -354,11 +355,13 @@ const NAV_LINK =
 function PendingNavCount() {
   const { t } = useTranslation();
   const count = usePendingCount().data;
-  if (!count?.open) return null;
+  // Uma caixa só: as decisões das tarefas e os pedidos do assistente que esperam o clique.
+  const total = (count?.open ?? 0) + (useAssistantOpenActions().data?.length ?? 0);
+  if (!total) return null;
   return (
-    <span aria-label={t("pending.nav.count", { count: count.open })} title={t("pending.nav.count", { count: count.open })}
-      className={cx("rounded-pill px-1.5 text-xs font-semibold tabular-nums", count.expired ? "bg-failed text-white" : "bg-waiting/20 text-waiting")}>
-      {count.open}
+    <span aria-label={t("pending.nav.count", { count: total })} title={t("pending.nav.count", { count: total })}
+      className={cx("rounded-pill px-1.5 text-xs font-semibold tabular-nums", count?.expired ? "bg-failed text-white" : "bg-waiting/20 text-waiting")}>
+      {total}
     </span>
   );
 }

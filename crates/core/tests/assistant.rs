@@ -102,6 +102,9 @@ async fn no_nivel_perguntar_a_mudanca_espera_o_clique_e_o_resultado_volta_na_con
     let other = folder();
     mgr.assistant_call(chat.id, "project_add", &json!({ "path": other })).await.unwrap();
     let second = mgr.assistant_actions(chat.id).unwrap()[1].id;
+    // A caixa única de pendências vê os dois pedidos abertos, do mais antigo para o mais novo.
+    let open: Vec<Uuid> = mgr.assistant_open_actions().unwrap().iter().map(|a| a.id).collect();
+    assert_eq!(open, [action.id, second]);
     let denied = mgr.assistant_decide(chat.id, second, false).await.unwrap();
     assert_eq!((denied.state, denied.decided_by), (ActionState::Denied, Some(DecidedBy::User)));
     assert!(mgr.projects().unwrap().is_empty());
@@ -119,6 +122,7 @@ async fn no_nivel_perguntar_a_mudanca_espera_o_clique_e_o_resultado_volta_na_con
     let log = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
     assert!(log.contains("O usuário aprovou: Cadastrar o projeto Loja") && log.contains("O usuário recusou"), "{log}");
 
+    assert!(mgr.assistant_open_actions().unwrap().is_empty(), "respondidos, saem da caixa");
     // Um pedido só tem um fim: o segundo clique não executa de novo.
     assert!(matches!(mgr.assistant_decide(chat.id, action.id, true).await, Err(ManagerError::Conflict(_))));
     assert!(matches!(mgr.assistant_decide(chat.id, second, true).await, Err(ManagerError::Conflict(_))));

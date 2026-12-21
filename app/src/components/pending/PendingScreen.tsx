@@ -1,7 +1,8 @@
 // `#/decisions`: as decisões que as tarefas pediram à pessoa. Vencidas primeiro, depois as abertas da mais antiga
 // para a mais nova (a esquecida sobe). Cada linha diz quem pediu, quantas opções e qual a recomendada, com «Seguir a
 // recomendação» e «Responder»; o detalhe abre na própria linha. Duas ou mais do mesmo grupo viram um cartão da série.
-// Responder é sempre um clique da pessoa, confirmado.
+// Responder é sempre um clique da pessoa, confirmado. Os pedidos do assistente que esperam o clique (ADR 0039) ficam
+// no topo, para uma caixa só do que precisa da pessoa.
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -15,6 +16,10 @@ import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { PendingDetail } from "@/components/pending/PendingDetail";
 import { AnswerConfirmDialog, FollowAllDialog, type AnswerDraft } from "@/components/pending/PendingDialogs";
 import { PendingGroupCard } from "@/components/pending/PendingGroupCard";
+import { AssistantRequest } from "@/components/AssistantActions";
+import { toast } from "@ui-sdk/react/toast";
+import type { AssistantAction } from "@/api";
+import { useAssistantOpenActions, useDecideAssistantAction } from "@/lib/assistant";
 import { validateRootSearch } from "@/router-search";
 import { useNow } from "@/hooks/use-now";
 import { cx } from "@/lib/cx";
@@ -59,6 +64,7 @@ export function PendingScreen({ open }: { open?: number }) {
   return (
     <AreaPage title={t("pending.screen.title")} subtitle={t("pending.screen.subtitle")} actions={actions}>
       {following && <FollowAllDialog pending={all} onClose={() => setFollowing(false)} />}
+      {state === "open" && <AssistantRequests />}
       {list.isSuccess && waiting.length > 0 && (
         <p className="text-sm font-medium">
           {t("pending.screen.waiting", { count: waiting.length })}
@@ -270,5 +276,34 @@ export function PendingRow({ pending: p, initiallyOpen = false }: { pending: Pen
       {open && <PendingDetail pending={p} />}
       {confirm && <AnswerConfirmDialog pending={p} draft={confirm} onClose={() => setConfirm(null)} />}
     </li>
+  );
+}
+
+/** Os pedidos do assistente que esperam o clique, de todas as conversas, com o caminho para a conversa de cada um. */
+function AssistantRequests() {
+  const { t } = useTranslation();
+  const open = useAssistantOpenActions().data ?? [];
+  if (!open.length) return null;
+  return (
+    <section aria-label={t("pending.assistant.title")} className="flex flex-col gap-1.5">
+      <h2 className="text-sm font-semibold">{t("pending.assistant.title")}</h2>
+      <ul className="flex flex-col gap-1.5">
+        {open.map((action) => <OpenRequest key={action.id} action={action} />)}
+      </ul>
+    </section>
+  );
+}
+
+function OpenRequest({ action }: { action: AssistantAction }) {
+  const { t } = useTranslation();
+  const decide = useDecideAssistantAction(action.task_id);
+  const answer = (approve: boolean) =>
+    decide.mutate({ action, approve }, { onError: (e) => void toast.error(t("assistant.decideError"), { description: e.message }) });
+  return (
+    <AssistantRequest action={action} busy={decide.isPending} onAnswer={answer}>
+      <Link to="/tasks/$taskId" params={{ taskId: action.task_id }} search={(s) => validateRootSearch(s)} className="text-xs">
+        {t("pending.assistant.open")}
+      </Link>
+    </AssistantRequest>
   );
 }

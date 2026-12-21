@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Pending, type Task } from "@/api";
+import { api, type AssistantAction, type Pending, type Task } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -67,6 +67,7 @@ function setupDaemon(list: Pending[] = [question, unrecommended]) {
   vi.spyOn(api, "jobs").mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.spyOn(api, "pendingList").mockResolvedValue(list);
+  vi.spyOn(api, "assistantOpenActions").mockResolvedValue([]);
   const open = list.filter((p) => p.state === "open" || p.state === "expired");
   vi.spyOn(api, "pendingCount").mockResolvedValue({
     open: open.length,
@@ -221,4 +222,22 @@ test("quem pediu, a origem e a decisão fechada: filtra pela tarefa, cancela com
   fireEvent.input(confirm.getByPlaceholderText("Ex.: substituída pela #21"), { target: { value: "duplicada" } });
   fireEvent.click(confirm.getByRole("button", { name: "Cancelar a pendência" }));
   await waitFor(() => expect(cancel).toHaveBeenCalledWith("p13", "duplicada"));
+});
+
+test("os pedidos do assistente que esperam o clique aparecem em Decisões, contam no menu e se respondem ali", async () => {
+  setupDaemon([question]);
+  const request: AssistantAction = {
+    id: "a1", task_id: "conversa", tool: "project_pause", summary: "Pausar o projeto api", arguments: {},
+    state: "pending", guarded: false, reason: "o nível da conversa pede o clique", created_at: now,
+  };
+  vi.spyOn(api, "assistantOpenActions").mockResolvedValue([request]);
+  const decide = vi.spyOn(api, "decideAssistantAction").mockResolvedValue({ ...request, state: "done", decided_by: "user" });
+  renderApp();
+  const section = await screen.findByRole("region", { name: "Pedidos do assistente" });
+  expect(within(section).getByText("Pausar o projeto api")).toBeTruthy();
+  expect(within(section).getByRole("link", { name: "Abrir conversa" }).getAttribute("href")).toContain("/tasks/conversa");
+  // A decisão da tarefa e o pedido do assistente somam no número do menu.
+  expect(await screen.findByLabelText(/^2 /)).toBeTruthy();
+  fireEvent.click(within(section).getByRole("button", { name: /Aprovar/ }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith("conversa", "a1", true));
 });

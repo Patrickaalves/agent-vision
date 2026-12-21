@@ -36,10 +36,17 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/assistant", get(settings).put(set_level))
         .route("/api/assistant/open", post(open))
+        .route("/api/assistant/actions", get(open_actions))
         .route("/api/tasks/{id}/assistant/actions", get(actions))
         .route("/api/tasks/{id}/assistant/actions/{action}", post(decide))
         .route("/api/tasks/{id}/assistant/level", put(set_conversation_level))
         .route("/api/tasks/{id}/assistant/ask", post(ask))
+}
+
+/// Os pedidos de todas as conversas que esperam o clique: a caixa única de pendências do app. Só o token mestre
+/// (sem linha em `scopes.rs`), como o resto do assistente.
+async fn open_actions(State(s): State<AppState>) -> Response {
+    respond(blocking(&s.manager, |m| m.assistant_open_actions()).await)
 }
 
 async fn settings(State(s): State<AppState>) -> Response {

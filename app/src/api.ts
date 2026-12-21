@@ -2546,6 +2546,8 @@ export const api = {
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
   /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
+  /** Os pedidos de todas as conversas do assistente que esperam o clique (a seção dele em Decisões). */
+  assistantOpenActions: () => request<AssistantAction[]>("/assistant/actions"),
   decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
     request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
   /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
