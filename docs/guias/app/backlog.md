@@ -180,6 +180,8 @@ O que nunca dispara:
 - **Feature e épico.** Só tarefas iniciam sozinhas. Uma tarefa de uma feature com coordenadora rodando fica com
   ela.
 - **Tarefa com dependência sem aceite**, projeto pausado, fora da janela ou acima do teto.
+- **Item de fora que um bot ou workflow já atendeu** pelo gatilho de item novo. O contrário também vale: o
+  gatilho pula o item que o trabalho contínuo já iniciou, e o histórico do bot registra.
 
 Uma tarefa nova espera dois minutos sem mudar antes de iniciar, para a execução não abrir enquanto você ainda
 escreve o item. Se o pedido mudar com alguém trabalhando nele, a lista mostra a sobreposição e nada é aberto.

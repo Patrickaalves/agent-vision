@@ -30,6 +30,11 @@ atendem cada um. O nível vale no passo do workflow (fixo, ou vindo de um valor 
 binário), exemplos e o catálogo da máquina. O YAML volta validado; com erro, o modelo recebe a lista e tenta de novo, até
 três vezes. O resultado é um rascunho na tela: salvar, aprovar e rodar continuam com o usuário.
 
+**Nível e desfecho se completam.** O nível escolhe quem atende antes da execução; o desfecho das entregas
+([0044](0044-verificacao-por-execucao-e-desfechos.md)) mede depois, por CLI e modelo, o que foi aceito, devolvido ou
+reaberto. A tabela de entregas é o que o usuário olha para decidir se o modelo de um nível dá conta, e mudar quem atende o
+nível é dele. Como na 0044, nada troca o modelo de um nível sozinho pelos números.
+
 ## Alternativas
 
 - **Um preset por nível:** recusada. O preset já diz o papel (instruções, autonomia, skills); juntar o modelo a ele

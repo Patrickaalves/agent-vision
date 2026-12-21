@@ -1018,6 +1018,13 @@ impl Manager {
                     if self.event_already_ran(trigger, &client_ref)? {
                         continue;
                     }
+                    // Uma demanda, um caminho: o item que o trabalho contínuo (ADR 0045) já iniciou não abre outra execução.
+                    let origin = format!("{}:{}", change.provider.as_str(), change.id);
+                    if self.inner.store.read_work(|conn| super::work::continuous::continuous_started(conn, &origin))? {
+                        let text = format!("{} ({}): o trabalho contínuo já iniciou este item", event_text(trigger.event), events::item_label(&change));
+                        self.bot_event_fire(bot.id, BotEventKind::TriggerFailed, &text);
+                        continue;
+                    }
                     if trigger.action == TriggerAction::RunWorkflow {
                         let values = events::item_values(&change, &bot.name);
                         let outcome = self.bot_event_workflow(bot.id, trigger, &values, client_ref).map(|r| FireOutcome::Workflow(Box::new(r)));
