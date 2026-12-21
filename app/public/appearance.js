@@ -26,6 +26,7 @@
       "data-av-font-size": "fontSize",
       "data-av-density": "density",
       "data-av-panes": "panes",
+      "data-av-pane-gap": "paneGap",
       "data-av-radius": "radius",
       "data-av-motion": "reduceMotion",
       "data-av-code-size": "codeFontSize",

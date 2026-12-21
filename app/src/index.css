@@ -587,7 +587,7 @@
 
 /* A moldura fica dentro do espaço de cada painel. As alças de redimensionamento mantêm a posição. */
 :root[data-av-preset^="glass"]:not([data-av-preset="glass"]) {
-  --av-gap: clamp(5px, 0.6vw, 12px);
+  --av-gap: var(--av-pane-gap-choice, clamp(5px, 0.6vw, 12px));
   --av-panel-radius: calc(2 * var(--ui-radius));
   --av-edge: color-mix(in srgb, var(--av-shine) 42%, var(--ui-border));
   --av-panel-light: linear-gradient(147deg, color-mix(in srgb, var(--av-shine) 28%, transparent), transparent 32%);
@@ -642,7 +642,7 @@
     }
   }
   @media (width < 64rem) {
-    --av-gap: 4px;
+    --av-gap: var(--av-pane-gap-choice, 4px);
     & [data-tool-window]:not(.contents) { margin-block: 2px; height: auto; }
   }
 }
@@ -1404,9 +1404,21 @@ pre code {
    direita e de baixo) tem moldura própria e espaço em volta; nenhuma encosta na outra. O espaço é o padding de cada
    painel folha (metade de cada lado), e o divisor de 1px fica transparente no meio dele, com a mesma área de arrasto.
    Fora de camada, para vencer o `p-0` dos painéis. Os vidros com profundidade já separam nas laterais (bloco do
-   `glass3d` acima) e ganham aqui só o espaço entre a tela e a janela de baixo. */
+   `glass3d` acima, pelo `--av-gap`, que segue a mesma escolha) e ganham aqui só o espaço entre a tela e a janela de
+   baixo. */
 :root:not([data-av-panes="joined"]) .av-workbench {
-  --av-pane-gap: 6px;
+  --av-pane-gap: var(--av-pane-gap-choice, 6px);
+}
+/* O tamanho escolhido (`paneGap`); sem escolha, cada tema usa o seu. */
+:root[data-av-pane-gap="2"] { --av-pane-gap-choice: 2px; }
+:root[data-av-pane-gap="4"] { --av-pane-gap-choice: 4px; }
+:root[data-av-pane-gap="6"] { --av-pane-gap-choice: 6px; }
+:root[data-av-pane-gap="8"] { --av-pane-gap-choice: 8px; }
+:root[data-av-pane-gap="12"] { --av-pane-gap-choice: 12px; }
+:root[data-av-pane-gap="16"] { --av-pane-gap-choice: 16px; }
+/* Coladas também nos vidros com profundidade: as molduras ficam, sem o espaço entre elas. */
+:root[data-av-panes="joined"][data-av-preset^="glass"]:not([data-av-preset="glass"]) {
+  --av-gap: 0px;
 }
 :root:not([data-av-panes="joined"]):not([data-av-preset^="glass"]),
 :root:not([data-av-panes="joined"])[data-av-preset="glass"] {

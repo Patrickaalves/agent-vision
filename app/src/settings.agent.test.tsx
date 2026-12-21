@@ -158,6 +158,7 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Tamanho da fonte", "Grande"],
     ["Densidade", "Compacta"],
     ["Janelas", "Coladas"],
+    ["Espaço entre as janelas", "12 px"],
     ["Arredondamento", "Médio"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
@@ -176,6 +177,7 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     "data-av-font-size": "lg",
     "data-av-density": "compact",
     "data-av-panes": "joined",
+    "data-av-pane-gap": "12",
     "data-av-radius": "md",
     "data-av-code-size": "15",
     "data-av-motion": "always",
