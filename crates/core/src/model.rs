@@ -1747,6 +1747,22 @@ pub struct Project {
     /// O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_command: Option<String>,
+    /// De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ProjectOrigin>,
+}
+
+/// O clone que criou a pasta de um projeto.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProjectOrigin {
+    /// Endereço do repositório, sem credencial.
+    pub url: String,
+    /// Só o histórico recente foi baixado.
+    #[serde(default)]
+    pub recent: bool,
+    /// Última busca no remoto que deu certo.
+    pub fetched_at: DateTime<Utc>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
@@ -2443,13 +2459,36 @@ impl BlockedModels {
     }
 }
 
+/// De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
+/// nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum BinarySource {
+    /// A variável de ambiente pediu um caminho ou nome.
+    Env,
+    /// O nome padrão, procurado no PATH do daemon.
+    #[default]
+    Path,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct AgentInfo {
     pub kind: AgentKind,
     pub label: String,
     pub binary: String,
-    /// Caminho resolvido no PATH, se encontrado.
+    /// O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
+    /// mesmo quando nada é encontrado, para mostrar o caminho configurado que falhou. O daemon sempre
+    /// manda os três; `None` só de um daemon antigo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<BinarySource>,
+    /// A variável que troca o executável (`AV_CLAUDE_BIN`...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_var: Option<String>,
+    /// Caminho resolvido (de `requested`), se encontrado.
     pub path: Option<String>,
     pub available: bool,
     /// Contas do Claude Code que o daemon conhece (nomes das pastas de configuração), a principal

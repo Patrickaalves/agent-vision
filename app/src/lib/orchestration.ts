@@ -1,5 +1,5 @@
-import { queryOptions, useQueries } from "@tanstack/react-query";
-import { api, type PlanState } from "@/api";
+import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type OrchestrationProfile, type OrchestrationProfileInput, type PlanState } from "@/api";
 import { useWorkOverview } from "@/lib/planned-work";
 import { useScope } from "@/lib/workspaces";
 
@@ -16,7 +16,7 @@ export function planSummary(plan: PlanState) {
   const accepted = tasks.filter(item => item.status === "accepted").length;
   const running = plan.tasks.filter(row => row.status === "running");
   const closed = ["done", "cancelled"].includes(plan.next);
-  const attention = ["blocked", "decision", "authorize", "isolation", "repair", "accept"].includes(plan.next);
+  const attention = ["blocked", "decision", "isolation", "repair", "accept"].includes(plan.next);
   const decisions = plan.decisions?.length ? plan.decisions : [plan.next];
   const recovered = new Set(plan.steps?.filter(step =>
     (step.action === "retry" || step.action === "fallback") && tasks.some(item =>
@@ -43,9 +43,9 @@ type Item = PlanState["items"][number];
 export type PlanDecision =
   | { kind: "answer"; key: string; task: string; lead: boolean; question: string | null }
   | { kind: "review"; key: string; item: Item; unlocks: string[] }
-  | { kind: "accept" | "authorize" | "repair" | "blocked" | "isolation"; key: string };
+  | { kind: "accept" | "repair" | "blocked" | "isolation"; key: string };
 
-const NEEDS = ["authorize", "isolation", "repair", "blocked", "accept"] as const;
+const NEEDS = ["isolation", "repair", "blocked", "accept"] as const;
 
 /**
  * As decisões pendentes, na ordem em que destravam o plano: respostas e entregas a revisar primeiro, depois o
@@ -59,7 +59,8 @@ export function planDecisions(plan: PlanState): PlanDecision[] {
     for (const row of plan.tasks.filter(r => r.asking)) {
       const lead = row.id === plan.tasks[0]?.id;
       const item = lead ? plan.lead : plan.items.find(i => i.execution_id === row.id);
-      out.push({ kind: "answer", key: `answer ${row.id}`, task: row.id, lead, question: item?.note ?? null });
+      // A pergunta que a tarefa escreveu; a nota do item fica para o daemon antigo, que não a manda.
+      out.push({ kind: "answer", key: `answer ${row.id}`, task: row.id, lead, question: row.question ?? item?.note ?? null });
     }
     for (const item of plan.items.filter(i => i.status === "in_review" && i.blocked !== "pending_merge")) {
       const unlocks = plan.items.filter(i => i.status === "open" && i.dependencies.includes(item.id)).map(i => i.title);
@@ -105,4 +106,48 @@ export function usePlans(closed = false) {
     return { item, plan, summary, closed: summary?.closed ?? item.status === "accepted" };
   });
   return { rows, overview, loading: overview.isPending || states.some(q => q.isPending) };
+}
+
+export const orchestrationProfilesKey = ["orchestration", "profiles"] as const;
+
+export function useOrchestrationProfiles(enabled = true) {
+  return useQuery({
+    queryKey: orchestrationProfilesKey,
+    queryFn: ({ signal }) => api.orchestrationProfiles(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useSaveOrchestrationProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: OrchestrationProfileInput) => api.saveOrchestrationProfile(input),
+    onSuccess: () => void client.invalidateQueries({ queryKey: orchestrationProfilesKey }),
+  });
+}
+
+export function useDeleteOrchestrationProfile() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteOrchestrationProfile(id),
+    onSuccess: () => void client.invalidateQueries({ queryKey: orchestrationProfilesKey }),
+  });
+}
+
+/** Instrução resumida injetada no pedido ao Assistente quando o usuário escolhe um perfil no Chat. */
+export function profileInstruction(profile: OrchestrationProfile): string {
+  const hasReview = profile.per_task.some((s) => s.kind.type === "review");
+  const hasHuman = profile.per_task.some((s) => s.kind.type === "human_review");
+  const parts = [
+    `Perfil de orquestração escolhido: "${profile.name}" (id: ${profile.id}).`,
+    profile.isolated ? "Use worktree isolada." : "Trabalhe direto na pasta do projeto (sem isolamento).",
+    hasReview ? "Use revisor técnico nas entregas." : "Fluxo rápido: pule o revisor técnico (não abra subtarefa de revisão).",
+    hasHuman ? "Marque review_required=true nas entregas para revisão humana." : "Marque review_required=false nas entregas.",
+    `Máximo em paralelo: ${profile.max_parallel}.`,
+  ];
+  if (profile.on_finish.length > 0) {
+    parts.push(`Etapas pós-plano configuradas: ${profile.on_finish.map((s) => s.label).join(" -> ")}.`);
+  }
+  return parts.join(" ");
 }

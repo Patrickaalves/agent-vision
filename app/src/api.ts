@@ -35,6 +35,7 @@ import type {
   AgentMessage,
   Autonomy,
   AzureSettings,
+  BinarySource,
   BacklogLevel,
   CiState,
   ClaudeAccount,
@@ -98,6 +99,14 @@ import type {
   ModelUsage,
   NodeRef,
   OpenWorktree,
+  OrchestrationProfile,
+  OrchestrationProfileInput,
+  OrchestrationStage,
+  PlanStageRun,
+  PlanStageStatus,
+  StageFailure,
+  StageGate,
+  StageKind,
   Preset,
   PresetInput,
   PresetUsage,
@@ -161,6 +170,8 @@ import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/c
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage };
+import type { ProjectOrigin, PullReport } from "@/bindings/core";
+export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
@@ -257,6 +268,7 @@ export type {
   AgentMessage,
   Autonomy,
   AzureSettings,
+  BinarySource,
   BacklogLevel,
   CiState,
   ClaudeAccount,
@@ -320,6 +332,14 @@ export type {
   ModelUsage,
   NodeRef,
   OpenWorktree,
+  OrchestrationProfile,
+  OrchestrationProfileInput,
+  OrchestrationStage,
+  PlanStageRun,
+  PlanStageStatus,
+  StageFailure,
+  StageGate,
+  StageKind,
   Preset,
   PresetInput,
   PresetUsage,
@@ -510,6 +530,8 @@ export interface SystemInfo {
     work_timeout_secs?: number | null;
     work_fallback_preset?: string | null;
     max_tree_tasks: number;
+    /** Horas em que uma subtarefa criada conta em `max_tree_tasks` (`AV_TREE_TASKS_WINDOW_HOURS`); 0 conta todas. */
+    tree_tasks_window_hours?: number;
     max_running: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;
@@ -531,7 +553,12 @@ export interface SystemInfo {
   };
   /** Editor de "Abrir no editor" (`AV_EDITOR`). */
   editor?: string;
-  /** Gasto das tarefas criadas nas últimas 24 h. */
+  /** `env` quando veio de `AV_EDITOR`; `path`, o padrão do daemon. */
+  editor_source?: BinarySource;
+  /** Quais variáveis `AV_*` da aba Sistema estão definidas no ambiente do daemon (só os nomes). */
+  env_set?: string[];
+  /** Pasta do usuário do daemon; o "Copiar diagnóstico" a troca por `~`. */
+  home?: string | null;
   /** Intervalo da indexação das sessões locais, em segundos; 0 = desligada. */
   session_scan_secs?: number;
   /** Intervalo do laço que relê as sessões mexidas há pouco, em segundos; 0 = desligado. */
@@ -572,6 +599,10 @@ export interface SystemInfo {
   claude_homes?: string[];
   /** Pasta onde o statusline do Claude Code deixa os limites de cada conta (`AV_LIMITS_DIR`). */
   limits_dir?: string | null;
+  /** Pasta onde nascem os projetos clonados (`AV_PROJECTS`). */
+  projects_dir?: string;
+  /** Servidores de onde tokens com escopo podem clonar (`AV_CLONE_HOSTS`). */
+  clone_hosts?: string[];
   /** Pasta dos plugins (`AV_PLUGINS_DIR` ou `plugins` ao lado do banco). */
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
@@ -665,7 +696,10 @@ export type PluginRuntime = "not_started" | "starting" | "running" | "blocked" |
 /** O sandbox dos plugins nesta máquina (`plugin_sandbox` de `GET /system`). */
 export type PluginSandbox =
   | { available: true; tool: string; version: string }
-  | { available: false; reason: string };
+  | { available: false; reason: string; kind?: SandboxUnavailable };
+
+/** Por que o sandbox está indisponível: o sistema não tem sandbox, falta a ferramenta ou ela não funciona. */
+export type SandboxUnavailable = "unsupported" | "missing" | "broken";
 
 /** O que um plugin pede ou o que foi aprovado. `max_autonomy` só existe com `tasks:write`. */
 export interface PluginPermissions {
@@ -787,7 +821,10 @@ export interface PluginLogLine {
   line: string;
 }
 
-/** Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos. */
+/**
+ * Saúde do daemon (`GET /health`). Os campos além de `ok`/`version` faltam em daemons antigos e sem o
+ * token mestre. É o que a aba Sistema relê a toda hora; o resto fica em `SystemInfo`.
+ */
 export interface DaemonHealth {
   native_integrations?: boolean;
   ok: boolean;
@@ -828,9 +865,19 @@ export interface ResourceUsage {
   sampled_at: string;
 }
 
+/** Um executável que o daemon procura: o pedido (variável ou nome padrão), a origem e o que achou. */
+export interface ToolBinary {
+  requested: string;
+  source: BinarySource;
+  env_var: string;
+  path: string | null;
+}
+
 export interface SystemTools {
   integrations: ToolCheck[];
-  editor: { command: string; path: string | null };
+  editor: { command: string; path: string | null } & Partial<Omit<ToolBinary, "path">>;
+  /** A CLI do ai-memory (`AV_AI_MEMORY_BIN` ou `ai-memory` do PATH); falta em daemons antigos. */
+  ai_memory?: ToolBinary;
 }
 
 /** Estado de execução de um serviço (só na memória do daemon). */
@@ -1283,7 +1330,7 @@ export interface PlanState {
   lead: PlannedWorkItem;
   items: PlannedWorkItem[];
   tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
-    asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
+    asking?: boolean; /** O começo da pergunta com que o turno acabou. */ question?: string | null; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
     review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
   history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
   spent: number;
@@ -1292,7 +1339,14 @@ export interface PlanState {
   verified: boolean;
   proof: { ok: boolean; command?: string; stamp?: string; code?: number | null } | null;
   next: string;
+  profile?: OrchestrationProfile;
+  finish_runs?: PlanStageRun[];
 }
+
+/** A edição de um item da proposta do assistente. O pai e o tipo do item não mudam. */
+export type PlanProposalFields = Pick<PlannedWorkItem,
+  "title" | "description" | "criteria" | "dependencies" | "review_required" | "integration_required">;
+export type PlanProposalEdit = PlanProposalFields & { version: number };
 
 export const api = {
   /** Espera o token do desktop; o `main.tsx` chama antes de montar, para os WebSockets já o terem. */
@@ -1555,7 +1609,13 @@ export const api = {
   continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
   setContinuousWork: (id: string, policy: ContinuousPolicy) =>
     request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
-  removeProject: (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" }),
+  /** `files` apaga também a pasta que o agent-vision clonou; o daemon recusa se algo nela falta no remoto. */
+  removeProject: (id: string, files = false) => request<void>(`/projects/${id}${files ? "?files=true" : ""}`, { method: "DELETE" }),
+  /** Clona um repositório e o cadastra: o job (`projects.clone`) termina com `project_id` em `result`. */
+  cloneProject: (body: { url: string; name?: string; branch?: string; into?: string; recent?: boolean }) =>
+    request<Job>("/projects/clone", { method: "POST", body: JSON.stringify(body) }),
+  /** Busca do remoto as novidades de um projeto clonado (`projects.fetch`, com um `PullReport` em `result`). */
+  fetchProject: (id: string) => request<Job>(`/projects/${id}/fetch`, { method: "POST" }),
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
@@ -1565,6 +1625,11 @@ export const api = {
   planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
   planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
     request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
+  orchestrationProfiles: (signal?: AbortSignal) => request<OrchestrationProfile[]>("/orchestration/profiles", { signal }),
+  saveOrchestrationProfile: (body: OrchestrationProfileInput) =>
+    request<OrchestrationProfile>("/orchestration/profiles", { method: "POST", body: JSON.stringify(body) }),
+  deleteOrchestrationProfile: (id: string) =>
+    request<void>(`/orchestration/profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>
     request<PlannedWorkItem[]>(`/projects/${projectId}/work`, { signal }),
@@ -1817,8 +1882,13 @@ export const api = {
     request<{ preset: Preset; cwd: string; settings: AssistantSettings }>("/assistant/open", { method: "POST", body: JSON.stringify(first) }),
   /** As mudanças que a conversa do assistente pediu, da mais antiga para a mais nova. */
   assistantActions: (taskId: string) => request<AssistantAction[]>(`/tasks/${taskId}/assistant/actions`),
-  decideAssistantAction: (taskId: string, actionId: string, approve: boolean) =>
-    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve }) }),
+  /** `version`: a da proposta que está na tela; se ela mudou em outra janela, aprovar é recusado. */
+  decideAssistantAction: (taskId: string, actionId: string, approve: boolean, version?: number) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}`, { method: "POST", body: JSON.stringify({ approve, version }) }),
+  acceptPlanItem: (taskId: string, actionId: string, itemId: string, version: number, accepted: boolean) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}/plan/${itemId}/accepted`, { method: "PUT", body: JSON.stringify({ version, accepted }) }),
+  editPlanProposal: (taskId: string, actionId: string, itemId: string, edit: PlanProposalEdit) =>
+    request<AssistantAction>(`/tasks/${taskId}/assistant/actions/${actionId}/plan/${itemId}`, { method: "PUT", body: JSON.stringify(edit) }),
   /** Chama o assistente de dentro da conversa (`@assistente`): ele nasce como subtarefa dela e age só no projeto dela. */
   askAssistant: (taskId: string, prompt: string) =>
     request<Task>(`/tasks/${taskId}/assistant/ask`, { method: "POST", body: JSON.stringify({ prompt }) }),

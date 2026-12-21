@@ -97,7 +97,9 @@ mod jobs;
 mod limits;
 mod live;
 mod login;
+mod orchestration_profiles;
 mod presets;
+mod project_clone;
 mod projects;
 mod workspaces;
 mod runner;
@@ -121,6 +123,7 @@ pub use services::TaskServices;
 pub use browse::{DirEntry, DirListing};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;
+pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
 pub use chat::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
@@ -282,6 +285,8 @@ struct Inner {
     worktrees: PathBuf,
     /// Biblioteca de skills (decisão 0013).
     skills_dir: std::sync::RwLock<PathBuf>,
+    /// Onde nascem os projetos clonados e onde ficam os espelhos deles (ADR 0047).
+    clone_dirs: std::sync::RwLock<project_clone::CloneDirs>,
     /// Pasta dos anexos das mensagens (uma subpasta por tarefa).
     attachments_dir: std::sync::RwLock<PathBuf>,
     /// Imagens enviadas para avatar de preset ou bot ([`avatars`]).
@@ -441,8 +446,13 @@ pub struct Limits {
     pub max_depth: u32,
     /// Subtarefas rodando ao mesmo tempo, por árvore; as outras esperam na fila (`AV_MAX_SUBTASKS`).
     pub max_active: usize,
-    /// Subtarefas criadas no total, por árvore; nas tarefas dos terminais, por sessão (`AV_MAX_TREE_TASKS`).
+    /// Subtarefas criadas por árvore dentro da janela [`Limits::tree_tasks_window_hours`]; nas tarefas dos
+    /// terminais, por sessão (`AV_MAX_TREE_TASKS`). Contém laço de delegação, não dá vida útil à árvore.
     pub max_tree_tasks: usize,
+    /// Horas para trás em que uma subtarefa criada conta em [`Limits::max_tree_tasks`]
+    /// (`AV_TREE_TASKS_WINDOW_HOURS`); `0` conta todas.
+    #[serde(default)]
+    pub tree_tasks_window_hours: u32,
     /// Supervisão das tarefas de um plano, por coordenadora e item.
     pub work_retries: u8,
     pub work_corrections: u8,
@@ -485,6 +495,9 @@ pub struct Limits {
     pub assistant_actions_per_hour: u32,
 }
 
+/// Padrão de [`Limits::tree_tasks_window_hours`].
+pub const TREE_TASKS_WINDOW_HOURS: u32 = 24;
+
 /// Padrão de [`Limits::bot_runs_per_hour`].
 pub const BOT_RUNS_PER_HOUR: u32 = 10;
 
@@ -497,6 +510,7 @@ impl Default for Limits {
             max_depth: 2,
             max_active: 4,
             max_tree_tasks: 50,
+            tree_tasks_window_hours: TREE_TASKS_WINDOW_HOURS,
             work_retries: 1,
             work_corrections: 2,
             work_timeout_secs: None,
@@ -528,6 +542,7 @@ impl Limits {
             // Com 0 nenhuma subtarefa abriria: o mínimo é 1.
             max_active: var("AV_MAX_SUBTASKS").unwrap_or(default.max_active).max(1),
             max_tree_tasks: var("AV_MAX_TREE_TASKS").unwrap_or(default.max_tree_tasks),
+            tree_tasks_window_hours: var("AV_TREE_TASKS_WINDOW_HOURS").unwrap_or(default.tree_tasks_window_hours),
             work_retries: var("AV_WORK_RETRIES").unwrap_or(default.work_retries),
             work_corrections: var("AV_WORK_CORRECTIONS").unwrap_or(default.work_corrections),
             work_timeout_secs: var("AV_WORK_TIMEOUT_SECS").filter(|n| (1..=86400).contains(n)),
@@ -695,6 +710,7 @@ impl Manager {
                 force_wake: tokio::sync::Notify::new(),
                 urgent_notes: tokio::sync::Notify::new(),
                 binaries,
+                clone_dirs: Default::default(),
                 skills_dir: std::sync::RwLock::new(
                     std::env::var_os("AV_SKILLS_DIR")
                         .filter(|d| !d.is_empty())
@@ -761,6 +777,9 @@ impl Manager {
         let manager = Self::build(Store::open(db_path)?, env_binaries(), worktrees, limits, Integrations::default())?;
         manager.set_attachments_dir(db_path.parent().unwrap_or(Path::new(".")).join("attachments"));
         manager.set_avatars_dir(db_path.parent().unwrap_or(Path::new(".")).join("avatars"));
+        let data = db_path.parent().unwrap_or(Path::new("."));
+        let projects = std::env::var("AV_PROJECTS").ok().filter(|d| !d.trim().is_empty());
+        manager.set_clone_dirs(projects.map_or_else(|| data.join("projects"), |d| crate::paths::expand_home(d.trim())), data.join("git"));
         if std::env::var_os("AV_SKILLS_DIR").is_none_or(|d| d.is_empty()) {
             manager.set_skills_dir(db_path.parent().unwrap_or(Path::new(".")).join("skills"));
         }
@@ -832,10 +851,14 @@ impl Manager {
             .iter()
             .map(|&kind| {
                 let path = self.resolve_binary(kind);
+                let (requested, source) = self.requested_binary(kind);
                 AgentInfo {
                     kind,
                     label: kind.label().into(),
                     binary: kind.binary().into(),
+                    requested: Some(requested),
+                    source: Some(source),
+                    env_var: Some(binary_env_var(kind).into()),
                     available: path.is_some(),
                     path: path.map(|p| p.display().to_string()),
                     accounts: match (kind, self.homes()) {
@@ -915,12 +938,28 @@ impl Manager {
 
     fn program_for(&self, kind: AgentKind) -> Result<PathBuf> {
         self.resolve_binary(kind).ok_or_else(|| {
-            ManagerError::Refused(DeliveryReason::CliMissing, format!(
-                "`{}` não foi encontrado no PATH do daemon (ou defina {})",
-                kind.binary(),
-                binary_env_var(kind)
-            ))
+            let message = match self.requested_binary(kind) {
+                (requested, crate::model::BinarySource::Env) => format!(
+                    "`{requested}`, pedido em {}, não foi encontrado (confira o caminho)",
+                    binary_env_var(kind)
+                ),
+                (_, crate::model::BinarySource::Path) => format!(
+                    "`{}` não foi encontrado no PATH do daemon (ou defina {})",
+                    kind.binary(),
+                    binary_env_var(kind)
+                ),
+            };
+            ManagerError::Refused(DeliveryReason::CliMissing, message)
         })
+    }
+
+    /// O que o daemon procura para a CLI e de onde veio: o caminho de `AV_<NOME>_BIN` (ou dos testes) ou o
+    /// nome padrão no PATH. Diferente de [`Manager::resolve_binary`], existe mesmo sem nada encontrado.
+    pub fn requested_binary(&self, kind: AgentKind) -> (String, crate::model::BinarySource) {
+        match self.inner.binaries.get(&kind) {
+            Some(p) => (p.display().to_string(), crate::model::BinarySource::Env),
+            None => (kind.binary().to_owned(), crate::model::BinarySource::Path),
+        }
     }
 
     /// O binário da CLI do agent que o daemon usaria (`AV_<NOME>_BIN` ou o PATH).
@@ -988,7 +1027,8 @@ fn usage_since(days: u32, tz: i32) -> chrono::DateTime<Utc> {
 fn env_binaries() -> HashMap<AgentKind, PathBuf> {
     AgentKind::ALL
         .iter()
-        .filter_map(|&k| std::env::var_os(binary_env_var(k)).map(|p| (k, PathBuf::from(p))))
+        // Vazia é como não definida: vale o nome padrão no PATH.
+        .filter_map(|&k| std::env::var_os(binary_env_var(k)).filter(|p| !p.is_empty()).map(|p| (k, PathBuf::from(p))))
         .collect()
 }
 

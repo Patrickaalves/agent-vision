@@ -90,7 +90,17 @@ export type AgendaEntry = { schedule_id: string, at: string, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
- * Caminho resolvido no PATH, se encontrado.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
+ * mesmo quando nada é encontrado, para mostrar o caminho configurado que falhou. O daemon sempre
+ * manda os três; `None` só de um daemon antigo.
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_CLAUDE_BIN`...).
+ */
+env_var?: string | null, 
+/**
+ * Caminho resolvido (de `requested`), se encontrado.
  */
 path: string | null, available: boolean, 
 /**
@@ -302,6 +312,12 @@ reset_at?: string | null, };
  * Plano/endpoint consultado na API v2 do Artificial Analysis.
  */
 export type BenchmarkTier = "free" | "pro";
+
+/**
+ * De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
+ * nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
+ */
+export type BinarySource = "env" | "path";
 
 /**
  * Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
@@ -1416,6 +1432,21 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
+ * Um perfil de orquestração (embutido ou criado pelo usuário).
+ */
+export type OrchestrationProfile = { id: string, name: string, description: string, builtin: boolean, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Entrada da API para criar ou atualizar um perfil customizado.
+ */
+export type OrchestrationProfileInput = { id: string | null, name: string, description: string, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Uma etapa na pipeline `per_task` ou `on_finish` de um perfil de orquestração.
+ */
+export type OrchestrationStage = { id: string, label: string, kind: StageKind, gate: StageGate, on_failure: StageFailure, };
+
+/**
  * Quem decidiu um pedido de permissão ([`EventKind::PermissionDecision`]).
  */
 export type PermissionBy = "user" | "timeout" | "cancelled" | "shutdown";
@@ -1430,6 +1461,16 @@ export type PermissionSuggestion = { "type": "add_rules", rules: Array<ToolRule>
  * Um passo do plano do agent ([`EventKind::Plan`]).
  */
 export type PlanItem = { text: string, status: PlanStatus, };
+
+/**
+ * Registro da execução de uma etapa `on_finish` dentro de um plano.
+ */
+export type PlanStageRun = { stage_id: string, label: string, status: PlanStageStatus, task_id?: string | null, error?: string | null, };
+
+/**
+ * Estado de execução de uma etapa `on_finish` num plano.
+ */
+export type PlanStageStatus = "pending" | "waiting_approval" | "running" | "done" | "failed" | "skipped";
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
 
@@ -1655,7 +1696,11 @@ check?: string | null,
 /**
  * O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
  */
-check_command?: string | null, };
+check_command?: string | null, 
+/**
+ * De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+ */
+origin?: ProjectOrigin | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -1666,6 +1711,23 @@ export type ProjectCommit = { task: Task | null, id: string, short_id: string, s
  * Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
  */
 export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, };
+
+/**
+ * O clone que criou a pasta de um projeto.
+ */
+export type ProjectOrigin = { 
+/**
+ * Endereço do repositório, sem credencial.
+ */
+url: string, 
+/**
+ * Só o histórico recente foi baixado.
+ */
+recent: boolean, 
+/**
+ * Última busca no remoto que deu certo.
+ */
+fetched_at: string, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -1711,10 +1773,33 @@ export type PullChecks = { passed: number, failed: number, pending: number,
  */
 failing: Array<PullCheck>, };
 
+export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
+
 /**
  * Um PR do GitHub, pelo endereço.
  */
 export type PullRef = { owner: string, repo: string, number: number, };
+
+/**
+ * O que a atualização de um projeto clonado pelo agent-vision fez ([`pull_from_mirror`]).
+ */
+export type PullReport = { 
+/**
+ * Branch atual do projeto; `None` com HEAD destacado.
+ */
+branch: string | null, 
+/**
+ * A branch atual andou até a do remoto.
+ */
+updated: boolean, 
+/**
+ * Por que a branch atual ficou onde estava, com novidades à espera.
+ */
+kept: PullKept | null, 
+/**
+ * Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
+ */
+ahead: number, behind: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -2117,6 +2202,21 @@ export type StackFramePattern = { pattern: string,
  * delas ficam mais apagados que os do projeto.
  */
 library: Array<string>, };
+
+/**
+ * O que fazer quando uma etapa falha.
+ */
+export type StageFailure = "block" | "retry" | "skip";
+
+/**
+ * Como a etapa inicia quando chega a vez dela.
+ */
+export type StageGate = "auto" | "ask";
+
+/**
+ * O tipo de uma etapa na pipeline de orquestração.
+ */
+export type StageKind = { "type": "implement" } | { "type": "review" } | { "type": "human_review" } | { "type": "integrate" } | { "type": "bot", bot_id: string, prompt?: string | null, } | { "type": "preset", preset_id: string, prompt: string, };
 
 /**
  * Situação do statusline de uma conta.
@@ -2798,7 +2898,16 @@ cache_write?: number, };
  */
 export type ToolCheck = { provider: BuiltinProvider, binary: string, 
 /**
- * Caminho encontrado; `None`: não está instalada.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). O
+ * daemon sempre manda os três (opcionais no app só por daemons antigos).
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_GH_BIN`, `AV_AZ_BIN`).
+ */
+env_var?: string | null, 
+/**
+ * Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
  */
 path: string | null, version: string | null, 
 /**
