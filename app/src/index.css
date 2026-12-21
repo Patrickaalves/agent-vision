@@ -1374,3 +1374,38 @@ pre code {
   max-height: 100dvh;
   resize: none;
 }
+
+/* Janelas separadas (`panes`, o padrão), como no VS Code: cada área da área de trabalho (lateral, tela, janelas da
+   direita e de baixo) tem moldura própria e espaço em volta; nenhuma encosta na outra. O espaço é o padding de cada
+   painel folha (metade de cada lado), e o divisor de 1px fica transparente no meio dele, com a mesma área de arrasto.
+   Fora de camada, para vencer o `p-0` dos painéis. Os vidros com profundidade já separam nas laterais (bloco do
+   `glass3d` acima) e ganham aqui só o espaço entre a tela e a janela de baixo. */
+:root:not([data-av-panes="joined"]) .av-workbench {
+  --av-pane-gap: 6px;
+}
+:root:not([data-av-panes="joined"]):not([data-av-preset^="glass"]),
+:root:not([data-av-panes="joined"])[data-av-preset="glass"] {
+  & .av-workbench {
+    padding: calc(var(--av-pane-gap) / 2);
+  }
+  /* Só os painéis da própria área de trabalho: as telas têm divisões próprias (a lista e o formulário de Agents). */
+  & :is(.av-workbench > [data-slot="resizable"] > [data-slot="resizable-panel"]:not(:has(> [data-slot="resizable"])), .av-workbench > [data-slot="resizable"] > [data-slot="resizable-panel"] > [data-slot="resizable"] > [data-slot="resizable-panel"]) {
+    padding: calc(var(--av-pane-gap) / 2);
+  }
+  & .av-workbench > [role="group"] {
+    margin: calc(var(--av-pane-gap) / 2);
+    border: 1px solid var(--av-border-subtle, var(--ui-border));
+    border-radius: var(--ui-radius);
+  }
+  & :is([data-tool-window]:not(.contents), [data-workbench-main]) {
+    border: 1px solid var(--av-border-subtle, var(--ui-border));
+    border-radius: var(--ui-radius);
+    overflow: clip;
+  }
+  & :is(.av-workbench > [data-slot="resizable"] > [data-slot="resizable-handle"], .av-workbench > [data-slot="resizable"] > [data-slot="resizable-panel"] > [data-slot="resizable"] > [data-slot="resizable-handle"]):not(:hover):not(:focus-visible):not([data-dragging]) {
+    background: transparent;
+  }
+}
+:root:not([data-av-panes="joined"])[data-av-preset^="glass"]:not([data-av-preset="glass"]) .av-workbench > [data-slot="resizable"] > [data-slot="resizable-panel"] > [data-slot="resizable"][data-orientation="vertical"] > [data-slot="resizable-panel"] {
+  padding-block: calc(var(--av-gap) / 2);
+}

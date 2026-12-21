@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   DELEGATE_MODE_DEFAULTS,
   DENSITIES,
+  PANES,
   EDITOR_SPLITS,
   FONT_SIZES,
   LIMIT_WARN_PERCENTS,
@@ -178,6 +179,9 @@ export const SETTINGS: readonly SettingDef[] = [
   }, "slider"),
   choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
     section: "appearance", block: "text", label: "settings.density",
+  }),
+  choice("panes", PANES, (v, t) => t(v === "separated" ? "settings.panes.separated" : "settings.panes.joined"), {
+    section: "appearance", block: "text", label: "settings.panes", description: "settings.panesDescription",
   }),
   choice("radius", RADII, (v, t) => t(v === "none" ? "settings.none" : v === "sm" ? "settings.small" : "settings.medium"), {
     section: "appearance", block: "text", label: "settings.radius",
