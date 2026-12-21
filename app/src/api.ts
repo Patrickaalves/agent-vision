@@ -83,6 +83,8 @@ import type {
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
+  ResourceLimits,
+  ResourceLimitsStatus,
   LabelCount,
   AssistantAction,
   AssistantLevel,
@@ -316,6 +318,8 @@ export type {
   IntegrationInfo,
   IntegrationProvider,
   IntegrationSettings,
+  ResourceLimits,
+  ResourceLimitsStatus,
   LabelCount,
   AssistantAction,
   AssistantLevel,
@@ -1428,7 +1432,7 @@ export const api = {
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
   /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
-  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean }) =>
+  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean; to?: AgentKind }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -1844,6 +1848,9 @@ export const api = {
   runTaskService: (taskId: string, serviceId: string, action: "start" | "stop" | "restart") =>
     request<TaskService>(`/tasks/${taskId}/services/${serviceId}/${action}`, { method: "POST" }),
   /** Sugestões dos perfis de linguagem para o projeto, menos as já cadastradas. Só sugere. */
+  resourceLimits: () => request<ResourceLimitsStatus>("/resource-limits"),
+  saveResourceLimits: (settings: ResourceLimits) =>
+    request<ResourceLimitsStatus>("/resource-limits", { method: "PUT", body: JSON.stringify(settings) }),
   serviceSuggestions: (projectId: string) => request<ServiceSuggestion[]>(`/projects/${projectId}/services/suggestions`),
   /** Perfis de linguagem: os padrões de stack trace que o log transforma em link. */
   serviceProfiles: () => request<ProfileInfo[]>("/service-profiles"),
