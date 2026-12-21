@@ -77,7 +77,8 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Fonte do código** | Catálogo comum | Geist Mono | blocos de código, diffs, editor e terminal |
 | **Tamanho da fonte** | Pequeno, Médio, Grande | Médio | |
 | **Densidade** | Confortável, Compacta | Confortável | espaçamento da interface |
-| **Janelas** | Separadas, Coladas | Separadas | separadas: a lateral, a tela e as janelas da direita e de baixo têm moldura própria, com espaço entre elas, como no VS Code; coladas: encostam uma na outra, divididas por um traço |
+| **Janelas** | Separadas, Coladas | Separadas | separadas: a lateral, a tela e as janelas da direita e de baixo têm moldura própria, com espaço entre elas, como no VS Code; coladas: encostam uma na outra, divididas por um traço. Vale para todos os temas |
+| **Espaço entre as janelas** | Do tema, 2, 4, 6, 8, 12, 16 px | Do tema | com as janelas separadas; do tema é 6 px, ou o espaço próprio dos temas de vidro com profundidade |
 | **Arredondamento** | Nenhum, Pequeno, Médio | Nenhum | cantos dos componentes |
 | **Tamanho da letra no código e no terminal** | 11 a 16 (px) | 13 | código, editor e [terminais](../guias/app/terminais.md) |
 | **Reduzir animações** | Seguir sistema, Sempre, Nunca | Seguir sistema | vale para a abertura e o fechamento de diálogos, a entrada do texto e o cursor |
