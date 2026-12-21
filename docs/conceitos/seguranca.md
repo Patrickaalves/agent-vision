@@ -141,7 +141,7 @@ continuam confiáveis dentro da autonomia escolhida.
 
 - **Abrir no editor** (`crates/daemon/src/editor.rs`) só abre pastas de tarefas e projetos que o
   daemon conhece, pelo id, nunca um caminho vindo do cliente.
-- O **terminal** com shell solto só abre em pastas de projetos cadastrados ou de worktrees de tarefas
+- O **terminal** com shell solto só abre em pastas (e subpastas) de projetos e de chamados cadastrados ou de worktrees de tarefas
   (`known_dir` em `routes/terminals.rs`; outra pasta responde 403).
 - Os **arquivos da tarefa e do projeto** (`crates/daemon/src/files.rs`) só leem e gravam dentro da
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver

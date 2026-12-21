@@ -21,10 +21,10 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 
 - [Visão geral do app](guias/app/README.md): projetos, barra lateral, janelas de ferramentas, aba Sistema.
 - [Visão geral (Início)](guias/app/visao-geral.md) · [Delegar tarefa](guias/app/delegar.md) ·
-  [Quadro](guias/app/quadro.md) · [Tarefa](guias/app/tarefa.md) · [Comunicação entre agents](guias/app/comunicacao.md)
+  [Quadro](guias/app/quadro.md) · [Chamados](guias/app/chamados.md) · [Tarefa](guias/app/tarefa.md) · [Comunicação entre agents](guias/app/comunicacao.md)
 - [Todas as tarefas, Busca e Comparar](guias/app/tarefas.md) · [Ao vivo](guias/app/ao-vivo.md) ·
   [Projeto](guias/app/projeto.md) · [Sessões locais](guias/app/sessoes.md) · [Uso](guias/app/uso.md) ·
-  [Diário](guias/app/diario.md) · [Bots](guias/app/bots.md) · [Agendamentos](guias/app/agendamentos.md) · [Bot de documentação](guias/app/bot-de-documentacao.md)
+  [Diário](guias/app/diario.md) · [Automações](guias/app/automacoes.md) · [Bots](guias/app/bots.md) · [Agendamentos](guias/app/agendamentos.md) · [Bot de documentação](guias/app/bot-de-documentacao.md)
 - [Chat](guias/app/chat.md) · [Terminais](guias/app/terminais.md) · [Painel inferior](guias/app/painel-inferior.md) ·
   [Contas do Claude Code](guias/app/contas.md) · [Notificações](guias/app/notificacoes.md) ·
   [Manutenção](guias/app/manutencao.md) · [Atalhos e paleta](guias/app/atalhos-e-paleta.md)
@@ -36,6 +36,9 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Conexões e skills](guias/conexoes.md): servidores MCP e skills cadastrados uma vez no agent-vision, para
   as tarefas e para as sessões do terminal (`av mcp`).
 - [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.
+- [Níveis de modelo](guias/niveis-de-modelo.md): quem faz o trabalho leve, o médio e o difícil, para gastar menos.
+- [Pré-requisitos](guias/pre-requisitos.md): os programas de que skills e workflows precisam, o que falta na
+  máquina e como instalar.
 - [Workflows](guias/workflows.md): passos encadeados em YAML, cada um numa CLI e num modelo, com aprovação,
   confirmação humana, execuções e ferramentas MCP.
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)

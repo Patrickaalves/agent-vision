@@ -14,7 +14,8 @@ export function BotsPanel() {
   const navigate = useNavigate();
   const bots = useBots();
   const count = bots.data?.length ?? 0;
-  const open = (to: "/bots" | "/links" | "/schedules") => void navigate({ to });
+  const open = (to: "/automations" | "/links" | "/schedules") =>
+    void navigate(to === "/automations" ? { to, search: { type: "bot" } } : { to });
   return (
     <section aria-labelledby="bots-title" className="flex flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -26,7 +27,7 @@ export function BotsPanel() {
         <DialogClose onClick={() => runAction("bots.new")} className="bg-primary text-primary-fg border-primary">
           <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
         </DialogClose>
-        <DialogClose onClick={() => open("/bots")}>
+        <DialogClose onClick={() => open("/automations")}>
           <BotMessageSquareIcon aria-hidden className="size-4" /> <span>{t("bots.settings.openBots")}</span>
         </DialogClose>
         <DialogClose onClick={() => open("/links")}>

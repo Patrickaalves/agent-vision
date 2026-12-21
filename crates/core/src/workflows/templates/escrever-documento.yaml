@@ -1,0 +1,27 @@
+version: 3
+name: modelo
+title: "Escrever um documento com modelo leve"
+description: "O modelo leve lê o projeto e escreve o Markdown; o médio só confere os fatos."
+inputs:
+  - { id: assunto, prompt: "O que o documento explica e para quem", type: text, required: true }
+  - { id: arquivo, prompt: "Caminho do arquivo .md, na pasta do projeto", type: string, required: true }
+limits: { max_duration: 45m }
+steps:
+  - id: escrever
+    name: Escrever
+    level: light
+    permission: edit
+    timeout: 20m
+    prompt: |
+      Escreva em {{ inputs.arquivo }} um documento em Markdown sobre o assunto abaixo. Não edite mais nada.
+      {{ inputs.assunto }}
+      Leia antes os arquivos que o assunto cita. Só afirme o que estiver neles; o que não achar, diga que falta confirmar.
+      Texto direto, frases curtas, um título e seções. Se o arquivo já existe, atualize em vez de apagar o que ele tem.
+  - id: conferir
+    name: Conferir os fatos
+    level: standard
+    permission: edit
+    timeout: 15m
+    prompt: |
+      Confira {{ inputs.arquivo }} contra o projeto: comandos, nomes, caminhos e números. Corrija no arquivo só o que
+      estiver errado, sem reescrever o estilo, e não edite mais nada. Responda com o que corrigiu.

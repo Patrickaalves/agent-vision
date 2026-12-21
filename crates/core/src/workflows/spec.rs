@@ -88,6 +88,9 @@ pub struct Workflow {
     pub description: Option<String>,
     pub inputs: Vec<Input>,
     pub limits: Limits,
+    /// Os programas de que o workflow precisa na máquina (ADR 0053). Só conferidos e mostrados, nunca instalados.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<crate::requirements::ProgramNeed>,
     /// Os gatilhos de entrada (`on: dify`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<DifyTrigger>,
@@ -755,6 +758,10 @@ pub enum ReduceOp {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct AgentStep {
+    /// O nível do modelo ([`crate::levels`]): `light`, `standard`, `strong` ou uma referência que dê um deles, como
+    /// `{{ item.level }}`. Diz CLI, modelo e esforço no lugar de `agent` e `model`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     /// A CLI. Sem ela, vale a do `preset`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentKind>,
@@ -765,6 +772,9 @@ pub struct AgentStep {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Skills da biblioteca que o agent carrega antes de começar.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
     /// O teto de autonomia do passo.
     pub permission: Permission,
     /// O pedido, com as referências `{{ ... }}`.

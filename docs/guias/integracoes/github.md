@@ -5,6 +5,10 @@ volta e muda o estado da issue. Esta página também descreve o que vale para to
 [Azure DevOps](azure-devops.md) e as [fontes de plugins](fonte-por-plugin.md)): o Delegar a partir de um
 item, a janela **Work items**, o comentário do resultado e a mudança de estado.
 
+> **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `github` em
+> **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+
 ## Configuração
 
 Em **Configurações → GitHub e Azure DevOps → GitHub**:
@@ -15,6 +19,10 @@ Em **Configurações → GitHub e Azure DevOps → GitHub**:
 
 A integração vale para os projetos cujo remote do git está no GitHub: `github.com`, hosts `*.ghe.com` e
 hosts do GitHub Enterprise configurados no `gh` (`GH_HOST` ou uma entrada no `hosts.yml` dele).
+
+Se o repositório está com as issues desligadas no GitHub, ele sai sozinho das fontes do projeto, e o app usa a outra
+fonte (o Azure DevOps, por exemplo). O daemon pergunta de novo a cada 6 horas, ou quando você salva a configuração. Para não
+usar issues em projeto nenhum, desligue **Usar o GitHub**; PRs e CI continuam aparecendo.
 
 O daemon usa a CLI oficial `gh`, com o login que você já tem nela (`gh auth login`); ele não guarda token
 nenhum. A configuração fica no SQLite do daemon (tabela `settings`, chave `integrations`).

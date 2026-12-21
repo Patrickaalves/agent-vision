@@ -6,6 +6,7 @@ import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@u
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
 import { queryClient } from "@/lib/daemon";
+import { clampLegacyBottomLayout } from "@/lib/layout";
 import { router } from "@/router";
 import "@/index.css";
 
@@ -23,6 +24,8 @@ function Notifications() {
     </ToastRegion>
   );
 }
+
+clampLegacyBottomLayout();
 
 // O token do desktop antes de montar: os WebSockets abrem já com ele.
 await api.ready();

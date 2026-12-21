@@ -220,6 +220,7 @@ impl Manager {
         if input.triggers.len() > MAX_TRIGGERS {
             return Err(invalid(format!("no máximo {MAX_TRIGGERS} gatilhos por bot")));
         }
+        let stored_triggers = id.and_then(|id| self.bot(id).ok()).map(|b| b.triggers).unwrap_or_default();
         let mut trigger_ids = HashSet::new();
         let mut triggers = Vec::with_capacity(input.triggers.len());
         for trigger in &input.triggers {
@@ -229,6 +230,8 @@ impl Manager {
             if !trigger.event.accepts(trigger.action) {
                 return Err(invalid("a revisão de documentação só vale para eventos de PR"));
             }
+            let stored = trigger.id.and_then(|id| stored_triggers.iter().find(|t| t.id == id));
+            let workflow = self.check_trigger_workflow(trigger, stored)?;
             let trigger_id = trigger.id.unwrap_or_else(Uuid::new_v4);
             if !trigger_ids.insert(trigger_id) {
                 return Err(invalid("o mesmo gatilho aparece duas vezes"));
@@ -239,6 +242,7 @@ impl Manager {
                 enabled: trigger.enabled.unwrap_or(true),
                 action: trigger.action,
                 prompt: trigger.prompt.trim().to_owned(),
+                workflow,
             });
         }
         let now = Utc::now();
@@ -987,9 +991,14 @@ impl Manager {
         self.inner.docbot.write().unwrap_or_else(|p| p.into_inner()).gh = gh;
     }
 
-    pub(super) fn docbot_gh(&self) -> PathBuf {
+    /// O `gh` do bot e do PR das tarefas. Recusa com o plugin oficial do GitHub desligado (o mesmo portão das
+    /// integrações, `Integrations::builtin_enabled`).
+    pub(super) fn docbot_gh(&self) -> Result<PathBuf> {
+        if !self.integrations().builtin_enabled(crate::integrations::Provider::Github) {
+            return Err(invalid(crate::integrations::IntegrationError::Disabled("GitHub").to_string()));
+        }
         let configured = self.inner.docbot.read().unwrap_or_else(|p| p.into_inner()).gh.clone();
-        configured.unwrap_or_else(pr::gh_program)
+        Ok(configured.unwrap_or_else(pr::gh_program))
     }
 
     fn docbot_bundle(&self, analysis: Uuid) -> PathBuf {
@@ -1166,7 +1175,7 @@ impl Manager {
         if bot.paused {
             return Err(invalid(format!("o bot {} está pausado", bot.name)));
         }
-        let gh = self.docbot_gh();
+        let gh = self.docbot_gh()?;
         let label = request.pull.label();
         let info = pr::fetch(&gh, &request.pull).await.map_err(|e| gh_failed(format!("não deu para ler {label}"), e))?;
         let seen = PullObservation {
@@ -1641,7 +1650,7 @@ impl Manager {
             return Ok(None);
         }
         let release_due = state::release_due(&stored, &gaps, merged_at, checked_at, now);
-        let gh = self.docbot_gh();
+        let gh = self.docbot_gh()?;
         let label = stored.pull.label();
         // O que ler do GitHub: (estado, head, merge, procurar a release).
         let observed = match stored.state {
@@ -1896,7 +1905,7 @@ impl Manager {
         );
         let body = publish::pull_body(&bot.name, &request.pull, &request.title, &gap);
         let branch = publish::branch_for(&gap);
-        let gh = self.docbot_gh();
+        let gh = self.docbot_gh()?;
         let published = publish::publish(&gh, &publish::PublishRequest {
             owner: &owner,
             repo: &repo,

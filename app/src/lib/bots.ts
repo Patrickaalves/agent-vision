@@ -29,13 +29,23 @@ export const BOT_TABS = ["overview", "runs", "requests", "pending", "history"] a
 export type BotTab = (typeof BOT_TABS)[number];
 
 export const TRIGGER_EVENTS: readonly TriggerEvent[] = ["pull_opened", "pull_updated", "pull_merged", "task_failed", "work_item_added"];
-export const TRIGGER_ACTIONS: readonly TriggerAction[] = ["run", "docs_review"];
+export const TRIGGER_ACTIONS: readonly TriggerAction[] = ["run", "run_workflow", "docs_review"];
 
 /** Evento de PR (a vigia dos PRs, que lê as origens dos vínculos). */
 export const isPullEvent = (event: TriggerEvent) => event === "pull_opened" || event === "pull_updated" || event === "pull_merged";
 
 /** As ações que valem para o evento: a revisão de documentação só existe para um PR (o daemon recusa o resto). */
-export const triggerActions = (event: TriggerEvent): readonly TriggerAction[] => (isPullEvent(event) ? TRIGGER_ACTIONS : ["run"]);
+export const triggerActions = (event: TriggerEvent): readonly TriggerAction[] => (isPullEvent(event) ? TRIGGER_ACTIONS : ["run", "run_workflow"]);
+
+/**
+ * As variáveis aceitas nas entradas de um workflow (`docbot::events::input_variables`): só dados curtos e conferidos.
+ * Título e erro são texto de terceiros e ficam de fora.
+ */
+export function workflowVariables(event: TriggerEvent): string[] {
+  if (isPullEvent(event)) return ["{{pull.url}}", "{{pull.number}}", "{{pull.repo}}", "{{bot.name}}"];
+  if (event === "task_failed") return ["{{task.id}}", "{{project.name}}", "{{bot.name}}"];
+  return ["{{item.url}}", "{{item.id}}", "{{item.provider}}", "{{bot.name}}"];
+}
 
 /** Variáveis aceitas no pedido de um gatilho, pelo evento (o daemon troca na hora). */
 export function triggerVariables(event: TriggerEvent): string[] {
@@ -275,6 +285,8 @@ export function botSentences(t: TFunction, input: BotInput, ctx: SummaryContext)
         name,
         targets,
       }));
+    } else if (trigger.action === "run_workflow") {
+      sentences.push(t("bots.summary.runWorkflow", { when, name, workflow: trigger.workflow?.workflow || t("bots.trigger.workflow.none") }));
     } else if (trigger.prompt.trim()) {
       sentences.push(t("bots.summary.runPrompt", { when, name, prompt: trigger.prompt.trim() }));
     } else {
@@ -302,6 +314,8 @@ export function triggerText(t: TFunction, trigger: BotTrigger): string {
   const when = t(`bots.trigger.event.${trigger.event}`);
   const what = trigger.action === "docs_review"
     ? t("bots.trigger.does.docs_review")
+    : trigger.action === "run_workflow"
+      ? t("bots.trigger.does.run_workflow", { name: trigger.workflow?.workflow || t("bots.trigger.workflow.none") })
     : trigger.prompt.trim()
       ? t("bots.trigger.does.runPrompt", { prompt: trigger.prompt.trim() })
       : t("bots.trigger.does.runMission");

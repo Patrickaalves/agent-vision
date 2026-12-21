@@ -424,6 +424,8 @@ fn export_bots(mgr: &Manager, projects: &[Project], presets: &[crate::model::Pre
             triggers: b
                 .triggers
                 .into_iter()
+                // O workflow confirmado é deste computador (projeto e conteúdo), como no agendamento de workflow.
+                .filter(|t| t.action != TriggerAction::RunWorkflow)
                 .map(|t| BundleTrigger { event: t.event, action: t.action, enabled: t.enabled, prompt: t.prompt })
                 .collect(),
         })
@@ -848,7 +850,7 @@ fn import_bots(
                         (None, false)
                     }
                 };
-                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action: t.action, prompt: t.prompt.clone() }
+                BotTriggerInput { id, event: t.event, enabled: Some(enabled), action: t.action, prompt: t.prompt.clone(), workflow: None }
             })
             .collect();
         let mut avatar = item.avatar;

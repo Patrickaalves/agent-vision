@@ -15,16 +15,17 @@ export function nameProblem(name: string, taken: readonly string[] = []): NamePr
   return null;
 }
 
-/** Um nome válido tirado de um texto livre: sem acento, minúsculo, com hífen no lugar do resto. */
+/** Um nome válido e curto tirado de um texto livre: sem acento, com hífen, até 40 letras e sem cortar palavra. */
 export function suggestName(text: string): string {
-  return text
+  const full = text
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64)
-    .replace(/-+$/, "");
+    .replace(/^-+|-+$/g, "");
+  if (full.length <= 40) return full;
+  const end = full.lastIndexOf("-", 40);
+  return full.slice(0, end > 0 ? end : 40);
 }
 
 /** O nome da cópia: `<nome>-copia`, ou com um número quando esse já existe. */
@@ -37,13 +38,10 @@ export function copyName(name: string, taken: readonly string[]): string {
   }
 }
 
-/** Os nomes que já existem no lugar `scope` (onde criar recusaria). */
-export function namesIn(entries: readonly Pick<WorkflowEntry, "name" | "scope">[], scope: WorkflowScope): string[] {
-  return entries.filter((e) => e.scope === scope).map((e) => e.name);
+/** Os nomes que já existem no lugar `scope` (onde criar recusaria); na lista de todos, só os do `project`. */
+export function namesIn(entries: readonly Pick<WorkflowEntry, "name" | "scope" | "project">[], scope: WorkflowScope, project?: string): string[] {
+  return entries.filter((e) => e.scope === scope && (scope === "global" || !project || !e.project || e.project === project)).map((e) => e.name);
 }
-
-/** O caminho do rascunho que o agent escreve, relativo à pasta do projeto. */
-export const draftPath = (name: string) => `.agent-vision/workflows/drafts/${name}.yaml`;
 
 // --- Filtros da Biblioteca -------------------------------------------------------------------------------------------
 

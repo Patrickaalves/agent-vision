@@ -59,6 +59,9 @@ pub(crate) fn routes() -> Router<AppState> {
 struct ProjectQuery {
     #[serde(default)]
     project: Option<Uuid>,
+    /// Os de todos os projetos, além dos globais (a lista única da tela Automações). Vale no lugar de `project`.
+    #[serde(default)]
+    all: bool,
 }
 
 /// Quem pede a execução, a partir de quem chama a rota.
@@ -88,7 +91,7 @@ fn started(start: WorkflowStart) -> Response {
 }
 
 async fn list(State(s): State<AppState>, Query(q): Query<ProjectQuery>) -> ApiResult<Json<Vec<WorkflowEntry>>> {
-    Ok(Json(blocking(&s.manager, move |m| m.workflow_library(q.project)).await?))
+    Ok(Json(blocking(&s.manager, move |m| if q.all { m.workflow_library_all() } else { m.workflow_library(q.project) }).await?))
 }
 
 #[derive(Deserialize)]
@@ -250,11 +253,14 @@ struct RunsQuery {
     /// Só as que o agendamento disparou.
     #[serde(default)]
     schedule: Option<Uuid>,
+    /// Só as que os gatilhos do bot dispararam.
+    #[serde(default)]
+    bot: Option<Uuid>,
 }
 
 /// As execuções, com o andamento dos passos de cada uma.
 async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<WorkflowRunItem>>> {
-    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit, schedule: q.schedule };
+    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit, schedule: q.schedule, bot: q.bot };
     Ok(Json(blocking(&s.manager, move |m| m.workflow_run_items(&filter)).await?))
 }
 
@@ -290,7 +296,7 @@ async fn history(State(s): State<AppState>, Query(q): Query<HistoryQuery>) -> Ap
 }
 
 async fn drafts(State(s): State<AppState>, Query(q): Query<ProjectQuery>) -> ApiResult<Json<Vec<WorkflowDraft>>> {
-    Ok(Json(blocking(&s.manager, move |m| m.workflow_drafts(q.project)).await?))
+    Ok(Json(blocking(&s.manager, move |m| if q.all { m.workflow_drafts_all() } else { m.workflow_drafts(q.project) }).await?))
 }
 
 #[derive(Deserialize)]

@@ -1,0 +1,10 @@
+id = "postman"
+name = "Postman"
+version = "1.0.0"
+description = "Liga o conector Postman de Ambientes: roda as coleções do chamado pela CLI `postman`, sempre por clique do usuário. O token vem do cofre e nunca vai no argv."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

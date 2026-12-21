@@ -44,7 +44,7 @@ export const SECTION_GROUPS = [
   { id: "app", sections: ["general", "appearance", "sidebar", "details", "shortcuts", "notifications"] },
   { id: "ai", sections: ["models", "accounts", "autonomy", "tasks", "bots", "skills", "connections", "vault"] },
   { id: "work", sections: ["conversation", "editor", "terminal", "services", "planning", "monitoring", "journal", "comms"] },
-  { id: "external", sections: ["integrations", "codeIndex", "memory", "benchmarks", "webhook", "plugins"] },
+  { id: "external", sections: ["integrations", "environments", "codeIndex", "memory", "benchmarks", "webhook", "plugins"] },
   { id: "daemon", sections: ["cost", "tokens", "maintenance", "system"] },
 ] as const;
 export type SettingsSection = (typeof SECTION_GROUPS)[number]["sections"][number];
@@ -329,6 +329,7 @@ export const SETTINGS: readonly SettingDef[] = [
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
     section: "models", label: "settings.defaultModels", description: "settings.defaultModelsHint",
   },
+  { id: "modelLevels", kind: "panel", manualSave: true, section: "models", label: "levels.title", description: "levels.description" },
   { id: "blockedModels", kind: "panel", section: "models", label: "blockedModels.title", description: "blockedModels.description" },
   {
     id: "coordinatorPreset", kind: "custom", keys: ["coordinatorPreset"], layout: "inline",
@@ -425,6 +426,7 @@ export const SETTINGS: readonly SettingDef[] = [
   { id: "vault", kind: "panel", section: "vault", label: "vault.title", description: "vault.description" },
   { id: "skills", kind: "panel", section: "skills", label: "skills.title", description: "skills.description" },
   { id: "integrations", kind: "panel", manualSave: true, section: "integrations", label: "settings.tab.integrations", description: "integrations.description" },
+  { id: "environments", kind: "panel", manualSave: true, section: "environments", label: "env.settings.title", description: "env.settings.description" },
   { id: "codeIndex", kind: "panel", manualSave: true, section: "codeIndex", label: "codeIndexSettings.title", description: "codeIndexSettings.description" },
   { id: "memory", kind: "panel", section: "memory", label: "memory.title", description: "memory.description" },
   onOff("workItemShortTitles", {

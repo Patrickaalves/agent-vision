@@ -34,7 +34,7 @@ export function DeleteBot({ bot, dismiss }: { bot: Bot; dismiss?: () => void }) 
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("docbot.cancel")}</AlertDialogClose>
           <Button className="text-failed" disabled={remove.isPending} data-agent-confirm={t("bots.delete.title", { name: bot.name })}
-            onClick={() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/bots" }), () => undefined)}>
+            onClick={() => void remove.mutateAsync(bot.id).then(() => dismiss ? dismiss() : void navigate({ to: "/automations", search: { type: "bot" } }), () => undefined)}>
             {t("bots.delete.confirm")}
           </Button>
         </div>

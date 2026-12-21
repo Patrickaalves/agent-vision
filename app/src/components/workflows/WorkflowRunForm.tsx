@@ -12,6 +12,7 @@ import { toast } from "@ui-sdk/react/toast";
 import type { ApprovalSummary as Summary, WorkflowEntry, WorkflowInput } from "@/api";
 import { ApprovalSummary } from "@/components/approvals/ApprovalSummary";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { Requirements } from "@/components/Requirements";
 import { useRunWorkflow } from "@/lib/daemon/workflows";
 
 /** Os valores iniciais: o padrão de cada entrada (o `bool` sem padrão começa desligado). */
@@ -29,15 +30,20 @@ export function missingInputs(inputs: readonly WorkflowInput[], values: Record<s
  * lista (`choice`) e chave (`bool`). Sem aprovação (o conteúdo mudou desde a lista), mostra o resumo e o caminho para a
  * tela Aprovações; nada roda.
  */
-export function WorkflowRunForm({ workflow, project, onStarted }: {
+export function WorkflowRunForm({ workflow, project, known, onStarted }: {
   workflow: WorkflowEntry;
   project: string;
+  /** O valor que quem abriu já sabe para uma entrada (o chamado aberto); vale mais que o padrão dela. */
+  known?: (input: string) => string | undefined;
   onStarted: (run: string) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const run = useRunWorkflow();
-  const [values, setValues] = useState(() => initialValues(workflow.inputs));
+  const [values, setValues] = useState(() => {
+    const values = initialValues(workflow.inputs);
+    return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, known?.(id) ?? value]));
+  });
   const [needsApproval, setNeedsApproval] = useState<Summary>();
   const missing = missingInputs(workflow.inputs, values);
   const set = (id: string, value: string) => setValues((current) => ({ ...current, [id]: value }));
@@ -64,6 +70,8 @@ export function WorkflowRunForm({ workflow, project, onStarted }: {
         e.preventDefault();
         submit();
       }}>
+      {/* Falta de programa avisa, não bloqueia: o agent pode dar outro jeito, e a pessoa decide (ADR 0053). */}
+      <Requirements workflows={[workflow.name]} project={project} />
       {workflow.inputs.length === 0 && <p className="text-muted-fg text-sm">{t("workflows.run.noInputs")}</p>}
       {workflow.inputs.map((input) => (
         <InputField key={input.id} input={input} value={values[input.id] ?? ""} onChange={(value) => set(input.id, value)} />

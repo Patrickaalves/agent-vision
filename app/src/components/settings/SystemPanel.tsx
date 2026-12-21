@@ -12,6 +12,7 @@ import { bytes, cost, count, dateTime, money } from "@/lib/format";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { cx } from "@/lib/cx";
 import { tauri, useDaemonEmbedded } from "@/lib/tauri";
+import { bridgeName } from "@/lib/bridges";
 
 /** Como o daemon está rodando, quais CLIs ele encontra e o MCP e a skill do agent-vision em cada uma. */
 export function SystemPanel({ active }: { active: boolean }) {
@@ -79,6 +80,7 @@ export function SystemPanel({ active }: { active: boolean }) {
               {info.plugins_dir && <Row label={t("settings.system.pluginsDir")} mono>{info.plugins_dir}</Row>}
               {info.ai_memory_bin && <Row label={t("settings.system.aiMemoryBin")} mono>{info.ai_memory_bin}</Row>}
               {info.skills_dir && <Row label={t("settings.system.skillsDir")} mono>{info.skills_dir}</Row>}
+              {info.bridges && <Row label={t("bridges.label")}>{info.bridges.filter((b) => b.enabled).map((b) => bridgeName(b.id)).join(", ") || t("bridges.none")}</Row>}
               {info.plugin_sandbox && <Row label={t("plugins.sandbox.label")} mono><span className={cx(!info.plugin_sandbox.available && "text-failed")}>{info.plugin_sandbox.available ? t("plugins.sandbox.value", { tool: info.plugin_sandbox.tool, version: info.plugin_sandbox.version }) : info.plugin_sandbox.reason}{info.bwrap_bin ? ` · ${info.bwrap_bin}` : ""}</span></Row>}
             </>
           )}

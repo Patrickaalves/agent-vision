@@ -667,7 +667,26 @@ impl Manager {
             }
             Some((project, work))
         } else { None };
-        let spec = self.check_ask(self.prepare_spec(spec)?, parent.is_some() || options.terminal.is_some())?;
+        let mut spec = self.prepare_spec(spec)?;
+        if !options.required_skills.is_empty() {
+            self.require_skills(&mut spec, &options.required_skills)?;
+        }
+        for extra in options.case.iter().chain(options.workspace.iter()) {
+            if !extra.context.is_empty() {
+                let own = spec.instructions.take().filter(|i| !i.trim().is_empty());
+                spec.instructions = Some(own.map_or_else(|| extra.context.clone(), |own| format!("{own}\n\n{}", extra.context)));
+            }
+            spec.ai_memory |= extra.memory;
+            // O ai-jail prende a tarefa à pasta dela.
+            if !spec.isolation.is_ai_jail() {
+                for dir in &extra.dirs {
+                    if !spec.shared_dirs.contains(dir) {
+                        spec.shared_dirs.push(dir.clone());
+                    }
+                }
+            }
+        }
+        let spec = self.check_ask(spec, parent.is_some() || options.terminal.is_some())?;
         self.check_gate(&spec, parent.map(|p| p.id), None)?;
         // Teto diário: vale para o que o usuário envia; subtarefas seguem o teto da árvore.
         if parent.is_none()

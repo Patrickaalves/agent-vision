@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type AgentInfo, type Project, type Task, type WorkflowEntry, type WorkflowTemplate, type WorkflowYaml } from "@/api";
+import { api, type AgentInfo, type Job, type ModelLevels, type Project, type WorkflowEntry, type WorkflowTemplate, type WorkflowYaml } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -30,6 +30,12 @@ const view = (name: string, scope: "project" | "global" = "project"): WorkflowYa
   approval: { state: scope === "global" ? "approved" : "needs_approval", hash },
 });
 
+const levels: ModelLevels = {
+  light: { agent: "omp", model: "barato/x", effort: null },
+  standard: { agent: "claude_code", model: "sonnet", effort: null },
+  strong: { agent: "claude_code", model: "opus", effort: null },
+};
+
 function setupDaemon() {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   vi.spyOn(api, "tasks").mockResolvedValue([]);
@@ -41,6 +47,7 @@ function setupDaemon() {
     { kind: "claude_code", available: true } as AgentInfo,
     { kind: "codex", available: true } as AgentInfo,
   ]);
+  vi.spyOn(api, "modelLevels").mockResolvedValue(levels);
   vi.spyOn(api, "approvals").mockResolvedValue([]);
   vi.spyOn(api, "plugins").mockResolvedValue([]);
   vi.spyOn(api, "approvalPolicy").mockResolvedValue({ policy: "ask" });
@@ -115,49 +122,49 @@ test("novo workflow global avisa que roda sem aprovação em todo projeto", asyn
   expect(router.state.location.search, "o editor lê o global").not.toHaveProperty("project");
 });
 
-test("pedir a um agente abre uma tarefa que escreve o rascunho em drafts", async () => {
-  setupDaemon();
-  const submit = vi.spyOn(api, "submit").mockResolvedValue({ id: "t-1" } as Task);
-  renderApp("/workflows?project=p-api");
-  fireEvent.click(await screen.findByRole("button", { name: "Novo workflow" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "Novo workflow" }));
-  fireEvent.click(dialog.getByRole("tab", { name: "Pedir a um agente" }));
-  fireEvent.click(await dialog.findByRole("button", { name: "Abrir a tarefa" }));
-  expect(await dialog.findByText("Descreva o que o workflow deve fazer.")).toBeTruthy();
-  fireEvent.change(dialog.getByRole("textbox", { name: "O que o workflow deve fazer" }), { target: { value: "Revisar o diff com o Codex" } });
-  expect(dialog.getByText(/\.agent-vision\/workflows\/drafts\/revisar-o-diff-com-o-codex\.yaml/)).toBeTruthy();
-  fireEvent.click(dialog.getByRole("button", { name: "Abrir a tarefa" }));
-  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-  const spec = submit.mock.calls[0]![0];
-  expect(spec).toMatchObject({ agent: "claude_code", cwd: "/src/api", autonomy: "edit", isolated: false });
-  expect(spec.prompt).toContain("Revisar o diff com o Codex");
-  expect(spec.prompt).toContain(".agent-vision/workflows/drafts/revisar-o-diff-com-o-codex.yaml");
-  expect(spec.prompt).toContain("workflow_validate");
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo workflow" })).toBeNull());
+const PROPOSED = "version: 3\nname: revisar-o-diff\ntitle: \"Revisar barato\"\nsteps:\n  - id: ler\n    name: Ler o diff\n    level: light\n    prompt: leia\n";
+const assistJob = (over: Partial<Job>): Job => ({
+  id: "j-1", kind: "workflows.assist", target: "p-api", subject: "revisar-o-diff", status: "running", started_at: "2026-12-17T10:00:00Z",
+  cancellable: true, cancel_requested: false, ...over,
 });
 
-test("sem projeto, pedir a um agente explica que precisa de um", async () => {
+test("pedir para a IA mostra o rascunho e só cria quando a pessoa usa", async () => {
   setupDaemon();
-  renderApp("/workflows");
-  fireEvent.click(await screen.findByRole("button", { name: "Novo workflow" }));
+  const done = assistJob({ status: "done", cost_usd: 0.12, result: { source: PROPOSED, notes: ["O leve lê o diff."] } });
+  const assist = vi.spyOn(api, "assistWorkflow").mockResolvedValue(done);
+  const create = vi.spyOn(api, "createWorkflow").mockResolvedValue(view("revisar-o-diff"));
+  const router = renderApp("/workflows?project=p-api");
+  fireEvent.click(await screen.findByRole("button", { name: "Pedir para a IA" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Novo workflow" }));
-  expect(dialog.getByText("Escolha um projeto no seletor da tela para criar nele.")).toBeTruthy();
-  fireEvent.click(dialog.getByRole("tab", { name: "Pedir a um agente" }));
-  expect(await dialog.findByText(/Pedir a um agente precisa de um projeto/)).toBeTruthy();
+  const send = dialog.getByRole("button", { name: "Criar com a IA" }) as HTMLButtonElement;
+  expect(send.disabled, "sem pedido").toBe(true);
+  fireEvent.change(dialog.getByRole("textbox", { name: "O que o workflow deve fazer" }), { target: { value: "Revisar o diff" } });
+  fireEvent.click(send);
+  await waitFor(() => expect(assist).toHaveBeenCalledTimes(1));
+  expect(assist.mock.calls[0]![0]).toMatchObject({ request: "Revisar o diff", name: "revisar-o-diff", project: "p-api", level: "strong", current: null, case_stage: null });
+  const result = within(await dialog.findByRole("region", { name: "Workflow proposto" }));
+  expect(result.getByText("Revisar barato")).toBeTruthy();
+  expect(result.getByText("Leve")).toBeTruthy();
+  expect(result.getByText("O leve lê o diff.")).toBeTruthy();
+  expect(create, "nada é salvo sozinho").not.toHaveBeenCalled();
+  fireEvent.click(result.getByRole("button", { name: "Criar e abrir no editor" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith({ name: "revisar-o-diff", scope: "project", project: "p-api", source: PROPOSED }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/workflows/revisar-o-diff/edit"));
 });
 
 test("a biblioteca busca e filtra por origem e situação", async () => {
   setupDaemon();
   renderApp("/workflows?project=p-api");
-  const list = within(await screen.findByRole("list", { name: "Biblioteca" }));
-  expect(list.getAllByRole("listitem")).toHaveLength(3);
+  const cards = () => screen.getByRole("list", { name: "Automações" }).children;
+  await screen.findByRole("list", { name: "Automações" });
+  expect(cards()).toHaveLength(3);
   fireEvent.change(screen.getByRole("textbox", { name: "Buscar por nome ou descrição" }), { target: { value: "github" } });
-  await waitFor(() => expect(within(screen.getByRole("list", { name: "Biblioteca" })).getAllByRole("listitem")).toHaveLength(1));
+  await waitFor(() => expect(cards()).toHaveLength(1));
   expect(screen.getByText("1 de 3")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "Buscar por nome ou descrição" }), { target: { value: "nada assim" } });
-  expect(await screen.findByText("Nenhum workflow casa com os filtros.")).toBeTruthy();
+  expect(await screen.findByText("Nenhuma automação casa com os filtros.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
-  await waitFor(() => expect(within(screen.getByRole("list", { name: "Biblioteca" })).getAllByRole("listitem")).toHaveLength(3));
+  await waitFor(() => expect(cards()).toHaveLength(3));
 });
 
 test("duplicar cria a cópia com o texto de agora e apagar pede confirmação", async () => {

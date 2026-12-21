@@ -28,6 +28,7 @@ import {
   VaultIcon,
   WrenchIcon,
   XIcon,
+  RocketIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import {
@@ -87,6 +88,7 @@ const SECTION_ICON: Record<SettingsSection, ComponentType<{ className?: string; 
   vault: VaultIcon,
   skills: BookOpenIcon,
   integrations: PlugIcon,
+  environments: RocketIcon,
   tokens: KeyRoundIcon,
   plugins: PuzzleIcon,
   maintenance: WrenchIcon,

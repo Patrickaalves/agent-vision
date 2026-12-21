@@ -63,6 +63,14 @@ pub(crate) fn settings(manager: &Manager) -> AiMemorySettings {
     })
 }
 
+/// As preferências como valem agora: desligadas enquanto o plugin oficial `ai-memory` não estiver aprovado
+/// (ponte, `plugins::bridges`). A tela de configuração lê [`settings`], o que foi salvo.
+pub(crate) fn effective(manager: &Manager) -> AiMemorySettings {
+    let mut settings = settings(manager);
+    settings.enabled &= manager.bridge_enabled(crate::plugins::bridges::id::AI_MEMORY);
+    settings
+}
+
 /// Estados possíveis da sonda.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

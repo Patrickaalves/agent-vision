@@ -62,10 +62,12 @@ import { ResumeInterrupted } from "./ResumeInterrupted";
 import { TaskCriteria } from "./TaskCriteria";
 import { StartNowButton, WaitReason } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
+import { HandoffNote } from "./HandoffNote";
 import { StallBadge } from "./StallBadge";
 import { QuestionBadge } from "./QuestionBadge";
 import { SubtaskTalk } from "./SubtaskTalk";
 import { ConversationHeader, HEADER_ICON_BUTTON } from "./ConversationHeader";
+import { TaskCaseChip } from "./cases/CaseChip";
 import { BotOriginBadge } from "./bots/BotOrigin";
 import { timeoutLabel } from "@/lib/timeout";
 import { TaskLabels } from "./TaskLabels";
@@ -196,6 +198,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
             <PinButton task={task} />
             {task.chat && <ChatBadge task={task} />}
             <BotOriginBadge task={task} />
+            <TaskCaseChip task={task} />
             <WaitReason task={task} className="text-sm" />
             <StartNowButton task={task} />
             <StallBadge task={task} className="text-sm" />
@@ -267,6 +270,7 @@ export function TaskView({ task, events }: { task: Task; events: TaskEvent[] }) 
         {task.status === "blocked" && <HeldDelivery task={task} />}
         <SubtaskTalk task={task} />
         <ResumeInterrupted task={task} />
+        <HandoffNote task={task} />
         <FailureHint task={task} />
       </ConversationHeader>
 

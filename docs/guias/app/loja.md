@@ -52,7 +52,7 @@ A aba **Publicar** faz o empacotar local:
 
 ## Telas de apps
 
-O item de menu **Telas de apps** (`#/app-screens`) lista as telas que os apps instalados trazem, agrupadas por app.
+O botão **Telas de apps**, no alto da Loja (`#/app-screens`), lista as telas que os apps instalados trazem, agrupadas por app.
 Uma tela que não passa na leitura aparece com o motivo e não abre. A moldura mostra o app, a versão, a confiança,
 as outras telas do mesmo app e o que a tela pode fazer.
 

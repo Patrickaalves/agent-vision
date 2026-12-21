@@ -74,6 +74,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `connections` | `name`, `data` | As [conexões](../guias/conexoes.md) (servidores MCP do usuário). A credencial é só a referência (nome de variável ou comando), nunca o valor. |
 | `tool_calls` | `id`, `at`, `origin`, `task_id`, `source`, `tool`, `ms`, `ok` | Uma linha por chamada de ferramenta de fora (conexões, skills, code-index, ai-memory, plugins), da tarefa (`origin = task`) ou do terminal (`terminal`). Retenção de 30 dias, podada de vez em quando na própria gravação. Índice `tool_calls_at`. |
 | `journal` | `id`, `level`, `target`, `project`, `created_at`, `data` | O [diário](../guias/app/diario.md): falas do narrador, trechos, resumos e panoramas (`JournalEntry` em JSON). `target` é a chave da origem (`task:<id>`, `session:<agent>:<id>`, `project:<id>`). As falas são apagadas depois de `AV_JOURNAL_SPEECH_DAYS`; o resto fica até o usuário apagar. Índices `journal_target`, `journal_project` e `journal_level`; o texto vai para a busca `journal_search` (FTS5, por triggers). |
+| `cases` | `id`, `data` | Os [chamados](../guias/app/chamados.md) (`Case` em JSON): tipo, objetivo, itens ligados, pasta, etapa, passos marcados à mão, espera, histórico, os serviços (repositório, branch, imagem), as execuções ligadas a ele (com a saída das que não têm outra cópia: Dify, logs guardados, Postman e pedidos à esteira) e a última gravação no ai-memory. As etapas ficam em `settings` (`cases`). Apagar um chamado não apaga a pasta dele. |
 | `schedules` | `id`, `data` | Os [agendamentos](../guias/app/agendamentos.md) (`Schedule` em JSON): recorrência, alvo (bot ou tarefa) e o resultado da última vez (`next_run`, `last_run`, `last_task`, `last_error`). Quem dispara relê e grava na mesma transação, para não apagar a edição do usuário feita no meio. Apagar o agendamento não apaga as tarefas que ele abriu (elas guardam `meta` `schedule.id`). |
 | `approvals` | `id`, `kind`, `repo_key`, `subject`, `sha256`, `approved_at`, `revoked_at`, `data`; único por (`kind`, `repo_key`, `subject`, `sha256`) | A aprovação por conteúdo de workflows, apps e fontes (`Approval` em JSON, com o resumo mostrado). Uma linha por conteúdo; sem `approved_at` é um pedido pendente, e o pedido de outro hash do mesmo assunto substitui o pendente anterior. `repo_key` é a pasta no repositório principal, para a aprovação valer nas worktrees. A política de cada projeto fica em `settings` (`approval_policy:<projeto>`). |
 | `vault_names` | `name`, `created_at` | Os nomes do cofre de segredos (o valor fica no chaveiro do sistema, nunca aqui). |
@@ -113,6 +114,8 @@ Chaves conhecidas de `settings`:
 | Chave | Conteúdo |
 | ----- | -------- |
 | `integrations` | Configuração do GitHub e do Azure DevOps. |
+| `environments` | Os conectores de deploy, a esteira e os [ambientes](../guias/app/chamados.md#ambientes). Nenhuma credencial. |
+| `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
 | `code_index` | A integração com o code-index. |

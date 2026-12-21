@@ -11,6 +11,36 @@ const PREFIX = "av.layout.";
 // O ui-sdk chama a chave de `ui-sdk-resizable:<autoSaveId>`.
 const resizableKey = (key: string) => PREFIX + key.replace(/^ui-sdk-resizable:/, "");
 
+const BOTTOM_LAYOUT = `${PREFIX}workbench-bottom`;
+const BOTTOM_LAYOUT_CLAMPED = `${BOTTOM_LAYOUT}.clamp-65`;
+
+/**
+ * Uma vez só: layouts antigos com o painel de baixo tomando quase tudo (a área principal ficava abaixo de 65%)
+ * voltam para 65/35, em que o chamado abre com o campo de mensagem à vista. Depois disso a divisória é livre.
+ */
+export function clampLegacyBottomLayout() {
+  try {
+    if (localStorage.getItem(BOTTOM_LAYOUT_CLAMPED) === "1") return;
+    localStorage.setItem(BOTTOM_LAYOUT_CLAMPED, "1");
+    const raw = localStorage.getItem(BOTTOM_LAYOUT);
+    if (!raw) return;
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+    const entries = saved as Record<string, unknown>;
+    let changed = false;
+    for (const [key, value] of Object.entries(entries)) {
+      if (!key.startsWith("main,") || !Array.isArray(value) || value.length !== 2) continue;
+      const main = Number(value[0]);
+      if (!Number.isFinite(main) || main >= 65) continue;
+      entries[key] = [65, 35];
+      changed = true;
+    }
+    if (changed) localStorage.setItem(BOTTOM_LAYOUT, JSON.stringify(entries));
+  } catch {
+    // Sem armazenamento ou valor inválido: o layout salvo fica como está.
+  }
+}
+
 /** Onde os `Resizable` guardam os tamanhos (`autoSaveId` vira `av.layout.<id>`). */
 export const layoutStorage: ResizableStorage = {
   getItem: (key) => {

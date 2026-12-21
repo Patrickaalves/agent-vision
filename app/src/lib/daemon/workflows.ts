@@ -17,6 +17,9 @@ export const WORKFLOWS_KEY = ["workflows"] as const;
 
 export const workflowKeys = {
   library: (project: string | null) => [...WORKFLOWS_KEY, "library", project] as const,
+  /** Todos os lugares: sob `library`, então criar, aprovar e apagar também a releem. */
+  all: () => [...WORKFLOWS_KEY, "library", "*"] as const,
+  allDrafts: () => [...WORKFLOWS_KEY, "drafts", "*"] as const,
   drafts: (project: string | null) => [...WORKFLOWS_KEY, "drafts", project] as const,
   runs: (query: WorkflowRunQuery) => [...WORKFLOWS_KEY, "runs", query] as const,
   run: (id: string) => [...WORKFLOWS_KEY, "run", id] as const,
@@ -48,12 +51,33 @@ export function useWorkflowLibrary(project: string | null) {
   return useQuery({ queryKey: workflowKeys.library(project), queryFn: () => api.workflows(project), retry: false, refetchInterval: IDLE_POLL_MS });
 }
 
-export function useWorkflowDrafts(project: string | null) {
-  return useQuery({ queryKey: workflowKeys.drafts(project), queryFn: () => api.workflowDrafts(project), retry: false, refetchInterval: IDLE_POLL_MS });
+/** Onde procurar: um projeto (os dele e os globais), só os globais (`null`) ou todo lugar. */
+export type WorkflowPlace = { all: true } | { all: false; project: string | null };
+
+/** A lista única das Automações: os workflows do lugar escolhido. */
+export function useWorkflowsIn(place: WorkflowPlace, enabled = true) {
+  return useQuery({
+    queryKey: place.all ? workflowKeys.all() : workflowKeys.library(place.project),
+    queryFn: () => (place.all ? api.allWorkflows() : api.workflows(place.project)),
+    enabled,
+    retry: false,
+    refetchInterval: IDLE_POLL_MS,
+  });
 }
 
-export function useWorkflowRuns(query: WorkflowRunQuery) {
+export function useWorkflowDraftsIn(place: WorkflowPlace, enabled = true) {
   return useQuery({
+    queryKey: place.all ? workflowKeys.allDrafts() : workflowKeys.drafts(place.project),
+    queryFn: () => (place.all ? api.allWorkflowDrafts() : api.workflowDrafts(place.project)),
+    enabled,
+    retry: false,
+    refetchInterval: IDLE_POLL_MS,
+  });
+}
+
+export function useWorkflowRuns(query: WorkflowRunQuery, enabled = true) {
+  return useQuery({
+    enabled,
     queryKey: workflowKeys.runs(query),
     queryFn: () => api.workflowRuns(query),
     retry: false,

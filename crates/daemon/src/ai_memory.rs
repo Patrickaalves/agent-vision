@@ -123,7 +123,7 @@ const BUSY_RETRIES: u32 = 5;
 /// (`ETXTBSY`). Acontece logo depois de gravar o arquivo: um processo filho criado nesse instante por outra
 /// thread herda o descritor de escrita até o próprio `exec` (a CLI acabou de ser atualizada, ou a CLI falsa
 /// dos testes). Outro erro sai na hora.
-async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<av_core::process::Spawned> {
+pub(crate) async fn spawn_when_not_busy(command: &mut tokio::process::Command) -> std::io::Result<av_core::process::Spawned> {
     let mut attempt = 0;
     loop {
         match av_core::process::spawn(command) {
@@ -200,7 +200,7 @@ fn error_message(stderr: &str) -> Option<String> {
 }
 
 /// A ferramenta como a tarefa a vê: sem os campos de escopo no `inputSchema`.
-fn without_scope(tool: &Value) -> Value {
+pub(crate) fn without_scope(tool: &Value) -> Value {
     let mut tool = tool.clone();
     if let Some(schema) = tool.get_mut("inputSchema").and_then(Value::as_object_mut) {
         if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
@@ -216,7 +216,7 @@ fn without_scope(tool: &Value) -> Value {
 }
 
 /// Os argumentos sem os campos de escopo: o projeto é sempre o da tarefa.
-fn scoped_arguments(arguments: &Value) -> Value {
+pub(crate) fn scoped_arguments(arguments: &Value) -> Value {
     let mut out = match arguments {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
@@ -234,6 +234,26 @@ pub(crate) async fn call_tool(bin: &Path, cwd: &Path, tool: &str, arguments: &Va
     run(bin, cwd, &["call", tool, &arguments], CALL_TIMEOUT).await
 }
 
+/// Um projeto do ai-memory dito por nome. Sem isso vale o que a CLI resolve pela pasta, que fora de um repositório
+/// marcado pode ser o último projeto ativo do servidor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MemoryScope {
+    pub workspace: String,
+    pub project: String,
+}
+
+/// [`call_tool`] num projeto fixo. O que o agent mandar de escopo continua descartado.
+pub(crate) async fn call_tool_in(bin: &Path, cwd: &Path, tool: &str, arguments: &Value, scope: &MemoryScope) -> Result<String, String> {
+    let mut arguments = scoped_arguments(arguments);
+    // A busca em todos os projetos não aceita um projeto junto.
+    let everywhere = arguments.get("global").and_then(Value::as_bool).unwrap_or(false) || arguments.get("scopes").is_some_and(|s| !s.is_null());
+    if !everywhere {
+        arguments["workspace"] = scope.workspace.clone().into();
+        arguments["project"] = scope.project.clone().into();
+    }
+    run(bin, cwd, &["call", tool, &arguments.to_string()], CALL_TIMEOUT).await
+}
+
 /// O provedor do resumo do projeto para o core (`{{ memory.brief }}`): chama `memory_briefing` pela
 /// ponte na pasta do projeto, com o escopo fixo do projeto. O core o chama de uma thread síncrona; a
 /// chamada assíncrona roda no runtime do daemon e volta pelo canal, como o gancho dos plugins.
@@ -243,7 +263,7 @@ pub(crate) fn brief_provider(
 ) -> impl Fn(&Path) -> Result<String, String> + Send + Sync + 'static {
     let runtime = tokio::runtime::Handle::try_current().ok();
     move |project_dir: &Path| -> Result<String, String> {
-        let settings = crate::ai_memory_status::settings(&manager);
+        let settings = crate::ai_memory_status::effective(&manager);
         if !settings.enabled {
             return Err("o ai-memory está desligado nas Configurações".to_owned());
         }
@@ -283,10 +303,12 @@ pub(crate) struct AiMemorySource {
     /// A pasta da tarefa (`spec.cwd`), nunca a da worktree.
     pub cwd: PathBuf,
     pub autonomy: Autonomy,
+    /// O projeto fixo da conversa de um chamado; `None`: o da pasta.
+    pub scope: Option<MemoryScope>,
 }
 
 impl AiMemorySource {
-    fn allowed(&self, tool: &str) -> bool {
+    pub(crate) fn allowed(&self, tool: &str) -> bool {
         READ_TOOLS.contains(&tool) || (self.autonomy != Autonomy::ReadOnly && WRITE_TOOLS.contains(&tool))
     }
 }
@@ -318,7 +340,11 @@ impl ToolSource for AiMemorySource {
             if !self.allowed(tool) {
                 return Ok(text_result(format!("ferramenta fora do alcance desta tarefa: {tool}"), true));
             }
-            Ok(match call_tool(&self.service.bin, &self.cwd, tool, arguments).await {
+            let called = match &self.scope {
+                Some(scope) => call_tool_in(&self.service.bin, &self.cwd, tool, arguments, scope).await,
+                None => call_tool(&self.service.bin, &self.cwd, tool, arguments).await,
+            };
+            Ok(match called {
                 Ok(text) => text_result(text, false),
                 Err(message) => text_result(message, true),
             })
@@ -389,7 +415,7 @@ mod tests {
     async fn so_leitura_recebe_as_de_leitura_sem_os_campos_de_escopo() {
         let dir = temp_dir("leitura");
         let service = std::sync::Arc::new(AiMemory::with_bin(fake_cli(&dir)));
-        let source = AiMemorySource { service: service.clone(), cwd: dir.clone(), autonomy: Autonomy::ReadOnly };
+        let source = AiMemorySource { service: service.clone(), cwd: dir.clone(), autonomy: Autonomy::ReadOnly, scope: None };
         let catalog = source.catalog().await.unwrap();
         assert_eq!(names(&catalog), ["memory_query"], "escrita, administração e ferramenta nova ficam de fora");
         let schema = &catalog.tools[0]["inputSchema"];
@@ -398,7 +424,7 @@ mod tests {
         assert_eq!(schema["required"], json!(["query"]));
         assert!(catalog.instructions.unwrap().contains("não passe workspace nem project"));
 
-        let edit = AiMemorySource { service, cwd: dir, autonomy: Autonomy::Edit };
+        let edit = AiMemorySource { service, cwd: dir, autonomy: Autonomy::Edit, scope: None };
         assert_eq!(names(&edit.catalog().await.unwrap()), ["memory_query", "memory_write_page"]);
     }
 
@@ -409,8 +435,7 @@ mod tests {
         let source = AiMemorySource {
             service: std::sync::Arc::new(AiMemory::with_bin(fake_cli(&dir))),
             cwd: project.clone(),
-            autonomy: Autonomy::ReadOnly,
-        };
+            autonomy: Autonomy::ReadOnly, scope: None };
         let result = source
             .call("memory_query", &json!({ "query": "wal", "project": "outro", "workspace": "x", "global": true }))
             .await

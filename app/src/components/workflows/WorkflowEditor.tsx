@@ -1,15 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, CircleAlertIcon, InfoIcon, SaveIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, CircleAlertIcon, InfoIcon, SaveIcon, ShieldCheckIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
 import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { toast } from "@ui-sdk/react/toast";
 import type { WorkflowApprovalState, WorkflowDiagnostic, WorkflowYaml } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { AddStepMenu } from "@/components/workflows/AddStepMenu";
+import { WorkflowAssistant } from "@/components/workflows/WorkflowAssistant";
 import { WorkflowCanvas } from "@/components/workflows/WorkflowCanvas";
 import { WorkflowInspector, type YamlEdit } from "@/components/workflows/WorkflowInspector";
 import { cx } from "@/lib/cx";
@@ -71,8 +73,8 @@ function EditorFrame({ name, project, dirty, meta, actions, children }: {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
   const back = () => void navigate({
-    to: "/workflows",
-    search: (s) => ({ ...validateRootSearch(s), ...(project ? { project } : {}) }),
+    to: "/automations",
+    search: (s) => ({ ...validateRootSearch(s), type: "workflow", ...(project ? { project } : {}) }),
   });
   return (
     <section aria-label={t("workflows.editor.title", { name })} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 md:px-6">
@@ -118,6 +120,7 @@ function EditorBody({ initial, project }: { initial: WorkflowYaml; project: stri
   const [approval, setApproval] = useState<WorkflowApprovalState>();
   const [selected, setSelected] = useState<number | null>(null);
   const [goto, setGoto] = useState<{ line: number; at: number }>();
+  const [asking, setAsking] = useState(false);
   const dirty = source !== saved;
 
   const doc = useMemo(() => readWorkflowDoc(source), [source]);
@@ -171,6 +174,9 @@ function EditorBody({ initial, project }: { initial: WorkflowYaml; project: stri
         <>
           {initial.scope === "project" && <span className="text-muted-fg max-w-72 text-xs">{t("workflows.editor.saveHint")}</span>}
           {initial.scope === "global" && <span className="text-waiting max-w-72 text-xs">{t("workflows.editor.globalHint")}</span>}
+          <Button onClick={() => setAsking(true)}>
+            <SparklesIcon aria-hidden className="size-4" /> <span>{t("workflows.ask.button")}</span>
+          </Button>
           <AddStepMenu steps={doc.steps} onAdd={(change, index) => {
             edit(change);
             setSelected(index);
@@ -181,6 +187,20 @@ function EditorBody({ initial, project }: { initial: WorkflowYaml; project: stri
         </>
       }>
       {save.isError && <p role="alert" className="text-failed text-sm break-words">{save.error.message}</p>}
+      {asking && (
+        <Dialog open onOpenChange={setAsking}>
+          <DialogBackdrop />
+          <DialogContent className="modal-lg">
+            <div className="flex max-h-[85vh] flex-col gap-4 overflow-y-auto">
+              <DialogTitle className="text-lg font-semibold">{t("workflows.ask.button")}</DialogTitle>
+              {/* Troca só o texto do editor: salvar continua sendo da pessoa, e desfazer no editor volta ao de antes. */}
+              <WorkflowAssistant project={project} nameFor={() => initial.name} current={source} mine={(job) => job.subject === initial.name}
+                useLabel={t("workflows.ask.apply")} onUse={(proposal) => { setSource(proposal.source); setAsking(false); }} />
+              <div className="flex justify-end"><DialogClose>{t("workflows.new.cancel")}</DialogClose></div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {approval && approval !== "approved" && !dirty && (
         <div role="status" className="border-line flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
           <p className="text-waiting text-sm">{t("workflows.editor.needsApproval")}</p>

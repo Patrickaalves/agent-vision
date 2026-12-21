@@ -28,6 +28,9 @@ em abas, abaixo de qualquer tela.
 - **Terminal**: o shell do daemon (`AV_SHELL`; sem ela, o seu `$SHELL`) num PTY, na pasta da tarefa aberta ou de um projeto (ver
   [Shell solto](terminais.md#shell-solto)).
 - **Terminal do Claude Code / Oh My Pi / Codex**: a TUI do agent numa conversa nova.
+- **Num chamado aberto**, o terminal, os terminais dos agents e o **Onde o chat roda** do chat novo oferecem primeiro a
+  **Pasta do chamado** e, quando a etapa atual tem subpasta, a **Pasta da etapa** (ex.: `1-analise`). A aba diz de que
+  chamado é: `Terminal · 226425/1-analise`. A pasta da etapa que ainda não existe no disco é recusada.
 
 Continuar uma sessão local como **chat do painel** também abre uma aba aqui (ver
 [Sessões locais](sessoes.md#continuar-sessão)). O chat é o mesmo da tela da tarefa e da janela

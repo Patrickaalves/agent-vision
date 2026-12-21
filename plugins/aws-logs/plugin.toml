@@ -1,0 +1,10 @@
+id = "aws-logs"
+name = "AWS Logs"
+version = "1.0.0"
+description = "Liga o conector da AWS de Ambientes: grupos e eventos do CloudWatch Logs pela CLI `aws`, só leitura, com os perfis que a CLI já tem."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

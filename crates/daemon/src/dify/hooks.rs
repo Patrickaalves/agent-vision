@@ -512,8 +512,13 @@ impl Hooks {
     /// Sobe o listener se há gatilho ligado e ele não está no ar; derruba se não há nenhum.
     pub(crate) async fn sync(self: &Arc<Self>) {
         let manager = self.manager.clone();
-        let wanted = match tokio::task::spawn_blocking(move || Registry::load(&manager)).await {
-            Ok(Ok(registry)) => !registry.triggers.is_empty(),
+        let wanted = match tokio::task::spawn_blocking(move || {
+            // Sem o plugin oficial `dify` (ponte), o listener não sobe.
+            Registry::load(&manager).map(|r| (r, manager.bridge_enabled(crate::plugins::bridges::id::DIFY)))
+        })
+        .await
+        {
+            Ok(Ok((registry, on))) => on && !registry.triggers.is_empty(),
             Ok(Err(e)) => {
                 tracing::warn!("não deu para ler os gatilhos do Dify: {e}");
                 return;

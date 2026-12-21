@@ -126,7 +126,7 @@ impl Manager {
         let (owner, repo) = github_of(&wt)?;
         let previous = task.pull.clone();
         let branch = previous.as_ref().map_or_else(|| task_pull::branch_name(&task), |pull| pull.branch.clone());
-        let gh = self.docbot_gh();
+        let gh = self.docbot_gh()?;
         // O branch ainda está no commit que o daemon publicou? Se não der para ler (branch apagado, sem rede), a
         // publicação segue e responde por si.
         let moved = match &previous {
@@ -197,7 +197,7 @@ impl Manager {
         let mgr = self.clone();
         let task = blocking_op(move || mgr.get_task(id)).await?;
         let pull = task.pull.clone().ok_or_else(|| invalid("a tarefa não tem pull request"))?;
-        let gh = self.docbot_gh();
+        let gh = self.docbot_gh()?;
         let repo = format!("{}/{}", pull.owner, pull.repo);
         let number = pull.number.to_string();
         let args = ["pr", "view", number.as_str(), "--repo", repo.as_str(), "--json", "state,statusCheckRollup"];

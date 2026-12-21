@@ -1,0 +1,10 @@
+id = "github"
+name = "GitHub"
+version = "1.0.0"
+description = "Liga a integração com o GitHub: issues, estado dos repositórios, pull requests das tarefas e do bot de documentação pela CLI `gh` com o login do usuário. O daemon roda a CLI; o plugin só liga."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

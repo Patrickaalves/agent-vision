@@ -1,15 +1,16 @@
 # Quadro
 
-O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) tem três visões, escolhidas no alto:
+O **Quadro** (`#/board`, ou `#/board/<projeto>` para um projeto) tem quatro visões, escolhidas no alto:
 
 | Visão | Responde | Mostra |
 | --- | --- | --- |
 | **Plano** | o que falta entregar | a árvore épico › feature › tarefa ([Planejamento](planejamento.md)) |
 | **Trabalho** | em que pé está | a Entrada e as tarefas planejadas pelo estado, com a execução atual dentro do cartão |
+| **Chamados** | em que etapa está cada chamado | os chamados, da análise ao deploy ([Chamados](chamados.md)) |
 | **Execuções** | o que as CLIs estão fazendo | as execuções dos agents, em lista agrupada por estado |
 
-A busca e o projeto valem para as três. Clicar num item abre o detalhe dele ao lado, em qualquer visão. A
-visão e o item aberto ficam no endereço (`?view=plan|work|executions&item=<id>`); sem visão no endereço,
+A busca e o projeto valem para todas. Clicar num item abre o detalhe dele ao lado, em qualquer visão. A
+visão e o item aberto ficam no endereço (`?view=plan|work|cases|executions&item=<id>`); sem visão no endereço,
 vale a última usada (`av.boardView`).
 
 ## Trabalho

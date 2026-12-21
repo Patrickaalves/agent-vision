@@ -490,26 +490,58 @@ impl Manager {
                 if !self.projects()?.iter().any(|p| p.id == *project_id) {
                     return Err(gone("o projeto", ManagerError::ProjectNotFound(*project_id)));
                 }
-                let file = self.workflow_file(*project_id, workflow)?;
-                let (spec, _) = wf::load(&file.source)
-                    .map_err(|_| invalid(format!("o workflow {workflow} tem erros; conserte antes de agendar")))?;
-                let given: HashMap<String, String> = inputs.clone().into_iter().collect();
-                wf::check_inputs(&spec, &given).map_err(|ds| {
-                    let text: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
-                    invalid(format!("entradas inválidas: {}", text.join("; ")))
-                })?;
-                if approved_hash.is_empty() {
-                    return Err(invalid("confirme o conteúdo do workflow (approved_hash) para agendar"));
-                }
-                // O hash mantido igual ao gravado continua valendo (ligar e desligar não reconfirmam); um hash novo
-                // precisa ser o de agora: o arquivo mudou enquanto a pessoa lia.
+                // O hash mantido igual ao gravado continua valendo (ligar e desligar não reconfirmam).
                 let kept = matches!(stored, Some(ScheduleTarget::Workflow { approved_hash: old, .. }) if old == approved_hash);
-                let current = approvals::content_hash(file.source.as_bytes());
-                if !kept && *approved_hash != current {
-                    return Err(ManagerError::Conflict("o arquivo do workflow mudou enquanto você lia; confira de novo antes de salvar".into()));
-                }
+                self.check_confirmed_workflow(*project_id, workflow, inputs, approved_hash, kept)?;
                 Ok(())
             }
+        }
+    }
+
+    /// Um workflow escolhido para rodar sozinho (agenda ou gatilho de bot): existe, não tem erro, as entradas servem e o
+    /// conteúdo foi confirmado. Com `kept`, o hash é o que já estava gravado; um hash novo precisa ser o de agora, senão
+    /// o arquivo mudou enquanto a pessoa lia.
+    pub(super) fn check_confirmed_workflow(
+        &self,
+        project: Uuid,
+        name: &str,
+        inputs: &BTreeMap<String, String>,
+        approved_hash: &str,
+        kept: bool,
+    ) -> Result<wf::Workflow> {
+        let file = self.workflow_file(project, name)?;
+        let (spec, _) =
+            wf::load(&file.source).map_err(|_| invalid(format!("o workflow {name} tem erros; conserte antes de agendar")))?;
+        let given: HashMap<String, String> = inputs.clone().into_iter().collect();
+        wf::check_inputs(&spec, &given).map_err(|ds| {
+            let text: Vec<String> = ds.iter().map(|d| d.message.clone()).collect();
+            invalid(format!("entradas inválidas: {}", text.join("; ")))
+        })?;
+        if approved_hash.is_empty() {
+            return Err(invalid("confirme o conteúdo do workflow (approved_hash) para ele rodar sozinho"));
+        }
+        if !kept && approved_hash != approvals::content_hash(file.source.as_bytes()) {
+            return Err(ManagerError::Conflict("o arquivo do workflow mudou enquanto você lia; confira de novo antes de salvar".into()));
+        }
+        Ok(spec)
+    }
+
+    /// Roda um workflow confirmado: o do projeto que mudou desde a confirmação não roda, e o erro é `reconfirm`. `start`
+    /// abre a execução.
+    pub(super) fn launch_confirmed_workflow(
+        &self,
+        approved_hash: &str,
+        reconfirm: &str,
+        request: WorkflowRequest,
+        start: impl FnOnce(WorkflowRequest) -> Result<WorkflowStart>,
+    ) -> Result<WorkflowRun> {
+        let file = self.workflow_file(request.project, &request.name)?;
+        if file.scope == WorkflowScope::Project && approvals::content_hash(file.source.as_bytes()) != approved_hash {
+            return Err(invalid(reconfirm));
+        }
+        match start(request)? {
+            WorkflowStart::Started { run } => Ok(run),
+            WorkflowStart::NeedsApproval { .. } => Err(invalid(NEEDS_APPROVAL)),
         }
     }
 
@@ -555,20 +587,13 @@ impl Manager {
         let ScheduleTarget::Workflow { project_id, workflow, inputs, approved_hash } = &schedule.target else {
             return Err(invalid("o agendamento não é de workflow"));
         };
-        let file = self.workflow_file(*project_id, workflow)?;
-        if file.scope == WorkflowScope::Project && approvals::content_hash(file.source.as_bytes()) != *approved_hash {
-            return Err(invalid(RECONFIRM));
-        }
         let request = WorkflowRequest {
             project: *project_id,
             name: workflow.clone(),
             inputs: inputs.clone().into_iter().collect(),
             origin: WorkflowOrigin::Schedule(schedule.id),
         };
-        match self.run_workflow(request)? {
-            WorkflowStart::Started { run } => Ok(run),
-            WorkflowStart::NeedsApproval { .. } => Err(invalid(NEEDS_APPROVAL)),
-        }
+        self.launch_confirmed_workflow(approved_hash, RECONFIRM, request, |request| self.run_workflow(request))
     }
 
     /// Abre a execução do agendamento: a do bot, a tarefa comum ou a execução do workflow.

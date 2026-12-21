@@ -2,6 +2,459 @@
   "version": 1,
   "plugins": [
     {
+      "id": "ai-memory",
+      "name": "ai-memory",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Consulta e grava memórias do projeto com a instalação externa do ai-memory. O daemon acessa o servidor ou a CLI em nome da tarefa.",
+      "publisher": "agent-vision",
+      "category": "development",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "ai-memory",
+        "mcp",
+        "cli"
+      ],
+      "path": "plugins/ai-memory",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "ceae47199ef85eef4b85f2b4c6f437285c645291b1f8d5d64f0e5a57c3d339ed",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "434047b49e15714d6c8ffe7307511d8162286ba64eeaa5b5a62936dae277f6e0",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "38c7dade6d7f5b15b973a3e93f5f377bf40628e2741bbfb1c70264ef57e3e38b",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "c0388fe4940d721510df85f2b55a804d9003d3d5744ac04a8a0e02ec851afbdb",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "argocd",
+      "name": "ArgoCD",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga o conector ArgoCD de Ambientes: versões, apps e logs dos serviços de um chamado pela CLI `argocd`, só leitura. Enviar a um ambiente é sempre clique do usuário e nunca em produção.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "argocd",
+        "deploy",
+        "environments"
+      ],
+      "path": "plugins/argocd",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "a830a98398812e9345ac7e89a2fb2f902320438a59f90fcca84bdcb7458a20bf",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "df81c98b93c65f630e696296e1ec56043dc323bfd8053ac481e60094932fb7ea",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "a989c838c4752a4f47e27146cfa49bb28e3a3e04c4cf67a11120f6486567835d",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "aws-logs",
+      "name": "AWS Logs",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga o conector da AWS de Ambientes: grupos e eventos do CloudWatch Logs pela CLI `aws`, só leitura, com os perfis que a CLI já tem.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "aws",
+        "cloudwatch",
+        "logs",
+        "environments"
+      ],
+      "path": "plugins/aws-logs",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "358f1c91e8a2d3c1131325eac9a48cc6dcc07e1908faf2fea96eb971724b26eb",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "db40559781170703597c92ad96d664b42e5efd334dfb695c1c1c6dc5fad669c0",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "0052524967063ea28468fbb9b6f53c8597fe1ec2a16f208ca46e53da3d50800e",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "azure-devops",
+      "name": "Azure DevOps",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga a integração com o Azure DevOps: work items do quadro, comentários e estados pela CLI `az` com o login do usuário. O daemon roda a CLI; o plugin só liga.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "azure-devops",
+        "work-items",
+        "az"
+      ],
+      "path": "plugins/azure-devops",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "0a61668ef848404f40c76dee2a2d560f8be68a927f53d7c2aff652b9c7db538c",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "14dada5fc4eb01085d1216fb9fcfcaaf7b927e13fb98ef8bbdc50f8beb8e8d5f",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "a61b5fbf1e1fcf5e1c675ee1a4fdd9c3329d858d7f2e80bfc08a66b48dc261b3",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "code-index",
+      "name": "Code Index",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Pesquisa código, símbolos e relações com o login ou a CLI do Code Index. O daemon acessa o servidor ou a CLI em nome da tarefa.",
+      "publisher": "agent-vision",
+      "category": "development",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "code-index",
+        "mcp",
+        "cli"
+      ],
+      "path": "plugins/code-index",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "b9625f782afb88c4b48a1cb739ff9a875f007ae77be15bdf1343bbd30c0f3d2a",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "6e2c63b6a417bf26d2f80771c36695d671461fbe6fefd9bddc31a8b64161b08f",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "8bba847544029af0a89a44d1993cecb31a982d7a4ae4c8a1a1521c78c958ae66",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "28c4310505c27ab3408e0dc574a1547c3d6c0ee54adf0ee8172e946f326dd4ba",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "dify",
+      "name": "Dify",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga a integração com o Dify: apps como ferramentas dos agents, passos `dify` dos workflows e gatilhos de entrada. O daemon fala com o Dify com as chaves do cofre; o plugin só liga.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "dify",
+        "workflows",
+        "llm-apps"
+      ],
+      "path": "plugins/dify",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "a73877871ec4c8ebf01827e60165529baddfd8ec1a6eb64c8a2ca07af828a3c2",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "eb56e2058be6477e77927be28a16cc854469d20ba6b53171b2e7bfadd58dbe40",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "69ec44dfba781428d5d298d425815734e0ebe153850c7c160c68d13ef3767a76",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga a integração com o GitHub: issues, estado dos repositórios, pull requests das tarefas e do bot de documentação pela CLI `gh` com o login do usuário. O daemon roda a CLI; o plugin só liga.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "github",
+        "issues",
+        "pull-requests",
+        "gh"
+      ],
+      "path": "plugins/github",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "77bba5158fddd28f1f20cd2700db8998f51f810b6ff280675e5bd696df74ef58",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "f6a1b224b1bc26a9d42164429c25e34d4f9237eeb37bd2a2f4bdd8b29149d047",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "ac30a4bd8be1ff2ae6b6f3b1b5afcd63ed04fd1dc9e468beaf804ca58392619d",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "local-hub",
+      "name": "Local Hub",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga as sugestões do Local Hub na janela Serviços: sobe vários fronts juntos pelo proxy do usuário. Só sugere; nada é salvo nem executado sem o usuário.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "local-hub",
+        "frontend",
+        "services"
+      ],
+      "path": "plugins/local-hub",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "dfb9e933348370bba957b7ed5572111c8f0a23d0a18424e1085a7603629ba31d",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "371746ad1d6a6be7aee606755ecf1399f3295978e8baf3019426d38cda8c2115",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "59d44e2ae6182405a9e50128a62920595d7eae7d05f6296201ed5d6fa9c9f35d",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "opensearch",
+      "name": "OpenSearch",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga o conector OpenSearch de Ambientes: logs pelo proxy do OpenSearch Dashboards, só `_search` e `_cat`.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "opensearch",
+        "kibana",
+        "logs",
+        "environments"
+      ],
+      "path": "plugins/opensearch",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "58a2ec6cfdae162c075297584ae586cc065f02e82408279eaae2c5a9bc1fbcfb",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "53fea97d4c2ea0899c699034007d0b3961c694ad4afd35cffdaa1402a98ef7de",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "a1147a8de7314837610683a87a0fb93a8fd2d229c9feb61764534c285a09868f",
+          "executable": false
+        }
+      ]
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "version": "1.0.0",
+      "api": 1,
+      "description": "Liga o conector Postman de Ambientes: roda as coleções do chamado pela CLI `postman`, sempre por clique do usuário. O token vem do cofre e nunca vai no argv.",
+      "publisher": "agent-vision",
+      "category": "integration",
+      "runtime": "Python 3",
+      "license": "MIT",
+      "tags": [
+        "postman",
+        "api-tests",
+        "environments"
+      ],
+      "path": "plugins/postman",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "ec95f423d2d04c6942a570fb03ec568809a10845583a72aefa482d246252dfe4",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "c6a966339539eecfcbd1fada280413cec6c2d3ed74ca900d2ea1f496a6b93070",
+          "executable": false
+        },
+        {
+          "path": "av_plugin_sdk.py",
+          "sha256": "cae04079de36ff5f974c22b83ab6aee29e86676e5684a95535e988c7e3261e93",
+          "executable": false
+        },
+        {
+          "path": "main.py",
+          "sha256": "66338264f937b2f92b7afe55b0aacbbc8be9f1664f5aa532470a4d6c6eece7a1",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "a6f04648c95f162c7c9d72702e5568b11210c2d1f729d37611e6e5ff4d11e519",
+          "executable": false
+        }
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",

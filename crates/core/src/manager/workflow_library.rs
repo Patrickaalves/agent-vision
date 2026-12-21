@@ -67,6 +67,9 @@ pub struct WorkflowEntry {
     #[serde(flatten)]
     pub info: WorkflowInfo,
     pub approval: WorkflowApproval,
+    /// De qual projeto é o arquivo; ausente no global.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<Uuid>,
 }
 
 /// Um rascunho: o que a lista mostra e se já há workflow com o mesmo nome no destino (adotar recusa).
@@ -75,6 +78,9 @@ pub struct WorkflowDraft {
     #[serde(flatten)]
     pub info: WorkflowInfo,
     pub exists: bool,
+    /// De qual projeto é o rascunho; ausente no global.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<Uuid>,
 }
 
 /// Todos os problemas de um texto, com o do nome do arquivo quando ele é conhecido.
@@ -220,9 +226,35 @@ impl Manager {
             .into_iter()
             .map(|file| {
                 let approval = self.approval_of(project, &file, &approvals)?;
-                Ok(WorkflowEntry { info: info_of(file.name.clone(), file.scope, &file.source), approval })
+                let project = project.filter(|_| file.scope == WorkflowScope::Project);
+                Ok(WorkflowEntry { info: info_of(file.name.clone(), file.scope, &file.source), approval, project })
             })
             .collect()
+    }
+
+    /// Os workflows de todo lugar, para a lista única (ADR 0051): os globais uma vez e os de cada projeto. A pasta de um
+    /// projeto que não abre fica de fora, sem esconder o resto.
+    pub fn workflow_library_all(&self) -> Result<Vec<WorkflowEntry>> {
+        let mut out = self.workflow_library(None)?;
+        for project in self.projects()? {
+            match self.workflow_library(Some(project.id)) {
+                Ok(entries) => out.extend(entries.into_iter().filter(|e| e.project.is_some())),
+                Err(e) => tracing::warn!(project = %project.name, "workflows do projeto fora da lista: {e}"),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Os rascunhos de todo lugar, como [`Manager::workflow_library_all`].
+    pub fn workflow_drafts_all(&self) -> Result<Vec<WorkflowDraft>> {
+        let mut out = self.workflow_drafts(None)?;
+        for project in self.projects()? {
+            match self.workflow_drafts(Some(project.id)) {
+                Ok(drafts) => out.extend(drafts.into_iter().filter(|d| d.project.is_some())),
+                Err(e) => tracing::warn!(project = %project.name, "rascunhos do projeto fora da lista: {e}"),
+            }
+        }
+        Ok(out)
     }
 
     /// O arquivo do workflow `name`: o que o projeto alcança ([`Manager::workflow_file`]) ou, sem projeto, o global.
@@ -285,7 +317,7 @@ impl Manager {
         if let Some(d) = name_mismatch(&workflow, name) {
             return Err(invalid(d.message));
         }
-        let summary = approval_summary(&workflow, &self.presets()?);
+        let summary = approval_summary(&workflow, &self.presets()?, &self.model_levels()?);
         let request =
             ApprovalRequest { kind: ApprovalKind::Workflow, subject: file.subject, project: Some(project), sha256: hash.clone(), summary };
         let (state, approval) = match self.approval_check(request)? {
@@ -345,7 +377,8 @@ impl Manager {
                     Some(target) => exists_named(target, &name)?,
                     None => false,
                 };
-                out.push(WorkflowDraft { info: info_of(name, scope, &source), exists });
+                let project = project.filter(|_| scope == WorkflowScope::Project);
+                out.push(WorkflowDraft { info: info_of(name, scope, &source), exists, project });
             }
         }
         Ok(out)
@@ -480,6 +513,9 @@ mod tests {
         m.save_workflow(None, WorkflowScope::Global, "outro", &YAML.replace("revisar", "outro")).unwrap();
         let global = m.workflow_library(None).unwrap();
         assert_eq!((global.len(), global[0].approval.state), (1, WorkflowApprovalState::Approved));
+        // A lista de todo lugar traz o global uma vez e diz de que projeto é cada um dos outros.
+        let all: Vec<_> = m.workflow_library_all().unwrap().into_iter().map(|e| (e.info.name, e.project)).collect();
+        assert_eq!(all, [("outro".to_owned(), None), ("revisar".to_owned(), Some(p))]);
         assert!(m.save_workflow(None, WorkflowScope::Global, "../fora", YAML).is_err());
     }
 
@@ -491,6 +527,7 @@ mod tests {
         std::fs::write(drafts.join("revisar.yaml"), YAML).unwrap();
         let list = m.workflow_drafts(Some(p)).unwrap();
         assert_eq!((list.len(), list[0].info.name.as_str(), list[0].exists), (1, "revisar", false));
+        assert_eq!(m.workflow_drafts_all().unwrap()[0].project, Some(p));
         assert!(m.workflows(Some(p)).unwrap().is_empty(), "rascunho não é workflow");
         let adopted = m.adopt_workflow_draft(Some(p), WorkflowScope::Project, "revisar").unwrap();
         assert_eq!(adopted.scope, WorkflowScope::Project);

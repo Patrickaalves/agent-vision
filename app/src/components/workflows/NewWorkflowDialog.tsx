@@ -10,14 +10,13 @@ import { Input } from "@ui-sdk/react/input";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import { AGENT_LABEL, type AgentKind, type Project, type WorkflowEntry, type WorkflowScope, type WorkflowTemplate } from "@/api";
+import type { Project, WorkflowEntry, WorkflowScope, WorkflowTemplate } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
+import { WorkflowAssistant } from "@/components/workflows/WorkflowAssistant";
 import { cx } from "@/lib/cx";
-import { useAgents, useSubmitTask } from "@/lib/daemon";
 import { useCreateWorkflow, useWorkflowTemplates } from "@/lib/daemon/workflows";
-import { draftPath, nameProblem, namesIn, suggestName } from "@/lib/workflow-new";
+import { copyName, nameProblem, namesIn, suggestName } from "@/lib/workflow-new";
 import { validateRootSearch } from "@/router-search";
 
 const OPTION =
@@ -88,16 +87,22 @@ export function useOpenEditor() {
 }
 
 /**
- * «Novo workflow»: a partir de um modelo (cria o arquivo e abre o editor) ou pedindo a um agente (abre uma tarefa que
- * escreve um rascunho em `drafts/`, que a pessoa revisa e adota em Rascunhos). Criar nunca substitui nem aprova nada.
+ * «Novo workflow»: a partir de um modelo ou pedindo à IA. Os dois criam o arquivo e abrem o editor; criar nunca
+ * substitui nem aprova nada.
  */
-export function NewWorkflowDialog({ project, library, onClose }: {
+export function NewWorkflowDialog({ project: given, projects = [], library, initialTab = "template", onClose }: {
+  initialTab?: "template" | "ask";
+  /** O projeto da tela; sem ele, a pessoa escolhe aqui (ou cria um global). */
   project: Project | undefined;
+  projects?: Project[];
   library: readonly WorkflowEntry[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<"template" | "ask">("template");
+  const [tab, setTab] = useState<"template" | "ask">(initialTab);
+  const [picked, setPicked] = useState<string | null>(null);
+  const project = given ?? projects.find((p) => p.id === picked);
+  const items = projects.map((p) => ({ value: p.id, label: p.name }));
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogBackdrop />
@@ -107,16 +112,26 @@ export function NewWorkflowDialog({ project, library, onClose }: {
             <DialogTitle className="text-lg font-semibold">{t("workflows.new.title")}</DialogTitle>
             <DialogDescription className="text-muted-fg text-sm">{t("workflows.new.description")}</DialogDescription>
           </div>
+          {!given && projects.length > 0 && (
+            <Field>
+              <FieldLabel>{t("workflows.new.project")}</FieldLabel>
+              <Select value={picked} items={items} placeholder={t("workflows.new.projectPick")} onValueChange={(v) => typeof v === "string" && setPicked(v)}>
+                <SelectTrigger aria-label={t("workflows.new.project")} className="w-full justify-between"><SelectValue /></SelectTrigger>
+                <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+              </Select>
+              <FieldDescription>{t("workflows.new.projectHint")}</FieldDescription>
+            </Field>
+          )}
           <Tabs value={tab} onValueChange={(value) => setTab(value as "template" | "ask")} className="flex flex-col gap-3">
             <TabsList aria-label={t("workflows.new.tabs")}>
               <TabsTab value="template">{t("workflows.new.tab.template")}</TabsTab>
               <TabsTab value="ask">{t("workflows.new.tab.ask")}</TabsTab>
             </TabsList>
             <TabsPanel value="template">
-              {tab === "template" && <FromTemplate project={project} library={library} onClose={onClose} />}
+              {tab === "template" && <FromTemplate key={project?.id} project={project} library={library} onClose={onClose} />}
             </TabsPanel>
             <TabsPanel value="ask">
-              {tab === "ask" && <AskAgent project={project} library={library} onClose={onClose} />}
+              {tab === "ask" && <AskAi key={project?.id} project={project} library={library} onClose={onClose} />}
             </TabsPanel>
           </Tabs>
         </div>
@@ -138,7 +153,7 @@ function FromTemplate({ project, library, onClose }: { project: Project | undefi
   const [scope, setScope] = useState<WorkflowScope>(project ? "project" : "global");
   const [template, setTemplate] = useState("em-branco");
   // A lista da tela mostra o do projeto no lugar do global de mesmo nome: os do lugar escolhido vêm de lá.
-  const taken = namesIn(library, scope);
+  const taken = namesIn(library, scope, project?.id);
   const trimmed = name.trim();
   const submit = () => {
     setTried(true);
@@ -180,6 +195,9 @@ function FromTemplate({ project, library, onClose }: { project: Project | undefi
                       {item.kinds.map((kind) => (
                         <span key={kind} className="bg-muted rounded-pill px-1.5">{t(`workflows.editor.type.${kind}`)}</span>
                       ))}
+                      {(item.levels ?? []).map((level) => (
+                        <span key={level} className="border-line rounded-pill border px-1.5">{t(`levels.${level}`)}</span>
+                      ))}
                     </span>
                   </span>
                 </label>
@@ -199,61 +217,61 @@ function FromTemplate({ project, library, onClose }: { project: Project | undefi
   );
 }
 
-const AGENTS: AgentKind[] = ["claude_code", "codex", "agy", "omp"];
-
-/** Abre uma tarefa no projeto (pode editar, sem worktree: o rascunho precisa cair na pasta do projeto, onde a lista lê). */
-function AskAgent({ project, library, onClose }: { project: Project | undefined; library: readonly WorkflowEntry[]; onClose: () => void }) {
+/** Pede o workflow à IA; o rascunho só vira arquivo, e abre no editor, quando a pessoa clica. */
+function AskAi({ project, library, caseStage, onClose, onCreated }: {
+  project: Project | undefined;
+  library: readonly WorkflowEntry[];
+  caseStage?: string;
+  onClose: () => void;
+  onCreated?: (name: string) => Promise<unknown>;
+}) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const agents = useAgents();
-  const submit = useSubmitTask();
-  const [request, setRequest] = useState("");
+  const create = useCreateWorkflow();
+  const openEditor = useOpenEditor();
   const [name, setName] = useState("");
-  const [tried, setTried] = useState(false);
-  const available = AGENTS.filter((kind) => agents.data?.some((a) => a.kind === kind && a.available) ?? kind === "claude_code");
-  const [agent, setAgent] = useState<AgentKind>("claude_code");
-  const chosen = available.includes(agent) ? agent : available[0] ?? "claude_code";
-  if (!project) return <p className="text-muted-fg text-sm">{t("workflows.ask.needsProject")}</p>;
-  const finalName = name.trim() || suggestName(request) || "novo-workflow";
-  const taken = namesIn(library, "project");
-  const path = draftPath(finalName);
-  const send = () => {
-    setTried(true);
-    if (!request.trim() || (name.trim() && nameProblem(name.trim(), taken)) || submit.isPending) return;
-    const prompt = t("workflows.ask.prompt", { request: request.trim(), path, name: finalName });
-    submit.mutate({ agent: chosen, prompt, cwd: project.path, autonomy: "edit", isolated: false }, {
-      onSuccess: (task) => {
+  // O da etapa de um chamado vale para todos os chamados, então fica na biblioteca global.
+  const [scope, setScope] = useState<WorkflowScope>(project && !caseStage ? "project" : "global");
+  const taken = namesIn(library, scope, project?.id);
+  const nameFor = (request: string) => {
+    const typed = name.trim();
+    if (typed) return nameProblem(typed, taken) ? null : typed;
+    const base = suggestName(request) || "novo-workflow";
+    return nameProblem(base, taken) ? copyName(base, taken) : base;
+  };
+  const use = (source: string, wanted: string) => {
+    const final = name.trim() && !nameProblem(name.trim(), taken) ? name.trim() : wanted;
+    create.mutate({ name: final, scope, project: scope === "project" ? project?.id ?? null : null, source }, {
+      onSuccess: (view) => void Promise.resolve(onCreated?.(view.name)).then(() => {
+        toast.success(scope === "project" ? t("workflows.new.createdProject", { name: view.name }) : t("workflows.new.created", { name: view.name }));
         onClose();
-        toast.success(t("workflows.ask.sent"), {
-          action: { label: t("workflows.ask.openTask"), onAction: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) },
-        });
-      },
+        openEditor(view.name, scope, project?.id ?? null);
+      }),
     });
   };
-  const items = available.map((kind) => ({ value: kind, label: AGENT_LABEL[kind] }));
   return (
-    <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <p className="text-muted-fg text-sm">{t("workflows.ask.intro", { path })}</p>
-      <Field invalid={tried && !request.trim()}>
-        <FieldLabel>{t("workflows.ask.request")}</FieldLabel>
-        <Textarea rows={4} value={request} placeholder={t("workflows.ask.placeholder")} onChange={(e) => setRequest(e.currentTarget.value)} />
-        {tried && !request.trim() && <FieldError match>{t("workflows.ask.required")}</FieldError>}
-      </Field>
+    <div className="flex flex-col gap-4">
       <NameField value={name} onChange={setName} taken={taken} hint={t("workflows.ask.nameHint")} showError={false} />
-      <Field>
-        <FieldLabel>{t("workflows.ask.agent")}</FieldLabel>
-        <Select value={chosen} items={items} onValueChange={(v) => typeof v === "string" && setAgent(v as AgentKind)}>
-          <SelectTrigger aria-label={t("workflows.ask.agent")} className="min-w-56 justify-between"><SelectValue /></SelectTrigger>
-          <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-        </Select>
-      </Field>
-      {submit.isError && <p role="alert" className="text-failed text-sm break-words">{submit.error.message}</p>}
-      <div className="flex justify-end gap-2">
-        <DialogClose>{t("workflows.new.cancel")}</DialogClose>
-        <Button type="submit" className={PRIMARY} disabled={submit.isPending}>
-          {submit.isPending ? t("workflows.ask.sending") : t("workflows.ask.submit")}
-        </Button>
-      </div>
-    </form>
+      {!caseStage && <ScopePicker scope={scope} onChange={setScope} project={project} />}
+      <WorkflowAssistant project={project?.id ?? null} nameFor={nameFor} caseStage={caseStage} useLabel={t("workflows.new.create")}
+        mine={(job) => !taken.includes(job.subject ?? "")} onUse={(proposal, wanted) => use(proposal.source, wanted)} />
+      {create.isError && <p role="alert" className="text-failed text-sm break-words">{create.error.message}</p>}
+    </div>
+  );
+}
+
+/** «Pedir para a IA» sozinho, para quem já está num lugar com destino certo (a etapa de um chamado). */
+export function AskWorkflowDialog(props: Parameters<typeof AskAi>[0]) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      <DialogBackdrop />
+      <DialogContent className="modal-lg">
+        <div className="flex max-h-[85vh] flex-col gap-4 overflow-y-auto">
+          <DialogTitle className="text-lg font-semibold">{t("workflows.ask.button")}</DialogTitle>
+          <AskAi {...props} />
+          <div className="flex justify-end"><DialogClose>{t("workflows.new.cancel")}</DialogClose></div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

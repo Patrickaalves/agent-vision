@@ -28,6 +28,7 @@ Tipos usados nas tabelas:
 | `name` | texto | sim | — | Nome do workflow. Precisa ser igual ao nome do arquivo sem a extensão; um nome inválido dá `invalid_name` e a diferença, `name_mismatch`. |
 | `title` | texto | não | o `name` | Título mostrado no app e no resumo da aprovação. |
 | `description` | texto | não | — | Descrição curta mostrada na biblioteca. |
+| `requires` | lista de mapas | não | vazio | Programas de que o workflow precisa na máquina, até 16: `program` (só o nome), `why`, `docs` (`https://`) e `install` por sistema (`all`, `linux`, `windows`, `macos`). Só conferidos e mostrados; ver [Pré-requisitos](../guias/pre-requisitos.md). |
 | `inputs` | lista de mapas | não | vazio | Campos do formulário de execução; até 50. |
 | `limits` | mapa | não | — | Limites da execução; veja [Limites](#limites). |
 | `steps` | lista de mapas | sim | — | Passos, na ordem do arquivo; de 1 a 50. |
@@ -86,7 +87,7 @@ formato maior ainda não suportado: `mcp-tool` (`unsupported_value`).
 | `on_item_error` | texto: `fail`, `continue` ou `drop` | não, com `for_each` | `fail` | O que o laço faz com o item que falha. Sem `for_each`, é erro. |
 
 Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de qual passo são:
-`agent`/`preset`/`model`/`effort`/`prompt`/`output` são do passo `agent` (`permission` e `timeout` valem também em
+`agent`/`preset`/`model`/`effort`/`skills`/`prompt`/`output` são do passo `agent` (`permission` e `timeout` valem também em
 `http` e `command`, e `worktree` também em `command`); `message`/`reviews`/`on_reject` são do `confirm`;
 `op`/`from`/`separator`/`path`/`template`/`where` são do `reduce`; `method`/`url`/`headers`/`body`/`max_response`/
 `expect`/`allow_private` são do `http`; `run`/`env`/`max_output` são do `command`; `effects` é dos dois;
@@ -96,10 +97,12 @@ Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de q
 
 | Campo | Tipo | Obrigatório | Padrão | Descrição |
 | --- | --- | --- | --- | --- |
-| `agent` | texto: `claude`, `claude_code`, `codex`, `antigravity`, `agy` ou `omp` | não | a CLI do `preset` | A CLI do passo. Sem `preset`, é obrigatório (`missing_agent`). `claude_code` e `agy` são apelidos; `opencode` e `kiro` dão `unsupported_agent`. |
+| `level` | texto: `light`, `standard`, `strong` ou uma referência que dê um deles, como `{{ item.level }}` | não | — | O [nível de modelo](../guias/niveis-de-modelo.md) do passo: diz CLI, modelo e esforço no lugar de `agent` e `model`, que não podem vir junto (`level_with_agent`). `effort` ainda sobrescreve. Com `preset`, dele ficam as instruções, a autonomia e o isolamento. Um valor que não é nível dá `invalid_level`, ou falha o passo quando vem de uma referência. |
+| `agent` | texto: `claude`, `claude_code`, `codex`, `antigravity`, `agy` ou `omp` | não | a CLI do `level` ou do `preset` | A CLI do passo. Sem `level` nem `preset`, é obrigatório (`missing_agent`). `claude_code` e `agy` são apelidos; `opencode` e `kiro` dão `unsupported_agent`. |
 | `preset` | texto | não | — | Nome de um preset: traz agent, modelo, esforço, instruções e teto de custo. `agent`, `model` e `effort` do passo sobrescrevem os do preset. |
 | `model` | texto | não | o do preset ou o padrão da CLI | Modelo. |
 | `effort` | texto | não | o do preset | Esforço de raciocínio. Até 32 caracteres entre letras, dígitos, `-` e `_` (como `low`, `medium`, `high`); fora disso, `invalid_effort`. |
+| `skills` | lista de textos | não | — | Skills da [biblioteca](../guias/conexoes.md#skills) que o agent carrega antes de começar, além das que a tarefa já teria. Uma que falta recusa a execução antes do primeiro passo. |
 | `permission` | texto: `read-only`, `edit` ou `unattended` | não | `read-only` | Teto de autonomia do passo. A tarefa recebe a autonomia do preset (com `ask` trocado por `edit`) limitada a esse teto; sem preset, a autonomia é a do teto. `unattended` vale como `full`. |
 | `prompt` | texto | sim | — | O pedido, com referências `{{ ... }}`. Num passo refeito a pedido da pessoa, o comentário dela entra no fim como dado. |
 | `timeout` | duração | não | sem prazo do passo | Tempo máximo da tarefa do passo; limitado a 24 h. |
@@ -430,6 +433,7 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | Código | Gravidade | Quando |
 | --- | --- | --- |
 | `invalid_name` | erro | `name` fora do formato. |
+| `bad_requirement` | erro | Item de `requires` com programa que não é só um nome, `docs` sem `https://`, sistema desconhecido em `install`, texto longo demais ou mais de 16 programas. |
 | `invalid_id` | erro | `id` de passo, de entrada ou de saída fora do formato. |
 | `duplicate_id` / `duplicate_input` | erro | Id de passo / de entrada repetido. |
 | `no_steps` / `too_many_steps` / `too_many_inputs` | erro | Nenhum passo / mais de 50 passos / mais de 50 entradas. |
@@ -439,6 +443,8 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `parallel_without_needs` | dica | `max_parallel` sem nenhum `needs`. |
 | `missing_agent` | erro | Passo sem `agent` nem `preset`. |
 | `invalid_effort` | erro | `effort` fora do formato. |
+| `invalid_level` | erro | `level` que não é `light`, `standard` nem `strong`. |
+| `level_with_agent` | erro | `level` junto com `agent` ou `model`. |
 | `schema_without_json` | aviso | `output.schema` com `format: text`. |
 | `template_invalid` | erro | Referência ou filtro mal escrito em `prompt`, `message` ou `template`. |
 | `unknown_input` | erro | Referência a entrada não declarada. |

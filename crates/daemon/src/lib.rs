@@ -12,6 +12,9 @@ mod ai_memory_status;
 mod apps;
 mod benchmarks;
 mod code_index;
+mod cases;
+mod case_services;
+mod environments;
 mod connections;
 mod credentials;
 mod dify;
@@ -45,6 +48,7 @@ mod tool_sources;
 mod usage;
 mod vault;
 mod webhook;
+mod workflow_assist;
 mod work_watch;
 mod workflow_steps;
 
@@ -103,6 +107,12 @@ pub struct Config {
     /// o daemon embutido no app e o `av daemon --exit-on-eof`, que termina com quem segura a entrada
     /// padrão dele. Desligá-los por fora deixaria o dono (a janela do app, por exemplo) sem daemon.
     pub api_shutdown: bool,
+    /// As integrações nativas valem sem o plugin oficial delas (`plugins::bridges`). Verdadeiro no Windows, que
+    /// não tem sandbox para plugins, e nos testes do roteador; no Linux, cada uma pede o plugin aprovado.
+    pub native_bridges: bool,
+    /// CLI falsa do ai-memory compartilhada pelo roteador e pelas fontes MCP, sem mudar o ambiente dos outros testes.
+    #[cfg(test)]
+    pub(crate) ai_memory_bin: Option<PathBuf>,
     /// Por quanto tempo o valor de uma credencial vinda de comando fica guardado (`AV_CREDENTIAL_TTL_SECS`,
     /// padrão 300).
     pub credential_ttl_secs: u64,
@@ -182,6 +192,9 @@ impl Config {
             limits: av_core::Limits::from_env(),
             token: String::new(),
             api_shutdown: true,
+            native_bridges: cfg!(windows),
+            #[cfg(test)]
+            ai_memory_bin: None,
             credential_ttl_secs: std::env::var("AV_CREDENTIAL_TTL_SECS")
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
@@ -228,6 +241,9 @@ impl Config {
             limits: av_core::Limits::default(),
             token: TEST_TOKEN.into(),
             api_shutdown: true,
+            native_bridges: true,
+            #[cfg(test)]
+            ai_memory_bin: None,
             credential_ttl_secs: credentials::DEFAULT_TTL_SECS,
             stdio_idle_secs: stdio_mcp::DEFAULT_IDLE_SECS,
             work_watch_secs: 0,
@@ -289,6 +305,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     webhook::spawn(manager.clone());
     // Handoff do ai-memory no fim da tarefa (ADR 0045): assina o barramento antes de religar as tarefas.
     let ai_memory_handoff = ai_memory_handoff::spawn(manager.clone(), ai_memory::bin());
+    // A memória dos chamados (ADR 0048): reescreve a página a cada resposta das conversas deles.
+    let case_memory = cases::spawn(manager.clone(), ai_memory::bin());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = docbot::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
@@ -361,7 +379,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff), Some(dify_follow)]
+        for watch in [work_watch, docbot_watch, pull_watch, scheduler, Some(task_failures), Some(ai_memory_handoff), Some(case_memory), Some(dify_follow)]
             .into_iter()
             .flatten()
         {
@@ -511,6 +529,8 @@ struct AppState {
     dify: std::sync::Arc<dify::Dify>,
     /// Os gatilhos de entrada do Dify e o listener separado deles (`dify/hooks.rs`).
     hooks: std::sync::Arc<dify::hooks::Hooks>,
+    /// Deploy e ambientes: ArgoCD, AWS, OpenSearch e Postman (`environments.rs`).
+    environments: std::sync::Arc<environments::Environments>,
 }
 
 struct SystemStatic {
@@ -585,7 +605,16 @@ pub(crate) fn router_parts(
     let registry = std::sync::Arc::new(plugins::Registry::new(plugins::registry::default_dir(&config.db_path)));
     // Log dos plugins ao lado do banco, fora da pasta de cada plugin (ele não apaga o próprio log).
     let plugin_logs = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|d| d.join("plugin-logs"));
+    let plugin_options =
+        plugins::host::HostOptions { native_bridges: plugin_options.native_bridges || config.native_bridges, ..plugin_options };
     let plugin_hosts = plugins::host::Hosts::new(registry.clone(), manager.clone(), plugin_logs, plugin_options);
+    // GitHub e Azure DevOps embutidos só valem com o plugin oficial de cada um (ponte, `plugins::bridges`).
+    let gate = plugin_hosts.bridges();
+    manager.set_bridge_gate(std::sync::Arc::new({
+        let gate = gate.clone();
+        move |id| gate.enabled(id)
+    }));
+    manager.integrations().set_builtin_gate(std::sync::Arc::new(move |provider| gate.enabled(plugins::bridges::provider(provider))));
     // As fontes de work items dos plugins entram nas integrações do core pelo ponto de extensão dele.
     manager.integrations().set_external(std::sync::Arc::new(plugins::work_items::PluginSources::new(&plugin_hosts)));
     let api_stop = config.api_shutdown.then(std::sync::Arc::default);
@@ -610,12 +639,16 @@ pub(crate) fn router_parts(
     // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0045).
     manager.set_workflow_memory(std::sync::Arc::new(ai_memory::brief_provider(manager.clone(), ai_memory::bin())));
     let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
+    let memory = ai_memory::AiMemory::default();
+    #[cfg(test)]
+    let memory = config.ai_memory_bin.clone().map(ai_memory::AiMemory::with_bin).unwrap_or(memory);
     let state = AppState {
         dify,
         hooks,
+        environments: std::sync::Arc::new(environments::Environments::new(plugin_hosts.bridges())),
         integrations: manager.integrations(),
         code_index: std::sync::Arc::default(),
-        ai_memory: std::sync::Arc::default(),
+        ai_memory: std::sync::Arc::new(memory),
         ai_jail: std::sync::Arc::new(ai_jail::Probe::from_env()),
         ai_memory_probe: ai_memory_status::Probe::from_env(),
         ai_memory_setup: ai_memory_setup::Setup::from_env(),
@@ -706,6 +739,8 @@ pub(crate) fn router_parts(
         .merge(routes::work::routes())
         .merge(work_watch::routes())
         .merge(service_assist::routes())
+        .merge(workflow_assist::routes())
+        .merge(case_services::routes())
         .route("/api/live/narration", get(live_narration::upgrade))
         .route("/api/live/narration/settings", get(live_narration::get_settings).put(live_narration::save_settings))
         .route("/api/live/narration/test", post(live_narration::test_settings))
@@ -723,6 +758,8 @@ pub(crate) fn router_parts(
         .merge(routes::docbot::routes())
         .merge(routes::ai_memory::routes())
         .merge(routes::schedules::routes())
+        .merge(routes::cases::routes())
+        .merge(routes::environments::routes())
         .merge(routes::approvals::routes())
         .merge(routes::workflows::routes())
         .merge(routes::apps::routes())
@@ -970,6 +1007,53 @@ mod tests {
         assert_eq!(call_with(
             &app, Method::GET, &format!("{PREFIXO}deadbeef"), None, stats["token"].as_str(),
         ).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn sessao_continua_em_outra_cli_com_o_historico_nas_instrucoes() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projeto");
+        std::fs::create_dir(&project).unwrap();
+        let cwd = project.to_str().unwrap();
+        // O Claude Code guarda a sessão numa pasta com o nome da `cwd`, trocando o que não é letra ou dígito por `-`.
+        let encoded: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let folder = dir.path().join("claude").join("projects").join(encoded);
+        std::fs::create_dir_all(&folder).unwrap();
+        let lines = [
+            json!({"type": "user", "sessionId": "s1", "cwd": cwd, "timestamp": "2026-12-18T10:00:00Z",
+                "message": {"role": "user", "content": "crie o arquivo anotacoes.md"}}),
+            json!({"type": "assistant", "sessionId": "s1", "cwd": cwd, "timestamp": "2026-12-18T10:00:01Z",
+                "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "anotacoes.md", "content": "x"}},
+                    {"type": "text", "text": "Criei o arquivo."}]}}),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(folder.join("s1.jsonl"), text).unwrap();
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_session_homes(av_core::sessions::Homes {
+            claude: vec![dir.path().join("claude")],
+            codex: dir.path().join("codex"),
+            omp: dir.path().join("omp"), agy: dir.path().join("agy"),
+        });
+        manager.add_project(cwd, None).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+
+        let body = json!({"prompt": "continue", "autonomy": "edit", "chat": true, "to": "omp"});
+        let (status, task) = call(&app, Method::POST, "/api/sessions/claude_code/s1/continue", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        assert_eq!(task["agent"], "omp");
+        assert_eq!(task["meta"]["handoff.agent"], "claude_code");
+        assert_eq!(task["meta"]["handoff.session"], "s1");
+        let full = manager.get_task(task["id"].as_str().unwrap().parse().unwrap()).unwrap();
+        let instructions = full.spec.instructions.unwrap();
+        assert!(instructions.contains("começou no Claude Code"), "{instructions}");
+        assert!(instructions.contains("crie o arquivo anotacoes.md"));
+        assert!(instructions.contains("- anotacoes.md"));
+        assert!(instructions.contains("Criei o arquivo."));
+        assert_eq!(full.spec.prompt, "continue");
+        // A mesma CLI retoma a sessão, como antes; sessão que não existe é 404.
+        let body = json!({"prompt": "x", "to": "omp"});
+        assert_eq!(call(&app, Method::POST, "/api/sessions/claude_code/nenhuma/continue", Some(body)).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -2713,6 +2797,57 @@ JSON
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn pedir_para_a_ia_corrige_o_workflow_invalido_e_nao_salva_nada() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = |yaml: &str| json!({ "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0.5, "result": format!("```yaml\n{yaml}```\n- Leve escreve\n") })
+            .to_string();
+        // A primeira resposta diz um nível que não existe; a segunda, com o erro no pedido, acerta.
+        let bad = result("version: 3\nname: x\nsteps:\n  - { id: a, level: leve, prompt: oi }\n");
+        let good = result("version: 3\nname: x\nsteps:\n  - { id: a, level: light, prompt: oi }\n");
+        let bin = av_fake_cli::sh(&dir.path().join("claude"), &format!(
+            "printf '%s' \"$*\" > '{0}/args'\ncat > '{0}/prompt'\nif grep -q 'tentativa anterior' '{0}/prompt'; then printf '%s\\n' '{good}'; else printf '%s\\n' '{bad}'; fi",
+            av_fake_cli::sh_path(dir.path())));
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(AgentKind::ClaudeCode, bin)].into()).unwrap();
+        manager.set_workflows_dir(dir.path().join("global"));
+        let app = router(manager.clone(), &Config::for_tests());
+        let uri = "/api/workflows/assist";
+        for body in [json!({ "request": " ", "name": "doc" }), json!({ "request": "x", "name": "../doc" })] {
+            assert_eq!(call(&app, Method::POST, uri, Some(body)).await.0, StatusCode::BAD_REQUEST);
+        }
+        let (status, job) = call(&app, Method::POST, uri, Some(json!({ "request": "documente", "name": "doc", "level": "standard" }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+        let id = job["id"].as_str().unwrap().to_owned();
+        let job = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let (_, job) = call(&app, Method::GET, &format!("/api/jobs/{id}"), None).await;
+                if job["status"] != "running" {
+                    return job;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("o job não terminou");
+        assert_eq!(job["status"], "done", "{job}");
+        let source = job["result"]["source"].as_str().unwrap();
+        assert!(source.contains("name: doc") && source.contains("level: light"), "{source}");
+        assert_eq!((&job["result"]["notes"], &job["cost_usd"]), (&json!(["Leve escreve"]), &json!(1.0)));
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert!(read("args").contains("--permission-mode plan") && read("args").contains("sonnet"), "{}", read("args"));
+        assert!(read("prompt").contains("nível inválido `leve`"));
+        assert!(manager.workflow_library(None).unwrap().is_empty(), "nada foi salvo");
+        assert!(crate::scopes::required(&Method::POST, uri).is_none() && crate::scopes::required(&Method::PUT, "/api/model-levels").is_none());
+
+        let (_, mut levels) = call(&app, Method::GET, "/api/model-levels", None).await;
+        assert_eq!(levels["light"]["model"], "haiku");
+        levels["light"] = json!({ "agent": "omp", "model": "barato/x" });
+        let (status, saved) = call(&app, Method::PUT, "/api/model-levels", Some(levels.clone())).await;
+        assert_eq!((status, &saved["light"]["agent"]), (StatusCode::OK, &json!("omp")));
+        levels["light"]["model"] = json!("--x");
+        assert_eq!(call(&app, Method::PUT, "/api/model-levels", Some(levels)).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn terminal_da_tarefa_recebe_o_mcp_dela_e_fecha_o_turno_ao_sair() {
         let dir = tempfile::tempdir().unwrap();
         // No terminal (com `--resume`), grava os argumentos e o token; na tarefa, responde como a CLI.
@@ -3962,5 +4097,46 @@ esac"#
         assert_eq!(status, StatusCode::NO_CONTENT);
         let (status, _) = call(&app, Method::DELETE, "/api/benchmarks/cache", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn pontes_so_valem_com_o_plugin_oficial_aprovado() {
+        use av_core::integrations::Provider;
+        let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        let config = Config { native_bridges: false, ..Config::for_tests() };
+        let (app, hosts, ..) =
+            router_parts(manager.clone(), &config, services_for(&manager, &config), plugins::host::HostOptions::default());
+
+        // Sem plugin nenhum, nenhuma integração nativa vale, e a aba Sistema mostra isso.
+        let (status, system) = call(&app, Method::GET, "/api/system", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let bridges = system["bridges"].as_array().unwrap();
+        assert_eq!(bridges.len(), plugins::bridges::BRIDGES.len());
+        assert!(bridges.iter().all(|b| b["enabled"] == false), "{system}");
+        assert!(!manager.integrations().builtin_enabled(Provider::Github));
+        assert!(!manager.integrations().builtin_enabled(Provider::AzureDevops));
+        assert!(!manager.bridge_enabled("local-hub"));
+
+        let (status, body) = call(&app, Method::GET, "/api/dify/apps", None).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("plugin_disabled")), "{body}");
+        let test = json!({ "connector": "argocd", "settings": av_core::environments::EnvironmentSettings::default() });
+        let (status, body) = call(&app, Method::POST, "/api/environments/test", Some(test.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body["error"].as_str().unwrap().starts_with("plugin argocd desligado"), "{body}");
+
+        // Aprovado (a foto que o hospedeiro refaz a cada reconciliação), cada um liga só o seu.
+        hosts.bridges().set(["dify", "github", "local-hub"]);
+        assert!(manager.integrations().builtin_enabled(Provider::Github));
+        assert!(!manager.integrations().builtin_enabled(Provider::AzureDevops));
+        assert!(manager.bridge_enabled("local-hub"));
+        let (status, body) = call(&app, Method::GET, "/api/dify/apps", None).await;
+        assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("dify_not_configured")), "{body}");
+        let (_, body) = call(&app, Method::POST, "/api/environments/test", Some(test)).await;
+        assert!(body["error"].as_str().unwrap().starts_with("plugin argocd desligado"), "{body}");
+
+        // No Windows (e nos outros testes) as integrações ficam nativas, sem plugin.
+        let native = router(manager.clone(), &Config::for_tests());
+        let (_, system) = call(&native, Method::GET, "/api/system", None).await;
+        assert!(system["bridges"].as_array().unwrap().iter().all(|b| b["enabled"] == true), "{system}");
     }
 }

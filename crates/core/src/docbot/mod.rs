@@ -446,7 +446,7 @@ impl TriggerEvent {
     /// A ação vale para o evento: a revisão de documentação só existe para um PR.
     pub fn accepts(self, action: TriggerAction) -> bool {
         match action {
-            TriggerAction::Run => true,
+            TriggerAction::Run | TriggerAction::RunWorkflow => true,
             TriggerAction::DocsReview => self.is_pull(),
         }
     }
@@ -461,6 +461,22 @@ pub enum TriggerAction {
     Run,
     /// O parecer conferido de documentação (ADR 0033): abre ou atualiza o pedido do PR e analisa.
     DocsReview,
+    /// Roda um workflow ([`TriggerWorkflow`], ADR 0051): o bot diz quando, o workflow diz como.
+    RunWorkflow,
+}
+
+/// O workflow que um gatilho `run_workflow` roda. Guarda o conteúdo confirmado, como o agendamento de workflow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct TriggerWorkflow {
+    /// O projeto em cuja pasta a execução roda.
+    pub project_id: Uuid,
+    pub workflow: String,
+    /// As entradas; aceitam as variáveis curtas do evento (`events::input_variables`), nunca título nem erro.
+    #[serde(default)]
+    pub inputs: std::collections::BTreeMap<String, String>,
+    /// SHA-256 do YAML que a pessoa confirmou ao salvar.
+    pub approved_hash: String,
 }
 
 fn yes() -> bool {
@@ -482,6 +498,9 @@ pub struct BotTrigger {
     /// `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
     #[serde(default)]
     pub prompt: String,
+    /// O workflow da ação `run_workflow`; nas outras, ausente.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<TriggerWorkflow>,
 }
 
 /// O que o usuário edita num gatilho; sem `id`, um novo.
@@ -498,6 +517,8 @@ pub struct BotTriggerInput {
     pub action: TriggerAction,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<TriggerWorkflow>,
 }
 
 /// Quem usa um vínculo.

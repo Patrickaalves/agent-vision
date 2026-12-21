@@ -2,6 +2,8 @@ import { canRunService, type ServiceAction } from "./services";
 import { isTarget } from "./action-target";
 import {
   ActivityIcon,
+  BlocksIcon,
+  ListChecksIcon,
   HammerIcon,
   PlayIcon,
   SquareIcon,
@@ -15,6 +17,7 @@ import {
   ChartColumnIcon,
   ClipboardListIcon,
   FileDiffIcon,
+  FilesIcon,
   HistoryIcon,
   HouseIcon,
   KeyboardIcon,
@@ -38,6 +41,7 @@ import {
   SettingsIcon,
   SquareKanbanIcon,
   TableIcon,
+  TicketIcon,
   WandSparklesIcon,
 } from "lucide-react";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
@@ -99,10 +103,15 @@ export const APP_ACTIONS: ActionDef[] = [
   { id: "templates.variables", title: "templates.varsTitle", category: "tasks", contextual: true },
   go("go.home", "/", { title: "palette.home", description: "shortcuts.home", icon: HouseIcon, keys: ["g h"] }),
   go("go.board", "/board", { title: "palette.board", description: "shortcuts.board", icon: SquareKanbanIcon, keys: ["g b"] }),
+  { ...go("go.cases", "/board", { title: "nav.cases", icon: TicketIcon, keywords: ["cases", "chamados", "tickets", "etapas", "kanban"] }), run: (ctx) => ctx.navigate("/board", { view: "cases" }) },
   go("go.table", "/tasks", { title: "table.title", icon: TableIcon, keywords: ["tasks", "tarefas", "lista", "table"] }),
   go("go.live", "/live", { title: "nav.live", icon: RadioIcon, keywords: ["live", "ao vivo", "mural"] }),
   go("go.usage", "/usage", { title: "nav.usage", icon: ChartColumnIcon, keywords: ["cost", "custo", "usage"] }),
-  go("go.bots", "/bots", { title: "bots.action.open", icon: BotMessageSquareIcon, keywords: ["bots", "robôs", "automação", "automation"] }),
+  go("go.automations", "/automations", {
+    title: "automations.action.open", icon: BlocksIcon, keywords: ["automation", "automação", "automações", "workflows", "dify", "bots", "fluxo"],
+  }),
+  go("go.automationRuns", "/automations/runs", { title: "automations.action.runs", icon: ListChecksIcon, keywords: ["runs", "execuções", "workflows", "histórico", "history"] }),
+  { ...go("go.bots", "/automations", { title: "bots.action.open", icon: BotMessageSquareIcon, keywords: ["bots", "robôs", "automação", "automation"] }), run: (ctx) => ctx.navigate("/automations", { type: "bot" }) },
   go("go.links", "/links", { title: "links.action.open", icon: LinkIcon, keywords: ["links", "vínculos", "projetos", "bots"] }),
   go("go.schedules", "/schedules", {
     title: "schedules.action.open",
@@ -351,6 +360,16 @@ export const APP_ACTIONS: ActionDef[] = [
     keys: ["alt+7"],
     allowIn: ["input", "editor", "terminal"],
     run: () => toolWindows.toggle("review", { focus: true }),
+  },
+  {
+    id: "view.toggleFiles",
+    title: "filesPanel.toggle",
+    icon: FilesIcon,
+    category: "window",
+    keywords: ["files", "arquivos", "tree", "árvore", "pasta", "folder", "explorer"],
+    keys: ["alt+8"],
+    allowIn: ["input", "editor", "terminal"],
+    run: () => toolWindows.toggle("files", { focus: true }),
   },
   {
     id: "view.togglePluginWindow",

@@ -26,7 +26,7 @@ steps:
       {{ inputs.mudanca }}
   - id: juntar
     name: Juntar as leituras
-    agent: claude
+    level: standard
     permission: read-only
     timeout: 10m
     needs: [claude, codex]       # espera as duas leituras

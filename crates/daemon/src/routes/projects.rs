@@ -19,6 +19,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/workspaces", get(workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", put(update_workspace).delete(delete_workspace))
+        .route("/api/workspaces/{id}/chats", post(open_workspace_chat))
         .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
         .route("/api/projects/browse", get(browse_dirs))
@@ -78,6 +79,17 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
 
 async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
+}
+
+/// Conversa no espaço (ADR 0052). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
+/// espaço, então só o token mestre a abre.
+async fn open_workspace_chat(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<av_core::WorkspaceChatInput>,
+) -> ApiResult {
+    let task = blocking(&s.manager, move |m| m.open_workspace_chat(id, input)).await?;
+    Ok((StatusCode::CREATED, Json(task)).into_response())
 }
 
 async fn workspace_source(State(s): State<AppState>, Path(id): Path<Uuid>, Json(source): Json<Option<Uuid>>) -> Response {

@@ -1,0 +1,29 @@
+version: 3
+name: modelo
+title: "Analisar no nível que você escolher"
+description: "O modelo leve junta os fatos; o nível que você escolhe ao rodar (leve, médio ou forte) tira a conclusão."
+inputs:
+  - { id: pergunta, prompt: "O que analisar", type: text, required: true }
+  - { id: nivel, prompt: "Quem conclui: light (barato), standard ou strong (difícil)", type: choice, choices: [light, standard, strong], default: standard, required: false }
+limits: { max_duration: 60m }
+steps:
+  - id: juntar
+    name: Juntar os fatos
+    level: light
+    permission: read-only
+    timeout: 15m
+    prompt: |
+      Junte os fatos deste projeto que ajudam a responder à pergunta abaixo. Você só lê e não conclui nada: liste cada
+      fato com `arquivo:linha` e o trecho, em até 30 itens, e diga o que procurou e não achou.
+      {{ inputs.pergunta }}
+  - id: concluir
+    name: Concluir
+    level: "{{ inputs.nivel }}"
+    permission: read-only
+    timeout: 20m
+    prompt: |
+      Responda à pergunta abaixo a partir dos fatos já juntados. Abra os arquivos citados antes de usar um fato, e leia
+      outros se faltar. Comece pela resposta; depois as provas, com `arquivo:linha`, e o que segue incerto.
+      {{ inputs.pergunta }}
+      Os fatos:
+      {{ steps.juntar.output }}

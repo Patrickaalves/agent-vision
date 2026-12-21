@@ -10,6 +10,20 @@ protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais. Instalar deixa o plugin desligado e preserva instalações existentes. Para rodar, revise as permissões e ligue o plugin.
 
+### Integrações (pontes)
+
+As integrações com serviços de fora vêm no catálogo como plugins **ponte**: ai-memory, Code Index, GitHub, Azure
+DevOps, ArgoCD, AWS Logs, OpenSearch, Postman, Dify e Local Hub. O código delas está no daemon, que usa o login de
+cada CLI e o cofre; o pacote não recebe credenciais, não abre rede nem roda comandos. No Linux, **instalar e aprovar a
+ponte liga a integração**, e desligar o plugin a desliga. O daemon só atende o pacote idêntico ao do catálogo: uma
+cópia alterada, mesmo aprovada, não liga nada. A aba **Sistema** mostra quais pontes estão ligadas. No Windows, sem
+sandbox, as integrações seguem nativas. O porquê está na
+[ADR 0055](../contribuir/decisoes/0055-integracoes-como-plugins.md); para transformar outra integração em ponte, veja
+[Adicionar uma ponte](../contribuir/adicionar-ponte.md).
+
+ai-memory e Code Index ainda escolhem o caminho até o serviço (servidor MCP ou CLI) na configuração do plugin; teste
+com `POST /api/plugins/{id}/probe`.
+
 ### Integrar uma tela ao app
 
 Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu principal, links com contadores à barra de projetos e botões próprios à faixa de ferramentas. O botão ao lado do link abre a janela sem sair da conversa. Se houver várias telas, selecione uma na parte superior da janela.

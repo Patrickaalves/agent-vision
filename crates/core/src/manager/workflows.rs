@@ -83,7 +83,8 @@ mod calls;
 
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::approvals::{self, ApprovalCheck, ApprovalKind, ApprovalRequest, ApprovalStep, ApprovalSummary};
-use crate::model::{AgentKind, Autonomy, Isolation, Preset, Project, Task, TaskSpec, TaskStatus};
+use crate::levels::{ModelLevel, ModelLevels};
+use crate::model::{Autonomy, Isolation, Preset, Project, Task, TaskSpec, TaskStatus};
 use crate::pending::{Pending, PendingInput, PendingOptionInput, PendingState};
 use crate::store::off_runtime;
 use crate::store::WorkflowRunFilter;
@@ -157,7 +158,7 @@ pub const CONFIRM_REJECT: &str = "Rejeitar";
 /// O maior trecho da saída revisada que vai no contexto da pendência, em caracteres.
 const MAX_REVIEW_CHARS: usize = 3_000;
 /// A maior mensagem da confirmação no contexto da pendência, em caracteres.
-const MAX_CONFIRM_MESSAGE: usize = 600;
+const MAX_CONFIRM_MESSAGE: usize = 2_000;
 /// Extensões aceitas, na ordem de procura.
 pub(super) const EXTENSIONS: [&str; 2] = ["yaml", "yml"];
 /// O maior prazo de uma tarefa (o mesmo de `prepare_spec`).
@@ -299,6 +300,12 @@ pub struct WorkflowInfo {
     pub steps: usize,
     /// Os erros que impedem o workflow de rodar; vazio quando ele roda.
     pub errors: Vec<Diagnostic>,
+    /// Os programas que o workflow declara em `requires` (ADR 0053). Os das skills dos passos saem da conferência.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<crate::requirements::ProgramNeed>,
+    /// As skills que os passos mandam carregar, sem repetir.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
 }
 
 /// Quem pede a execução.
@@ -315,7 +322,13 @@ pub enum WorkflowOrigin {
     /// Um agendamento do app (ADR 0034), que a pessoa configurou com o conteúdo confirmado: sem teto além do
     /// `permission` de cada passo, como o pedido dela.
     Schedule(Uuid),
+    /// O gatilho de um bot (ADR 0051), que a pessoa configurou com o conteúdo confirmado. Sem ninguém olhando e com um
+    /// evento de fora no começo, nenhum passo passa de [`BOT_CEILING`].
+    Bot(Uuid),
 }
+
+/// O teto da autonomia dos passos de uma execução disparada por um bot: o mesmo das tarefas que ele abre por evento.
+pub const BOT_CEILING: Autonomy = Autonomy::Edit;
 
 impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
@@ -326,6 +339,7 @@ impl WorkflowOrigin {
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Trigger(_) => workflows::WorkflowRunOrigin::Trigger,
             WorkflowOrigin::Schedule(_) => workflows::WorkflowRunOrigin::Schedule,
+            WorkflowOrigin::Bot(_) => workflows::WorkflowRunOrigin::Bot,
         }
     }
 }
@@ -367,7 +381,7 @@ pub enum WorkflowWait {
 }
 
 /// Nome de workflow: minúsculas, dígitos e hífen, até 64, começando por letra ou dígito.
-pub(super) fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     let b = name.as_bytes();
     !b.is_empty()
         && b.len() <= 64
@@ -417,7 +431,7 @@ pub(super) fn project_dir(project: &Path) -> Result<Option<crate::nofollow::Dir>
 }
 
 /// O resumo que a pessoa vê ao aprovar: cada passo com a CLI e o teto de autonomia.
-pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSummary {
+pub(super) fn approval_summary(w: &Workflow, presets: &[Preset], levels: &ModelLevels) -> ApprovalSummary {
     let steps = w
         .steps
         .iter()
@@ -427,7 +441,15 @@ pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSumm
                     let agent = a.agent.or_else(|| {
                         a.preset.as_ref().and_then(|name| presets.iter().find(|p| &p.name == name)).map(|p| p.agent)
                     });
-                    (agent.map(|k| k.as_str().to_owned()), Some(a.permission.autonomy()))
+                    let cli = match &a.level {
+                        // A configuração pode mudar depois: o resumo diz o nível e quem o atende hoje.
+                        Some(level) => Some(match level.parse() {
+                            Ok(parsed) => format!("{level} ({})", levels.get(parsed).agent.as_str()),
+                            Err(_) => level.clone(),
+                        }),
+                        None => agent.map(|k| k.as_str().to_owned()),
+                    };
+                    (cli, Some(a.permission.autonomy()))
                 }
                 StepKind::Http(h) => (None, Some(h.permission.autonomy())),
                 StepKind::Command(c) => (None, Some(c.permission.autonomy())),
@@ -446,8 +468,17 @@ pub(super) fn approval_summary(w: &Workflow, presets: &[Preset]) -> ApprovalSumm
 }
 
 /// A maior autonomia que os passos do workflow pedem.
-fn max_autonomy(w: &Workflow) -> Autonomy {
+pub(super) fn max_autonomy(w: &Workflow) -> Autonomy {
     w.steps.iter().filter_map(|s| s.permission()).map(Permission::autonomy).max().unwrap_or(Autonomy::ReadOnly)
+}
+
+/// Por que um bot não roda um workflow que pede `wanted`.
+pub(super) fn bot_ceiling_text(wanted: Autonomy) -> String {
+    format!(
+        "o workflow pede autonomia {}, e um disparo de bot vai só até {}: baixe o `permission` dos passos ou rode pelo app",
+        autonomy_name(wanted),
+        autonomy_name(BOT_CEILING)
+    )
 }
 
 /// O fim de um passo.
@@ -981,7 +1012,7 @@ impl Manager {
     }
 
     /// Os arquivos de [`Manager::workflows`], na mesma ordem; o ilegível fica de fora (com aviso no log).
-    pub(super) fn workflow_files(&self, project: Option<Uuid>) -> Result<Vec<WorkflowFile>> {
+    pub fn workflow_files(&self, project: Option<Uuid>) -> Result<Vec<WorkflowFile>> {
         let mut files: BTreeMap<String, WorkflowScope> = BTreeMap::new();
         for name in self.global_names()? {
             files.insert(name, WorkflowScope::Global);
@@ -1068,7 +1099,12 @@ impl Manager {
 
     /// Roda um workflow: o portão de aprovação e as primeiras tarefas (veja o `//!`).
     pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowStart> {
-        self.start_run(request, None)
+        self.start_run(request, None, None)
+    }
+
+    /// [`Manager::run_workflow`] pelo gatilho de um bot: `trigger_ref` fica na execução, e o mesmo evento não abre outra.
+    pub(super) fn run_bot_workflow(&self, request: WorkflowRequest, trigger_ref: String) -> Result<WorkflowStart> {
+        self.start_run(request, None, Some(trigger_ref))
     }
 
     /// Retoma uma execução que acabou sem sucesso (veja o `//!`): uma execução nova, pelo mesmo portão de aprovação e
@@ -1089,11 +1125,11 @@ impl Manager {
             inputs: previous.run.inputs.clone().into_iter().collect(),
             origin,
         };
-        self.start_run(request, Some(&previous))
+        self.start_run(request, Some(&previous), None)
     }
 
     /// O portão e o começo de uma execução; com `previous`, a retomada dela.
-    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>) -> Result<WorkflowStart> {
+    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>, trigger_ref: Option<String>) -> Result<WorkflowStart> {
         let ceiling = match request.origin {
             WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
             WorkflowOrigin::Task(task) => {
@@ -1106,6 +1142,7 @@ impl Manager {
             }
             WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
             WorkflowOrigin::Trigger(ceiling) => Some(ceiling),
+            WorkflowOrigin::Bot(_) => Some(BOT_CEILING),
         };
         // Quem está isolado não sai do isolamento por um workflow: a execução herda (também na retomada).
         let isolated = match request.origin {
@@ -1133,6 +1170,9 @@ impl Manager {
         if let Some(ceiling) = ceiling
             && wanted > ceiling
         {
+            if matches!(request.origin, WorkflowOrigin::Bot(_)) {
+                return Err(invalid(bot_ceiling_text(wanted)));
+            }
             if matches!(request.origin, WorkflowOrigin::Trigger(_)) {
                 return Err(invalid(format!(
                     "o workflow pede autonomia {}, acima do `max_permission` do gatilho ({})",
@@ -1152,7 +1192,13 @@ impl Manager {
                 step.id
             )));
         }
-        let summary = approval_summary(&workflow, &self.presets()?);
+        // Antes de abrir o primeiro passo: uma skill que falta no último faria perder o trabalho dos outros.
+        for step in &workflow.steps {
+            if let Some(agent) = step.agent() {
+                self.check_required_skills(&agent.skills)?;
+            }
+        }
+        let summary = approval_summary(&workflow, &self.presets()?, &self.model_levels()?);
         let gate = ApprovalRequest {
             kind: ApprovalKind::Workflow,
             subject: file.subject.clone(),
@@ -1174,6 +1220,10 @@ impl Manager {
         if let WorkflowOrigin::Schedule(schedule) = request.origin {
             run.schedule = Some(schedule);
         }
+        if let WorkflowOrigin::Bot(bot) = request.origin {
+            run.bot = Some(bot);
+        }
+        run.trigger_ref = trigger_ref;
         let graph = Graph::build(&workflow);
         let reused = previous.map(|p| reusable(&workflow, &graph, p)).unwrap_or_default();
         let store = &self.inner.store;
@@ -1779,7 +1829,16 @@ impl Manager {
         if let Some(feedback) = &row.feedback {
             prompt.push_str(&redo_note(feedback));
         }
-        let spec = match self.step_spec(active, step, agent, prompt, run.isolated) {
+        let level = agent.level.as_ref().map(|level| {
+            // Cru: é uma palavra para o daemon, não texto para um modelo.
+            let template = workflows::interp::Template::parse(level).map_err(|e| e.message)?;
+            template.render_raw(&ctx).map_err(|e| e.to_string())?.parse::<ModelLevel>()
+        });
+        let level = match level.transpose() {
+            Ok(level) => level,
+            Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e)),
+        };
+        let spec = match self.step_spec(active, step, agent, level, prompt, run.isolated) {
             Ok(spec) => spec,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
         };
@@ -1789,7 +1848,18 @@ impl Manager {
             (META_NAME.to_owned(), run.workflow.clone()),
         ]);
         let client_ref = row_client_ref(run.id, &row);
-        let options = SubmitOptions { meta, client_ref: Some(client_ref), ..SubmitOptions::default() };
+        let dirs = match off_runtime(|| self.case_dirs_in(&run.inputs)) {
+            Ok(dirs) => dirs,
+            Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
+        };
+        let case = (!dirs.is_empty()).then(|| super::CaseExtra { dirs, ..super::CaseExtra::default() });
+        let options = SubmitOptions {
+            meta,
+            client_ref: Some(client_ref),
+            required_skills: agent.skills.clone(),
+            case,
+            ..SubmitOptions::default()
+        };
         let (task, created) = match self.submit_with(spec, options) {
             Ok(done) => done,
             Err(e) => {
@@ -1874,7 +1944,15 @@ impl Manager {
 
     /// A tarefa de um passo `agent` (veja o `//!`).
     /// `isolated`: a execução veio de uma tarefa isolada, e o passo nasce isolado mesmo que o preset não peça.
-    fn step_spec(&self, active: &Active, step: &workflows::Step, agent: &workflows::AgentStep, prompt: String, isolated: bool) -> Result<TaskSpec> {
+    fn step_spec(
+        &self,
+        active: &Active,
+        step: &workflows::Step,
+        agent: &workflows::AgentStep,
+        level: Option<ModelLevel>,
+        prompt: String,
+        isolated: bool,
+    ) -> Result<TaskSpec> {
         let preset = match &agent.preset {
             Some(name) => Some(
                 self.presets()?
@@ -1884,10 +1962,18 @@ impl Manager {
             ),
             None => None,
         };
-        let kind: AgentKind = agent
-            .agent
-            .or(preset.as_ref().map(|p| p.agent))
-            .ok_or_else(|| invalid(format!("o passo `{}` não diz a CLI", step.id)))?;
+        // O nível traz CLI, modelo e esforço; do preset ficam as instruções, a autonomia e o isolamento.
+        let target = match level {
+            Some(level) => self.model_levels()?.resolve(level, None, None, agent.effort.clone()).map_err(invalid)?,
+            None => crate::levels::LevelTarget {
+                agent: agent
+                    .agent
+                    .or(preset.as_ref().map(|p| p.agent))
+                    .ok_or_else(|| invalid(format!("o passo `{}` não diz a CLI", step.id)))?,
+                model: agent.model.clone().or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
+                effort: agent.effort.clone().or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+            },
+        };
         let ceiling = agent.permission.autonomy();
         // Sem ninguém para aprovar, `ask` vira `edit`; nunca acima do teto do passo.
         let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy.unattended()).min(ceiling);
@@ -1896,12 +1982,12 @@ impl Manager {
             OutputFormat::Text => None,
         };
         Ok(TaskSpec {
-            agent: kind,
+            agent: target.agent,
             prompt,
             cwd: active.project.path.clone(),
             role: None,
-            model: agent.model.clone().or_else(|| preset.as_ref().and_then(|p| p.model.clone())),
-            effort: agent.effort.clone().or_else(|| preset.as_ref().and_then(|p| p.effort.clone())),
+            model: target.model,
+            effort: target.effort,
             autonomy,
             isolated: agent.worktree,
             isolation: if isolated { Isolation::AiJail } else { preset.as_ref().map(|p| p.isolation).unwrap_or_default() },
@@ -2354,9 +2440,32 @@ pub(super) fn info_of(name: String, scope: WorkflowScope, source: &str) -> Workf
         Ok(w) => {
             let mut errors: Vec<Diagnostic> = workflows::validate(&w).into_iter().filter(Diagnostic::is_error).collect();
             errors.extend(name_mismatch(&w, &name));
-            WorkflowInfo { name, scope, title: w.title, description: w.description, inputs: w.inputs, steps: w.steps.len(), errors }
+            let mut skills: Vec<String> = w.steps.iter().filter_map(|s| s.agent()).flat_map(|a| a.skills.iter().cloned()).collect();
+            skills.sort();
+            skills.dedup();
+            WorkflowInfo {
+                name,
+                scope,
+                title: w.title,
+                description: w.description,
+                inputs: w.inputs,
+                steps: w.steps.len(),
+                errors,
+                requires: w.requires,
+                skills,
+            }
         }
-        Err(errors) => WorkflowInfo { name, scope, title: None, description: None, inputs: Vec::new(), steps: 0, errors },
+        Err(errors) => WorkflowInfo {
+            name,
+            scope,
+            title: None,
+            description: None,
+            inputs: Vec::new(),
+            steps: 0,
+            errors,
+            requires: Vec::new(),
+            skills: Vec::new(),
+        },
     }
 }
 
@@ -2411,7 +2520,7 @@ mod tests {
         dify.app_version = Some("wf-2".into());
         let (Outcome::Failed(error), _) = dify_outcome(step, &dify, result(), None) else { panic!() };
         assert!(error.contains("exige `wf-2` e rodou `wf-1`"), "{error}");
-        let summary = approval_summary(&w, &[]);
+        let summary = approval_summary(&w, &[], &ModelLevels::default());
         assert_eq!((summary.clis.clone(), summary.writes.clone()), (vec!["dify".to_owned()], vec!["app do Dify app-1".to_owned()]));
     }
 
@@ -2421,7 +2530,7 @@ mod tests {
             "version: 3\nname: x\nsteps:\n  - {id: a, agent: codex, prompt: oi, permission: edit}\n  - {id: b, type: confirm, message: ok?}\n",
         )
         .unwrap();
-        let summary = approval_summary(&w, &[]);
+        let summary = approval_summary(&w, &[], &ModelLevels::default());
         assert_eq!(summary.steps.len(), 2);
         assert_eq!(summary.steps[0].cli.as_deref(), Some("codex"));
         assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
@@ -2445,10 +2554,14 @@ mod engine_tests {
 
     impl Scene {
         fn new() -> Scene {
+            Scene::with(crate::Limits { live_sessions: 0, ..crate::Limits::from_env() })
+        }
+
+        fn with(limits: crate::Limits) -> Scene {
             let dir = tempfile::tempdir().unwrap();
             let bin = av_fake_cli::sh(&dir.path().join("claude"), "cat >/dev/null");
-            let bins = HashMap::from([(AgentKind::ClaudeCode, bin)]);
-            let mgr = Manager::with_binaries(crate::Store::in_memory().unwrap(), bins).unwrap();
+            let bins = HashMap::from([(crate::model::AgentKind::ClaudeCode, bin)]);
+            let mgr = Manager::with_limits(crate::Store::in_memory().unwrap(), bins, limits).unwrap();
             mgr.set_workflows_dir(dir.path().join("global"));
             let folder = dir.path().join("projeto");
             std::fs::create_dir_all(&folder).unwrap();
@@ -2529,6 +2642,31 @@ mod engine_tests {
             }
             panic!("não aconteceu: {what}");
         }
+    }
+
+    #[tokio::test]
+    async fn passo_leva_skills_obrigatorias_e_a_pasta_do_chamado() {
+        let s = Scene::new();
+        let casos = s.dir.path().join("casos");
+        std::fs::create_dir_all(&casos).unwrap();
+        s.mgr.set_skills_dir(s.dir.path().join("skills"));
+        let settings = crate::cases::CaseSettings { root: casos.display().to_string(), ..Default::default() };
+        s.mgr.set_case_settings(settings).unwrap();
+        let case = s.mgr.create_case(serde_json::from_value(serde_json::json!({ "title": "x", "folder": "1" })).unwrap()).unwrap();
+        s.global("guiado", "inputs:\n  - {id: pasta, type: path}\nsteps:\n  - {id: a, agent: claude, prompt: um, skills: [revisar]}\n");
+        // Skill que falta recusa a execução inteira, antes do primeiro passo.
+        assert!(matches!(s.mgr.run_workflow(s.request("guiado")), Err(ManagerError::SkillNotFound(_))));
+        s.mgr.save_skill("revisar", Some("---\ndescription: x\n---\noi"), None).unwrap();
+        let folder = case.case.path.unwrap();
+        let request = WorkflowRequest { inputs: HashMap::from([("pasta".into(), folder.clone())]), ..s.request("guiado") };
+        let WorkflowStart::Started { run } = s.mgr.run_workflow(request).unwrap() else { panic!() };
+        let spec = s.task(run.id, "a").spec;
+        assert!(spec.instructions.unwrap().contains("Skills obrigatórias: revisar"));
+        assert_eq!((spec.skills, spec.shared_dirs), (Some(vec!["revisar".to_owned()]), vec![folder]));
+        // Uma pasta qualquer não vira pasta compartilhada.
+        let other = WorkflowRequest { inputs: HashMap::from([("pasta".into(), "/etc".into())]), ..s.request("guiado") };
+        let WorkflowStart::Started { run } = s.mgr.run_workflow(other).unwrap() else { panic!() };
+        assert!(s.task(run.id, "a").spec.shared_dirs.is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3078,6 +3216,27 @@ mod engine_tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn nivel_do_passo_e_do_item_escolhe_o_modelo() {
+        let s = Scene::new();
+        s.global(
+            "niveis",
+            "inputs:\n  - {id: lista, default: '[{\"level\": \"light\", \"p\": \"md\"}, {\"level\": \"caro\", \"p\": \"x\"}]'}\nsteps:\n  - {id: plano, level: strong, prompt: planeje}\n  - id: fazer\n    level: \"{{ item.level }}\"\n    prompt: \"{{ item.p }}\"\n    for_each: \"{{ inputs.lista }}\"\n    max_items: 3\n    parallel: 1\n    on_item_error: continue\n",
+        );
+        let run = s.start("niveis");
+        assert_eq!(s.task(run, "plano").spec.model.as_deref(), Some("opus"));
+        // Mudar a configuração vale para o passo que ainda não abriu.
+        let mut levels = s.mgr.model_levels().unwrap();
+        levels.light = crate::levels::LevelTarget { model: Some("barato".into()), effort: Some("low".into()), ..levels.light };
+        s.mgr.save_model_levels(levels).unwrap();
+        s.finish(run, "plano", TaskStatus::Completed, "ok");
+        let item = s.task(run, "fazer[0]").spec;
+        assert_eq!((item.model.as_deref(), item.effort.as_deref()), (Some("barato"), Some("low")));
+        s.finish(run, "fazer[0]", TaskStatus::Completed, "ok");
+        assert!(s.row(run, "fazer[1]").error.unwrap().contains("nível inválido `caro`"));
+        assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn for_each_com_parallel_on_item_error_e_reduce() {
         let s = Scene::new();
         s.global(
@@ -3157,7 +3316,7 @@ mod engine_tests {
 
         // A aprovação mostra a chamada, o comando, a rede, a escrita e o segredo pelo nome.
         let w = workflows::load(&std::fs::read_to_string(s.dir.path().join("global/chamadas.yaml")).unwrap()).unwrap().0;
-        let summary = approval_summary(&w, &[]);
+        let summary = approval_summary(&w, &[], &ModelLevels::default());
         assert_eq!(summary.secrets, ["tok"]);
         assert!(summary.writes.iter().any(|w| w == "escreve em x: criar"), "{:?}", summary.writes);
         assert!(summary.writes.iter().any(|w| w.starts_with("comando: git log")), "{:?}", summary.writes);
@@ -3500,5 +3659,94 @@ mod engine_tests {
         }
         assert!(history.windows(2).all(|w| w[0].at >= w[1].at), "da mais nova para a mais antiga");
         assert!(history.iter().filter(|e| e.kind == K::RunStarted).all(|e| e.origin == Some(workflows::WorkflowRunOrigin::Schedule)));
+    }
+
+    /// O gatilho de um bot que roda um workflow (ADR 0051): as entradas só aceitam dados curtos do evento, o mesmo evento
+    /// abre uma execução só, o arquivo do projeto que mudou não roda, o teto por hora vale, e a tarefa de um workflow que
+    /// o bot abriu não dispara outro.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gatilho_de_bot_roda_workflow_confirmado() {
+        use crate::docbot::{BotInput, BotTriggerInput, TriggerAction, TriggerEvent, TriggerWorkflow};
+        use crate::docbot::events::FireOutcome;
+        let s = Scene::with(crate::Limits { live_sessions: 0, bot_runs_per_hour: 2, ..crate::Limits::default() });
+        let source = "version: 3\nname: investigar\ninputs:\n  - {id: tarefa, type: string, required: true}\nsteps:\n  - {id: a, agent: claude, prompt: \"investigue {{ inputs.tarefa }}\", permission: edit}\n";
+        let folder = s.dir.path().join("projeto").join(".agent-vision").join("workflows");
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |text: &str| std::fs::write(folder.join("investigar.yaml"), text).unwrap();
+        write(source);
+        let approve = |text: &str| {
+            let request = WorkflowRequest { inputs: HashMap::from([("tarefa".into(), "x".into())]), ..s.request("investigar") };
+            assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::NeedsApproval { .. }));
+            let sha256 = approvals::content_hash(text.as_bytes());
+            let subject = ".agent-vision/workflows/investigar.yaml".into();
+            s.mgr.approve(ApprovalDecision { kind: ApprovalKind::Workflow, subject, project: Some(s.project), sha256 }).unwrap();
+        };
+        approve(source);
+        let hash = approvals::content_hash(source.as_bytes());
+        let input = |value: &str, approved_hash: &str| BotInput {
+            name: "Investigador".into(),
+            home_project: Some(s.project),
+            triggers: vec![BotTriggerInput {
+                id: None,
+                event: TriggerEvent::TaskFailed,
+                enabled: Some(true),
+                action: TriggerAction::RunWorkflow,
+                prompt: String::new(),
+                workflow: Some(TriggerWorkflow {
+                    project_id: s.project,
+                    workflow: "investigar".into(),
+                    inputs: BTreeMap::from([("tarefa".to_owned(), value.to_owned())]),
+                    approved_hash: approved_hash.to_owned(),
+                }),
+            }],
+            ..BotInput::default()
+        };
+        let err = s.mgr.save_bot(None, input("{{task.title}}", &hash)).unwrap_err();
+        assert!(err.to_string().contains("texto de terceiros"), "{err}");
+        assert!(matches!(s.mgr.save_bot(None, input("{{task.id}}", "sha256:0")).unwrap_err(), ManagerError::Conflict(_)));
+        let bot = s.mgr.save_bot(None, input("{{task.id}}", &hash)).unwrap();
+
+        // Uma tarefa comum que falhou no projeto, fora de qualquer workflow.
+        s.global("base", "steps:\n  - {id: a, agent: claude, prompt: oi}\n");
+        let base = s.start("base");
+        s.finish(base, "a", TaskStatus::Failed, "quebrou");
+        let failed = || {
+            let mut task = s.task(base, "a");
+            (task.id, task.status) = (Uuid::new_v4(), TaskStatus::Failed);
+            (task.parent_id, task.retry_of, task.interrupted) = (None, None, false);
+            task.meta.clear();
+            task
+        };
+        let task = failed();
+        let fires = s.mgr.bot_task_failed(&task).unwrap();
+        let Ok(FireOutcome::Workflow(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+        assert_eq!((run.origin, run.bot), (Some(workflows::WorkflowRunOrigin::Bot), Some(bot.id)));
+        assert_eq!(run.inputs["tarefa"], task.id.to_string());
+        assert!(s.mgr.bot_task_failed(&task).unwrap().is_empty(), "o mesmo evento não abre outra");
+
+        // A tarefa do workflow que o bot abriu falha: nada dispara.
+        s.finish(run.id, "a", TaskStatus::Failed, "quebrou");
+        let mut step = s.task(run.id, "a");
+        step.status = TaskStatus::Failed;
+        assert!(s.mgr.bot_task_failed(&step).unwrap().is_empty(), "laço");
+
+        // O arquivo mudou e foi aprovado, mas o gatilho segue com o conteúdo que a pessoa viu.
+        let changed = source.replace("investigue", "reinvestigue");
+        write(&changed);
+        approve(&changed);
+        let fires = s.mgr.bot_task_failed(&failed()).unwrap();
+        assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("confirme de novo")), "{:?}", fires[0].outcome);
+        write(source);
+
+        // O teto por hora conta as execuções de workflow.
+        assert!(s.mgr.bot_task_failed(&failed()).unwrap()[0].outcome.is_ok());
+        let fires = s.mgr.bot_task_failed(&failed()).unwrap();
+        assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("teto de 2")), "{:?}", fires[0].outcome);
+
+        // Acima de `edit`, o bot não salva.
+        let full = source.replace("permission: edit", "permission: unattended");
+        write(&full);
+        let err = s.mgr.save_bot(None, BotInput { name: "Outro".into(), ..input("x", &approvals::content_hash(full.as_bytes())) }).unwrap_err();
+        assert!(err.to_string().contains("vai só até"), "{err}");
     }
 }

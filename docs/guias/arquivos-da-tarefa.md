@@ -37,6 +37,19 @@ Ele só é carregado quando o primeiro arquivo abre.
 - Fechar a aba de um arquivo com alterações por salvar pergunta antes (**Salvar**, **Descartar** ou
   **Cancelar**).
 
+## Markdown formatado
+
+Um arquivo `.md`, `.markdown` ou `.mdx` abre **formatado**, como a prévia do VS Code: títulos, tabelas, listas e blocos de
+código. O alternador **Formatado | Código** na barra da aba, ou `Ctrl+Shift+V` (`⌘⇧V` no macOS), troca para o editor com
+o texto puro e volta. A escolha vale para todos os arquivos Markdown e fica guardada (`av.markdownView`).
+
+- A prévia mostra o texto do editor, inclusive o que ainda não foi salvo.
+- Um link relativo para outro arquivo (`[guia](docs/guia.md)`, `../README.md`) abre esse arquivo numa aba nova; caminho
+  começando por `/` é da raiz do projeto, como no GitHub. Link `https:` abre no navegador.
+- Imagens relativas aparecem nos arquivos da tarefa e do chamado; nos do projeto, fica o texto alternativo.
+- O leitor de arquivos do chamado (janela **Explorador**) tem o mesmo alternador; lá, **Código** é o texto puro, só
+  leitura.
+
 ## Pedir ao agent
 
 **Pedir ao agent** (na barra da aba, no menu de contexto do editor ou com `Ctrl+Shift+A`, `⌘⇧A` no macOS)

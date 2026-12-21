@@ -102,6 +102,10 @@ import type {
   McpServerRef,
   MessageStatus,
   ModelInfo,
+  LevelTarget,
+  ModelLevel,
+  ModelLevels,
+  WorkflowProposal,
   ModelPrice,
   ModelUsage,
   NodeRef,
@@ -113,6 +117,7 @@ import type {
   ProjectCommit,
   ProjectDefaults,
   Workspace,
+  WorkspaceChatInput,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -169,6 +174,8 @@ import type { WorkflowAppUse } from "@/bindings/core";
 export type { WorkflowAppUse };
 import type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast } from "@/bindings/core";
 export type { DayForecast, ForecastMethod, ForecastMetric, ForecastPeriod, Quantiles, UsageForecast };
+import type { NeededBy, ProgramNeed, ProgramStatus, RequirementsReport } from "@/bindings/core";
+export type { NeededBy, ProgramNeed, ProgramStatus, RequirementsReport };
 import type { BenchmarkCache, BenchmarkTier, ModelBenchmark } from "@/bindings/core";
 export type { BenchmarkCache, BenchmarkTier, ModelBenchmark, UsageRecalculated };
 import type { BackgroundTask, ChatKind, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
@@ -252,6 +259,25 @@ export type {
   TargetCoverage,
   Verdict,
 };
+// Chamados por etapas (ADR 0048).
+import type { Builds, CaseService, Connector, DetectedEnvironments, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, PostmanFiles } from "@/bindings/core";
+export type { Builds, CaseService, Connector, Environment, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, LogSource, PipelineRun, PostmanFiles, PostmanReport, RunningApp } from "@/bindings/core";
+import type { ImageSuggestions, RemoteBranches, RepoSuggestion } from "@/bindings/core";
+export type { ImageSuggestion, ImageSuggestions, ProposedService, RemoteBranches, RepoOrigin, RepoSuggestion, ServiceProposal } from "@/bindings/core";
+/** Um conector dos ambientes: sem `path`, a CLI não foi achada; sem `binary`, ele é só um endereço. */
+export interface ConnectorStatus {
+  connector: Connector;
+  binary: string | null;
+  path: string | null;
+  /** O plugin oficial que liga o conector (ponte, ADR 0055) e se ele está ligado; ausentes num daemon antigo. */
+  plugin?: string;
+  enabled?: boolean;
+}
+export interface EnvironmentsView { settings: EnvironmentSettings; connectors: ConnectorStatus[] }
+import type { CaseBoard, CaseCandidate, CaseChatInput, CaseEdit, CaseImport, CaseInput, CaseRunInput, CaseSettings, CaseView } from "@/bindings/core";
+export type {
+  CaseBoard, CaseCandidate, CaseChatInput, CaseDetail, CaseEdit, CaseField, CaseForm, CaseImport, CaseInput, CaseKind, CaseLink, CaseRun, CaseRunInput, CaseSettings, CaseStage, CaseStageState, CaseStep, CaseView, CaseWaiting,
+} from "@/bindings/core";
 // Bots genéricos, vínculos e agendamentos (ADR 0034).
 import type {
   Avatar,
@@ -274,6 +300,7 @@ import type {
   ScheduleInput,
   ScheduleTarget,
   TriggerAction,
+  TriggerWorkflow,
   TriggerEvent,
 } from "@/bindings/core";
 export type {
@@ -346,9 +373,14 @@ type WorkflowInfo = {
   inputs: WorkflowInput[];
   steps: number;
   errors: WorkflowDiagnostic[];
+  /** Os programas que o workflow declara em `requires` (ADR 0053). */
+  requires?: ProgramNeed[];
+  /** As skills que os passos mandam carregar. */
+  skills?: string[];
 };
-export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval };
-export type WorkflowDraft = WorkflowInfo & { exists: boolean };
+/** `project`: de qual projeto é o arquivo; ausente no global. */
+export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval; project?: string };
+export type WorkflowDraft = WorkflowInfo & { exists: boolean; project?: string };
 /** O YAML de um workflow (`GET`/`PUT /api/workflows/{name}/yaml`), com os problemas e a aprovação do conteúdo. */
 export type WorkflowYaml = {
   name: string;
@@ -367,12 +399,17 @@ export type WorkflowTemplate = {
   steps: number;
   kinds: string[];
   agents: string[];
+  /** Níveis de modelo fixos dos passos. */
+  levels?: string[];
   source: string;
+  /** A etapa dos chamados em que o modelo é oferecido, e os tipos de trabalho (vazio: todos). */
+  case_stage?: string;
+  case_kinds?: string[];
 };
 /** O pedido de criar: um modelo (`template`) ou um texto (`source`, ao duplicar); nunca substitui um que existe. */
 export type WorkflowCreate = { name: string; scope: WorkflowScope; project: string | null; template?: string; source?: string };
 export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
-export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number; schedule?: string };
+export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number; schedule?: string; bot?: string };
 /** O histórico dos workflows (`GET /api/workflow-history`). */
 export type WorkflowHistoryQuery = { project?: string; since?: string; limit?: number };
 /** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */
@@ -423,6 +460,7 @@ export type {
   ScheduleInput,
   ScheduleTarget,
   TriggerAction,
+  TriggerWorkflow,
   TriggerEvent,
 };
 /** `POST /bots/{id}/requests`: o pedido aberto (ou o que já existia) e o job da análise, se começou um. */
@@ -514,6 +552,10 @@ export type {
   McpServerRef,
   MessageStatus,
   ModelInfo,
+  LevelTarget,
+  ModelLevel,
+  ModelLevels,
+  WorkflowProposal,
   ModelPrice,
   ModelUsage,
   NodeRef,
@@ -525,6 +567,7 @@ export type {
   ProjectCommit,
   ProjectDefaults,
   Workspace,
+  WorkspaceChatInput,
   ProjectRepoStatus,
   PruneReport,
   RepoStatus,
@@ -776,6 +819,8 @@ export interface SystemInfo {
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
   plugin_sandbox?: PluginSandbox;
+  /** Integrações nativas ligadas por plugin oficial (pontes, ADR 0055): no Windows, todas ligadas. */
+  bridges?: BridgeState[];
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
   /** A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; `null` usa a do PATH. */
@@ -1038,6 +1083,12 @@ export type PluginStatus = "invalid" | "disabled" | "needs_approval" | "enabled"
 
 /** Estado de execução de um plugin; `blocked` e `crashed` vêm com `runtime_reason`. */
 export type PluginRuntime = "not_started" | "starting" | "running" | "blocked" | "crashed" | "stopped";
+
+/** Uma ponte (`bridges` de `GET /system`): a integração nativa e se o plugin oficial dela a liga agora. */
+export interface BridgeState {
+  id: string;
+  enabled: boolean;
+}
 
 /** O sandbox dos plugins nesta máquina (`plugin_sandbox` de `GET /system`). */
 export type PluginSandbox =
@@ -1870,6 +1921,7 @@ const ERROR_CODES = new Set([
   "plugin_already_installed",
   "docbot_not_found",
   "schedule_not_found",
+  "case_not_found",
   "approval_not_found",
   "store_not_found",
   "link_in_use",
@@ -2143,7 +2195,8 @@ export const api = {
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
   /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
-  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean }) =>
+  /** Com `to` (outra CLI), a conversa segue nela com o histórico da sessão nas instruções, em vez de retomar (ADR 0054). */
+  continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean; to?: AgentKind }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -2218,6 +2271,9 @@ export const api = {
   disableDifyTrigger: (id: string) =>
     request<{ id: string; enabled: false }>(`/dify/triggers/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   skills:() => request<Skill[]>("/skills"),
+  /** Os programas de que skills e workflows precisam e se estão instalados (ADR 0053). Só procura no PATH. */
+  checkRequirements: (body: { skills?: string[]; workflows?: string[]; project?: string | null }) =>
+    request<RequirementsReport>("/requirements/check", { method: "POST", body: JSON.stringify(body) }),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; content: string; everywhere: boolean; terminal: boolean }) =>
     request<Skill>("/skills", { method: "POST", body: JSON.stringify(body) }),
@@ -2260,6 +2316,9 @@ export const api = {
   disablePlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   restartPlugin: (id: string) => request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/restart`, { method: "POST" }),
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
+  /** Confere o caminho salvo de uma ponte com plano (ai-memory, Code Index), sem rodar ferramentas. */
+  probePlugin: (id: string) =>
+    request<{ transport: "server" | "cli"; tools: number }>(`/plugins/${encodeURIComponent(id)}/probe`, { method: "POST" }),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
@@ -2382,6 +2441,8 @@ export const api = {
     method: space.id ? "PUT" : "POST", body: JSON.stringify(space),
   }),
   deleteWorkspace: (id: string) => request<void>(`/workspaces/${id}`, { method: "DELETE" }),
+  openWorkspaceChat: (id: string, input: WorkspaceChatInput) =>
+    request<Task>(`/workspaces/${id}/chats`, { method: "POST", body: JSON.stringify(input) }),
   workspaceSource: (id: string, source: string | null) =>
     request<void>(`/projects/${id}/workspace-source`, { method: "PUT", body: JSON.stringify(source) }),
   projects: () => request<Project[]>("/projects"),
@@ -2450,6 +2511,12 @@ export const api = {
     for (const [key, value] of Object.entries(filters)) if (value !== undefined) params.set(key, String(value));
     return request<ListedWorkItem[]>(`/projects/${projectId}/work-items?${params}`, { signal });
   },
+  /** Comenta num dos itens ligados ao chamado; fonte e projeto saem do chamado. */
+  /** Um dos itens do chamado, lido na fonte; `project_id` é o projeto usado (para as imagens). */
+  caseItem: (id: string, item: string) =>
+    request<{ project_id: string | null; item: WorkItem }>(`/cases/${id}/item?item=${encodeURIComponent(item)}`),
+  commentOnCase: (id: string, item: string, body: string) =>
+    request<void>(`/cases/${id}/comment`, { method: "POST", body: JSON.stringify({ item, body }) }),
   workItem: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
@@ -2710,6 +2777,8 @@ export const api = {
   /** Pede ao bot: abre a tarefa da execução e a devolve. */
   runBot: (id: string, input: BotRunInput) => request<Task>(`/bots/${id}/run`, { method: "POST", body: JSON.stringify(input) }),
   /** Sem `limit`, o padrão do daemon (as mais novas primeiro). */
+  /** As tarefas abertas por qualquer bot ou agendamento. */
+  automationTasks: (limit?: number) => request<Task[]>(`/automation-tasks${limit ? `?limit=${limit}` : ""}`),
   botRuns: (id: string, limit?: number) => request<Task[]>(`/bots/${id}/runs${limit ? `?limit=${limit}` : ""}`),
   // Vínculos reutilizáveis; apagar um em uso é 409 `link_in_use`.
   links: () => request<LinkSummary[]>("/links"),
@@ -2757,6 +2826,8 @@ export const api = {
     request<{ policy: ApprovalPolicy }>(`/projects/${project}/approval-policy`, { method: "PUT", body: JSON.stringify({ policy }) }),
   // Workflows: a biblioteca (com o estado de aprovação), as execuções e os rascunhos. Nada aqui aprova.
   workflows: (project?: string | null) => request<WorkflowEntry[]>(`/workflows${projectQuery(project)}`),
+  /** Os globais e os de todos os projetos, numa leitura só. */
+  allWorkflows: () => request<WorkflowEntry[]>("/workflows?all=true"),
   /** Roda; sem aprovação, volta `needs_approval` com o pedido e o resumo (nada rodou). */
   runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
     startWorkflow(`/workflows/${encodeURIComponent(name)}/run`, { project, inputs }),
@@ -2800,6 +2871,7 @@ export const api = {
     return request<void>(`/workflows/${encodeURIComponent(name)}/yaml?${params}`, { method: "DELETE" });
   },
   workflowDrafts: (project?: string | null) => request<WorkflowDraft[]>(`/workflow-drafts${projectQuery(project)}`),
+  allWorkflowDrafts: () => request<WorkflowDraft[]>("/workflow-drafts?all=true"),
   adoptWorkflowDraft: (name: string, scope: WorkflowScope, project?: string | null) =>
     request<unknown>(`/workflow-drafts/${encodeURIComponent(name)}/adopt`, {
       method: "POST",
@@ -2823,6 +2895,81 @@ export const api = {
     request<Pending>(`/pending/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason: reason ?? null }) }),
   followRecommendations: (items: PendingFollowItem[]) =>
     request<PendingFollowResult[]>("/pending/follow-recommendations", { method: "POST", body: JSON.stringify({ items }) }),
+  cases: () => request<CaseBoard>("/cases"),
+  createCase: (input: CaseInput) => request<CaseView>("/cases", { method: "POST", body: JSON.stringify(input) }),
+  saveCaseSettings: (settings: CaseSettings) =>
+    request<CaseSettings>("/cases/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  /** As pastas da raiz que ainda não são chamados; só lê. */
+  caseCandidates: () => request<CaseCandidate[]>("/cases/candidates"),
+  importCases: (imports: CaseImport[]) => request<CaseView[]>("/cases/import", { method: "POST", body: JSON.stringify(imports) }),
+  editCase: (id: string, edit: CaseEdit) => request<CaseView>(`/cases/${id}`, { method: "PUT", body: JSON.stringify(edit) }),
+  /** Tira do quadro; a pasta e os arquivos ficam. */
+  deleteCase: (id: string) => request<void>(`/cases/${id}`, { method: "DELETE" }),
+  caseFiles: (id: string) => request<string[]>(`/cases/${id}/files`),
+  /** Um arquivo de texto da pasta do chamado, só leitura. */
+  caseFile: (id: string, path: string) =>
+    request<{ path: string; content: string }>(`/cases/${id}/file?${new URLSearchParams({ path })}`),
+  /** Uma imagem da pasta do chamado (PNG, JPEG, GIF ou WebP, pelo conteúdo). */
+  caseFileImage: async (id: string, path: string): Promise<Blob> => {
+    const resp = await fetch(`${base()}/cases/${id}/file-image?${new URLSearchParams({ path })}`, { headers: await authHeaders() });
+    if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+    return resp.blob();
+  },
+  /** `409` `case_incomplete` com um passo em aberto por linha; `confirm` segue assim mesmo. */
+  moveCase: (id: string, stage: string, confirm: boolean) =>
+    request<CaseView>(`/cases/${id}/move`, { method: "POST", body: JSON.stringify({ stage, confirm }) }),
+  checkCaseStep: (id: string, stage: string, step: string, done: boolean) =>
+    request<CaseView>(`/cases/${id}/steps`, { method: "PUT", body: JSON.stringify({ stage, step, done }) }),
+  /** Abre uma conversa na etapa, já com o que as anteriores deixaram. */
+  openCaseChat: (id: string, input: CaseChatInput) => request<Task>(`/cases/${id}/chats`, { method: "POST", body: JSON.stringify(input) }),
+  /** O texto que uma conversa ou um workflow da etapa recebe das anteriores. */
+  caseContext: (id: string, stage: string) => request<string>(`/cases/${id}/context?stage=${encodeURIComponent(stage)}`),
+  /** Liga ao chamado um workflow ou app do Dify que rodou para ele. */
+  addCaseRun: (id: string, input: CaseRunInput) => request<CaseView>(`/cases/${id}/runs`, { method: "POST", body: JSON.stringify(input) }),
+  /** Quem atende cada nível de modelo (ADR 0050). */
+  modelLevels: () => request<ModelLevels>("/model-levels"),
+  saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
+  /** "Pedir para a IA": abre o job que devolve o YAML conferido (`WorkflowProposal`) em `result`. */
+  assistWorkflow: (body: {
+    request: string;
+    name: string;
+    project: string | null;
+    level: ModelLevel;
+    current: string | null;
+    case_stage: string | null;
+    language: string;
+  }) => request<Job>("/workflows/assist", { method: "POST", body: JSON.stringify(body) }),
+  environments: () => request<EnvironmentsView>("/environments"),
+  saveEnvironments: (settings: EnvironmentSettings) => request<EnvironmentsView>("/environments", { method: "PUT", body: JSON.stringify(settings) }),
+  testConnector: (connector: Connector, settings: EnvironmentSettings) =>
+    request<{ account: string }>("/environments/test", { method: "POST", body: JSON.stringify({ connector, settings }) }),
+  detectEnvironments: (settings: EnvironmentSettings) => request<DetectedEnvironments>("/environments/detect", { method: "POST", body: JSON.stringify(settings) }),
+  awsProfiles: () => request<string[]>("/environments/aws-profiles"),
+  logGroups: (environment: string) => request<string[]>(`/environments/log-groups?environment=${encodeURIComponent(environment)}`),
+  /** Sugestões do cadastro dos serviços: só leem, nada é gravado. */
+  caseServiceSuggestions: (id: string) => request<{ repos: RepoSuggestion[] }>(`/cases/${id}/services/suggestions`),
+  caseServiceBranches: (id: string, repo: string) => request<RemoteBranches>(`/cases/${id}/services/branches?repo=${encodeURIComponent(repo)}`),
+  caseServiceImages: (id: string, repo: string) => request<ImageSuggestions>(`/cases/${id}/services/images?repo=${encodeURIComponent(repo)}`),
+  /** "Pedir para a IA": um job `cases.services.assist` que termina com `ServiceProposal` em `result`. */
+  assistCaseServices: ({ id, repo }: { id: string; repo?: string }) =>
+    request<Job>(`/cases/${id}/services/assist`, { method: "POST", body: JSON.stringify(repo ? { repo } : {}) }),
+  setCaseServices: (id: string, services: CaseService[]) =>
+    request<CaseView>(`/cases/${id}/services`, { method: "PUT", body: JSON.stringify(services) }),
+  serviceBuilds: (id: string, index: number) => request<Builds>(`/cases/${id}/services/${index}/builds`),
+  /** `fresh` relê o ArgoCD; sem ele, vale a lista de até 90 s atrás. */
+  serviceVersions: (id: string, index: number, fresh: boolean) =>
+    request<EnvironmentVersions[]>(`/cases/${id}/services/${index}/versions${fresh ? "?fresh=true" : ""}`),
+  serviceLogs: (id: string, index: number, query: LogQuery) =>
+    request<LogPage>(`/cases/${id}/services/${index}/logs`, { method: "POST", body: JSON.stringify(query) }),
+  /** `202`: o pedido chegou à esteira. O repositório e o branch confirmam o que a tela mostrava. */
+  requestSnapshot: (id: string, index: number, service: CaseService) =>
+    request<void>(`/cases/${id}/services/${index}/snapshot`, { method: "POST", body: JSON.stringify({ repo: service.repo, branch: service.branch }) }),
+  requestDeploy: (id: string, index: number, service: CaseService, environment: string) =>
+    request<void>(`/cases/${id}/services/${index}/deploy`, { method: "POST", body: JSON.stringify({ repo: service.repo, branch: service.branch, environment }) }),
+  casePostman: (id: string) => request<PostmanFiles>(`/cases/${id}/postman`),
+  runPostman: (id: string, body: { collection: string; environment: string | null; secret: string | null; variable: string | null }) =>
+    request<Job>(`/cases/${id}/postman`, { method: "POST", body: JSON.stringify(body) }),
+  rememberCase: (id: string) => request<CaseView>(`/cases/${id}/memory`, { method: "POST" }),
   schedules: () => request<Schedule[]>("/schedules"),
   createSchedule: (input: ScheduleInput) => request<Schedule>("/schedules", { method: "POST", body: JSON.stringify(input) }),
   updateSchedule: (id: string, input: ScheduleInput) =>

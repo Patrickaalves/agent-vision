@@ -16,6 +16,8 @@ import { PRIMARY } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
 import { useProjects, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/docbot";
+import { PendingDetail } from "@/components/pending/PendingDetail";
+import { usePendingList } from "@/lib/daemon/pending";
 import { canResume, isActive, useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, waitsDecision } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
 import { useNow } from "@/hooks/use-now";
@@ -50,8 +52,8 @@ const STEP_LOOK: Record<WorkflowStepStatus, { Icon: LucideIcon; text: string }> 
 
 /**
  * O detalhe de uma execução: o estado, as entradas e a linha do tempo por passo (estado, duração, saída, link para a
- * tarefa e, no passo que espera uma pessoa, para a tela Decisões). Cancelar pede confirmação; retomar abre uma execução
- * nova pelo mesmo portão de aprovação.
+ * tarefa). A decisão que um passo espera vem no topo, para responder ali mesmo. Cancelar pede confirmação; retomar abre
+ * uma execução nova pelo mesmo portão de aprovação.
  */
 export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
@@ -139,6 +141,7 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
           <HandIcon aria-hidden className="size-4" /> {t("workflows.detail.waitingHuman")}
         </p>
       )}
+      {steps.filter(waitsDecision).map((step) => <StepDecision key={step.step} id={step.pending!} />)}
       {cancel.isError && <p role="alert" className="text-failed text-sm">{cancel.error.message}</p>}
       {resume.isError && <p role="alert" className="text-failed text-sm">{resume.error.message}</p>}
       {needsApproval && (
@@ -153,7 +156,7 @@ export function WorkflowRunDetail({ id, onOpen }: { id: string; onOpen: (id: str
           {inputs.map(([key, value]) => (
             <div key={key} className="contents">
               <dt className="text-muted-fg">{key}</dt>
-              <dd className="break-words whitespace-pre-wrap">{value}</dd>
+              <dd className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap">{value}</dd>
             </div>
           ))}
         </dl>
@@ -221,6 +224,18 @@ function outputText(step: WorkflowStepRun): string | undefined {
     }
   }
   return step.output?.trim() || undefined;
+}
+
+/** A decisão que o passo espera. Sem ela na lista, fica só o link para a tela Decisões. */
+function StepDecision({ id }: { id: string }) {
+  const pending = usePendingList().data?.find((p) => p.id === id);
+  if (!pending) return null;
+  return (
+    <div className="border-line flex flex-col gap-2 rounded-md border p-3">
+      <p className="font-medium wrap-anywhere">{pending.title}</p>
+      <PendingDetail pending={pending} />
+    </div>
+  );
 }
 
 function StepRow({ step, now }: { step: WorkflowStepRun; now: number }) {

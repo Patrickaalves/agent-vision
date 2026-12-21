@@ -112,6 +112,9 @@ Uma tarefa com skills recebe, sem prefixo:
 Só as skills da tarefa são alcançáveis, nos três agents e também em tarefa só leitura. No terminal, as
 skills também saem como **prompts** MCP (no Claude Code, comandos de barra).
 
+Uma skill pode trazer o arquivo `requires.yaml` com os programas de que precisa; o app mostra o que falta e como
+instalar ([Pré-requisitos](pre-requisitos.md)).
+
 Em **Configurações → Skills**, a biblioteca aparece separada pelo provider de onde cada skill foi
 importada (Claude Code, Codex, Oh My Pi, pasta compartilhada `~/.agents`), com as criadas no agent-vision
 no fim. Cada cartão mostra:

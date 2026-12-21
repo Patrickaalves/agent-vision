@@ -9,6 +9,7 @@ import { CheckIcon, PlugZapIcon } from "lucide-react";
 import { api, type CodeIndexConnection, type CodeIndexSettings as Settings } from "@/api";
 import { keys } from "@/lib/daemon";
 import { PanelBlock } from "@/components/settings/PanelBlock";
+import { BridgeNotice } from "@/components/BridgeNotice";
 
 /**
  * code-index na visão do projeto. A configuração fica no daemon; o login é o do `code-index login`
@@ -59,6 +60,7 @@ export function CodeIndexSettings() {
 
   return (
     <PanelBlock id="code-index-title" title={t("codeIndexSettings.title")} description={t("codeIndexSettings.description")}>
+      <BridgeNotice ids={["code-index"]} />
       <label data-slot="label" className="flex items-center gap-2 text-sm">
         <Checkbox checked={draft.enabled} onCheckedChange={(v) => set("enabled", v === true)}>
           <CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator>

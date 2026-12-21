@@ -27,7 +27,7 @@ export function newStepFields(kind: NewStepKind, steps: readonly WorkflowStepDoc
   const previous = steps.at(-1)?.id;
   switch (kind) {
     case "agent":
-      return [["id", id], ["name", texts.name], ["agent", "claude"], ["permission", "read-only"], ["timeout", "10m"], ["prompt", texts.prompt]];
+      return [["id", id], ["name", texts.name], ["level", "standard"], ["permission", "read-only"], ["timeout", "10m"], ["prompt", texts.prompt]];
     case "confirm":
       return [["id", id], ["name", texts.name], ["type", "confirm"], ["message", texts.message], ...(previous ? [["reviews", previous] as const] : [])];
     case "http":

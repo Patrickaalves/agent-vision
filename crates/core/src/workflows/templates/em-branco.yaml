@@ -7,7 +7,7 @@ limits: { max_duration: 15m }   # o prazo do workflow inteiro
 steps:
   - id: ler
     name: Ler o projeto
-    agent: claude
+    level: standard              # light, standard ou strong: quem atende cada um fica em Configurações
     permission: read-only        # só lê: o menor poder que dá conta
     timeout: 10m                 # o prazo deste passo
     prompt: |

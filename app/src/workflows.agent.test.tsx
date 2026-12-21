@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Project, type WorkflowDraft, type WorkflowEntry, type WorkflowRun, type WorkflowStepRun } from "@/api";
+import { api, type Pending, type Project, type WorkflowDraft, type WorkflowEntry, type WorkflowRun, type WorkflowStepRun } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults } from "@/test/fixtures";
 
@@ -126,7 +126,7 @@ test("biblioteca: o formulário sai das entradas e rodar abre a execução", asy
   setupDaemon();
   const start = vi.spyOn(api, "runWorkflow").mockResolvedValue({ status: "started", run: { ...run, status: "running" } });
   const router = renderApp("/workflows?project=p-api");
-  const list = within(await screen.findByRole("list", { name: "Biblioteca" }));
+  const list = within(await screen.findByRole("list", { name: "Automações" }));
   expect(api.workflows).toHaveBeenCalledWith("p-api");
   const row = within(list.getByRole("listitem", { name: "Revisar PR" }));
   expect(row.getByText("· Aprovado")).toBeTruthy();
@@ -231,4 +231,23 @@ test("rascunhos: adotar pede confirmação com o efeito", async () => {
   expect(dialog.getByText(/continua pedindo a sua aprovação/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Adotar o rascunho" }));
   await waitFor(() => expect(adopt).toHaveBeenCalledWith("rascunho", "project", "p-api"));
+});
+
+test("detalhe: a decisão que o passo espera é respondida ali mesmo", async () => {
+  setupDaemon();
+  const pending: Pending = {
+    seq: 7, id: "pend-1", project_id: null, task_id: "r1", kind: "question", state: "open", title: "Seguir com a correção?", context: "O diff tem 3 arquivos",
+    options: [{ label: "Seguir", detail: null, recommended: false }, { label: "Parar", detail: null, recommended: false }], recommendation_reason: null,
+    allow_other: false, attachments: [], due_at: null, dedupe_key: null, replaces: null, group: null, answer: null, followed_recommendation: null,
+    answer_history: [], warnings: [], cancelled: null, delivery: null, read_at: null, created_at: "2026-12-17T10:00:00Z", updated_at: "2026-12-17T10:00:00Z",
+  };
+  vi.spyOn(api, "pendingList").mockResolvedValue([pending]);
+  const answer = vi.spyOn(api, "answerPending").mockResolvedValue({ ...pending, state: "answered" });
+  renderApp("/workflows?tab=runs&project=p-api&run=r1");
+  const detail = within(await screen.findByRole("region", { name: "Execução de revisar" }));
+  expect(await detail.findByText("Seguir com a correção?")).toBeTruthy();
+  fireEvent.click(detail.getByRole("radio", { name: "A · Seguir" }));
+  fireEvent.click(detail.getByRole("button", { name: "Enviar escolha" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Enviar resposta" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith("pend-1", expect.objectContaining({ option: "A" })));
 });

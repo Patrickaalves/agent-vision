@@ -15,7 +15,8 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import type { Bot, BotInput, BotLink, BotTrigger, Schedule, ScheduleInput } from "@/api";
 import { AvatarPicker } from "@/components/AvatarPicker";
 import { EntityAvatar } from "@/components/EntityAvatar";
-import { TemplatePicker } from "@/components/bots/BotsScreen";
+import { WorkflowTriggerFields } from "@/components/bots/WorkflowTriggerFields";
+import { TemplatePicker } from "@/components/bots/BotCard";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { AgentCard } from "@/components/bots/AgentCard";
 import { LinkDialog } from "@/components/bots/LinkDialog";
@@ -180,6 +181,12 @@ export function BotWizard({ open, bot, template, projectId, presetId, initialSte
     setError(null);
     if (identityProblem) {
       go("identity");
+      return;
+    }
+    const pending = (draft.triggers ?? []).some((tr) => tr.action === "run_workflow" && tr.enabled !== false && !tr.workflow?.workflow);
+    if (pending) {
+      go("triggers");
+      setError(t("bots.trigger.workflow.missing"));
       return;
     }
     // Os rascunhos são conferidos antes de gravar o bot, para uma data que passou não deixar o bot pela metade.
@@ -607,6 +614,7 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
               key={trigger.id}
               n={i + 1}
               trigger={trigger}
+              home={draft.home_project ?? null}
               onChange={(patch) => setTrigger(trigger.id, patch)}
               onRemove={() => onChange({ triggers: triggers.filter((tr) => tr.id !== trigger.id) })}
             />
@@ -678,9 +686,10 @@ function TriggersStep({ bot, draft, hasLinks, drafts, saved, onChange, onDrafts 
   );
 }
 
-function TriggerEditor({ n, trigger, onChange, onRemove }: {
+function TriggerEditor({ n, trigger, home, onChange, onRemove }: {
   n: number;
   trigger: BotTrigger;
+  home: string | null;
   onChange: (patch: Partial<BotTrigger>) => void;
   onRemove: () => void;
 }) {
@@ -731,6 +740,9 @@ function TriggerEditor({ n, trigger, onChange, onRemove }: {
           <FieldDescription>{t(`bots.trigger.actionHint.${trigger.action}`)}</FieldDescription>
         </Field>
       </div>
+      {trigger.action === "run_workflow" && (
+        <WorkflowTriggerFields event={trigger.event} value={trigger.workflow ?? undefined} home={home} onChange={(workflow) => onChange({ workflow })} />
+      )}
       {trigger.action === "run" && (
         <Field>
           <FieldLabel>{t("bots.trigger.prompt")}</FieldLabel>

@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Textarea } from "@ui-sdk/react/textarea";
+import { SkillChoices } from "@/components/ToolChoices";
 import { explainStep } from "@/lib/workflow-explain";
 import {
   normalizeText, removeStep, renameStep, setStepField, setStepNeeds, type WorkflowStepDoc,
@@ -19,6 +20,7 @@ export type YamlEdit = (source: string) => string;
 const UNSET = "__unset__";
 
 const AGENTS = ["claude", "codex", "antigravity", "omp"];
+const LEVELS = ["light", "standard", "strong"];
 const PERMISSIONS = ["read-only", "edit", "unattended"];
 const ON_ERROR = ["fail", "continue", "default"];
 const REDUCE_OPS = ["concat", "merge", "collect", "count", "pick", "template", "filter"];
@@ -87,10 +89,19 @@ export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
       {text("name")}
       {step.type === "agent" && (
         <>
-          {choice("agent", AGENTS, t("workflows.editor.fromPreset"))}
+          {/* O nível e a CLI com modelo são alternativas: escolher um tira o outro do YAML. */}
+          <ChoiceField step={step} field="level" options={LEVELS} unsetLabel={t("workflows.editor.noLevel")} onReveal={onReveal}
+            optionLabel={(value) => t(`levels.${value}`, { defaultValue: value })}
+            onChange={(value) => onEdit((source) => {
+              const clean = value ? ["agent", "model"].reduce((text, key) => setStepField(text, index, key, null), source) : source;
+              return setStepField(clean, index, "level", value);
+            })} />
+          <ChoiceField step={step} field="agent" options={AGENTS} unsetLabel={t(step.fields.level ? "workflows.editor.fromLevel" : "workflows.editor.fromPreset")} onReveal={onReveal}
+            onChange={(value) => onEdit((source) => setStepField(value ? setStepField(source, index, "level", null) : source, index, "agent", value))} />
           {text("preset")}
-          {text("model")}
+          {!step.fields.level && text("model")}
           {text("effort")}
+          <SkillsField step={step} onChange={(items) => onEdit((source) => setStepField(source, index, "skills", items.length ? items : null))} onReveal={onReveal} />
           {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
           {text("timeout")}
           {text("prompt", true)}
@@ -194,11 +205,12 @@ function TextField({ step, field, multiline, hint, onChange, onReveal }: {
   );
 }
 
-function ChoiceField({ step, field, options, unsetLabel, onChange, onReveal }: {
+function ChoiceField({ step, field, options, unsetLabel, optionLabel, onChange, onReveal }: {
   step: WorkflowStepDoc;
   field: string;
   options: readonly string[];
   unsetLabel: string;
+  optionLabel?: (value: string) => string;
   onChange: (value: string | null) => void;
   onReveal: (line: number) => void;
 }) {
@@ -207,7 +219,7 @@ function ChoiceField({ step, field, options, unsetLabel, onChange, onReveal }: {
   const value = current?.text || UNSET;
   // Um valor fora da lista (escrito à mão) aparece como está; a validação diz se ele vale.
   const values = [UNSET, ...options, ...(value !== UNSET && !options.includes(value) ? [value] : [])];
-  const items = values.map((v) => ({ value: v, label: v === UNSET ? unsetLabel : v }));
+  const items = values.map((v) => ({ value: v, label: v === UNSET ? unsetLabel : optionLabel?.(v) ?? v }));
   const label = t(`workflows.editor.field.${field}`);
   if (current && current.text === undefined) {
     return (
@@ -253,6 +265,20 @@ function ListField({ step, field, onChange, onReveal }: {
         }} />
       {structured ? <Structured line={current.line} onReveal={onReveal} /> : <FieldDescription>{t(`workflows.editor.field.${field}Hint`)}</FieldDescription>}
     </Field>
+  );
+}
+
+/** As skills que o agent carrega antes de começar, escolhidas da biblioteca. */
+function SkillsField({ step, onChange, onReveal }: { step: WorkflowStepDoc; onChange: (items: string[]) => void; onReveal: (line: number) => void }) {
+  const { t } = useTranslation();
+  const current = step.fields.skills;
+  if (current !== undefined && current.list === undefined && current.text !== "") return <StructuredField step={step} field="skills" onReveal={onReveal} />;
+  const selected = current?.list ?? [];
+  return (
+    <details open={selected.length > 0} className="text-sm">
+      <summary className="cursor-pointer">{t("workflows.editor.field.skills")} ({selected.length})</summary>
+      <div className="mt-2 max-h-52 overflow-y-auto"><SkillChoices selected={selected} onChange={onChange} hint={t("workflows.editor.field.skillsHint")} /></div>
+    </details>
   );
 }
 

@@ -38,7 +38,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 /// Estado da sonda; nunca falha por causa do ai-memory: cada problema vira estado + texto do que fazer.
 async fn status(State(s): State<AppState>) -> ApiResult {
-    let settings = blocking(&s.manager, |m| Ok(ai_memory_status::settings(m))).await?;
+    let settings = blocking(&s.manager, |m| Ok(ai_memory_status::effective(m))).await?;
     Ok(Json(s.ai_memory_probe.check(settings.enabled).await).into_response())
 }
 

@@ -48,6 +48,9 @@ const MAX_PARALLEL_RANGE: Rule = Rule::error("max_parallel_range", "Use um núme
 const PARALLEL_WITHOUT_NEEDS: Rule =
     Rule::hint("parallel_without_needs", "Sem `needs`, os passos rodam um por vez: tire `max_parallel` ou use `needs`.");
 const MISSING_AGENT: Rule = Rule::error("missing_agent", "Diga a CLI em `agent:` ou o preset em `preset:`.");
+const INVALID_LEVEL: Rule = Rule::error("invalid_level", "Use `light`, `standard` ou `strong`, ou uma referência que dê um deles.");
+const LEVEL_WITH_AGENT: Rule =
+    Rule::error("level_with_agent", "Deixe só o `level`, que já diz a CLI e o modelo, ou só `agent` e `model`.");
 const INVALID_EFFORT: Rule = Rule::error("invalid_effort", "Use uma palavra curta, como `low`, `medium` ou `high`.");
 const SCHEMA_WITHOUT_JSON: Rule =
     Rule::warning("schema_without_json", "Use `format: json` para a saída ser conferida contra o schema.");
@@ -360,8 +363,19 @@ impl Validator<'_> {
             self.needs(step, &path);
             match &step.kind {
                 StepKind::Agent(agent) => {
-                    if agent.agent.is_none() && agent.preset.is_none() {
-                        self.push(MISSING_AGENT, &path, format!("o passo `{}` não diz a CLI nem o preset", step.id));
+                    if agent.agent.is_none() && agent.preset.is_none() && agent.level.is_none() {
+                        self.push(MISSING_AGENT, &path, format!("o passo `{}` não diz o nível, a CLI nem o preset", step.id));
+                    }
+                    if let Some(level) = &agent.level {
+                        let at = format!("{path}.level");
+                        if agent.agent.is_some() || agent.model.is_some() {
+                            self.push(LEVEL_WITH_AGENT, &at, format!("o passo `{}` diz o nível e também a CLI ou o modelo", step.id));
+                        }
+                        if level.contains("{{") {
+                            self.template(graph, i, &at, level, false);
+                        } else if level.parse::<crate::levels::ModelLevel>().is_err() {
+                            self.push(INVALID_LEVEL, &at, format!("nível inválido `{level}`"));
+                        }
                     }
                     if let Some(effort) = &agent.effort
                         && !valid_effort(effort)

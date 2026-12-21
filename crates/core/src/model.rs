@@ -2349,6 +2349,8 @@ pub enum ChatKind {
     Panel,
     Help,
     Planning,
+    /// Conversa de uma etapa de um chamado ([`crate::cases`]): fica na tela dele.
+    Case,
 }
 
 impl ChatKind {
@@ -2361,6 +2363,7 @@ impl ChatKind {
             ChatKind::Panel => "panel",
             ChatKind::Help => "help",
             ChatKind::Planning => "planning",
+            ChatKind::Case => "case",
         }
     }
 }
@@ -2372,6 +2375,7 @@ impl std::str::FromStr for ChatKind {
             "panel" => Ok(ChatKind::Panel),
             "help" => Ok(ChatKind::Help),
             "planning" => Ok(ChatKind::Planning),
+            "case" => Ok(ChatKind::Case),
             other => Err(format!("origem de chat desconhecida: {other}")),
         }
     }
@@ -2829,4 +2833,26 @@ pub struct Workspace {
     pub projects: Vec<Uuid>,
     pub primary_for: Vec<Uuid>,
     pub revision: u32,
+}
+
+/// Pedido de uma conversa no espaço de trabalho (ADR 0052). As outras pastas e o mapa do espaço saem do cadastro,
+/// nunca daqui.
+#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceChatInput {
+    pub prompt: String,
+    pub agent: AgentKind,
+    #[serde(default)]
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub autonomy: Autonomy,
+    /// A pasta de um dos projetos do espaço.
+    pub cwd: String,
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }

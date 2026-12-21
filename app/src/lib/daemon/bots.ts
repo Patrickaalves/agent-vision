@@ -163,6 +163,19 @@ export function useBotSummaries(enabled = true) {
   });
 }
 
+/** Quantas tarefas de bots e agendamentos a tela Execuções lê (o teto do daemon). */
+const AUTOMATION_TASKS = 200;
+
+/** As tarefas que um bot ou um agendamento abriu, para a tela Execuções. */
+export function useAutomationTasks() {
+  return useQuery({
+    queryKey: keys.automationTasks,
+    queryFn: () => api.automationTasks(AUTOMATION_TASKS),
+    retry: false,
+    refetchInterval: (query) => runsInterval(query.state.data),
+  });
+}
+
 export function useBotRuns(botId: string, enabled = true) {
   return useQuery({
     queryKey: keys.botRuns(botId),

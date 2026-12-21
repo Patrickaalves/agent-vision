@@ -10,6 +10,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type LocalHubSettings } from "@/api";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { canPickDirectory, pickDirectory } from "@/lib/projects";
+import { BridgeNotice } from "@/components/BridgeNotice";
 
 const KEY = ["local-hub"] as const;
 
@@ -54,6 +55,7 @@ export function LocalHubPanel() {
   const fronts = status.data?.fronts ?? [];
   return (
     <PanelBlock id="settings-local-hub" title={t("localHub.title")} description={t("localHub.description")}>
+      <BridgeNotice ids={["local-hub"]} />
       <Field className="flex items-center justify-between gap-4">
         <FieldLabel>{t("localHub.enabled")}</FieldLabel>
         {/* Ao ligar sem pasta, entra a do hub que já está entre os projetos. */}

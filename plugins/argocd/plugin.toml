@@ -1,0 +1,10 @@
+id = "argocd"
+name = "ArgoCD"
+version = "1.0.0"
+description = "Liga o conector ArgoCD de Ambientes: versões, apps e logs dos serviços de um chamado pela CLI `argocd`, só leitura. Enviar a um ambiente é sempre clique do usuário e nunca em produção."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

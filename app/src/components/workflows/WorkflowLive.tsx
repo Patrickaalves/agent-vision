@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { HandIcon, LibraryIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import type { WorkflowRunItem } from "@/api";
+import { useTaskRuns } from "@/components/automations/use-task-runs";
+import { RunRow as TaskRow } from "@/components/bots/BotRuns";
 import { WorkflowRunDetail, runDuration } from "@/components/workflows/WorkflowRunDetail";
 import { ProgressBar } from "@/components/workflows/WorkflowRuns";
 import { cx } from "@/lib/cx";
@@ -15,7 +17,7 @@ import { useNow } from "@/hooks/use-now";
 /**
  * Ao vivo: as execuções rodando ou esperando você (essas primeiro), cada uma com o passo atual, a barra dos passos e o
  * tempo correndo; ao lado, o detalhe da escolhida (a primeira, se nenhuma foi escolhida). Lê a mesma lista das
- * Execuções, que relê sozinha enquanto alguma anda.
+ * Execuções, que relê sozinha enquanto alguma anda. As tarefas de bots e da agenda vêm embaixo.
  */
 export function WorkflowLive({ project, selected, onSelect, onLibrary }: {
   project: string | null;
@@ -27,9 +29,19 @@ export function WorkflowLive({ project, selected, onSelect, onLibrary }: {
   const now = useNow(1_000);
   const projects = useProjects();
   const runs = useWorkflowRuns(project ? { project } : {});
+  const tasks = useTaskRuns(project).live;
+  const taskList = tasks.length > 0 && (
+    <section aria-labelledby="live-tasks" className="flex flex-col gap-2">
+      <h2 id="live-tasks" className="text-sm font-semibold">{t("automations.runs.liveTasks")}</h2>
+      <ul aria-labelledby="live-tasks" className="border-line divide-line flex flex-col divide-y rounded-lg border">
+        {tasks.map(({ id, task }) => task && <TaskRow key={id} task={task} />)}
+      </ul>
+    </section>
+  );
   if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
   const live = liveRuns(runs.data);
+  if (live.length === 0 && taskList) return taskList;
   if (live.length === 0) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -45,7 +57,8 @@ export function WorkflowLive({ project, selected, onSelect, onLibrary }: {
   const waiting = live.filter((r) => r.status === "waiting_human").length;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-col gap-2">
         <p className="text-muted-fg text-sm">
           {t("workflowRuns.live.count", { count: live.length })}
           {waiting > 0 && <span className="text-waiting"> · {t("workflowRuns.live.waiting", { count: waiting })}</span>}
@@ -56,6 +69,8 @@ export function WorkflowLive({ project, selected, onSelect, onLibrary }: {
               onSelect={() => onSelect(run.id)} />
           ))}
         </ul>
+      </div>
+      {taskList}
       </div>
       <div className="min-w-0">
         <WorkflowRunDetail key={open} id={open} onOpen={onSelect} />

@@ -20,7 +20,9 @@ export function explainStep(step: WorkflowStepDoc, steps: readonly WorkflowStepD
     case "agent": {
       const agent = text(step, "agent");
       const preset = text(step, "preset");
-      if (agent) out.push({ key: "workflows.explain.agent", values: { agent } });
+      const level = text(step, "level");
+      if (level) out.push(level.includes("{{") ? { key: "workflows.explain.levelByItem" } : { key: `workflows.explain.level.${level}` });
+      else if (agent) out.push({ key: "workflows.explain.agent", values: { agent } });
       else if (preset) out.push({ key: "workflows.explain.agentPreset", values: { preset } });
       else out.push({ key: "workflows.explain.agentMissing" });
       out.push(permissionSentence(permission));

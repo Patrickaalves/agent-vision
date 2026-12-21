@@ -4,6 +4,10 @@ Integração com o code-index (projeto `database-index`), um índice de código 
 servidor próprio. Com ele configurado, o agent-vision mostra na visão de cada projeto o que o índice sabe
 do repositório e dá às tarefas as ferramentas de busca dele.
 
+> **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `code-index` em
+> **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+
 ## Login
 
 O login é o mesmo do `code-index login`:

@@ -235,7 +235,7 @@ Ao mexer numa cor de estado, de marca ou num tema, refaça essa conta nos dois m
   ajuda...) se encaixam em volta em painéis redimensionáveis, como numa IDE. A tela atual nunca muda de
   lugar na árvore; janelas podem flutuar ou ocupar a tela cheia.
 - **Barra lateral** com projetos, tarefas e sessões; o conteúdo principal ocupa o resto.
-- **Quadro** em três visões: Plano (árvore), Trabalho (colunas pelo estado do item, com a execução dentro
+- **Quadro** em quatro visões: Plano (árvore), Chamados (colunas pela etapa, que o usuário muda), Trabalho (colunas pelo estado do item, com a execução dentro
   do cartão) e Execuções (lista por estado). A coluna ou o grupo é decidido pelo daemon, não pelo app.
 - **Espaçamento** na unidade de `0.25rem` (`--spacing`, `--ui-spacing`), que vira `0.2rem` na densidade
   compacta. Use a escala do Tailwind: `gap-2` é o padrão entre peças, `gap-1` dentro de uma linha

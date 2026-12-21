@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { WorkflowEntry } from "@/api";
 import { newStepFields } from "@/components/workflows/AddStepMenu";
 import { explainStep } from "./workflow-explain";
-import { copyName, draftPath, filterLibrary, nameProblem, namesIn, suggestName } from "./workflow-new";
+import { copyName, filterLibrary, nameProblem, namesIn, suggestName } from "./workflow-new";
 import { appendStep, freeStepId, readWorkflowDoc, removeStep } from "./workflow-yaml";
 
 const hash = `sha256:${"ab".repeat(32)}`;
@@ -22,8 +22,8 @@ test("o nome segue a regra do daemon e não repete um que existe", () => {
 test("o nome sugerido sai do texto livre, sem acento", () => {
   expect(suggestName("Revisão do diff com o Codex!")).toBe("revisao-do-diff-com-o-codex");
   expect(suggestName("   ")).toBe("");
-  expect(suggestName("x".repeat(80)).length).toBe(64);
-  expect(draftPath("novo")).toBe(".agent-vision/workflows/drafts/novo.yaml");
+  expect(suggestName("x".repeat(80)).length).toBe(40);
+  expect(suggestName("Um modelo forte planeja a correção e eu confirmo")).toBe("um-modelo-forte-planeja-a-correcao-e-eu");
 });
 
 test("a cópia ganha um nome livre", () => {

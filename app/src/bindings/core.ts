@@ -630,12 +630,26 @@ export type BotTrigger = { id: string, event: TriggerEvent, enabled: boolean, ac
  * `{{task.id}}` e `{{task.error}}`; de item novo, `{{item.title}}`, `{{item.url}}`, `{{item.id}}` e
  * `{{item.provider}}` (`events::expand*`). Vazio: a missão basta.
  */
-prompt: string, };
+prompt: string, 
+/**
+ * O workflow da ação `run_workflow`; nas outras, ausente.
+ */
+workflow?: TriggerWorkflow | null, };
 
 /**
  * O que o usuário edita num gatilho; sem `id`, um novo.
  */
-export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, };
+export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, workflow?: TriggerWorkflow | null, };
+
+export type Builds = { snapshots: Array<PipelineRun>, deploys: Array<PipelineRun>, 
+/**
+ * O último commit do branch no GitHub.
+ */
+head: string | null, 
+/**
+ * Por que uma das listas não veio.
+ */
+errors: Array<string>, };
 
 /**
  * As duas fontes embutidas: o que só elas têm (CLI, variável do binário, checagens, configuração).
@@ -667,6 +681,296 @@ export type CacheTtl = "5m" | "1h";
  */
 export type CandidateStatus = "new" | "same" | "updated" | "different";
 
+export type Case = { id: string, title: string, links: Array<CaseLink>, 
+/**
+ * Caminho da pasta do chamado, se ele tem uma.
+ */
+path: string | null, 
+/**
+ * Id da etapa em [`CaseSettings::stages`], ou [`DONE`].
+ */
+stage: string, 
+/**
+ * Passos marcados à mão, como `etapa/passo`.
+ */
+checked: Array<string>, waiting: CaseWaiting | null, moves: Array<CaseMove>, 
+/**
+ * Id do tipo em [`CaseSettings::kinds`].
+ */
+kind: string, 
+/**
+ * O que se quer descobrir ou entregar; essencial quando não há item da fonte.
+ */
+goal: string, 
+/**
+ * O que os campos próprios do tipo receberam.
+ */
+details: Array<CaseDetail>, 
+/**
+ * Projeto em que os workflows rodam, e que as conversas também alcançam.
+ */
+project_id: string | null, 
+/**
+ * Conversas, workflows e apps do Dify que rodaram para o chamado, do mais antigo para o mais novo.
+ */
+runs: Array<CaseRun>, 
+/**
+ * A última gravação no ai-memory.
+ */
+memory: CaseMemory | null, 
+/**
+ * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0049).
+ */
+services: Array<CaseService>, created_at: string, updated_at: string, };
+
+export type CaseBoard = { settings: CaseSettings, cases: Array<CaseView>, };
+
+/**
+ * Uma pasta da raiz que ainda não é chamado, com o que a leitura achou.
+ */
+export type CaseCandidate = { folder: string, title: string, links: Array<CaseLink>, 
+/**
+ * Arquivos que cumprem passos, para o usuário entender a sugestão.
+ */
+found: Array<string>, 
+/**
+ * A etapa mais adiantada com sinal na pasta; `None` quando nada foi reconhecido e o usuário escolhe.
+ */
+stage: string | null, 
+/**
+ * Tipo sugerido: o primeiro para pasta com número, o segundo para as outras.
+ */
+kind: string, };
+
+/**
+ * O começo de uma conversa numa etapa.
+ */
+export type CaseChatInput = { stage: string, prompt: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, 
+/**
+ * A pasta do chamado ou a de um projeto cadastrado.
+ */
+cwd: string, attachments: Array<string>, };
+
+/**
+ * A resposta a um [`CaseField`]. Leva o nome junto: o campo pode sair da configuração, e o texto continua legível.
+ */
+export type CaseDetail = { id: string, name: string, text: string, };
+
+export type CaseDifyApp = { id: string, name: string, };
+
+export type CaseEdit = { title: string, links: Array<CaseLink>, waiting: CaseWaiting | null, goal: string, details: Array<CaseDetail>, project_id: string | null, };
+
+/**
+ * Um campo de texto que só aquele tipo de trabalho pede.
+ */
+export type CaseField = { id: string, name: string, hint: string, };
+
+/**
+ * O que o cadastro pergunta para um tipo de trabalho.
+ */
+export type CaseForm = { 
+/**
+ * O trabalho costuma nascer de um item da fonte: o campo dos números já vem aberto.
+ */
+items: boolean, 
+/**
+ * Como o objetivo se chama neste tipo. Vazio: "Objetivo".
+ */
+goal: string, goal_hint: string, fields: Array<CaseField>, };
+
+export type CaseImport = { folder: string, stage: string, kind: string, };
+
+export type CaseInput = { title: string, links: Array<CaseLink>, 
+/**
+ * Nome da pasta dentro da raiz; criada se não existir. Vazio: sem pasta.
+ */
+folder: string, 
+/**
+ * Vazio: a primeira etapa do tipo.
+ */
+stage: string, 
+/**
+ * Vazio: o primeiro tipo.
+ */
+kind: string, goal: string, details: Array<CaseDetail>, project_id: string | null, };
+
+/**
+ * Um tipo de trabalho: por quais etapas ele passa e o que o cadastro pergunta.
+ */
+export type CaseKind = { id: string, name: string, 
+/**
+ * Ids das etapas. Vazio: todas.
+ */
+stages: Array<string>, form: CaseForm, };
+
+/**
+ * Um item da fonte ligado ao chamado. Sem `provider`, é só um número com o endereço que o usuário deu.
+ */
+export type CaseLink = { provider: string | null, id: string, url: string, };
+
+export type CaseMemory = { at: string, 
+/**
+ * Por que a gravação falhou; `None` quando deu certo.
+ */
+error: string | null, };
+
+/**
+ * Uma mudança de etapa. `from` vazio é a entrada do chamado.
+ */
+export type CaseMove = { from: string, to: string, at: string, };
+
+export type CaseRun = { kind: CaseRunKind, stage: string, 
+/**
+ * Id da tarefa (conversa), da execução (workflow) ou do app (Dify); nos outros, o ambiente ou o arquivo.
+ */
+target: string, title: string, at: string, 
+/**
+ * A saída, quando o daemon não a guarda em outro lugar (todos menos conversa e workflow).
+ */
+output: string | null, };
+
+export type CaseRunInput = { kind: CaseRunKind, stage: string, target: string, title: string, output: string | null, };
+
+export type CaseRunKind = "chat" | "workflow" | "dify" | "logs" | "postman" | "deploy";
+
+/**
+ * Um serviço que o chamado mexe: de onde a imagem sai e como achá-la nos ambientes.
+ */
+export type CaseService = { 
+/**
+ * `dono/repositório` no GitHub.
+ */
+repo: string, branch: string, 
+/**
+ * A imagem sem a tag (`org/nome`).
+ */
+image: string, 
+/**
+ * O que entra em `{product}` na configuração dos ambientes.
+ */
+product: string, };
+
+export type CaseSettings = { 
+/**
+ * Pasta com uma subpasta por chamado. Vazia: os chamados ficam sem pasta.
+ */
+root: string, stages: Array<CaseStage>, 
+/**
+ * Tipos de trabalho; o primeiro é o padrão.
+ */
+kinds: Array<CaseKind>, 
+/**
+ * Guarda o andamento no ai-memory e consulta trabalhos parecidos ao abrir uma conversa.
+ */
+memory: boolean, 
+/**
+ * Projeto do ai-memory (`projeto` ou `workspace/projeto`). Vazio: o nome da pasta raiz.
+ */
+memory_project: string, };
+
+export type CaseStage = { id: string, name: string, description: string, 
+/**
+ * Subpasta da etapa dentro da pasta do chamado; vazia quando a etapa não tem uma.
+ */
+folder: string, steps: Array<CaseStep>, 
+/**
+ * Pedido sugerido na primeira conversa da etapa. Aceita `{title}`, `{items}`, `{goal}` e `{folder}`.
+ */
+prompt: string, 
+/**
+ * Preset das conversas da etapa: leva as instruções, as skills e as conexões dele.
+ */
+preset_id: string | null, 
+/**
+ * Skills da biblioteca que toda conversa da etapa carrega antes de começar.
+ */
+skills: Array<string>, 
+/**
+ * Workflows fixados na etapa, pelo nome.
+ */
+workflows: Array<string>, 
+/**
+ * Apps do Dify fixados na etapa.
+ */
+dify: Array<CaseDifyApp>, };
+
+export type CaseStageState = { id: string, name: string, description: string, folder: string, steps: Array<CaseStepState>, };
+
+/**
+ * Um passo da etapa. Com `file`, o passo se cumpre sozinho quando o arquivo existe na pasta do chamado.
+ */
+export type CaseStep = { id: string, title: string, 
+/**
+ * Nome do arquivo que prova o passo. `*` vale por qualquer trecho (`*.publicado.md`).
+ */
+file: string, 
+/**
+ * Tipos em que o passo vale ([`CaseKind::id`]). Vazio: em todos.
+ */
+kinds: Array<string>, };
+
+/**
+ * O passo como a tela mostra: `by_file` diz que foi o arquivo, e não o usuário, que o cumpriu.
+ */
+export type CaseStepState = { id: string, title: string, done: boolean, by_file: string | null, };
+
+/**
+ * O chamado com o estado de cada passo, já com os arquivos da pasta conferidos.
+ */
+export type CaseView = { stages: Array<CaseStageState>, 
+/**
+ * A pasta registrada não abre mais (apagada, movida ou trocada por link).
+ */
+folder_missing: boolean, id: string, title: string, links: Array<CaseLink>, 
+/**
+ * Caminho da pasta do chamado, se ele tem uma.
+ */
+path: string | null, 
+/**
+ * Id da etapa em [`CaseSettings::stages`], ou [`DONE`].
+ */
+stage: string, 
+/**
+ * Passos marcados à mão, como `etapa/passo`.
+ */
+checked: Array<string>, waiting: CaseWaiting | null, moves: Array<CaseMove>, 
+/**
+ * Id do tipo em [`CaseSettings::kinds`].
+ */
+kind: string, 
+/**
+ * O que se quer descobrir ou entregar; essencial quando não há item da fonte.
+ */
+goal: string, 
+/**
+ * O que os campos próprios do tipo receberam.
+ */
+details: Array<CaseDetail>, 
+/**
+ * Projeto em que os workflows rodam, e que as conversas também alcançam.
+ */
+project_id: string | null, 
+/**
+ * Conversas, workflows e apps do Dify que rodaram para o chamado, do mais antigo para o mais novo.
+ */
+runs: Array<CaseRun>, 
+/**
+ * A última gravação no ai-memory.
+ */
+memory: CaseMemory | null, 
+/**
+ * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0049).
+ */
+services: Array<CaseService>, created_at: string, updated_at: string, };
+
+export type CaseWaiting = { who: CaseWaitingFor, note: string, 
+/**
+ * Desde quando; quem grava é o daemon.
+ */
+since: string | null, };
+
+export type CaseWaitingFor = "you" | "others";
+
 /**
  * Um app no índice, com as versões publicadas.
  */
@@ -681,7 +985,7 @@ types: Array<string>, latest?: string, provides: Array<string>, platforms: Array
  * sessões continuadas como chat) são `Panel`; as do bot de ajuda e do assistente do planejamento ficam nas telas
  * delas. A subtarefa de um chat herda a marca e a origem.
  */
-export type ChatKind = "panel" | "help" | "planning";
+export type ChatKind = "panel" | "help" | "planning" | "case";
 
 /**
  * Estado do CI no último commit da branch padrão.
@@ -961,6 +1265,8 @@ env?: { [key in string]: string },
  */
 cwd?: string | null, };
 
+export type Connector = "argocd" | "aws" | "opensearch" | "postman";
+
 /**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
@@ -1075,6 +1381,11 @@ export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session"
 export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
 
 /**
+ * O que deu para descobrir, e o motivo de cada fonte que não respondeu.
+ */
+export type DetectedEnvironments = { environments: Array<Environment>, errors: Array<string>, };
+
+/**
  * O PR acompanhado por um bot: a identidade que atravessa os commits.
  */
 export type DocRequest = { id: string, bot_id: string, pull: PullRef, title: string, source_project: string, state: RequestState, 
@@ -1090,6 +1401,47 @@ release_tag: string | null,
  * Veredito da última análise válida (para a lista).
  */
 verdict: Verdict | null, created_at: string, updated_at: string, version: number, };
+
+export type Environment = { name: string, 
+/**
+ * Produção só se consulta: o envio é recusado.
+ */
+production: boolean, 
+/**
+ * O projeto do ArgoCD que guarda os apps deste ambiente; aceita `{product}`.
+ */
+argocd_project: string, 
+/**
+ * O valor que a esteira recebe para enviar a este ambiente; vazio, não dá para enviar.
+ */
+deploy_value: string, 
+/**
+ * O índice dos logs no OpenSearch; aceita `{product}` e `*`.
+ */
+log_index: string, aws_profile: string, 
+/**
+ * Vazia: a do perfil.
+ */
+aws_region: string, };
+
+/**
+ * A configuração dos conectores, dos ambientes e da esteira. Tudo desligado e vazio até o usuário preencher.
+ */
+export type EnvironmentSettings = { argocd: boolean, 
+/**
+ * Servidor do ArgoCD; vazio, vale o contexto atual da CLI.
+ */
+argocd_server: string, aws: boolean, opensearch: boolean, 
+/**
+ * Endereço do OpenSearch Dashboards (ou Kibana).
+ */
+opensearch_url: string, postman: boolean, environments: Array<Environment>, pipeline: Pipeline, };
+
+export type EnvironmentVersions = { environment: string, production: boolean, 
+/**
+ * Se dá para enviar por aqui.
+ */
+can_deploy: boolean, source: VersionSource, apps: Array<RunningApp>, error: string | null, read_at: string, };
 
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
@@ -1369,6 +1721,28 @@ export type HourActivity = {
 weekday: number, hour: number, count: number, };
 
 /**
+ * Uma imagem que roda nos apps do ArgoCD e parece ser do repositório.
+ */
+export type ImageSuggestion = { 
+/**
+ * Sem registro nem tag (`org/nome`), como o cadastro guarda.
+ */
+image: string, product: string, 
+/**
+ * O ambiente consultado e o projeto do ArgoCD onde ela apareceu.
+ */
+environment: string, project: string, apps: Array<string>, 
+/**
+ * O nome da imagem é o do repositório.
+ */
+exact: boolean, };
+
+/**
+ * O que o ArgoCD sugere. Sem resposta, `error` diz o motivo e `login`, o comando para entrar de novo.
+ */
+export type ImageSuggestions = { images: Array<ImageSuggestion>, error: string | null, login: string | null, };
+
+/**
  * O que a importação fez.
  */
 export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
@@ -1631,6 +2005,15 @@ export type LabelCount = { label: string, count: number, };
 export type LabelRule = { label: string, prompt_contains?: string | null, project?: string | null, agent?: AgentKind | null, };
 
 /**
+ * Quem atende um nível.
+ */
+export type LevelTarget = { agent: AgentKind, 
+/**
+ * `None`: o modelo padrão da CLI.
+ */
+model: string | null, effort: string | null, };
+
+/**
  * Situação de uma janela de limite de uso.
  */
 export type LimitStatus = "allowed" | "warning" | "rejected";
@@ -1684,6 +2067,46 @@ task_id: string | null,
  * Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
  */
 account?: string, desktop?: ClaudeDesktop, };
+
+export type LogLine = { at: string | null, level: string, 
+/**
+ * O pod ou o stream.
+ */
+origin: string, text: string, };
+
+export type LogPage = { 
+/**
+ * Da mais antiga para a mais nova.
+ */
+lines: Array<LogLine>, 
+/**
+ * Há mais do que coube.
+ */
+more: boolean, 
+/**
+ * A consulta, para repetir fora do app. Sem credencial: as CLIs usam o login delas.
+ */
+command: string, };
+
+export type LogQuery = { source: LogSource, environment: string, 
+/**
+ * Só as linhas com este texto.
+ */
+text: string, minutes: number, limit: number, 
+/**
+ * Só erros (OpenSearch).
+ */
+errors_only: boolean, 
+/**
+ * O app do ArgoCD.
+ */
+app: string, 
+/**
+ * O grupo de log da AWS.
+ */
+group: string, };
+
+export type LogSource = "argocd" | "opensearch" | "aws";
 
 /**
  * Como a CLI entrou: plano por assinatura (claude.ai, ChatGPT), chave de API ou outro jeito.
@@ -1855,6 +2278,10 @@ price?: ModelPrice | null,
  */
 blocked?: boolean, };
 
+export type ModelLevel = "light" | "standard" | "strong";
+
+export type ModelLevels = { light: LevelTarget, standard: LevelTarget, strong: LevelTarget, };
+
 /**
  * Preço de um modelo em dólares por milhão de tokens.
  */
@@ -1889,6 +2316,11 @@ reported_usd?: number | null,
  * Turnos que usaram o modelo.
  */
 turns: number, };
+
+/**
+ * Quem pede o programa: uma skill ou um workflow, pelo nome.
+ */
+export type NeededBy = { "kind": "skill", "name": string } | { "kind": "workflow", "name": string };
 
 /**
  * Uma sessão de agent ou uma tarefa do av.
@@ -2167,6 +2599,32 @@ agents_default?: Autonomy,
 agents: { [key in string]: Autonomy }, folders: Array<PathGrant>, commands: Array<CommandGrant>, network: Array<HostGrant>, external_writes: { [key in string]: Array<string> }, mcp: Array<McpGrant>, env_pass: Array<string>, };
 
 /**
+ * Os workflows do GitHub Actions que geram a imagem e a enviam.
+ */
+export type Pipeline = { snapshot_workflow: string, deploy_workflow: string, 
+/**
+ * O nome da entrada do workflow de envio que recebe o ambiente.
+ */
+deploy_input: string, };
+
+/**
+ * Uma execução da esteira.
+ */
+export type PipelineRun = { id: number, title: string, 
+/**
+ * `queued`, `in_progress`, `completed`...
+ */
+status: string, 
+/**
+ * `success`, `failure`...; vazio enquanto roda.
+ */
+conclusion: string, sha: string, url: string, created_at: string | null, 
+/**
+ * A tag da imagem que a execução gerou, quando o log dela diz.
+ */
+tag: string | null, };
+
+/**
  * Um passo do plano do agent ([`EventKind::Plan`]).
  */
 export type PlanItem = { text: string, status: PlanStatus, };
@@ -2280,6 +2738,25 @@ export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
 export type PlannedWorkSyncMode = "manual" | "automatic";
 
 /**
+ * Os arquivos do Postman na pasta do chamado.
+ */
+export type PostmanFiles = { collections: Array<string>, environments: Array<string>, };
+
+export type PostmanReport = { collection: string, passed: number, failed: number, requests: Array<PostmanRequest>, };
+
+export type PostmanRequest = { name: string, method: string, 
+/**
+ * Sem a query string.
+ */
+url: string, code: number | null, ms: number | null, tests: Array<PostmanTest>, };
+
+export type PostmanTest = { name: string, passed: boolean, 
+/**
+ * Por que falhou.
+ */
+error: string | null, };
+
+/**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
  * pelo app, pela CLI ou por outro agent.
  */
@@ -2390,9 +2867,47 @@ export type ProfileInfo = { id: string, label: string, stack_frame: StackFramePa
 log_lines: Array<string>, };
 
 /**
+ * Um programa de que a skill ou o workflow precisa.
+ */
+export type ProgramNeed = { 
+/**
+ * O nome do programa no `PATH` (`postman`, `gh`), sem caminho nem argumentos.
+ */
+program: string, 
+/**
+ * Para que serve, em uma frase.
+ */
+why?: string, 
+/**
+ * Endereço da documentação de instalação (`https://`).
+ */
+docs?: string, 
+/**
+ * Como instalar, por sistema ([`INSTALL_KEYS`]). Texto para copiar, nunca executado.
+ */
+install?: { [key in string]: string }, };
+
+/**
  * Um programa e a versão mínima.
  */
 export type ProgramReq = { program: string, minimum?: string, };
+
+/**
+ * Um programa conferido, com tudo o que a tela precisa para orientar a instalação.
+ */
+export type ProgramStatus = { program: string, 
+/**
+ * Onde ele está; `None` quando falta.
+ */
+path?: string, found: boolean, 
+/**
+ * Os motivos, um por quem pede (sem repetir).
+ */
+why: Array<string>, 
+/**
+ * A instrução para este sistema, da primeira declaração que traz uma.
+ */
+install?: string, docs?: string, needed_by: Array<NeededBy>, };
 
 /**
  * Diretório que o usuário cadastrou. Só as sessões locais dentro de projetos são lidas.
@@ -2456,6 +2971,23 @@ failures: Array<Task>, };
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
  */
 export type ProjectRepoStatus = { project: Project, git: GitInfo | null, github: RepoStatus, };
+
+/**
+ * Um serviço proposto, com o porquê.
+ */
+export type ProposedService = { why: string, 
+/**
+ * `dono/repositório` no GitHub.
+ */
+repo: string, branch: string, 
+/**
+ * A imagem sem a tag (`org/nome`).
+ */
+image: string, 
+/**
+ * O que entra em `{product}` na configuração dos ambientes.
+ */
+product: string, };
 
 /**
  * Resultado da limpeza de tarefas antigas (`POST /api/tasks/prune`).
@@ -2534,6 +3066,11 @@ export type Recurrence = { "every": "once", at: string, } | { "every": "interval
 export type RejectedCitation = { citation: Citation, reason: string, };
 
 /**
+ * As branches de um repositório sem projeto local, pelo GitHub.
+ */
+export type RemoteBranches = { branches: Array<string>, error: string | null, };
+
+/**
  * O resultado da remoção.
  */
 export type RemoveReport = { source: string, app: string, 
@@ -2555,6 +3092,11 @@ disabled: Array<string>,
 revoked: number, };
 
 /**
+ * De onde veio a sugestão de repositório.
+ */
+export type RepoOrigin = "case" | "item" | "project";
+
+/**
  * Resumo de um repositório GitHub associado a um projeto do av.
  */
 export type RepoStatus = { project_id: string, repo: string, url: string, default_branch: string | null, ci: CiState, 
@@ -2562,6 +3104,27 @@ export type RepoStatus = { project_id: string, repo: string, url: string, defaul
  * Link de um dos dez primeiros checks da branch padrão, com preferência por falhas.
  */
 ci_url: string | null, open_prs: number, my_prs: number, my_prs_failing: number, review_requested: number, open_issues: number, pushed_at: string | null, error: string | null, };
+
+/**
+ * Um repositório que o chamado pode mexer.
+ */
+export type RepoSuggestion = { 
+/**
+ * `dono/repositório` no GitHub.
+ */
+repo: string, origin: RepoOrigin, 
+/**
+ * O projeto cadastrado com este remote; `None` quando ele só aparece num link.
+ */
+project_id: string | null, project: string | null, 
+/**
+ * A branch em que a pasta do projeto está.
+ */
+current_branch: string | null, 
+/**
+ * As locais e as do remote (sem o `origin/`), a atual primeiro. Vazia sem projeto local: peça ao GitHub.
+ */
+branches: Array<string>, };
 
 /**
  * O parecer conferido.
@@ -2601,6 +3164,23 @@ app: string,
 version: string, why?: string, };
 
 /**
+ * O que um pedido de conferência devolve: os programas e o que não deu para ler.
+ */
+export type RequirementsReport = { 
+/**
+ * Os que faltam primeiro, depois por nome.
+ */
+programs: Array<ProgramStatus>, 
+/**
+ * Problemas de leitura ("skill x: requires.yaml: ..."), para a tela mostrar sem esconder o resto.
+ */
+problems: Array<string>, 
+/**
+ * O sistema da máquina do daemon, para dizer de qual instrução se trata.
+ */
+os: string, };
+
+/**
  * A escolha do usuário, em porcentagem do computador.
  */
 export type ResourceLimits = { enabled: boolean, 
@@ -2628,6 +3208,19 @@ export type RuleBehavior = "allow" | "deny" | "ask";
  * De onde veio uma execução do bot ([`BotRunInput`]); vai em `meta` `bot.source`.
  */
 export type RunSource = "manual" | "schedule" | "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+
+/**
+ * Um app que roda a imagem num ambiente.
+ */
+export type RunningApp = { 
+/**
+ * O app do ArgoCD; vazio quando a versão saiu do log.
+ */
+name: string, namespace: string, version: string, sync: string, health: string, deployed_at: string | null, 
+/**
+ * Pods com esta versão, quando a fonte é o log.
+ */
+pods: number | null, };
 
 /**
  * Um agendamento: quando ([`Recurrence`]) e o quê ([`ScheduleTarget`]), com o resultado da última vez.
@@ -2854,6 +3447,11 @@ cwd: string,
 every_start: boolean, };
 
 /**
+ * O resultado do job: os serviços que passaram na conferência e o que ficou de fora.
+ */
+export type ServiceProposal = { services: Array<ProposedService>, dropped: Array<string>, };
+
+/**
  * Uma sugestão de serviço: o que iria para o formulário ([`ServiceInput`]), o perfil que a gerou e o
  * arquivo de onde ela veio (relativo ao projeto).
  */
@@ -2981,7 +3579,12 @@ presets?: Array<string>,
 /**
  * Projetos que citam a skill (nomes).
  */
-projects?: Array<string>, };
+projects?: Array<string>, 
+/**
+ * Os programas de que a skill precisa (`requires.yaml`, ADR 0053). Arquivo inválido conta como vazio aqui;
+ * o problema aparece na conferência ([`SkillLibrary::requires`]).
+ */
+requires?: Array<ProgramNeed>, };
 
 /**
  * Uma skill achada na pasta de uma CLI, que pode ser importada.
@@ -3934,12 +4537,29 @@ tasks: number, };
 /**
  * O que um gatilho faz.
  */
-export type TriggerAction = "run" | "docs_review";
+export type TriggerAction = "run" | "docs_review" | "run_workflow";
 
 /**
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "task_failed" | "work_item_added";
+
+/**
+ * O workflow que um gatilho `run_workflow` roda. Guarda o conteúdo confirmado, como o agendamento de workflow.
+ */
+export type TriggerWorkflow = { 
+/**
+ * O projeto em cuja pasta a execução roda.
+ */
+project_id: string, workflow: string, 
+/**
+ * As entradas; aceitam as variáveis curtas do evento (`events::input_variables`), nunca título nem erro.
+ */
+inputs: { [key in string]: string }, 
+/**
+ * SHA-256 do YAML que a pessoa confirmou ao salvar.
+ */
+approved_hash: string, };
 
 /**
  * O nível de confiança de uma fonte, mostrado no app. Fonte nova entra como `community`; só o token mestre muda.
@@ -4115,6 +4735,8 @@ export type UsageRowSource = "task" | "session" | "journal";
 export type UsageWorkSpend = { kind: PlannedWorkKind, id: string, spent_usd: number | null, api_equivalent_usd: number | null, observations: number, unpriced_observations: number, };
 
 export type Verdict = "needs_update" | "covered" | "no_impact" | "undetermined" | "incomplete";
+
+export type VersionSource = "argocd" | "logs" | "none";
 
 /**
  * Motivo da espera de uma tarefa na fila.
@@ -4391,6 +5013,12 @@ failed: number,
  */
 running: Array<string>, };
 
+export type WorkflowProposal = { source: string, 
+/**
+ * O porquê das escolhas e o que o usuário precisa resolver.
+ */
+notes: Array<string>, };
+
 /**
  * Uma execução de workflow.
  */
@@ -4439,7 +5067,15 @@ origin?: WorkflowRunOrigin | null,
 /**
  * O agendamento que disparou a execução (`origin` `schedule`).
  */
-schedule?: string | null, };
+schedule?: string | null, 
+/**
+ * O bot cujo gatilho disparou a execução (`origin` `bot`).
+ */
+bot?: string | null, 
+/**
+ * O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
+ */
+trigger_ref?: string | null, };
 
 /**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
@@ -4489,12 +5125,20 @@ origin?: WorkflowRunOrigin | null,
 /**
  * O agendamento que disparou a execução (`origin` `schedule`).
  */
-schedule?: string | null, };
+schedule?: string | null, 
+/**
+ * O bot cujo gatilho disparou a execução (`origin` `bot`).
+ */
+bot?: string | null, 
+/**
+ * O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
+ */
+trigger_ref?: string | null, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.
  */
-export type WorkflowRunOrigin = "user" | "task" | "terminal" | "trigger" | "schedule";
+export type WorkflowRunOrigin = "user" | "task" | "terminal" | "trigger" | "schedule" | "bot";
 
 export type WorkflowRunStatus = "running" | "succeeded" | "failed" | "cancelled" | "waiting_human" | "halted_budget";
 
@@ -4561,6 +5205,16 @@ export type Workspace = { id: string, name: string, instructions: string, defaul
  * As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0046).
  */
 shared_folders: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
+
+/**
+ * Pedido de uma conversa no espaço de trabalho (ADR 0052). As outras pastas e o mapa do espaço saem do cadastro,
+ * nunca daqui.
+ */
+export type WorkspaceChatInput = { prompt: string, agent: AgentKind, model?: string, effort?: string, autonomy: Autonomy, 
+/**
+ * A pasta de um dos projetos do espaço.
+ */
+cwd: string, attachments: Array<string>, };
 
 /**
  * A worktree aberta de uma tarefa e o que o merge dela encontraria agora (`GET /api/worktrees/checks`).

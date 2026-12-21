@@ -12,7 +12,7 @@ steps:
     effects: { files: read }
   - id: resumir
     name: Resumir o histórico
-    agent: claude
+    level: light
     permission: read-only
     timeout: 10m
     prompt: |

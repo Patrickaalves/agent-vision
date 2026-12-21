@@ -1,0 +1,10 @@
+id = "dify"
+name = "Dify"
+version = "1.0.0"
+description = "Liga a integração com o Dify: apps como ferramentas dos agents, passos `dify` dos workflows e gatilhos de entrada. O daemon fala com o Dify com as chaves do cofre; o plugin só liga."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

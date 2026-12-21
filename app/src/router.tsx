@@ -1,3 +1,4 @@
+import { projectScreenOf, updateColumn } from "@/lib/project-column";
 import { runAction } from "@/lib/actions";
 import { useDialogAction, configureShortcuts, setActionRoute, useShortcutDispatcher } from "@/lib/actions";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type JSX } from "react";
@@ -17,8 +18,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { BlocksIcon, BotIcon, BotMessageSquareIcon, CalendarClockIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon, WorkflowIcon } from "lucide-react";
-import { LayoutPanelTopIcon } from "lucide-react";
+import { BlocksIcon, BotIcon, ChartColumnIcon, RadioIcon, FolderPlusIcon, HouseIcon, MessageSquareIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, ShieldCheckIcon, SquareKanbanIcon, SquareTerminalIcon, SignpostIcon } from "lucide-react";
 import { DAEMON_ADDR } from "@/api";
 import { PluginActionHost } from "@/components/PluginActions";
 import { TitleTooltip } from "@/components/TitleTooltip";
@@ -75,6 +75,7 @@ import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings 
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
+import { AUTOMATION_TYPES, GLOBAL, inAutomations, type AutomationType } from "@/lib/automations";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
 import { useDocumentTitle } from "@/hooks/use-document-title";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
@@ -90,6 +91,7 @@ const BottomPanel = lazy(() => import("@/components/BottomPanel").then((m) => ({
 const ServicesPanel = lazy(() => import("@/components/ServicesPanel").then((m) => ({ default: m.ServicesPanel })));
 // O painel de ajuda puxa o chat (transcript, markdown); só carrega quando abre.
 const ActivityPanel = lazy(() => import("@/components/ActivityPanel").then((m) => ({ default: m.ActivityPanel })));
+const FilesPanel = lazy(() => import("@/components/FilesPanel").then((m) => ({ default: m.FilesPanel })));
 const ReviewPanel = lazy(() => import("@/components/ReviewPanel").then((m) => ({ default: m.ReviewPanel })));
 const WorkItemsPanel = lazy(() => import("@/components/WorkItemsPanel").then((m) => ({ default: m.WorkItemsPanel })));
 const HelpPanel = lazy(() => import("@/components/HelpPanel").then((m) => ({ default: m.HelpPanel })));
@@ -105,7 +107,8 @@ const UsageView = lazyScreen(() => import("@/components/UsageView").then((m) => 
 const NewChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.NewChatScreen));
 const ChatScreen = lazyScreen(() => import("@/components/ChatScreen").then((m) => m.ChatScreen));
 const TerminalPage = lazyScreen(() => import("@/components/TerminalView").then((m) => m.TerminalPage));
-const BotsScreen = lazyScreen(() => import("@/components/bots/BotsScreen").then((m) => m.BotsScreen));
+const AutomationsScreen = lazyScreen(() => import("@/components/automations/AutomationsScreen").then((m) => m.AutomationsScreen));
+const AutomationRunsScreen = lazyScreen(() => import("@/components/automations/AutomationRunsScreen").then((m) => m.AutomationRunsScreen));
 const BotScreen = lazyScreen(() => import("@/components/bots/BotScreen").then((m) => m.BotScreen));
 const LinksScreen = lazyScreen(() => import("@/components/bots/LinksScreen").then((m) => m.LinksScreen));
 const AgentsScreen = lazyScreen(() => import("@/components/bots/AgentsScreen").then((m) => m.AgentsScreen));
@@ -113,11 +116,11 @@ const SchedulesScreen = lazyScreen(() => import("@/components/bots/SchedulesScre
 const ApprovalsScreen = lazyScreen(() => import("@/components/approvals/ApprovalsScreen").then((m) => m.ApprovalsScreen));
 const PendingScreen = lazyScreen(() => import("@/components/pending/PendingScreen").then((m) => m.PendingScreen));
 const PendingSeries = lazyScreen(() => import("@/components/pending/PendingSeries").then((m) => m.PendingSeries));
-const WorkflowsScreen = lazyScreen(() => import("@/components/workflows/WorkflowsScreen").then((m) => m.WorkflowsScreen));
 const WorkflowEditor = lazyScreen(() => import("@/components/workflows/WorkflowEditor").then((m) => m.WorkflowEditor));
 const AppsScreen = lazyScreen(() => import("@/components/apps/AppsScreen").then((m) => m.AppsScreen));
 const AppScreensScreen = lazyScreen(() => import("@/components/apps/AppScreensScreen").then((m) => m.AppScreensScreen));
 const AppScreenPage = lazyScreen(() => import("@/components/apps/AppScreensScreen").then((m) => m.AppScreenPage));
+const CaseScreen = lazyScreen(() => import("@/components/cases/CaseScreen").then((m) => m.CaseScreen));
 const DifyScreen = lazyScreen(() => import("@/components/dify/DifyScreen").then((m) => m.DifyScreen));
 
 function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>) {
@@ -185,7 +188,8 @@ function AppShell() {
     }
     previousPath.current = pathname;
   }, [pathname, fullscreen, startup]);
-  const botsArea = pathname === "/links" || pathname === "/agents";
+  // Um item do menu cobre a área inteira: as telas de dentro têm a própria navegação.
+  const inArea = (to: string) => (to === "/automations" && inAutomations(pathname)) || (to === "/board" && pathname.startsWith("/cases/"));
   const navigate = useNavigate();
   // Os agents viraram uma tela da área de bots: a ação da paleta e os atalhos levam até ela.
   useDialogAction("tasks.presets", () => void navigate({ to: "/agents", search: (s) => validateRootSearch(s) }));
@@ -213,9 +217,16 @@ function AppShell() {
         <nav aria-label={t("nav.main")} className="border-line order-last flex w-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto lg:border-l lg:pl-2">
           {DESTINATIONS.map(([to, key, Icon]) => (
             <Button key={to} title={t(key)}
+              onClick={(event) => {
+                // Na tela de um projeto, Chat abre a conversa na coluna dela, sem fechar o editor.
+                const screen = to === "/chat" ? projectScreenOf(pathname) : undefined;
+                if (!screen) return;
+                event.preventDefault();
+                updateColumn(screen, (state) => ({ ...state, view: "conversation", collapsed: false }));
+              }}
               render={<Link to={to} search={s => validateRootSearch(s)}
                 activeOptions={to === "/" ? { exact: true, includeSearch: false } : undefined} />}
-              className={cx(NAV_LINK, to === "/bots" && botsArea && "bg-muted text-fg")}>
+              className={cx(NAV_LINK, inArea(to) && "bg-muted! text-fg!")}>
               <Icon aria-hidden />
               <span className="max-sm:sr-only lg:max-[1320px]:sr-only">{t(key)}</span>
               {to === "/decisions" && <PendingNavCount />}
@@ -268,7 +279,7 @@ function AppShell() {
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
-            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
+            available={["projects", "console", "services", "workItems", "activity", "review", "files", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
             stripes={settings.toolWindowStripes}
             contents={{
               projects: (
@@ -285,6 +296,7 @@ function AppShell() {
               workItems: <Suspense fallback={null}><WorkItemsPanel /></Suspense>,
               activity: <Suspense fallback={null}><ActivityPanel /></Suspense>,
               review: <Suspense fallback={null}><ReviewPanel /></Suspense>,
+              files: <Suspense fallback={null}><FilesPanel /></Suspense>,
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >
@@ -323,13 +335,8 @@ const DESTINATIONS = [
   ["/chat", "nav.chat", MessageSquareIcon],
   ["/board", "nav.board", SquareKanbanIcon],
   ["/live", "nav.live", RadioIcon],
-  ["/bots", "nav.bots", BotMessageSquareIcon],
-  ["/schedules", "nav.agenda", CalendarClockIcon],
-  ["/workflows", "nav.workflows", WorkflowIcon],
-  ["/apps", "nav.apps", BlocksIcon],
-  ["/app-screens", "nav.appScreens", LayoutPanelTopIcon],
+  ["/automations", "nav.automations", BlocksIcon],
   ["/approvals", "nav.approvals", ShieldCheckIcon],
-  ["/dify", "nav.dify", WorkflowIcon],
   ["/decisions", "nav.decisions", SignpostIcon],
   ["/usage", "nav.usage", ChartColumnIcon],
 ] as const;
@@ -462,12 +469,14 @@ const projectBoardRoute = createRoute({
 const newChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat",
-  // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele.
-  validateSearch: (search: Record<string, unknown>): { project?: string } =>
-    typeof search.project === "string" && search.project ? { project: search.project } : {},
+  // `project`: o projeto em foco de onde o chat foi aberto; a pasta começa nele. `workspace`: a conversa no espaço.
+  validateSearch: (search: Record<string, unknown>): { project?: string; workspace?: string } => ({
+    ...(typeof search.project === "string" && search.project ? { project: search.project } : {}),
+    ...(typeof search.workspace === "string" && search.workspace ? { workspace: search.workspace } : {}),
+  }),
   component: function NewChatPage() {
-    const { project } = newChatRoute.useSearch();
-    return <NewChatScreen key={project ?? ""} projectId={project} />;
+    const { project, workspace } = newChatRoute.useSearch();
+    return <NewChatScreen key={`${project ?? ""}:${workspace ?? ""}`} projectId={project} workspaceId={workspace} />;
   },
 });
 
@@ -592,7 +601,76 @@ const pluginRoute = createRoute({
   },
 });
 
-const botsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/bots", component: () => <BotsScreen /> });
+const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
+const automationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/automations",
+  // `project`: o id, ou `global` para o que não é de projeto nenhum.
+  validateSearch: (search: Record<string, unknown>): { type?: AutomationType; project?: string } => {
+    const type = AUTOMATION_TYPES.find((v) => v === search.type);
+    const project = text(search.project);
+    return { ...(type && type !== "all" ? { type } : {}), ...(project ? { project } : {}) };
+  },
+  component: function AutomationsPage() {
+    const search = automationsRoute.useSearch();
+    const navigate = automationsRoute.useNavigate();
+    return (
+      <AutomationsScreen type={search.type ?? "all"} project={search.project ?? null}
+        onNavigate={(next) => void navigate({
+          search: (s) => {
+            const type = next.type ?? s.type;
+            const project = next.project === undefined ? s.project : next.project;
+            return { ...validateRootSearch(s), ...(type && type !== "all" ? { type } : {}), ...(project ? { project } : {}) };
+          },
+        })}
+        onOpenRun={(run) => void navigate({
+          to: "/automations/runs",
+          search: (s) => ({ ...validateRootSearch(s), tab: "runs", ...(search.project && search.project !== GLOBAL ? { project: search.project } : {}), run }),
+        })} />
+    );
+  },
+});
+
+const RUN_TABS = ["runs", "live", "history"] as const;
+
+const automationRunsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/automations/runs",
+  // A aba, o projeto escolhido e a execução aberta ficam na URL.
+  validateSearch: (search: Record<string, unknown>): { tab?: (typeof RUN_TABS)[number]; project?: string; run?: string } => {
+    const tab = RUN_TABS.find((v) => v === search.tab);
+    const project = text(search.project);
+    const run = text(search.run);
+    return { ...(tab ? { tab } : {}), ...(project ? { project } : {}), ...(run ? { run } : {}) };
+  },
+  component: function AutomationRunsPage() {
+    const search = automationRunsRoute.useSearch();
+    const navigate = automationRunsRoute.useNavigate();
+    return (
+      <AutomationRunsScreen tab={search.tab ?? "runs"} project={search.project ?? null} run={search.run ?? null}
+        onLibrary={() => void navigate({ to: "/automations", search: (s) => ({ ...validateRootSearch(s), type: "workflow" }) })}
+        onNavigate={(next) => void navigate({
+          search: (s) => {
+            const merged = { ...s, ...next };
+            return {
+              ...validateRootSearch(s),
+              tab: merged.tab ?? "runs",
+              ...(merged.project ? { project: merged.project } : {}),
+              ...(merged.run ? { run: merged.run } : {}),
+            };
+          },
+        })} />
+    );
+  },
+});
+
+// As telas antigas viraram filtros das Automações (ADR 0051); os endereços continuam valendo.
+const botsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bots",
+  beforeLoad: () => { throw redirect({ to: "/automations", search: { type: "bot" }, replace: true }); },
+});
 
 const botRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -653,34 +731,22 @@ const schedulesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/sc
 const approvalsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/approvals", component: () => <ApprovalsScreen /> });
 
 const WORKFLOW_TABS = ["library", "live", "runs", "scheduled", "history", "drafts"] as const;
-type WorkflowsSearch = { tab?: (typeof WORKFLOW_TABS)[number]; project?: string; run?: string };
 
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/workflows",
-  // A aba, o projeto escolhido e a execução aberta ficam na URL.
-  validateSearch: (search: Record<string, unknown>): WorkflowsSearch => {
-    const tab = WORKFLOW_TABS.find((t) => t === search.tab);
-    const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-    return { ...(tab ? { tab } : {}), ...(text(search.project) ? { project: text(search.project) } : {}), ...(text(search.run) ? { run: text(search.run) } : {}) };
+  validateSearch: (search: Record<string, unknown>): { tab?: (typeof WORKFLOW_TABS)[number]; project?: string; run?: string } => {
+    const tab = WORKFLOW_TABS.find((v) => v === search.tab);
+    const project = text(search.project);
+    const run = text(search.run);
+    return { ...(tab ? { tab } : {}), ...(project ? { project } : {}), ...(run ? { run } : {}) };
   },
-  component: function WorkflowsPage() {
-    const search = workflowsRoute.useSearch();
-    const navigate = workflowsRoute.useNavigate();
-    return (
-      <WorkflowsScreen tab={search.tab ?? "library"} project={search.project ?? null} run={search.run ?? null}
-        onNavigate={(next) => void navigate({
-          search: (s) => {
-            const merged = { ...s, ...next };
-            return {
-              ...validateRootSearch(s),
-              ...(merged.tab && merged.tab !== "library" ? { tab: merged.tab } : {}),
-              ...(merged.project ? { project: merged.project } : {}),
-              ...(merged.run ? { run: merged.run } : {}),
-            };
-          },
-        })} />
-    );
+  beforeLoad: ({ search: { tab, project, run } }) => {
+    const where = project ? { project } : {};
+    if (tab === "scheduled") throw redirect({ to: "/schedules", replace: true });
+    const runs = RUN_TABS.find((v) => v === tab) ?? (run ? "runs" : undefined);
+    if (runs) throw redirect({ to: "/automations/runs", search: { tab: runs, ...where, ...(run ? { run } : {}) }, replace: true });
+    throw redirect({ to: "/automations", search: { type: "workflow", ...where }, replace: true });
   },
 });
 
@@ -696,7 +762,33 @@ const workflowEditRoute = createRoute({
     return <WorkflowEditor name={name} project={project ?? null} />;
   },
 });
-const difyRoute = createRoute({ getParentRoute: () => rootRoute, path: "/dify", component: () => <DifyScreen /> });
+// Os chamados viraram uma visão do Quadro (ADR 0051).
+const casesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cases",
+  beforeLoad: () => { throw redirect({ to: "/board", search: { view: "cases" }, replace: true }); },
+});
+const caseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cases/$caseId",
+  component: function CasePage() {
+    const { caseId } = caseRoute.useParams();
+    return <CaseScreen key={caseId} caseId={caseId} />;
+  },
+});
+
+const difyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dify",
+  validateSearch: (search: Record<string, unknown>): { app?: string } => {
+    const app = text(search.app);
+    return app ? { app } : {};
+  },
+  component: function DifyPage() {
+    const { app } = difyRoute.useSearch();
+    return <DifyScreen key={app ?? ""} app={app} />;
+  },
+});
 
 const decisionsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -763,6 +855,8 @@ const routeTree = rootRoute.addChildren([
   sessionRoute,
   terminalRoute,
   pluginRoute,
+  automationsRoute,
+  automationRunsRoute,
   botsRoute,
   botRoute,
   agentsRoute,
@@ -771,6 +865,8 @@ const routeTree = rootRoute.addChildren([
   approvalsRoute,
   decisionsRoute,
   decisionsSeriesRoute,
+  casesRoute,
+  caseRoute,
   workflowsRoute,
   workflowEditRoute,
   appsRoute,

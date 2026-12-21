@@ -14,6 +14,21 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   [GitHub](../integracoes/github.md)), e a seção do code-index, quando configurado (ver
   [code-index](../integracoes/code-index.md)).
 - O editor de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+
+## Coluna do resumo e da conversa
+
+A coluna da esquerda, ao lado do editor, tem no topo o alternador **Resumo | Conversa**:
+
+- **Resumo** é o que a tela sempre mostrou (estado, botões, tarefas, sessões).
+- **Conversa** mostra uma conversa do projeto sem fechar os arquivos: escolha um chat, uma conversa do coordenador ou uma
+  sessão local na lista, ou comece outra no campo (a pasta já é a do projeto). **Abrir em tela cheia** leva a conversa
+  para a tela dela.
+- Com a tela do projeto aberta, **Chat** na barra do topo, **Conversa do projeto** e os chats e sessões do projeto na
+  lateral abrem ali, em vez de trocar de tela.
+- **Ocultar a coluna** (o ícone à direita do alternador) deixa o editor com a largura toda; a faixa estreita à esquerda a
+  mostra de novo.
+
+A escolha e a coluna recolhida ficam lembradas por projeto, neste navegador.
 - **Panorama**: o trabalho do projeto num período, em standup, changelog ou relatório, e a chave que
   recusa provedor externo nos resumos (ver [Diário](diario.md#panorama-do-projeto)).
 

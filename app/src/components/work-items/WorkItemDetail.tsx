@@ -303,7 +303,7 @@ function Facts({ item }: { item: WorkItem }) {
 }
 
 /** Cada comentário é um cartão, com quem escreveu e quando numa faixa própria: o texto pode trazer títulos e linhas. */
-function Comment({ comment, children }: { comment: WorkItemComment; children: ReactNode }) {
+export function Comment({ comment, children }: { comment: WorkItemComment; children: ReactNode }) {
   const { t } = useTranslation();
   const author = comment.author ?? t("workItems.unknownAuthor");
   const initials = author.split(/\s+/).filter(Boolean).map((word) => [...word][0]!);

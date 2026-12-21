@@ -1,0 +1,10 @@
+id = "opensearch"
+name = "OpenSearch"
+version = "1.0.0"
+description = "Liga o conector OpenSearch de Ambientes: logs pelo proxy do OpenSearch Dashboards, só `_search` e `_cat`."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

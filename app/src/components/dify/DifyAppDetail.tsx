@@ -160,10 +160,17 @@ export function DifyAppDetail({ id, status }: { id: string; status: DifyStatus |
 }
 
 /** «Testar o app»: um campo por entrada, o prazo e o botão que roda. Mostra o resultado ou o erro do Dify. */
-function RunTest({ id, inputs }: { id: string; inputs: readonly AppInput[] }) {
+/** Roda o app. `known`: o valor que quem abriu já sabe para uma entrada; `onResult`: o que fazer com a saída. */
+export function RunTest({ id, inputs, known, onResult }: {
+  id: string;
+  inputs: readonly AppInput[];
+  known?: (input: string) => string | undefined;
+  onResult?: (result: DifyRunResult) => void;
+}) {
   const { t } = useTranslation();
   const run = useRunDifyApp();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(inputs.map((input) => [input.variable, known?.(input.variable)?.slice(0, input.max_length) ?? ""])));
   const [timeout, setTimeoutSecs] = useState("50");
   const [result, setResult] = useState<DifyRunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -175,7 +182,7 @@ function RunTest({ id, inputs }: { id: string; inputs: readonly AppInput[] }) {
     const secs = Number(timeout);
     run.mutate(
       { id, inputs: runInputs(inputs, values), timeout: Number.isFinite(secs) && secs >= 1 ? Math.min(secs, 300) : undefined },
-      { onSuccess: setResult, onError: (e) => setError(e.message) },
+      { onSuccess: (done) => { setResult(done); onResult?.(done); }, onError: (e) => setError(e.message) },
     );
   };
   return (

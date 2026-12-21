@@ -7,13 +7,12 @@ import { BugIcon, CalendarClockIcon, FileTextIcon, GitCommitHorizontalIcon, GitM
 import { Button } from "@ui-sdk/react/button";
 import type { BotSummary, Preset, Schedule } from "@/api";
 import { RecentRuns } from "@/components/bots/BotRuns";
-import { BotsArea, PRIMARY } from "@/components/bots/BotsArea";
+import { CARD, Facts, KindBadge, WhenList } from "@/components/automations/CardParts";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { BOT_TEMPLATES, type BotTemplateId } from "@/lib/bots";
 import { runAction } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { triggerChips, type TriggerChip } from "@/lib/bots-overview";
-import { useBotSummaries, usePresets, useSchedules } from "@/lib/daemon";
 import { validateRootSearch } from "@/router-search";
 import { targetsBot } from "@/lib/schedules";
 import { dateTime, fromNow, relative } from "@/lib/format";
@@ -37,39 +36,8 @@ const CHIP_ICON: Record<TriggerChip["kind"], typeof PlusIcon> = {
   schedule: CalendarClockIcon,
 };
 
-/** `#/bots`: os bots em cartões (gatilhos ligados e últimas execuções); sem nenhum, os modelos para começar. */
-export function BotsScreen() {
-  const { t } = useTranslation();
-  const summaries = useBotSummaries();
-  const schedules = useSchedules().data ?? [];
-  const presets = usePresets().data ?? [];
-  const list = summaries.data ?? [];
-  return (
-    <BotsArea
-      title={t("bots.screen.title")}
-      subtitle={t("bots.screen.subtitle")}
-      actions={list.length > 0 && (
-        <Button onClick={() => runAction("bots.new")} className={PRIMARY}>
-          <PlusIcon aria-hidden className="size-4" /> <span>{t("bots.action.new")}</span>
-        </Button>
-      )}
-    >
-      {summaries.isError ? (
-        <p role="alert" className="text-failed text-sm">{summaries.error.message}</p>
-      ) : summaries.isPending ? (
-        <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>
-      ) : list.length === 0 ? (
-        <EmptyBots />
-      ) : (
-        <ul aria-label={t("bots.screen.list")} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr))]">
-          {list.map((summary) => <BotCard key={summary.bot.id} summary={summary} schedules={schedules} presets={presets} />)}
-        </ul>
-      )}
-    </BotsArea>
-  );
-}
-
-function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedules: readonly Schedule[]; presets: readonly Preset[] }) {
+/** Um bot na lista das Automações: o estado, o agent, os gatilhos ligados e as últimas execuções. */
+export function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedules: readonly Schedule[]; presets: readonly Preset[] }) {
   const { t } = useTranslation();
   const now = useNow(60_000);
   // Campos novos do resumo podem faltar num daemon mais antigo.
@@ -85,13 +53,16 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
     <ActionMenu target={{ kind: "bot", id: bot.id, bot }} extra={
       <MenuItem onSelect={() => runAction("bots.new", { botId: bot.id, step: "triggers" })}>{t("bots.overview.editTriggers")}</MenuItem>
     }>
-      <li aria-label={bot.name} className={cx("border-line flex flex-col gap-3 rounded-lg border p-4", bot.paused && "opacity-75")}>
-        <div className="flex items-start gap-4">
-          <EntityAvatar avatar={bot.avatar} name={bot.name} size="xl" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <li aria-label={bot.name} className={cx(CARD, bot.paused && "opacity-75")}>
+        <div className="flex items-start gap-3">
+          <EntityAvatar avatar={bot.avatar} name={bot.name} size="lg" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex items-start justify-between gap-2">
             <Link to="/bots/$botId" params={{ botId: bot.id }} className="hover:text-primary truncate text-base font-semibold no-underline hover:underline">
               {bot.name}
             </Link>
+            <KindBadge kind="bot" />
+            </span>
             <BotState paused={bot.paused} running={running} pending={pending} />
             {/* O agent com que o bot roda, com o caminho até ele em Agents. */}
             <span className="text-muted-fg flex min-w-0 items-center gap-1.5 text-xs">
@@ -107,23 +78,10 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
             {bot.description && <p className="text-muted-fg line-clamp-3 text-sm">{bot.description}</p>}
           </div>
         </div>
-        <ul aria-label={t("bots.card.triggers", { name: bot.name })} className="flex flex-wrap gap-1.5">
-          {chips.length === 0 ? (
-            <li className="text-muted-fg inline-flex items-center gap-1.5 text-xs">
-              <MessageSquarePlusIcon aria-hidden className="size-3.5" /> {t(allOff ? "bots.card.triggersOff" : "bots.card.onlyAsk")}
-            </li>
-          ) : chips.map((chip) => {
-            const Icon = CHIP_ICON[chip.kind];
-            return (
-              <li key={chip.key} title={chip.hint} className="border-line bg-muted/40 inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2 py-0.5 text-xs">
-                <Icon aria-hidden className="text-muted-fg size-3.5 shrink-0" />
-                <span className="truncate">{chip.text}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <WhenList name={bot.name} empty={t(allOff ? "bots.card.triggersOff" : "bots.card.onlyAsk")}
+          chips={chips.map((chip) => ({ key: chip.key, icon: CHIP_ICON[chip.kind], text: chip.text, hint: chip.hint }))} />
         <RecentRuns runs={recent} botName={bot.name} />
-        <dl className="text-muted-fg grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+        <Facts>
           <dt>{t("bots.card.lastRun")}</dt>
           <dd className="tabular-nums" title={last_run ? dateTime(last_run) : undefined}>
             {last_run ? relative(last_run, now) : t("bots.card.never")}
@@ -132,7 +90,7 @@ function BotCard({ summary, schedules, presets }: { summary: BotSummary; schedul
           <dd className="tabular-nums" title={next_schedule ? dateTime(next_schedule) : undefined}>
             {next_schedule ? fromNow(next_schedule, now) : t("bots.card.noSchedule")}
           </dd>
-        </dl>
+        </Facts>
         <div className="mt-auto flex flex-wrap gap-2">
           <ActionButton id="bots.run" target={{ kind: "bot", id: bot.id }} icon={MessageSquarePlusIcon} label={t("bots.card.ask", { name: bot.name })} />
         </div>
@@ -157,11 +115,6 @@ export function BotState({ paused, running, pending }: { paused: boolean; runnin
       {!paused && running === 0 && pending === 0 && <span className="text-muted-fg">{t("bots.state.idle")}</span>}
     </span>
   );
-}
-
-/** O estado vazio: os modelos para começar (o passo a passo fica na ajuda "Como funciona", aberta sem bots). */
-function EmptyBots() {
-  return <TemplatePicker onPick={(template) => runAction("bots.new", { template })} />;
 }
 
 /** Os modelos do assistente, como botões grandes; também é o primeiro passo do Novo bot. */

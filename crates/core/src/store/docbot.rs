@@ -93,6 +93,7 @@ fn migrate_bots(conn: &Connection) -> anyhow::Result<()> {
                     enabled: false,
                     action: TriggerAction::DocsReview,
                     prompt: String::new(),
+                    workflow: None,
                 })
                 .collect();
         }

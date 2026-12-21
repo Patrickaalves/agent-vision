@@ -9,9 +9,11 @@ import {
   CircleHelpIcon,
   LinkIcon,
   ListChecksIcon,
+  PlugZapIcon,
   RepeatIcon,
   TargetIcon,
   UserCogIcon,
+  WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -26,6 +28,8 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 export const BOTS_GUIDE_KEY = "av.botsGuide.open";
 /** A mesma preferência, para a ajuda da Agenda. */
 export const AGENDA_GUIDE_KEY = "av.agendaGuide.open";
+
+export const AUTOMATIONS_GUIDE_KEY = "av.automationsGuide.open";
 
 type Step = { id: string; icon: LucideIcon; action?: ReactNode };
 
@@ -118,6 +122,22 @@ export function BotsGuide() {
     <AreaGuide storageKey={BOTS_GUIDE_KEY} empty={summaries.data ? summaries.data.length === 0 : undefined}
       prefix="bots.guide" title={t("bots.guide.title")} steps={steps} />
   );
+}
+
+/** A ajuda das Automações: o que cada peça faz e como elas se juntam. */
+export function AutomationsGuide({ empty }: { empty: boolean | undefined }) {
+  const { t } = useTranslation();
+  const steps: Step[] = [
+    { id: "bot", icon: BotIcon, action: <Button className={ACTION} onClick={() => runAction("bots.new")}>{t("bots.action.new")}</Button> },
+    { id: "workflow", icon: WorkflowIcon },
+    { id: "dify", icon: PlugZapIcon, action: <Button className={ACTION} render={<Link to="/dify" search={(s) => validateRootSearch(s)} />}>{t("nav.dify")}</Button> },
+    { id: "when", icon: CalendarClockIcon, action: <Button className={ACTION} render={<Link to="/schedules" search={(s) => validateRootSearch(s)} />}>{t("nav.agenda")}</Button> },
+    {
+      id: "follow", icon: ListChecksIcon,
+      action: <Button className={ACTION} render={<Link to="/automations/runs" search={(s) => validateRootSearch(s)} />}>{t("automations.nav.runs")}</Button>,
+    },
+  ];
+  return <AreaGuide storageKey={AUTOMATIONS_GUIDE_KEY} empty={empty} prefix="automations.guide" title={t("automations.guide.title")} steps={steps} />;
 }
 
 /** A ajuda da Agenda: o alvo, a recorrência e o acompanhamento. */

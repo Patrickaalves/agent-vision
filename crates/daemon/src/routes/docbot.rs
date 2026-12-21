@@ -50,6 +50,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/bots/{id}", get(detail).put(update).delete(remove))
         .route("/api/bots/{id}/run", post(run))
         .route("/api/bots/{id}/runs", get(runs))
+        .route("/api/automation-tasks", get(automation_tasks))
         .route("/api/links", get(links).post(create_link))
         .route("/api/links/{id}", get(link).put(update_link).delete(remove_link))
         .route("/api/bots/{id}/requests", get(requests).post(open_request))
@@ -111,6 +112,12 @@ struct RunsQuery {
 async fn runs(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<av_core::Task>>> {
     let limit = q.limit.unwrap_or(DEFAULT_RUNS);
     Ok(Json(blocking(&s.manager, move |m| m.bot_runs(id, limit)).await?))
+}
+
+/// As tarefas de todos os bots e agendamentos, para a tela Execuções.
+async fn automation_tasks(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<av_core::Task>>> {
+    let limit = q.limit.unwrap_or(DEFAULT_RUNS);
+    Ok(Json(blocking(&s.manager, move |m| m.automation_tasks(limit)).await?))
 }
 
 // ------------------------------------------------------------------ vínculos
@@ -542,6 +549,8 @@ mod tests {
         let (status, summary) = call(&app, Method::GET, "/api/bots/summary", None).await;
         assert_eq!((status, summary[0]["bot"]["id"].as_str()), (200, Some(id.as_str())), "{summary}");
         assert_eq!(summary[0]["last_run"], task["created_at"]);
+        let (status, all) = call(&app, Method::GET, "/api/automation-tasks?limit=5", None).await;
+        assert!(status == 200 && all.is_array(), "{status} {all}");
         let (status, _) = call(&app, Method::GET, &format!("/api/bots/{}/runs", Uuid::new_v4()), None).await;
         assert_eq!(status, 404);
 

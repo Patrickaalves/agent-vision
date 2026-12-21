@@ -35,6 +35,7 @@ import {
 } from "@/lib/daemon/ai-memory";
 import { count } from "@/lib/format";
 import { useProjects } from "@/lib/daemon/projects";
+import { BridgeNotice } from "@/components/BridgeNotice";
 
 const KINDS: readonly AiMemoryKind[] = ["mcp", "hooks"];
 const WITH_TOOLS: readonly AiMemoryState[] = ["server_down", "needs_token", "ready"];
@@ -109,6 +110,7 @@ export function MemoryPanel() {
 
   return (
     <PanelBlock id="settings-memory" title={t("memory.title")} description={t("memory.description")}>
+      <BridgeNotice ids={["ai-memory"]} />
       <section aria-labelledby="memory-status-title" className="border-line flex flex-col gap-3 rounded-lg border p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">

@@ -26,6 +26,7 @@ const AFTER: Record<string, (qc: QueryClient) => void> = {
   "sessions.scan": (qc) => {
     for (const key of SESSION_DATA_KEYS) void qc.invalidateQueries({ queryKey: [key] });
   },
+  "postman.run": (qc) => void qc.invalidateQueries({ queryKey: ["cases"] }),
   "usage.recalculate": (qc) => void qc.invalidateQueries(),
   [ANALYSIS_JOB]: (qc) => void qc.invalidateQueries({ queryKey: BOTS_KEY }),
 };

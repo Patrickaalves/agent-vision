@@ -151,6 +151,8 @@ async fn system(State(s): State<AppState>) -> Json<serde_json::Value> {
         "plugins_dir": s.plugins.dir().map(|p| p.display().to_string()),
         // Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados).
         "plugin_sandbox": sandbox,
+        // Pontes (`plugins::bridges`): cada integração nativa e se o plugin oficial dela a liga agora.
+        "bridges": s.plugin_hosts.bridges().states(),
         // A CLI do ai-memory pedida em `AV_AI_MEMORY_BIN`; vazio: o `ai-memory` do PATH.
         "ai_memory_bin": crate::ai_memory::configured_bin(),
         // O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); vazio: o `bwrap` do PATH.

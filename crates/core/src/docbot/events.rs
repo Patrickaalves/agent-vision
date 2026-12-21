@@ -23,7 +23,7 @@
 //! - **Tarefa reenviada sozinha** (`auto_retry`): só a última falha da cadeia dispara ([`task_can_trigger`]), com a
 //!   raiz de `retry_of` no `client_ref` ([`task_ref`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -358,6 +358,82 @@ pub fn expand_item(template: &str, change: &WorkItemChange, bot: &str) -> String
     format!("{ask}\n\n{}", item_data(change))
 }
 
+/// As variáveis que a entrada de um workflow aceita no evento (ADR 0051): só o que é curto e conferido. Título e erro são
+/// texto de terceiros e ficam de fora, porque uma entrada pode parar em qualquer passo: ele os lê na fonte.
+pub fn input_variables(event: TriggerEvent) -> &'static [&'static str] {
+    match event {
+        TriggerEvent::PullOpened | TriggerEvent::PullUpdated | TriggerEvent::PullMerged => {
+            &["{{pull.url}}", "{{pull.number}}", "{{pull.repo}}", "{{bot.name}}"]
+        }
+        TriggerEvent::TaskFailed => &["{{task.id}}", "{{project.name}}", "{{bot.name}}"],
+        TriggerEvent::WorkItemAdded => &["{{item.url}}", "{{item.id}}", "{{item.provider}}", "{{bot.name}}"],
+    }
+}
+
+/// Os valores das variáveis de [`input_variables`] num disparo.
+pub type InputValues = Vec<(&'static str, String)>;
+
+pub fn pull_values(pull: &ListedPull, bot: &str) -> InputValues {
+    vec![
+        ("{{pull.url}}", pull.pull.url()),
+        ("{{pull.number}}", pull.pull.number.to_string()),
+        ("{{pull.repo}}", format!("{}/{}", pull.pull.owner, pull.pull.repo)),
+        ("{{bot.name}}", bot.to_owned()),
+    ]
+}
+
+pub fn task_values(task: &Task, project: &str, bot: &str) -> InputValues {
+    vec![
+        ("{{task.id}}", task.id.to_string()),
+        ("{{project.name}}", one_line(project, MAX_DATA_TITLE_CHARS)),
+        ("{{bot.name}}", bot.to_owned()),
+    ]
+}
+
+/// O endereço e o id saem só se forem simples; o que não for fica de fora, e a entrada que o pede vira erro.
+pub fn item_values(change: &WorkItemChange, bot: &str) -> InputValues {
+    let safe_url = plain_url(&change.url).filter(|url| !url.contains(['$', '\'', '"', ';', '|', '<', '>', '(', ')', '\\']));
+    let mut values = vec![("{{item.provider}}", change.provider.as_str().to_owned()), ("{{bot.name}}", bot.to_owned())];
+    values.extend(safe_url.map(|url| ("{{item.url}}", url.to_owned())));
+    values.extend(plain_item_id(&change.id).map(|id| ("{{item.id}}", id.to_owned())));
+    values
+}
+
+/// Valores de exemplo, para conferir as entradas ao salvar o gatilho.
+pub fn sample_values(event: TriggerEvent) -> InputValues {
+    let sample = |name: &str| match name {
+        "{{pull.url}}" | "{{item.url}}" => "https://example.com/1",
+        "{{pull.repo}}" => "dono/repo",
+        "{{task.id}}" => "00000000-0000-0000-0000-000000000000",
+        "{{bot.name}}" | "{{project.name}}" => "nome",
+        _ => "1",
+    };
+    input_variables(event).iter().map(|name| (*name, sample(name).to_owned())).collect()
+}
+
+/// As entradas com as variáveis trocadas, numa passada só (um valor nunca é lido como variável). Variável que não vale
+/// ali é erro, com o nome dela.
+pub fn expand_inputs(inputs: &BTreeMap<String, String>, values: &InputValues) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for (key, template) in inputs {
+        let mut text = String::with_capacity(template.len());
+        let mut rest = template.as_str();
+        while let Some(start) = rest.find("{{") {
+            text.push_str(&rest[..start]);
+            let end = rest[start..].find("}}").map(|e| start + e + 2).ok_or_else(|| format!("a entrada `{key}` tem `{{{{` sem fechar"))?;
+            let name = &rest[start..end];
+            let (_, value) = values.iter().find(|(known, _)| *known == name).ok_or_else(|| {
+                format!("a entrada `{key}` não aceita {name}: título e erro são texto de terceiros, e só entram dados curtos do evento")
+            })?;
+            text.push_str(value);
+            rest = &rest[end..];
+        }
+        text.push_str(rest);
+        out.insert(key.clone(), text);
+    }
+    Ok(out)
+}
+
 /// Os itens de uma leitura do board que disparam `work_item_added`: nenhum antes da primeira leitura (`primed`); depois,
 /// os que o gatilho nunca viu e foram criados depois dela. Sem data de criação, basta nunca ter sido visto. O item
 /// antigo que só entrou na janela da lista (outros saíram) tem data anterior e não dispara.
@@ -402,8 +478,8 @@ pub struct TriggerFire {
     pub event: TriggerEvent,
     /// O que disparou, para o log: `tarefa 1a2b3c4d`, `github #12`.
     pub subject: String,
-    /// A execução aberta, ou o erro.
-    pub outcome: std::result::Result<Box<Task>, String>,
+    /// O que a ação abriu (`run` ou `run_workflow`), ou o erro.
+    pub outcome: std::result::Result<FireOutcome, String>,
 }
 
 /// Um gatilho de PR que disparou numa volta da vigia (`Manager::bot_watch_pulls`).
@@ -423,6 +499,8 @@ pub struct PullFire {
 pub enum FireOutcome {
     /// `run`: a tarefa do bot.
     Task(Box<crate::model::Task>),
+    /// `run_workflow`: a execução do workflow.
+    Workflow(Box<crate::workflows::WorkflowRun>),
     /// `docs_review`: o pedido do PR; a análise é do daemon (o job `docbot_analysis`).
     Request(Box<super::DocRequest>),
 }

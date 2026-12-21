@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { PluginStripes, type PluginStripe } from "../PluginWindows";
 import { useContext, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
+import { PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FilesIcon, FolderTreeIcon, MessageCircleQuestionIcon, ServerIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
@@ -37,6 +37,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
   plugins: { icon: PuzzleIcon, label: "plugins.window", action: "view.togglePluginWindow" },
   review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
+  files: { icon: FilesIcon, label: "filesPanel.title", action: "view.toggleFiles" },
 };
 
 const specOf = (id: string) => TOOL_WINDOWS.find((spec) => spec.id === id)!;
@@ -315,7 +316,7 @@ export function Workbench({ contents, available, stripes, children }: {
             aria-label={t("toolWindow.center")}
             className="min-h-0 rounded-none border-0"
           >
-            <ResizablePanel key="main" id="main" minSize={20} className={PANEL}>
+            <ResizablePanel key="main" id="main" minSize={wide ? "140px" : 20} className={PANEL}>
               <div
                 data-workbench-main=""
                 tabIndex={-1}

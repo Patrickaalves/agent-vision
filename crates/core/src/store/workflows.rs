@@ -28,6 +28,7 @@ pub(super) fn init(conn: &Connection) -> anyhow::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS workflow_runs_project ON workflow_runs(project, started_at);
          CREATE INDEX IF NOT EXISTS workflow_runs_status ON workflow_runs(status);
+         CREATE INDEX IF NOT EXISTS workflow_runs_trigger ON workflow_runs(json_extract(data, '$.trigger_ref'));
          CREATE TABLE IF NOT EXISTS workflow_step_runs (
              run  TEXT NOT NULL,
              step TEXT NOT NULL,
@@ -47,6 +48,8 @@ pub struct WorkflowRunFilter {
     pub limit: Option<usize>,
     /// Só as que o agendamento disparou (`schedule` gravado na execução).
     pub schedule: Option<Uuid>,
+    /// Só as que os gatilhos do bot dispararam.
+    pub bot: Option<Uuid>,
 }
 
 fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
@@ -108,13 +111,26 @@ impl Store {
             "SELECT data FROM workflow_runs
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR status = ?2)
                AND (?4 IS NULL OR json_extract(data, '$.schedule') = ?4)
+               AND (?5 IS NULL OR json_extract(data, '$.bot') = ?5)
              ORDER BY started_at DESC, rowid DESC LIMIT ?3",
         )?;
         let project = filter.project.map(|p| p.to_string());
         let status = filter.status.map(WorkflowRunStatus::as_str);
         let schedule = filter.schedule.map(|s| s.to_string());
-        let rows = stmt.query_map(params![project, status, limit as i64, schedule], |r| r.get::<_, String>(0))?;
+        let bot = filter.bot.map(|b| b.to_string());
+        let rows = stmt.query_map(params![project, status, limit as i64, schedule, bot], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    }
+
+    /// A execução que o evento `trigger_ref` de um bot já abriu.
+    pub fn workflow_run_by_trigger(&self, trigger_ref: &str) -> anyhow::Result<Option<WorkflowRun>> {
+        let data = self
+            .read()
+            .query_row("SELECT data FROM workflow_runs WHERE json_extract(data, '$.trigger_ref') = ?1", [trigger_ref], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?;
+        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
     }
 
     /// Grava o passo; o mesmo (execução, passo) gravado de novo substitui a linha.

@@ -5,7 +5,7 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -23,6 +23,8 @@ import { useElementAtLeast } from "@/hooks/use-element-width";
 import { cx } from "@/lib/cx";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
+import { isMarkdownFile, isMarkdownToggleKey, toggleMarkdownView, useMarkdownView } from "@/lib/markdown-view";
+import { MarkdownFile, MarkdownViewToggle, type ImageSource } from "./MarkdownFile";
 import { runAction } from "@/lib/actions";
 import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
@@ -288,12 +290,14 @@ const EDITOR_SIDE_BY_SIDE = 760;
  * Divide o conteúdo entre os arquivos abertos e a conversa, empilhados (editor em cima) ou lado a
  * lado, conforme a configuração. Sem arquivo aberto, só a conversa.
  */
-export function EditorSplit({ files, children }: { files: FilesContext; children: ReactNode }) {
+/** `children` nulo (a coluna recolhida na tela do projeto): só o editor, na largura toda. */
+export function EditorSplit({ files, children }: { files: FilesContext; children: ReactNode | null }) {
   const { t } = useTranslation();
   const { editorSplit } = useUserSettings();
   const [ref, fits] = useElementAtLeast<HTMLDivElement>(EDITOR_SIDE_BY_SIDE, true);
   const side = editorSplit === "horizontal" && fits;
   if (files.workspace.files.length === 0) return children;
+  if (children === null) return <div className={cx(PANEL, "h-full")}><OpenFiles files={files} /></div>;
   const editor = (
     <ResizablePanel id="editor" defaultSize={side ? 55 : 60} minSize={side ? "320px" : 15} className={PANEL}>
       <OpenFiles files={files} />
@@ -548,6 +552,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   });
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
   const label = t("taskFiles.editor", { path });
+  // Markdown: formatado (a prévia) ou o editor, como o "Open Preview" do VS Code. A prévia segue o rascunho.
+  const markdown = isMarkdownFile(path) && mode === "edit";
+  const markdownView = useMarkdownView();
+  const preview = markdown && markdownView === "preview";
+  const openLinked = (target: string) => update((state) => openFile(state, target, "edit"));
   const readOnly = !editable || save.isPending || deleted;
 
   const fileTarget = { ...fileActions(files, path), open: () => setMode(mode), reference, ask: askAgent };
@@ -593,6 +602,12 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
     ) : <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
+  } else if (preview && content) {
+    body = (
+      <div role="document" aria-label={t("taskFiles.previewOf", { path })} className="h-full overflow-auto px-6 py-4">
+        <MarkdownFile path={path} text={content.text} onOpen={openLinked} images={imageSource(scope)} />
+      </div>
+    );
   } else {
     body = !content ? <Loading error={query.error} /> : (
       <CodeEditor
@@ -610,13 +625,19 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   }
 
   return (
-    <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col">
+    <div role="tabpanel" aria-label={path} className="flex min-h-0 flex-1 flex-col" onKeyDownCapture={(event) => {
+      if (!markdown || !isMarkdownToggleKey(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggleMarkdownView();
+    }}>
       <ActionMenu target={fileTarget} extra={<>
         <ExternalEditor scope={scope} />
         {editable && !deleted && <MenuItem {...saveFile.item}>{t("taskFiles.save")}</MenuItem>}
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
         {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
+        {markdown && <MarkdownViewToggle value={markdownView} />}
         {change && mode === "edit" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
         {editable && mode === "diff" && change && !deleted && !change.binary && (
           <Button {...targetAction(fileTarget, "edit").button}>{t("taskFiles.edit")}</Button>
@@ -654,6 +675,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
       </div>
     </div>
   );
+}
+
+/** De onde a prévia do Markdown lê as imagens relativas: só a pasta da tarefa tem rota de imagem hoje. */
+function imageSource(scope: FileScope): ImageSource | undefined {
+  return scope.kind === "task" ? { key: ["task-file-image", scope.id], read: (path) => api.taskFileImage(scope.id, path) } : undefined;
 }
 
 function Loading({ error }: { error?: Error | null }) {
@@ -716,7 +742,7 @@ function FileTreeItems({ parent, listings, ...actions }: {
         <TreeItemLabel title={name} className="min-w-0">
           {directory ? (
             <>
-              <TreeItemIndicator><ChevronRightIcon aria-hidden /></TreeItemIndicator>
+              <TreeItemIndicator><ChevronDownIcon aria-hidden /></TreeItemIndicator>
               <FolderIcon aria-hidden />
             </>
           ) : <FileIcon aria-hidden />}

@@ -3,7 +3,8 @@
 //! **Tudo aqui é só do token mestre** (nenhuma linha na tabela de escopos), menos
 //! `GET /api/tasks/{id}/tools`: uma conexão roda um comando como o usuário, uma skill vira instrução de
 //! agent, ligar uma CLI escreve na configuração dela e o `/api/hub/mcp` entrega ferramentas com as
-//! credenciais do usuário.
+//! credenciais do usuário. A conferência dos pré-requisitos (`/api/requirements/check`, ADR 0053) também fica
+//! só com ele: diz o que está instalado na máquina.
 
 use av_core::connections::ConnectionInput;
 use av_core::skills::SkillFlags;
@@ -26,6 +27,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/connections/import", get(import_candidates))
         .route("/api/connections/usage", get(usage))
         .route("/api/connections/{name}", axum::routing::put(update).delete(delete))
+        .route("/api/requirements/check", post(check_requirements))
         .route("/api/skills", get(list_skills).post(create_skill))
         .route("/api/skills/import", get(skill_candidates).post(import_skill))
         .route("/api/skills/{name}", get(get_skill).put(update_skill).delete(delete_skill))
@@ -115,6 +117,22 @@ async fn usage(State(s): State<AppState>, Query(q): Query<UsageQuery>) -> Respon
 }
 
 // ------------------------------------------------------------------- skills
+
+#[derive(Deserialize)]
+struct RequirementsBody {
+    #[serde(default)]
+    skills: Vec<String>,
+    #[serde(default)]
+    workflows: Vec<String>,
+    #[serde(default)]
+    project: Option<uuid::Uuid>,
+}
+
+/// Os programas de que skills e workflows precisam, com o que falta e como instalar (ADR 0053). Só procura no
+/// `PATH`; nada é executado.
+async fn check_requirements(State(s): State<AppState>, Json(body): Json<RequirementsBody>) -> Response {
+    respond(blocking(&s.manager, move |m| m.requirements(&body.skills, &body.workflows, body.project)).await)
+}
 
 async fn list_skills(State(s): State<AppState>) -> Response {
     respond(blocking(&s.manager, |m| m.skills_detailed()).await)
@@ -327,6 +345,26 @@ mod tests {
         let status = resp.status().as_u16();
         let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn requisitos_da_skill_dizem_o_que_falta_e_como_instalar() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = av_core::Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+        manager.set_skills_dir(dir.path().join("skills"));
+        manager.save_skill("testar-api", Some("---\ndescription: T.\n---\n"), None).unwrap();
+        let requires = "- program: av-programa-que-nao-existe\n  why: roda as coleções\n  install: { all: npm install -g x }\n";
+        manager.skill_library().write_file("testar-api", "requires.yaml", requires).unwrap();
+        let body = json!({ "skills": ["testar-api", "sumiu"] });
+        let app = router(manager, &Config::for_tests());
+        let (status, report) = call(&app, Method::POST, "/api/requirements/check", Some(body)).await;
+        assert_eq!(status, 200, "{report}");
+        let program = &report["programs"][0];
+        assert_eq!(program["program"], "av-programa-que-nao-existe");
+        assert_eq!(program["found"], false);
+        assert_eq!(program["install"], "npm install -g x");
+        assert_eq!(program["needed_by"][0], json!({ "kind": "skill", "name": "testar-api" }));
+        assert!(report["problems"][0].as_str().unwrap().contains("sumiu"), "{report}");
     }
 
     #[tokio::test]

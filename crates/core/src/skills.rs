@@ -68,6 +68,10 @@ pub struct Skill {
     /// Projetos que citam a skill (nomes).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
+    /// Os programas de que a skill precisa (`requires.yaml`, ADR 0053). Arquivo inválido conta como vazio aqui;
+    /// o problema aparece na conferência ([`SkillLibrary::requires`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<crate::requirements::ProgramNeed>,
 }
 
 /// Onde cada skill vale (`settings`, chave `skills`).
@@ -316,6 +320,7 @@ impl SkillLibrary {
                 continue;
             }
             let Ok(text) = self.read(&name) else { continue };
+            let requires = self.requires(&name).unwrap_or_default();
             out.push(Skill {
                 description: description_of(&text),
                 files: list_files(&entry.path()),
@@ -327,10 +332,22 @@ impl SkillLibrary {
                 upstream: None,
                 presets: Vec::new(),
                 projects: Vec::new(),
+                requires,
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
+    }
+
+    /// Os pré-requisitos da skill, do [`crate::requirements::SKILL_FILE`] dela. Sem o arquivo, nenhum.
+    pub fn requires(&self, name: &str) -> Result<Vec<crate::requirements::ProgramNeed>, String> {
+        let file = crate::requirements::SKILL_FILE;
+        let Ok(dir) = self.skill_dir(name) else { return Ok(Vec::new()) };
+        if !dir.join(file).is_file() {
+            return Ok(Vec::new());
+        }
+        let text = self.read_file(name, file).map_err(|e| e.to_string())?;
+        crate::requirements::parse_skill_file(&text)
     }
 
     pub fn exists(&self, name: &str) -> bool {

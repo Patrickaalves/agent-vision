@@ -3,7 +3,7 @@ import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
+import { FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon, ArrowRightLeftIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -34,7 +34,11 @@ export function projectOfDir(projects: Project[] | undefined, cwd: string | null
 type SessionViewMode = "conversation" | "comms" | "summary";
 const NO_MESSAGES: UIMessage[] = [];
 
-export function SessionView({ agent, sessionId }: { agent: string; sessionId: string }) {
+/**
+ * `embedded`: dentro da coluna da tela do projeto, que já tem o editor ao lado. Sem o editor e a árvore próprios, e com
+ * os detalhes fechados até a pessoa abrir (a escolha não muda a da tela da sessão).
+ */
+export function SessionView({ agent, sessionId, embedded = false }: { agent: string; sessionId: string; embedded?: boolean }) {
   const { t } = useTranslation();
   const found = useLocalSession(agent as AgentKind, sessionId);
   const { list, session } = found;
@@ -46,7 +50,10 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const { workspace: { filesOpen }, update } = files;
   const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
-  const [detailsOpen, setDetailsOpen] = useSessionDetailsOpen();
+  const [storedDetails, setStoredDetails] = useSessionDetailsOpen();
+  const [localDetails, setLocalDetails] = useState(false);
+  const detailsOpen = embedded ? localDetails : storedDetails;
+  const setDetailsOpen = embedded ? setLocalDetails : setStoredDetails;
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
   const view: SessionViewMode = storedView === "comms" || storedView === "summary" ? storedView : "conversation";
   // Os nomes de agents na conversa (`delta`, `team-lead`) viram link pela comunicação da sessão.
@@ -111,6 +118,9 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
           <ActionButton id="session.resume" target={{ kind: "session", session, projectId: project?.id }}>
             <PlayIcon aria-hidden /> {t("session.continue")}
           </ActionButton>
+          <ActionButton id="session.handoff" target={{ kind: "session", session, projectId: project?.id }}>
+            <ArrowRightLeftIcon aria-hidden /> {t("session.handoff")}
+          </ActionButton>
           <ActionButton id="session.openTerminal" target={{ kind: "session", session }}>
             <SquareTerminalIcon aria-hidden /> {t("terminal.open")}
           </ActionButton>
@@ -128,7 +138,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
             <SegmentedControlItem value="summary">{t("session.view.summary")}</SegmentedControlItem>
           </SegmentedControl>
-          {project && (
+          {project && !embedded && (
             <Button
               ref={filesTrigger}
               aria-expanded={filesOpen}
@@ -156,8 +166,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
       <div className="relative flex min-h-0 min-w-0">
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
           <FilesSplit
-            open={filesOpen && !!project}
-            main={project ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
+            open={filesOpen && !!project && !embedded}
+            main={project && !embedded ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
             files={project && (
               <FilesPanel
                 files={files}

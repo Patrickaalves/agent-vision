@@ -1429,7 +1429,7 @@ fn triggered_with(limits: av_core::Limits) -> (Manager, Triggered) {
     mgr.set_docbot_gh(Some(gh.program.clone()));
     let api = project(&mgr, &repo(Some("https://github.com/acme/api.git")), "api");
     let docs = project(&mgr, &repo(None), "docs");
-    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into() };
+    let trigger = |event, action, prompt: &str| BotTriggerInput { id: None, event, enabled: None, action, prompt: prompt.into(), workflow: None };
     let bot = mgr
         .save_bot(None, BotInput {
             instructions: "Revise PRs.".into(),
@@ -1508,7 +1508,7 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
     let edit = |enabled: bool, link_ids: Vec<Uuid>| BotInput {
         instructions: "Revise PRs.".into(),
         link_ids,
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(enabled), action: tr.action, prompt: tr.prompt.clone(), workflow: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), edit(false, t.bot.link_ids.clone())).unwrap();
@@ -1580,7 +1580,7 @@ async fn gatilho_pausado_ou_com_gh_falhando_nao_dispara() {
         paused: Some(true),
         instructions: "Revise PRs.".into(),
         link_ids: t.bot.link_ids.clone(),
-        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone() }).collect(),
+        triggers: t.bot.triggers.iter().map(|tr| BotTriggerInput { id: Some(tr.id), event: tr.event, enabled: Some(true), action: tr.action, prompt: tr.prompt.clone(), workflow: None }).collect(),
         ..BotInput { name: "Revisor".into(), ..BotInput::default() }
     };
     mgr.save_bot(Some(t.bot.id), paused).unwrap();
@@ -1642,7 +1642,7 @@ fn at(minutes: i64) -> Option<String> {
 }
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
-    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into() }
+    BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), workflow: None }
 }
 
 #[test]
@@ -1673,7 +1673,7 @@ async fn tarefa_que_falha_dispara_uma_vez_no_projeto_dela_e_nunca_por_tarefa_de_
     let failed = failed_task(&docs.path);
     let fires = mgr.bot_task_failed(&failed).unwrap();
     assert_eq!(fires.len(), 1);
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(FireOutcome::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
     let short = &failed.id.to_string()[..8];
     assert_eq!(run.title.as_deref(), Some(format!("Investigador: tarefa que falhou {short}").as_str()));
@@ -1737,7 +1737,7 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     let fires = mgr.bot_work_board(board, &projects, &second).unwrap();
     let subjects: Vec<&str> = fires.iter().map(|f| f.subject.as_str()).collect();
     assert_eq!(subjects, ["github #3", "github #5"]);
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(FireOutcome::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((run.spec.cwd.as_str(), run.spec.autonomy), (docs.path.as_str(), Autonomy::Edit));
     assert_eq!(run.title.as_deref(), Some("Triagem: item novo github #3"));
     assert!(run.spec.prompt.starts_with("Triagem de github 3 (https://github.com/acme/api/issues/3): (título do item github #3, nos dados abaixo)"), "{}", run.spec.prompt);
@@ -1753,13 +1753,13 @@ async fn item_novo_dispara_so_por_item_criado_depois_da_primeira_leitura_e_uma_v
     assert!(mgr.bot_work_board("github:outro/repo", &[other.id], &[board_item("7", at(5))]).unwrap().is_empty());
 
     // Desligar e ligar de novo recomeça pela primeira leitura; com o board da casa, roda na casa.
-    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone() }).collect();
+    let triggers = |enabled: bool| bot.triggers.iter().map(|t| BotTriggerInput { id: Some(t.id), enabled: Some(enabled), event: t.event, action: t.action, prompt: t.prompt.clone(), workflow: None }).collect();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(false), ..input.clone() }).unwrap();
     mgr.save_bot(Some(bot.id), BotInput { triggers: triggers(true), home_project: Some(source.id), ..input }).unwrap();
     let homed = [source.id, docs.id];
     assert!(mgr.bot_work_board(board, &homed, &[board_item("6", at(5))]).unwrap().is_empty(), "a primeira leitura de novo só registra");
     let fires = mgr.bot_work_board(board, &homed, &[board_item("6", at(5)), board_item("8", at(5))]).unwrap();
-    let Ok(home_run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(FireOutcome::Task(home_run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!((fires.len(), home_run.spec.cwd.as_str()), (1, source.path.as_str()));
     let events = mgr.docbot_events(bot.id, None, 50).unwrap();
     assert_eq!(events.iter().filter(|e| e.kind == BotEventKind::TriggerFired).count(), 3);
@@ -1847,7 +1847,7 @@ async fn tarefa_com_nova_tentativa_pendente_nao_dispara_e_a_cadeia_abre_uma_inve
     let second = mgr.get_task(second.id).unwrap();
     assert_eq!((second.status, second.retry_of), (av_core::TaskStatus::Failed, Some(first.id)));
     let fires = mgr.bot_task_failed(&second).unwrap();
-    let Ok(run) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    let Ok(FireOutcome::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
     assert_eq!(run.client_ref.as_deref(), Some(format!("bot:{}:{}:task:{}", bot.id, bot.triggers[0].id, first.id).as_str()));
     let third = mgr.retry(second.id).unwrap();
     wait_settled(&mgr, third.id).await;

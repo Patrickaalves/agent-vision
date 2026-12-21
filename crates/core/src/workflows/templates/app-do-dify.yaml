@@ -15,7 +15,7 @@ steps:
       resposta: { type: text, from: outputs.resposta }
   - id: usar
     name: Usar a resposta
-    agent: claude
+    level: light
     permission: read-only
     timeout: 10m
     prompt: |

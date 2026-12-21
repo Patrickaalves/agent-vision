@@ -84,15 +84,15 @@ function renderApp(path: string) {
   return router;
 }
 
-test("a navegação tem Bots e Agenda, e os agents saíram do cabeçalho para uma aba dos bots", async () => {
+test("Automações é um item só no menu, e a área tem a própria navegação", async () => {
   setup();
   renderApp("/bots");
   const nav = within(await screen.findByRole("navigation", { name: "Navegação principal" }));
-  expect(nav.getByRole("link", { name: /Bots/ }).getAttribute("href")).toBe("/bots");
-  expect(nav.getByRole("link", { name: /Agenda/ }).getAttribute("href")).toBe("/schedules");
+  expect(nav.getByRole("link", { name: "Automações" }).getAttribute("href")).toBe("/automations");
+  for (const old of ["Bots", "Agenda", "Workflows", "Dify", "Chamados"]) expect(nav.queryByRole("link", { name: old }), old).toBeNull();
   expect(screen.queryByRole("button", { name: "Presets de agent" })).toBeNull();
-  const area = within(await screen.findByRole("navigation", { name: "Área dos bots" }));
-  expect(area.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual(["Bots", "Agents", "Vínculos"]);
+  const area = within(await screen.findByRole("navigation", { name: "Área das automações" }));
+  expect(area.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual(["Automações", "Execuções", "Agenda", "Agents", "Vínculos", "Dify", "Loja"]);
   // O cartão do bot diz com qual agent ele roda e leva até ele.
   const card = within(await screen.findByRole("listitem", { name: "Relatório diário" }));
   expect(card.getByRole("link", { name: "Investigador" }).getAttribute("href")).toBe("/agents?preset=inv");

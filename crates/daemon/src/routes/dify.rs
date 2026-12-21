@@ -106,7 +106,8 @@ async fn read_status(s: &AppState) -> Result<Status, ApiError> {
             .into_iter()
             .map(|(name, used_by)| NameState { defined: vault.exists(&name).unwrap_or(false), name, used_by })
             .collect();
-        Ok(Status { ready: config.ready(), config, secrets })
+        let ready = config.ready() && manager.bridge_enabled(crate::plugins::bridges::id::DIFY);
+        Ok(Status { ready, config, secrets })
     })
     .await?
 }
@@ -228,6 +229,7 @@ fn coded(status: StatusCode, code: &str, message: &str) -> Response {
 fn dify_error(error: DifyError) -> ApiError {
     let (status, code) = match &error {
         DifyError::NotConfigured | DifyError::NoConsole | DifyError::NoKey(_) => (StatusCode::CONFLICT, "dify_not_configured"),
+        DifyError::Disabled => (StatusCode::CONFLICT, "plugin_disabled"),
         DifyError::InvalidUrl(_) | DifyError::PublicHttp(_) => (StatusCode::BAD_REQUEST, "invalid"),
         DifyError::Vault { error: VaultError::Missing(_), .. } => (StatusCode::CONFLICT, "vault_missing"),
         DifyError::Vault { error: VaultError::NoKeyring(_), .. } => (StatusCode::SERVICE_UNAVAILABLE, "vault_unavailable"),

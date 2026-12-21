@@ -225,7 +225,7 @@ test("o menu da agenda desativa apenas o agendamento escolhido", async () => {
   await waitFor(() => expect(update).toHaveBeenCalledWith("s1", expect.objectContaining({ enabled: false })));
 });
 
-test("o agendamento de workflow fica fora das listas e aponta para a tela Workflows", async () => {
+test("o agendamento de workflow tem o grupo próprio na Agenda", async () => {
   const workflow: Schedule = {
     ...schedule,
     id: "s-wf",
@@ -234,7 +234,8 @@ test("o agendamento de workflow fica fora das listas e aponta para a tela Workfl
   };
   setupDaemon([schedule, workflow]);
   renderApp("/schedules");
-  expect(await screen.findByText("1 agendamento de workflow fica na tela Workflows.")).toBeTruthy();
-  expect(screen.queryByRole("listitem", { name: "Revisão diária" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Abrir Agendados" }).getAttribute("href")).toContain("tab=scheduled");
+  const group = within(await screen.findByRole("region", { name: "Workflows" }));
+  expect(await group.findByRole("listitem", { name: "Revisão diária" })).toBeTruthy();
+  expect(group.getByRole("button", { name: "Agendar um workflow" })).toBeTruthy();
+  expect(screen.getAllByRole("listitem", { name: "Revisão diária" })).toHaveLength(1);
 });

@@ -65,6 +65,12 @@ pub struct WorkflowRun {
     /// O agendamento que disparou a execução (`origin` `schedule`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<Uuid>,
+    /// O bot cujo gatilho disparou a execução (`origin` `bot`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<Uuid>,
+    /// O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_ref: Option<String>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -82,6 +88,8 @@ pub enum WorkflowRunOrigin {
     Trigger,
     /// Um agendamento.
     Schedule,
+    /// O gatilho de um bot.
+    Bot,
 }
 
 impl WorkflowRun {
@@ -103,6 +111,8 @@ impl WorkflowRun {
             isolated: false,
             origin: None,
             schedule: None,
+            bot: None,
+            trigger_ref: None,
         }
     }
 

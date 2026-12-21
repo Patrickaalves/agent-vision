@@ -8,7 +8,7 @@ limits: { max_duration: 45m }
 steps:
   - id: propor
     name: Propor a mudança
-    agent: claude
+    level: strong
     permission: read-only
     timeout: 15m
     prompt: |
@@ -22,7 +22,7 @@ steps:
     reviews: propor
   - id: aplicar
     name: Aplicar a mudança
-    agent: claude
+    level: standard
     permission: edit             # este passo edita arquivos
     timeout: 30m
     prompt: |

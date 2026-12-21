@@ -5,6 +5,10 @@ receber as saídas, e o Dify pode iniciar um workflow do agent-vision por um gat
 de cada app e o login do console ficam no cofre; a tela **Dify** só mostra nomes. Quem fala com o Dify e
 ouve os gatilhos é o daemon (o core não tem rede).
 
+> **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `dify` em
+> **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+
 ## Ligar o Dify
 
 Na tela **Dify** (na navegação do app), o bloco **Ligação** muda com o estado:

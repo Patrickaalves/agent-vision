@@ -17,7 +17,8 @@ import {
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import type { PluginInfo, PluginManifest, PluginRuntime, PluginSettingField, PluginStatus } from "@/api";
+import { api, type PluginInfo, type PluginManifest, type PluginRuntime, type PluginSettingField, type PluginStatus } from "@/api";
+import { PROBED_BRIDGES, generalField } from "@/lib/bridges";
 import { PluginCatalog } from "./PluginCatalog";
 import { PluginExtensions } from "./PluginExtensions";
 import { InlineField } from "@/components/settings/custom";
@@ -207,7 +208,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
       )}
       {error && <p role="alert" className="text-failed text-sm">{error.message}</p>}
       {open === "extensions" && plugin.status === "enabled" && <PluginExtensions id={plugin.id} suggestions={plugin.manifest?.contributes.actions} />}
-      {open === "config" && <PluginConfigForm id={plugin.id} name={name} />}
+      {open === "config" && <PluginConfigForm id={plugin.id} name={name} active={plugin.status === "enabled"} />}
       {open === "logs" && <PluginLogs id={plugin.id} name={name} />}
     </li></RowMenu>
   );
@@ -427,15 +428,16 @@ export function ApprovalDialog({ plugin, onClose }: { plugin: PluginInfo | null;
 }
 
 /** Formulário gerado do esquema do plugin; o daemon confere de novo ao salvar. */
-function PluginConfigForm({ id, name }: { id: string; name: string }) {
+function PluginConfigForm({ id, name, active }: { id: string; name: string; active: boolean }) {
   const { t } = useTranslation();
   const config = usePluginConfig(id, true);
   const save = useSavePluginConfig(id);
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [testing, setTesting] = useState(false);
   const saved = config.data?.values;
   const values = draft ?? saved ?? {};
-  const fields = config.data?.schema?.fields ?? [];
+  const fields = (config.data?.schema?.fields ?? []).filter((field) => generalField(id, field.key));
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
   if (config.isError) return <p role="alert" className="text-failed text-sm">{config.error.message}</p>;
@@ -444,6 +446,18 @@ function PluginConfigForm({ id, name }: { id: string; name: string }) {
   const set = (key: string, value: unknown) => {
     setDraft({ ...values, [key]: value });
     setStatus(null);
+  };
+  const probe = async () => {
+    setTesting(true);
+    setStatus(null);
+    try {
+      const result = await api.probePlugin(id);
+      setStatus({ kind: "ok", text: t(result.transport === "cli" ? "plugins.cliReady" : "plugins.serverReady") });
+    } catch (e) {
+      setStatus({ kind: "error", text: e instanceof Error ? e.message : t("plugins.configError") });
+    } finally {
+      setTesting(false);
+    }
   };
   const submit = async () => {
     if (!draft) return;
@@ -475,7 +489,12 @@ function PluginConfigForm({ id, name }: { id: string; name: string }) {
             {status.text}
           </p>
         )}
-        <Button type="submit" disabled={!dirty || save.isPending} className="bg-primary text-primary-fg border-primary">
+        {active && PROBED_BRIDGES.includes(id) && (
+          <Button type="button" disabled={dirty || testing || save.isPending} onClick={() => void probe()}>
+            {t("plugins.probe")}
+          </Button>
+        )}
+        <Button type="submit" disabled={!dirty || save.isPending || testing} className="bg-primary text-primary-fg border-primary">
           {t("plugins.saveSettings")}
         </Button>
       </div>

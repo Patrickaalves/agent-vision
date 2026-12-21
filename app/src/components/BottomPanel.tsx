@@ -28,6 +28,7 @@ import { panel, usePanel, type PanelTab } from "@/lib/bottom-panel";
 import { cx } from "@/lib/cx";
 import { useAgents, useChats, useTask } from "@/lib/daemon";
 import { basename } from "@/lib/format";
+import { useCases } from "@/lib/daemon/cases";
 import { terminalsQuery } from "@/lib/terminals";
 import { taskName } from "@/lib/task-name";
 import { ChatView } from "./ChatView";
@@ -134,9 +135,20 @@ function closeTab(tab: PanelTab) {
   panel.close(tab.id);
 }
 
+/** O nome curto da pasta do terminal: dentro da pasta de um chamado, o caminho a partir dela (`226425/1-analise`),
+ * para dizer de que chamado é; fora, o nome da pasta. */
+export function terminalPlace(cwd: string, casePaths: readonly string[]): string {
+  const norm = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const dir = norm(cwd);
+  const root = casePaths.map(norm).find((path) => dir === path || dir.startsWith(`${path}/`));
+  return root ? `${basename(root)}${dir.slice(root.length)}` : basename(cwd);
+}
+
 function TabLabel({ tab }: { tab: PanelTab }) {
   const { t } = useTranslation();
   const terminals = useQuery(terminalsQuery).data;
+  // Só o que já está no cache: a aba não pede o quadro de chamados por conta própria.
+  const casePaths = (useCases(false).data?.cases ?? []).flatMap((item) => item.path ?? []);
   const task = useTask(tab.kind === "chat" ? (tab.taskId ?? "") : "").data;
   if (tab.kind === "terminal") {
     const terminal = terminals?.find((term) => term.id === tab.terminalId);
@@ -145,7 +157,7 @@ function TabLabel({ tab }: { tab: PanelTab }) {
         <SquareTerminalIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">
           {terminal?.agent ? AGENT_LABEL[terminal.agent] : t("panel.shell")}
-          {terminal && ` · ${basename(terminal.cwd)}`}
+          {terminal && ` · ${terminalPlace(terminal.cwd, casePaths)}`}
         </span>
       </>
     );
@@ -234,7 +246,7 @@ function EmptyPanel() {
           <MessageSquareIcon aria-hidden /> {t("panel.newChat")}
         </Button>
         <Button title={folder?.path} onClick={() => folder && void openTerminal(null, folder.path)} disabled={!folder}>
-          <SquareTerminalIcon aria-hidden /> {folder ? t("panel.terminalIn", { name: folder.label }) : t("panel.newTerminal")}
+          <SquareTerminalIcon aria-hidden /> {folder ? t("panel.terminalIn", { name: folder.key === "case" ? basename(folder.path) : folder.label }) : t("panel.newTerminal")}
         </Button>
       </div>
     </div>

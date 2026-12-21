@@ -10,13 +10,17 @@
 //! - [`rpc`]: o JSON-RPC por linha na entrada e saída padrão do plugin.
 //! - [`bridge`]: o método `api` do plugin, repassado ao roteador do daemon com a identidade dele.
 //! - [`work_items`]: as fontes de work items dos plugins, registradas no `Integrations` do core.
+//! - [`bridges`]: as pontes, integrações nativas ligadas pelo plugin oficial delas, e o portão em memória.
+//! - [`integration`]: a ponte das ferramentas do ai-memory e do Code Index (`integration/resolve`).
 //! - [`digest`]: o resumo SHA-256 do conteúdo da pasta (sem `data/`), gravado na aprovação.
 //! - [`dev`]: o que a CLI usa para quem escreve plugins (`av plugin validate`...), público como
 //!   `av_daemon::plugin_dev`.
 
 pub mod extensions;
 mod access;
+pub(crate) mod bridges;
 pub(crate) mod catalog;
+pub(crate) mod integration;
 mod protocol;
 pub(crate) mod panels;
 pub mod bridge;

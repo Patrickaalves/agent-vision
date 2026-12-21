@@ -100,10 +100,23 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   cadastro próprio (tabela `links`), o bot guarda só os ids, e vínculo em uso não se apaga (`link_in_use`).
   Nenhum evento dispara pelo passado (PR já aberto, item antigo: a primeira volta só registra), execução de bot
   nunca dispara `task_failed`, e há teto por hora por bot (`AV_BOT_RUNS_PER_HOUR`). Meta `bot.*`/`schedule.*` e
-  `client_ref` `bot:`/`schedule:` são só do daemon.
+  `client_ref` `bot:`/`schedule:` são só do daemon. O gatilho também pode abrir um workflow (`run_workflow`, ADR 0051): conteúdo
+  confirmado por hash, autonomia até `edit`, só dados curtos do evento nas entradas, e a falha dele não dispara `task_failed`.
 - `schedules.rs` + `manager/schedules.rs` + `store/schedules.rs` (ADR 0034): agendamentos do app (bot ou tarefa).
   O cálculo das datas é puro, na hora local recebida por parâmetro (teste o horário de verão); o disparo leva
   `client_ref` da hora marcada, para a queda do daemon não abrir duas tarefas.
+- `cases.rs` + `manager/cases.rs` + `store/cases.rs` (ADR 0048): os chamados por etapas. **Só o usuário muda a etapa, e a
+  pasta do chamado é só leitura** (a única escrita é criar a de um chamado novo). Etapas, passos e pasta raiz ficam em
+  `settings` (`cases`); nome de empresa, time ou skill nunca entra no padrão do código.
+  O contexto passa entre as etapas por código (`cases::context`), e quem fala com o ai-memory é o `cases.rs` do daemon,
+  sempre com o projeto por nome. Teste que muda etapa desliga a memória, senão grava na de quem roda.
+- `environments.rs` (+ `environments.rs` do daemon, ADR 0049): versões, esteira, logs e Postman dos serviços de um chamado,
+  pelas CLIs que já têm o login. **Ambiente de produção só consulta**, e a recusa é do core (`deploy_target`); enviar é só
+  clique do usuário, nunca ferramenta de agent. Nome de ambiente, projeto ou índice é configuração, nunca padrão do código.
+- `levels.rs` (ADR 0050): os níveis `light`, `standard` e `strong`, e quem atende cada um. Workflow pronto usa `level`, não
+  CLI e modelo; o nível vira os dois só na abertura da tarefa.
+- `workflow_assist.rs` (+ `workflow_assist.rs` do daemon, ADR 0050): o "Pedir para a IA". O formato vai ao modelo pela própria
+  `docs/referencia/workflows.md`, embutida; recurso novo que um passo possa usar entra no `Catalog`. Nada é salvo nem rodado.
 - `manager/avatars.rs`: avatares de presets e bots. Imagem enviada só PNG, JPEG ou WebP, conferida pelos bytes,
   em `<dados>/avatars`; arte e ícone são do app (`app/src/assets/avatars`, `lib/avatars.ts`).
 - `orchestration.rs`: a tabela `TOOLS` é a fonte única do JSON Schema do MCP e da extensão do Oh My Pi.
@@ -209,6 +222,11 @@ app/src-tauri               shell Tauri; sobe um daemon embutido
   abre processo de plugin sem `sandbox::command`**, e o encerramento é por `sandbox::stop`. O manifesto é
   conteúdo não confiável. A `meta` `<id>.by = "plugin"` só o daemon grava. Rotas `/api/plugins*` só com o
   token mestre.
+- `plugins/bridges.rs` + `plugins/integration.rs` (ADR 0055): **toda integração com serviço de fora é uma ponte**,
+  ligada pelo plugin oficial dela (`plugins/<id>`) e listada em `BRIDGES`; nunca escreva o id de uma ponte fora dali.
+  O daemon faz o trabalho; o código nativo pergunta ao portão (`Gate::enabled`, ou `Manager::bridge_enabled` no core)
+  num ponto de corte só, e o plugin só é atendido se for idêntico ao embutido. Windows e `Config::for_tests()` ficam no
+  nativo (`native_bridges`). Integração nova: `docs/contribuir/adicionar-ponte.md`.
 - `editor.rs`: só abre pastas de tarefas e projetos que o daemon conhece, nunca um caminho vindo do cliente.
 - `terminal.rs`: shell solto só em pastas que `known_dir` aceita (projetos e worktrees).
 - `service.rs`: execução dos serviços; a URL de saúde só aceita host local. O mesmo serviço roda também na worktree
@@ -263,10 +281,12 @@ preciso), `render.rs` (funções puras que devolvem `String`), `watch.rs` (`av w
   `useActionHandler(id, run)`. Operação sobre um alvo (tarefa...) é declarada uma vez, com alvo só de dado, e
   executada pelo host do domínio (`TaskActionHost`); botões e menus usam `ActionButton`/`MenuItems`. Escopo vem
   de `data-scope` no foco e da rota. Detalhes em `docs/contribuir/desenvolvimento.md`.
-- Quadro (`components/board/`, ADR 0024): três visões (`plan/`, `work/`, `executions/`) e o detalhe do item;
+- Quadro (`components/board/`, ADR 0024): quatro visões (`plan/`, `work/`, `executions/` e os chamados, `components/cases/CasesView.tsx`, ADR 0051) e o detalhe do item;
   a visão e o item abertos ficam na URL. Colunas e grupos são o estado, que é do daemon. Soltar um cartão só
   pede a ação; **não guarde ordem ou coluna de cartão no app.** No Trabalho só tarefas são cartões (feature e
   épico, só quando esperam o usuário), e trazer um item de fora é sempre ação explícita.
+- Automações (`components/automations/`, ADR 0051): bots, workflows e Dify numa lista só, com navegação comum (`AutomationNav`).
+  Tela nova desse assunto entra ali, não como item do menu; a junção dos três é pura, em `lib/automations.ts`.
 - Work items: o provedor é um id de texto, **nunca compare com uma lista fechada**; a apresentação de cada
   fonte fica em `lib/work-item-sources.ts`.
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista

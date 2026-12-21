@@ -56,9 +56,15 @@ fn project_for_dir(s: &AppState, dir: &str) -> ApiResult<ProjectRef> {
 
 pub(crate) fn integration_error(e: IntegrationError) -> Response {
     let status = match &e {
-        IntegrationError::NotConfigured(_) | IntegrationError::Missing(..) | IntegrationError::Invalid(_) => {
-            StatusCode::BAD_REQUEST
+        // O app relê as fontes do projeto ao ver este código: o GitHub já não está entre elas.
+        IntegrationError::IssuesDisabled(_) => {
+            let body = json!({ "error": e.to_string(), "code": "issues_disabled" });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
         }
+        IntegrationError::NotConfigured(_)
+        | IntegrationError::Missing(..)
+        | IntegrationError::Disabled(_)
+        | IntegrationError::Invalid(_) => StatusCode::BAD_REQUEST,
         IntegrationError::NotFound(_) => StatusCode::NOT_FOUND,
         // A CLI respondeu com erro: sem login, sem acesso ou fora do ar.
         IntegrationError::Cli(_) => StatusCode::BAD_GATEWAY,
@@ -77,6 +83,7 @@ pub(crate) async fn get_settings(State(s): State<AppState>) -> ApiResult {
 }
 
 pub(crate) async fn save_settings(State(s): State<AppState>, Json(settings): Json<IntegrationSettings>) -> Response {
+    s.integrations.forget_issues_off();
     respond(s.manager.save_integration_settings(settings))
 }
 
@@ -293,6 +300,60 @@ pub(crate) async fn clear_task_source(State(s): State<AppState>, Path(id): Path<
 #[derive(Deserialize)]
 pub(crate) struct CommentBody {
     body: String,
+}
+
+/// O projeto, a fonte e o id de um dos itens ligados ao chamado. Tudo sai do chamado, nunca do pedido: o app só
+/// escolhe qual dos itens. Sem projeto no chamado, vale o projeto que contém a pasta dele (ou só a pasta: as fontes
+/// configuradas para todos os projetos, como o Azure DevOps, continuam valendo).
+async fn case_source(s: &AppState, id: Uuid, item: &str) -> ApiResult<(ProjectRef, ProviderId, String)> {
+    let case = blocking(&s.manager, move |m| m.case(id)).await?.case;
+    let Some(link) = case.links.iter().find(|l| l.id == item) else {
+        return Err(error(StatusCode::BAD_REQUEST, "o item não está ligado a este chamado").into());
+    };
+    let Some(provider) = link.provider.clone() else {
+        return Err(error(StatusCode::BAD_REQUEST, "o item do chamado não diz de que fonte é").into());
+    };
+    let provider = ProviderId::new(provider).map_err(|e| error(StatusCode::BAD_REQUEST, &e))?;
+    let project = match (case.project_id, case.path.as_deref()) {
+        (Some(project), _) => project_ref(s, project)?,
+        (None, Some(path)) if !path.is_empty() => project_for_dir(s, path)?,
+        _ => return Err(error(StatusCode::BAD_REQUEST, "o chamado não tem projeto nem pasta para achar a fonte").into()),
+    };
+    Ok((project, provider, link.id.clone()))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CaseItemQuery {
+    item: String,
+}
+
+/// Um dos itens do chamado, lido na fonte (aba Comentários). `project_id` é o projeto usado, para as imagens.
+pub(crate) async fn case_item(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CaseItemQuery>) -> ApiResult {
+    let (project, provider, item) = case_source(&s, id, &q.item).await?;
+    let settings = s.manager.integration_settings()?;
+    let project_id = project.id;
+    let work_item = s.integrations.get(project, provider, &settings, &item).await?;
+    Ok(Json(json!({ "project_id": project_id, "item": work_item })).into_response())
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CaseCommentBody {
+    /// O `id` de um dos itens ligados ao chamado.
+    item: String,
+    body: String,
+}
+
+/// Comenta num dos itens ligados ao chamado (aba Comentários).
+pub(crate) async fn comment_on_case(
+    State(s): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<CaseCommentBody>,
+) -> ApiResult {
+    let (project, provider, item) = case_source(&s, id, &body.item).await?;
+    let settings = s.manager.integration_settings()?;
+    s.integrations.comment(project, provider.clone(), &settings, &item, &body.body).await?;
+    s.work_watch.note_comment(&provider, &item);
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// Comenta na issue ou work item de onde a tarefa saiu (o resultado, editado pelo usuário).

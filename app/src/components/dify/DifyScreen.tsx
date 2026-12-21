@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BlocksIcon, ChevronDownIcon, PlugZapIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -8,29 +8,33 @@ import {
   AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
 import type { DifyAppSummary, DifyStatus } from "@/api";
+import { AutomationNav } from "@/components/automations/AutomationNav";
 import { DifyAppDetail } from "@/components/dify/DifyAppDetail";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { DifyConnect } from "@/components/dify/DifyConnect";
 import { DifyTriggers } from "@/components/dify/DifyTriggers";
 import { cx } from "@/lib/cx";
 import { useDifyApps, useDifyStatus, useUseDifyApp } from "@/lib/daemon/dify";
+import { BridgeNotice } from "@/components/BridgeNotice";
 
 /**
  * `#/dify`: a ligação com o Dify (só nomes do cofre), os apps que os agents podem rodar e os gatilhos que o Dify chama.
  * Nenhum valor de segredo passa por aqui, a não ser o token de um gatilho, mostrado uma vez ao ligar ou trocar.
  */
-export function DifyScreen() {
+/** `app`: o app que já abre com os detalhes (vindo da lista das Automações). */
+export function DifyScreen({ app }: { app?: string }) {
   const { t } = useTranslation();
   return (
-    <AreaPage title={t("dify.screen.title")} subtitle={t("dify.screen.subtitle")}>
+    <AreaPage nav={<AutomationNav />} title={t("dify.screen.title")} subtitle={t("dify.screen.subtitle")}>
+      <BridgeNotice ids={["dify"]} />
       <DifyConnect />
-      <DifyApps />
+      <DifyApps opened={app} />
       <DifyTriggers />
     </AreaPage>
   );
 }
 
-function DifyApps() {
+function DifyApps({ opened }: { opened?: string }) {
   const { t } = useTranslation();
   const status = useDifyStatus().data;
   const ready = status?.ready ?? false;
@@ -69,7 +73,7 @@ function DifyApps() {
           ) : (
             <ul aria-label={t("dify.apps.title")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
               {apps.data.apps.map((app) => (
-                <AppRow key={app.id} app={app} busy={use.isPending} status={status}
+                <AppRow key={app.id} app={app} initialOpen={app.id === opened} busy={use.isPending} status={status}
                   failure={failure?.id === app.id ? failure.message : undefined} onUse={() => setConfirming(app)} />
               ))}
             </ul>
@@ -114,18 +118,21 @@ function UseConfirm({ app, onConfirm, onClose }: { app: DifyAppSummary; onConfir
   );
 }
 
-function AppRow({ app, busy, status, failure, onUse }: {
+function AppRow({ app, initialOpen, busy, status, failure, onUse }: {
   app: DifyAppSummary;
+  initialOpen: boolean;
   busy: boolean;
   status: DifyStatus | undefined;
   failure?: string;
   onUse: () => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (initialOpen) row.current?.scrollIntoView?.({ block: "center" }); }, [initialOpen]);
   const details = t("dify.apps.detailsLabel", { name: app.name });
   return (
-    <li aria-label={app.name} className="flex flex-col gap-2 p-3">
+    <li ref={row} aria-label={app.name} className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">

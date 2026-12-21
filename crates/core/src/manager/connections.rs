@@ -543,6 +543,40 @@ impl Manager {
     // ------------------------------------------------------------ camadas
 
     /// Resolve `spec.connections` e `spec.skills` (ver o `//!`). `preset` traz as listas do preset.
+    /// Recusa skills obrigatórias que não estão na biblioteca, antes de abrir qualquer coisa.
+    pub(super) fn check_required_skills(&self, required: &[String]) -> Result<Vec<String>> {
+        let names = crate::skills::validate_names(required, "skills obrigatórias").map_err(ManagerError::Invalid)?;
+        if !names.is_empty() {
+            let all = self.skills()?;
+            if let Some(missing) = names.iter().find(|n| !all.iter().any(|s| &s.name == *n)) {
+                return Err(ManagerError::SkillNotFound(missing.clone()));
+            }
+        }
+        Ok(names)
+    }
+
+    /// Entrega as skills e manda o agent carregá-las antes de começar. Só oferecer não basta: sem a ordem, ele
+    /// decide pela descrição se lê ou não.
+    pub(super) fn require_skills(&self, spec: &mut TaskSpec, required: &[String]) -> Result<()> {
+        let names = self.check_required_skills(required)?;
+        let list = spec.skills.get_or_insert_default();
+        for name in &names {
+            if !list.contains(name) {
+                list.push(name.clone());
+            }
+        }
+        let block = format!(
+            "Skills obrigatórias: {}. Antes de qualquer outra ação, carregue cada uma com a ferramenta skill_get e siga o que \
+             ela diz. Se uma não carregar, pare e avise.",
+            names.join(", ")
+        );
+        spec.instructions = Some(match spec.instructions.take().filter(|i| !i.trim().is_empty()) {
+            Some(own) => format!("{own}\n\n{block}"),
+            None => block,
+        });
+        Ok(())
+    }
+
     pub(super) fn resolve_layers(
         &self,
         spec: &mut TaskSpec,

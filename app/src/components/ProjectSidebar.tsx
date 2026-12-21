@@ -6,6 +6,7 @@ import { ToolWindowMenu } from "@/components/workbench/ToolWindowMenu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
+import { projectScreenOf, showInColumn } from "@/lib/project-column";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "./ActionButton";
@@ -17,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FoldersIcon, HandIcon, HourglassIcon, MessageSquareIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
+import { ChevronRightIcon, CornerDownRightIcon, EllipsisIcon, FolderPlusIcon, FoldersIcon, HandIcon, HourglassIcon, MessageSquareIcon, MessageSquarePlusIcon, PinIcon, PlusIcon, SlidersHorizontalIcon, RotateCwIcon, TagIcon } from "lucide-react";
 import { LocalGitSummary } from "./LocalGitSummary";
 import { SidebarBacklogTree, useSidebarBacklog } from "./SidebarBacklog";
 import { AGENT_LABEL, AGENT_SHORT_LABEL, activeCount, isSettled, type ActiveSession, type AgentKind, type Project, type SessionStats, type Task, type TaskCounts, type TaskStatus } from "@/api";
@@ -286,6 +287,13 @@ export function ProjectSidebar({
               </Button>
             )}
             <h2 className="truncate text-sm font-semibold">{t("sidebar.projects")}</h2>
+            {scope.scope.startsWith("workspace:") && (
+              <Button aria-label={t("ws.chat")} title={t("ws.chat")} disabled={disabled}
+                render={<Link to="/chat" search={{ workspace: scope.scope.slice("workspace:".length) }} />}
+                className="size-6 shrink-0 border-transparent bg-transparent p-0 shadow-none hover:bg-muted">
+                <MessageSquarePlusIcon aria-hidden className="size-3.5" />
+              </Button>
+            )}
           </div>
           <div className="flex items-center gap-0.5">
             {!settings.sidebarFilters && (
@@ -647,7 +655,7 @@ function GroupItems({ group, live, filtered, label }: { group: Group; live: Read
       {project && <ChatItems project={project} label={label} stateKey={`${group.key}:chats`} />}
       <TaskItems project={project} tasks={group.tasks} filtered={filtered} label={label} stateKey={`${group.key}:tasks`} />
       {project && <BacklogItems project={project} label={label} stateKey={`${group.key}:backlog`} />}
-      {project && <SessionItems sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
+      {project && <SessionItems projectId={project.id} sessions={group.sessions} live={live} label={label} stateKey={`${group.key}:sessions`} />}
     </>
   );
 }
@@ -664,6 +672,8 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
   const { tabs, active, open } = usePanel();
   const navigate = useNavigate();
   const routeChat = useRouterState({ select: (s) => /^\/chat\/([^/]+)/.exec(s.location.pathname)?.[1] });
+  // Com a tela do projeto aberta, a conversa abre na coluna dela, ao lado do editor.
+  const onScreen = useRouterState({ select: (s) => projectScreenOf(s.location.pathname) === project.id });
   const current = open ? tabs.find((tab) => tab.id === active) : undefined;
   const shown = routeChat ?? (current?.kind === "chat" ? current.taskId : undefined);
   const selected = mine.findIndex(chat => chat.id === shown);
@@ -682,7 +692,9 @@ function ChatItems({ project, label, stateKey }: { project: Project; label: stri
           <li key={chat.id} className="av-entry relative">
             <TaskMenu task={chat}>
               <Button
-                onClick={() => void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
+                onClick={() => onScreen
+                  ? showInColumn(project.id, { kind: "chat", taskId: chat.id })
+                  : void navigate({ to: "/chat/$taskId", params: { taskId: chat.id }, search: (s) => s })}
                 aria-current={chat.id === shown ? "true" : undefined}
                 title={taskName(chat)}
                 className="av-sidebar-row av-sidebar-chat h-auto w-full justify-start rounded-md border-transparent bg-transparent text-left font-normal shadow-none"
@@ -1072,7 +1084,8 @@ function sessionTip(stats: SessionStats, t: TFunction): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function SessionItems({ sessions: all, live, label, stateKey }: {
+function SessionItems({ projectId, sessions: all, live, label, stateKey }: {
+  projectId: string;
   sessions: LocalSession[];
   live: ReadonlyMap<string, ActiveSession>;
   label: string;
@@ -1083,6 +1096,8 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
   const flip = useFlip<HTMLDivElement>();
   const params = useParams({ strict: false });
   const navigate = useNavigate();
+  // Com a tela do projeto aberta, a sessão abre na coluna dela, ao lado do editor.
+  const onScreen = useRouterState({ select: (s) => projectScreenOf(s.location.pathname) === projectId });
   // Só para a idade máxima, em dias; os horários das linhas têm relógio próprio.
   const now = useNow(60_000);
   const { sessionMaxAge, sessionDetails } = useUserSettings();
@@ -1133,7 +1148,8 @@ function SessionItems({ sessions: all, live, label, stateKey }: {
                   }
                   for (const { agent, id } of sessions.flatMap((s) => [s, ...childrenOf(s).map((c) => ({ agent: s.agent, id: c.id }))])) {
                     if (sessionKey(agent, id) !== value) continue;
-                    void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id }, search: (s) => s });
+                    if (onScreen) showInColumn(projectId, { kind: "session", agent, sessionId: id });
+                    else void navigate({ to: "/sessions/$agent/$sessionId", params: { agent, sessionId: id }, search: (s) => s });
                     return;
                   }
                 }}

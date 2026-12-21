@@ -17,7 +17,7 @@ steps:
     effects: { network: [api.github.com] }   # todo host que o passo alcança
   - id: resumir
     name: Resumir a resposta
-    agent: claude
+    level: light
     permission: read-only
     timeout: 10m
     prompt: |

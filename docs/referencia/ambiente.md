@@ -105,6 +105,9 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_AGY_BIN` | `agy` no PATH | CLI do Google Antigravity. | sim (CLIs de agents) |
 | `AV_GH_BIN` | `gh` no PATH | Integração com o GitHub. | sim (Ferramentas das integrações) |
 | `AV_AZ_BIN` | `az` no PATH | Integração com o Azure DevOps. | sim (Ferramentas das integrações) |
+| `AV_ARGOCD_BIN` | `argocd` no PATH | Conector do ArgoCD ([ambientes](../guias/app/chamados.md#ambientes)). | não (Configurações → Deploy e ambientes) |
+| `AV_AWS_BIN` | `aws` no PATH | Conector da AWS. | não (Configurações → Deploy e ambientes) |
+| `AV_POSTMAN_BIN` | `postman` no PATH | Conector do Postman. | não (Configurações → Deploy e ambientes) |
 | `AV_GITHUB_STATUS_SECS` | `180` | Validade do cache remoto do estado do GitHub, em segundos (`limits.github_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado do GitHub (AV_GITHUB_STATUS_SECS)**) |
 | `AV_DOCBOT_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista pelo `gh` os PRs dos projetos de origem e dispara os gatilhos de PR, e relê os PRs que a [revisão de documentação](../guias/app/bot-de-documentacao.md#a-vigia) acompanha (commit novo, merge, release, edições publicadas), reanalisa o que ganhou commit e prepara as lacunas novas dos vínculos com edição permitida. Mínimo `60`; `0` desliga (`docbot_watch_secs` de `GET /api/system`). | sim |
 | `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta pelo `gh` o estado e os checks de cada tarefa com PR aberto. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |

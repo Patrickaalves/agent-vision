@@ -1,19 +1,22 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import type { WorkflowRunItem } from "@/api";
+import { useTaskRuns } from "@/components/automations/use-task-runs";
+import { StatusBadge } from "@/components/StatusBadge";
+import { BotMark } from "@/components/bots/BotOrigin";
 import { WorkflowRunDetail, WorkflowRunStatusBadge, runDuration } from "@/components/workflows/WorkflowRunDetail";
 import { cx } from "@/lib/cx";
 import { useProjects } from "@/lib/daemon";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
 import { projectName } from "@/lib/docbot";
-import { relative } from "@/lib/format";
+import { elapsed, relative } from "@/lib/format";
 import {
-  DEFAULT_RUN_FILTERS, RUN_ORIGINS, RUN_PERIODS, RUN_STATES, filterRuns, progressRatio, sameFilters,
-  type OriginFilter, type RunFilters, type RunPeriod, type RunState,
+  DEFAULT_RUN_FILTERS, RUN_KINDS, RUN_ORIGINS, RUN_PERIODS, RUN_STATES, filterRuns, mergeRuns, progressRatio, sameFilters, workflowRow,
+  type ListedRun, type OriginFilter, type RunFilters, type RunKind, type RunPeriod, type RunState,
 } from "@/lib/workflow-runs";
 import { useNow } from "@/hooks/use-now";
 
@@ -21,8 +24,8 @@ import { useNow } from "@/hooks/use-now";
 const PAGE = 25;
 
 /**
- * Execuções: a lista com busca, os grupos de estado (com a contagem), quem pediu e o período; ao lado, o detalhe da
- * aberta. O projeto vem do seletor da tela; sem projeto, a lista é de todos e mostra o projeto de cada uma.
+ * Execuções: os workflows e as tarefas que bots e agenda abriram, numa lista só, com busca, os grupos de estado (com a
+ * contagem), quem pediu e o período; ao lado, o detalhe do workflow aberto (uma tarefa abre na tela dela). O projeto vem do seletor da tela; sem projeto, a lista é de todos e mostra o projeto de cada uma.
  */
 export function WorkflowRuns({ project, selected, onSelect }: {
   project: string | null;
@@ -34,15 +37,18 @@ export function WorkflowRuns({ project, selected, onSelect }: {
   const projects = useProjects();
   const [filters, setFilters] = useState<RunFilters>(DEFAULT_RUN_FILTERS);
   const [page, setPage] = useState(1);
+  const navigate = useNavigate();
   const runs = useWorkflowRuns(project ? { project } : {});
+  const tasks = useTaskRuns(project);
   const nameOf = (id: string) => projectName(projects.data, id);
   const patch = (next: Partial<RunFilters>) => {
     setFilters((current) => ({ ...current, ...next }));
     setPage(1);
   };
-  const all = runs.data ?? [];
+  const all = mergeRuns((runs.data ?? []).map(workflowRow), tasks.list);
   const { shown, counts } = filterRuns(all, filters, now, nameOf);
   const filtered = !sameFilters(filters, DEFAULT_RUN_FILTERS);
+  const kindItems = RUN_KINDS.map((k) => ({ value: k, label: t(`automations.runs.kind.${k}`) }));
   const originItems = [
     { value: "all", label: t("workflowRuns.origin.all") },
     ...RUN_ORIGINS.map((o) => ({ value: o, label: t(`workflowRuns.origin.${o}`) })),
@@ -50,8 +56,10 @@ export function WorkflowRuns({ project, selected, onSelect }: {
   const periodItems = RUN_PERIODS.map((p) => ({ value: p, label: t(`workflowRuns.period.${p}`) }));
 
   let body;
-  if (runs.isError) body = <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
-  else if (runs.isPending) body = <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
+  // Uma fonte que falhou avisa em cima; a outra continua à vista.
+  const failure = runs.error ?? tasks.query.error;
+  if (failure && all.length === 0) body = null;
+  else if ((runs.isPending || tasks.query.isPending) && all.length === 0) body = <p role="status" className="av-shimmer text-muted-fg text-sm">{t("workflows.loading")}</p>;
   else if (all.length === 0) body = <p className="text-muted-fg text-sm">{t("workflowRuns.empty")}</p>;
   else if (shown.length === 0) {
     body = (
@@ -65,8 +73,8 @@ export function WorkflowRuns({ project, selected, onSelect }: {
       <>
         <ul aria-label={t("workflows.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
           {shown.slice(0, page * PAGE).map((run) => (
-            <RunRow key={run.id} run={run} now={now} selected={run.id === selected} project={project ? null : nameOf(run.project)}
-              onSelect={() => onSelect(run.id)} />
+            <RunRow key={run.id} run={run} now={now} selected={run.id === selected} project={project || !run.project ? null : nameOf(run.project)}
+              onSelect={() => (run.task ? void navigate({ to: "/tasks/$taskId", params: { taskId: run.id } }) : onSelect(run.id))} />
           ))}
         </ul>
         {shown.length > page * PAGE && (
@@ -87,6 +95,10 @@ export function WorkflowRuns({ project, selected, onSelect }: {
             <Input aria-label={t("workflowRuns.search")} placeholder={t("workflowRuns.search")} value={filters.query} maxLength={100}
               className="w-full ps-8" onChange={(e) => patch({ query: e.currentTarget.value })} />
           </div>
+          <Select value={filters.kind} items={kindItems} onValueChange={(v) => typeof v === "string" && patch({ kind: v as RunKind })}>
+            <SelectTrigger aria-label={t("automations.runs.kind")} className="min-w-32 justify-between"><SelectValue /></SelectTrigger>
+            <SelectContent>{kindItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+          </Select>
           <Select value={filters.origin} items={originItems} onValueChange={(v) => typeof v === "string" && patch({ origin: v as OriginFilter })}>
             <SelectTrigger aria-label={t("workflowRuns.origin.label")} className="min-w-36 justify-between"><SelectValue /></SelectTrigger>
             <SelectContent>{originItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
@@ -113,6 +125,7 @@ export function WorkflowRuns({ project, selected, onSelect }: {
             </button>
           )}
         </div>
+        {failure && <p role="alert" className="text-failed text-sm">{failure.message}</p>}
         {body}
       </div>
       <div className="min-w-0">
@@ -126,9 +139,9 @@ export function WorkflowRuns({ project, selected, onSelect }: {
   );
 }
 
-/** Uma linha: o workflow, o estado, os passos andados, quando começou, quanto durou, quem pediu e o projeto. */
+/** Uma linha: o workflow ou a tarefa, o estado, os passos andados, quando começou, quanto durou, quem pediu e o projeto. */
 function RunRow({ run, now, selected, project, onSelect }: {
-  run: WorkflowRunItem;
+  run: ListedRun;
   now: number;
   selected: boolean;
   /** O nome do projeto, quando a lista é de todos. */
@@ -136,25 +149,32 @@ function RunRow({ run, now, selected, project, onSelect }: {
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
-  const { progress } = run;
+  const { task } = run;
+  const progress = run.run?.progress ?? { total: 0, done: 0, failed: 0 };
+  const lasted = run.run ? runDuration(run.run, now)
+    : task?.started_at ? elapsed((task.finished_at ? Date.parse(task.finished_at) : now) - Date.parse(task.started_at)) : null;
   return (
     <li>
       <button type="button" aria-current={selected ? "true" : undefined}
-        aria-label={t("workflows.runs.openLabel", { name: run.workflow, when: relative(run.started_at, now) })}
+        aria-label={task ? t("automations.runs.openTask", { name: run.workflow })
+          : t("workflows.runs.openLabel", { name: run.workflow, when: relative(run.started_at, now) })}
         onClick={onSelect}
         className={cx("hover:bg-muted/60 flex w-full flex-col gap-1 p-3 text-left", selected && "bg-muted")}>
         <span className="flex flex-wrap items-center justify-between gap-2">
-          <span className="truncate font-medium">{run.workflow}</span>
-          <WorkflowRunStatusBadge status={run.status} />
+          <span className="flex min-w-0 items-center gap-1.5 font-medium">
+            {task && <BotMark task={task} />}
+            <span className="truncate">{run.workflow}</span>
+          </span>
+          {task ? <StatusBadge status={task.status} /> : <WorkflowRunStatusBadge status={run.status} />}
         </span>
         {progress.total > 0 && <ProgressBar done={progress.done} failed={progress.failed} total={progress.total} />}
         <span className="text-muted-fg flex flex-wrap gap-x-2 text-xs">
           {progress.total > 0 && <span className="tabular-nums">{t("workflowRuns.steps", { done: progress.done, total: progress.total })}</span>}
-          <span>· {relative(run.started_at, now)}</span>
-          <span className="tabular-nums">· {runDuration(run, now)}</span>
+          <span>{progress.total > 0 && "· "}{relative(run.started_at, now)}</span>
+          {lasted && <span className="tabular-nums">· {lasted}</span>}
           {run.origin && <span>· {t(`workflowRuns.origin.${run.origin}`)}</span>}
           {project && <span>· {project}</span>}
-          {run.resumed_from && <span>· {t("workflows.runs.resumed")}</span>}
+          {run.run?.resumed_from && <span>· {t("workflows.runs.resumed")}</span>}
         </span>
       </button>
     </li>

@@ -26,6 +26,7 @@ import { BringItems, BringMenu, type BringRequest } from "./BringMenu";
 import { ColumnTitle } from "./ColumnTitle";
 import { INBOX, adoptable, bringScope, type InboxEntry, type InboxGroup } from "./model";
 import type { Inbox as InboxData, InboxNotice } from "./use-inbox";
+import { ItemCaseChip } from "@/components/cases/CaseChip";
 import { CARD, ExternalNumber } from "./WorkCard";
 
 const ghost = "text-muted-fg h-auto border-transparent bg-transparent p-1 shadow-none";
@@ -276,7 +277,8 @@ export function InboxCard({ entry, place, index, projects, runs, busy, targets, 
       />
       {/* O projeto só diz algo quando o item não é de todos os que o quadro mostra. */}
       {own.length < projects.length && <p className="text-muted-fg truncate text-xs">{own.map((project) => project.name).join(", ")}</p>}
-      <div className="relative z-1 cursor-default self-start">
+      <div className="relative z-1 flex cursor-default flex-wrap items-center gap-2 self-start">
+        <ItemCaseChip provider={entry.provider} id={item.id} url={item.url} />
         <BringMenu {...bring} />
       </div>
     </BoardCard></RowMenu>

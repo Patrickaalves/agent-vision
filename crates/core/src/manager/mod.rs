@@ -106,8 +106,10 @@ mod login;
 mod pending;
 mod presets;
 mod projects;
+mod requirements;
 mod workspaces;
 mod runner;
+mod cases;
 mod schedules;
 mod pulls;
 mod services;
@@ -143,7 +145,7 @@ pub use workflow_library::{DRAFTS_DIR as WORKFLOW_DRAFTS_DIR, WorkflowApproval, 
 pub use workflows::{
     CONFIRM_APPROVE, CONFIRM_REDO, CONFIRM_REJECT, ExternalRequest, ExternalResult, ExternalStep, MAX_WAIT_SECS as WORKFLOW_MAX_WAIT_SECS,
     WorkflowFile, WorkflowInfo, WorkflowOrigin, WorkflowRequest, WorkflowRunDetail, WorkflowScope, WorkflowStart, WorkflowSteps, WorkflowWait,
-    step_client_ref as workflow_step_client_ref,
+    step_client_ref as workflow_step_client_ref, valid_name as valid_workflow_name,
 };
 
 use std::collections::HashMap;
@@ -194,6 +196,11 @@ pub enum ManagerError {
     /// Agendamento que não existe (`crate::schedules`).
     #[error("agendamento não encontrado: {0}")]
     ScheduleNotFound(Uuid),
+    #[error("chamado não encontrado: {0}")]
+    CaseNotFound(Uuid),
+    /// Avançar um chamado com passo em aberto (`crate::cases`): um passo por linha. O usuário pode confirmar.
+    #[error("{0}")]
+    CaseIncomplete(String),
     /// Aprovação por conteúdo que não existe (`crate::approvals`).
     #[error("aprovação não encontrada: {0}")]
     ApprovalNotFound(Uuid),
@@ -245,6 +252,8 @@ impl ManagerError {
             ManagerError::JobNotFound(_) => "job_not_found",
             ManagerError::DocbotNotFound(_) => "docbot_not_found",
             ManagerError::ScheduleNotFound(_) => "schedule_not_found",
+            ManagerError::CaseNotFound(_) => "case_not_found",
+            ManagerError::CaseIncomplete(_) => "case_incomplete",
             ManagerError::ApprovalNotFound(_) => "approval_not_found",
             ManagerError::PendingNotFound(_) => "pending_not_found",
             ManagerError::StoreNotFound(_) => "store_not_found",
@@ -289,6 +298,8 @@ pub struct ServiceTransition {
 }
 
 type DefaultPlugins = dyn Fn(Option<Uuid>) -> Vec<String> + Send + Sync;
+/// Se a integração nativa de um id (o do plugin oficial dela) está ligada ([`Manager::set_bridge_gate`]).
+pub type BridgeGate = dyn Fn(&str) -> bool + Send + Sync;
 
 /// A sonda do ai-jail que o daemon dá ao `Manager` (o core não abre a sonda): `Ok` com o ai-jail pronto, `Err` com o
 /// motivo de não estar. Chamada a cada turno de tarefa isolada, para valer o estado de agora.
@@ -299,6 +310,8 @@ pub type JailProbe = dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Outpu
 struct Inner {
     service_transitions: broadcast::Sender<ServiceTransition>,
     default_plugins: OnceLock<Arc<DefaultPlugins>>,
+    /// Quem diz se uma integração nativa está ligada pelo plugin oficial dela (o daemon, `plugins::bridges`).
+    bridges: OnceLock<Arc<BridgeGate>>,
     task_gate: OnceLock<Arc<TaskGate>>,
     /// A sonda do ai-jail, posta pelo daemon (`set_jail_probe`); sem ela, a tarefa isolada não começa.
     jail_probe: OnceLock<Arc<JailProbe>>,
@@ -587,6 +600,14 @@ impl Limits {
     }
 }
 
+/// O que a conversa de um chamado leva além do pedido: o contexto das etapas, as pastas ligadas a ele e a memória.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CaseExtra {
+    pub context: String,
+    pub dirs: Vec<String>,
+    pub memory: bool,
+}
+
 /// O que um cliente da API manda junto com o envio ([`Manager::submit_with`]). Fica fora do
 /// `TaskSpec` porque a spec é copiada no reenvio e nas subtarefas, e estes campos não.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -603,6 +624,14 @@ pub struct SubmitOptions {
     pub terminal: Option<crate::model::TerminalOrigin>,
     /// Invocada pela tarefa mãe (`delegate`, ou a nova tentativa de um `send`): o resultado é entregue a ela.
     pub invoked: bool,
+    /// Conversa de um chamado (`manager/cases.rs`): entra depois do preset, que senão apagaria as instruções.
+    pub case: Option<CaseExtra>,
+    /// Conversa no espaço de trabalho (`manager/workspaces.rs`, ADR 0052): o mapa do espaço e as pastas dos outros
+    /// projetos, tirados do cadastro. Entra como a do chamado, depois do preset.
+    pub workspace: Option<CaseExtra>,
+    /// Skills da biblioteca que o agent precisa carregar antes de começar (passo de workflow, etapa de chamado).
+    /// Somam às que a tarefa já teria; uma que não existe recusa o envio.
+    pub required_skills: Vec<String>,
 }
 
 /// Pedido de subtarefa feito por um agent. O que falta vem da tarefa que delega.
@@ -722,6 +751,7 @@ impl Manager {
                 jail_probe: OnceLock::new(),
                 service_transitions: broadcast::channel(512).0,
                 default_plugins: OnceLock::new(),
+                bridges: OnceLock::new(),
                 store,
                 bus,
                 local_session_events: broadcast::channel(1024).0,
@@ -842,6 +872,17 @@ impl Manager {
 
     pub fn set_default_plugins(&self, select: Arc<DefaultPlugins>) {
         let _ = self.inner.default_plugins.set(select);
+    }
+
+    /// Registra quem liga as integrações nativas que viraram plugin (pontes, ADR 0055). Uma vez só.
+    pub fn set_bridge_gate(&self, gate: Arc<BridgeGate>) {
+        let _ = self.inner.bridges.set(gate);
+    }
+
+    /// A integração nativa `id` (o id do plugin oficial dela) pode rodar. Sem registro (core sozinho, testes),
+    /// todas podem.
+    pub fn bridge_enabled(&self, id: &str) -> bool {
+        self.inner.bridges.get().is_none_or(|gate| gate(id))
     }
 
     pub fn service_transition(&self, project: Uuid, service: Uuid, status: &'static str, code: Option<i32>) {

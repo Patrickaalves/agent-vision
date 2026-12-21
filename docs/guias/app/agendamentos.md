@@ -1,8 +1,8 @@
 # Agendamentos
 
 Um agendamento roda algo numa hora marcada, de uma vez ou sempre: pede a um [bot](bots.md), abre uma tarefa
-comum num projeto ou roda um [workflow](#workflows-agendados). Ficam na **Agenda**, item próprio da barra do
-cabeçalho (ou **Abrir agendamentos** na
+comum num projeto ou roda um [workflow](#workflows-agendados). Ficam na **Agenda**, em
+[Automações](automacoes.md) (ou **Abrir agendamentos** na
 [paleta](atalhos-e-paleta.md)), num lugar só para o app inteiro. O **Como funciona** da Agenda resume o fluxo em
 três passos e começa aberto enquanto não há agendamento.
 
@@ -47,9 +47,9 @@ o agent padrão do projeto.
 
 ## Workflows agendados
 
-Um agendamento também roda um [workflow](../workflows.md), com as entradas fixas. Ele se cria e se edita na tela
-**Workflows**, aba **Agendados** (**Novo agendamento**): o projeto, o workflow, quando roda (com as próximas datas)
-e as entradas, geradas do workflow. Aqui na Agenda ele entra no resumo e nos próximos 7 dias, e um aviso leva à aba.
+Um agendamento também roda um [workflow](../workflows.md), com as entradas fixas. Ele se cria e se edita na
+própria Agenda, no grupo **Workflows** (**Agendar um workflow**): o projeto, o workflow, quando roda (com as próximas datas)
+e as entradas, geradas do workflow. Ele entra no resumo e nos próximos 7 dias, como os outros.
 
 - **Salvar confirma a versão de agora do arquivo**, que o diálogo mostra pelo começo do hash. O workflow do projeto
   só roda enquanto o arquivo for essa versão: se mudar, o agendamento **para e pede reconfirmação** (estado

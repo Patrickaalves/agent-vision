@@ -22,6 +22,8 @@ import { PluginsPanel } from "@/components/settings/PluginsPanel";
 import { SystemPanel } from "@/components/settings/SystemPanel";
 import { IsolationPanel } from "@/components/settings/IsolationPanel";
 import { VaultPanel } from "@/components/settings/VaultPanel";
+import { EnvironmentsPanel } from "@/components/settings/EnvironmentsPanel";
+import { ModelLevelsPanel } from "@/components/settings/ModelLevelsPanel";
 import { PanelBlock } from "@/components/settings/PanelBlock";
 import { BotsPanel } from "@/components/docbot/BotsPanel";
 import { DialogClose } from "@ui-sdk/react/dialog";
@@ -97,6 +99,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   liveNarration: () => <LiveNarrationPanel />,
   journalSummary: () => <SummarySettingsPanel />,
   labelRules: () => <LabelRulesSettings />,
+  modelLevels: () => <ModelLevelsPanel />,
   blockedModels: () => <BlockedModelsSettings />,
   claudeAccounts: () => <ClaudeAccountsSettings />,
   bots: () => <BotsPanel />,
@@ -104,6 +107,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   vault: () => <VaultPanel />,
   skills: () => <SkillsPanel />,
   integrations: () => <IntegrationsPanel />,
+  environments: () => <EnvironmentsPanel />,
   codeIndex: () => <CodeIndexSettings />,
   memory: () => <MemoryPanel />,
   benchmarks: () => <BenchmarksPanel />,

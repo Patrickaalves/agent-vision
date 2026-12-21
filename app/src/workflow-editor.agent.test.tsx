@@ -181,3 +181,18 @@ test("salvar grava o YAML e avisa que precisa de nova aprovação", async () => 
   expect(screen.getByRole("button", { name: "Pedir aprovação" })).toBeTruthy();
   expect(screen.getByText("· Salvo")).toBeTruthy();
 });
+
+test("o nível do modelo e a CLI são alternativas no inspector", async () => {
+  setupDaemon();
+  renderApp("/workflows/revisar/edit?project=p-api");
+  const canvas = within(await screen.findByRole("region", { name: "Passos do workflow" }));
+  fireEvent.click(canvas.getByRole("button", { name: "Passo corrigir" }));
+  const inspector = within(await screen.findByRole("complementary", { name: "Inspector do passo" }));
+  fireEvent.click(inspector.getByRole("combobox", { name: "Nível do modelo" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Leve" }));
+  const yaml = await yamlField();
+  await waitFor(() => expect(yaml.value).toContain("level: light"));
+  expect(yaml.value).not.toContain("agent: codex");
+  expect(inspector.queryByRole("textbox", { name: "Modelo" })).toBeNull();
+  expect(inspector.getByText("Roda no nível de modelo leve.")).toBeTruthy();
+});

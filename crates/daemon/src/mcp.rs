@@ -6,10 +6,9 @@
 //! - as de orquestração, com as dos bots (`BOT_TOOLS`), se pode delegar (`Manager::can_delegate`);
 //! - a `changes`, se a tarefa revisa a worktree de outra (`Manager::uses_review`);
 //! - a `notify_parent`, se a tarefa foi delegada por outra (`Manager::uses_parent_tools`);
-//! - as do code-index, se o preset liga o acesso (`Manager::uses_code_index`) e a integração está
-//!   configurada. O daemon repassa a chamada ao MCP do code-index com o token, que nunca chega à CLI;
-//! - as do ai-memory, se o preset liga o acesso (`Manager::uses_ai_memory`). O daemon as chama pela CLI
-//!   `ai-memory` na pasta da tarefa, com o escopo fixo no projeto dela (`ai_memory.rs`);
+//! - ai-memory e code-index pelos plugins oficiais (pontes com plano, `plugins/integration.rs`). No Windows, sem
+//!   sandbox, continuam as fontes nativas (`Manager::uses_code_index`, `Manager::uses_ai_memory`). Presets antigos
+//!   no Linux exigem o pacote aprovado, como os novos: o acesso antigo vira a seleção do plugin oficial;
 //! - as dos servidores MCP HTTP do preset (`TaskSpec::mcp_servers`, `Manager::uses_mcp_servers`), com
 //!   o prefixo `<nome>__`. O token de cada um sai de uma variável de ambiente do daemon e também nunca
 //!   chega à CLI.
@@ -20,8 +19,9 @@
 //!
 //! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
 //!
-//! - as do Dify (`dify/tools.rs`, ADR 0044), só com o Dify configurado, também nas sessões do terminal; `dify_run`
-//!   fica de fora da tarefa só leitura.
+//! - as do Dify (`dify/tools.rs`, ADR 0044), só com o Dify configurado e o plugin oficial `dify` ligado
+//!   (`plugins::bridges`), também nas sessões do terminal; `dify_run` fica de fora da tarefa só leitura;
+//! - as de Ambientes (`environments.rs`, ADR 0049), na conversa de um chamado, com ao menos um conector ligado.
 //!
 //! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
 //! catálogo ele alcança por `av_call`).
@@ -125,6 +125,10 @@ struct TaskRead {
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,
+    /// O projeto da memória, na conversa de um chamado (ADR 0048).
+    memory_scope: Option<crate::ai_memory::MemoryScope>,
+    /// O chamado da conversa, quando ele tem serviços e há ambientes configurados (ADR 0049).
+    environments: Option<Uuid>,
     /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0044).
     dify: bool,
 }
@@ -134,18 +138,45 @@ fn dify_ready(manager: &Manager) -> bool {
     crate::dify::Dify::load(manager).is_ok_and(|config| config.ready())
 }
 
+/// O que [`read_task`] consulta além do banco: tudo barato de clonar, para ir à thread de bloqueio.
+#[derive(Clone)]
+struct Readers {
+    code_index: std::sync::Arc<crate::code_index::CodeIndex>,
+    environments: std::sync::Arc<crate::environments::Environments>,
+    bridges: crate::plugins::bridges::Gate,
+}
+
+impl Readers {
+    fn of(s: &AppState) -> Self {
+        Self { code_index: s.code_index.clone(), environments: s.environments.clone(), bridges: s.plugin_hosts.bridges() }
+    }
+}
+
 /// Lê a tarefa e o que as fontes dela pedem. Só a falta da tarefa é erro; o resto que falhar fica de fora.
-fn read_task(manager: &Manager, code_index: &crate::code_index::CodeIndex, id: Uuid) -> Result<TaskRead, av_core::ManagerError> {
-    let task = manager.get_task(id)?;
+fn read_task(manager: &Manager, r: &Readers, id: Uuid) -> Result<TaskRead, av_core::ManagerError> {
+    use crate::plugins::bridges::id::{AI_MEMORY, CODE_INDEX, DIFY};
+    let mut task = manager.get_task(id)?;
+    let native = r.bridges.native();
+    // Compatibilidade de leitura, sem mudar o snapshot nem dar acesso a homônimos: o acesso antigo do preset
+    // vira a seleção do plugin oficial, se ele está aprovado.
+    if !native {
+        for (id, legacy) in [(AI_MEMORY, Manager::uses_ai_memory(&task)), (CODE_INDEX, Manager::uses_code_index(&task))] {
+            if legacy && r.bridges.enabled(id) && !task.spec.plugin_tools.iter().any(|name| name == id) {
+                task.spec.plugin_tools.push(id.into());
+            }
+        }
+    }
     let names = if Manager::uses_connections(&task) { task.spec.connections.as_deref().unwrap_or_default() } else { &[] };
     Ok(TaskRead {
         work_scope: manager.work_tools_scope(&task).ok().flatten(),
         coordinates: manager.work_coordinated(task.id).ok().flatten(),
         delegate: manager.can_delegate(&task),
-        code_index: Manager::uses_code_index(&task).then(|| code_index.tools_target(manager)),
+        code_index: (native && Manager::uses_code_index(&task)).then(|| r.code_index.tools_target(manager)),
         connections: read_connections(manager, names),
         project: manager.project_for_dir(&task.spec.cwd).ok().flatten().map(|p| p.id),
-        dify: dify_ready(manager),
+        dify: r.bridges.enabled(DIFY) && dify_ready(manager),
+        memory_scope: crate::cases::task_scope(manager, &task),
+        environments: crate::cases::case_of(&task).filter(|case| crate::environments::case_ready(manager, &r.environments, *case)),
         task,
     })
 }
@@ -153,8 +184,8 @@ fn read_task(manager: &Manager, code_index: &crate::code_index::CodeIndex, id: U
 /// As fontes de ferramentas da tarefa do caminho, na ordem de prioridade dos nomes. Tarefa que não
 /// existe fica com as ferramentas de orquestração, que respondem "tarefa não encontrada" na chamada.
 pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> Assembled {
-    let (manager, code_index) = (s.manager.clone(), s.code_index.clone());
-    match off_runtime(move || read_task(&manager, &code_index, id)).await {
+    let (manager, readers) = (s.manager.clone(), Readers::of(s));
+    match off_runtime(move || read_task(&manager, &readers, id)).await {
         Ok(Ok(read)) => assemble(s, id, read, token),
         _ => Assembled {
             sources: vec![Box::new(Orchestration { manager: s.manager.clone(), task: id })],
@@ -166,7 +197,7 @@ pub(crate) async fn sources(s: &AppState, id: Uuid, token: Option<String>) -> As
 
 /// Monta as fontes a partir do que [`read_task`] leu.
 fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> Assembled {
-    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project, dify } = read;
+    let TaskRead { task, work_scope, coordinates, delegate, code_index, connections, project, dify, memory_scope, environments } = read;
     let mut out = Assembled { sources: Vec::new(), delegate, skipped: Vec::new() };
     if delegate {
         out.sources.push(Box::new(Orchestration { manager: s.manager.clone(), task: id }));
@@ -192,11 +223,12 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         }),
         None => {}
     }
-    if Manager::uses_ai_memory(&task) {
+    if s.plugin_hosts.bridges().native() && Manager::uses_ai_memory(&task) {
         out.sources.push(Box::new(AiMemorySource {
             service: s.ai_memory.clone(),
             cwd: task.spec.cwd.clone().into(),
             autonomy: task.spec.autonomy,
+            scope: memory_scope.clone(),
         }));
     }
     if Manager::uses_mcp_servers(&task) {
@@ -238,13 +270,29 @@ fn assemble(s: &AppState, id: Uuid, read: TaskRead, token: Option<String>) -> As
         let run_off = (task.spec.autonomy == av_core::Autonomy::ReadOnly).then_some("a tarefa só lê");
         out.sources.push(Box::new(DifySource { dify: s.dify.clone(), run_off, task: Some(id) }));
     }
+    if let Some(case) = environments {
+        out.sources.push(Box::new(crate::environments::EnvironmentsSource {
+            environments: s.environments.clone(),
+            manager: s.manager.clone(),
+            case,
+        }));
+    }
     if Manager::uses_plugin_tools(&task) {
         let context = json!({
             "task_id": task.id, "project_id": project, "preset_id": task.spec.preset_id, "agent": task.spec.agent,
             "autonomy": task.spec.autonomy
         });
         for id in task.spec.plugin_tools {
-            out.sources.push(Box::new(PluginTools { context: context.clone(), hosts: s.plugin_hosts.clone(), id }));
+            match crate::plugins::bridges::get(&id) {
+                // Ponte com plano: o daemon fala com o serviço, o plugin só escolhe o caminho.
+                Some(bridge) if bridge.resolves => out.sources.push(Box::new(
+                    crate::plugins::integration::Integration::new(s, id, context.clone(), task.spec.cwd.clone().into(), task.spec.autonomy)
+                        .with_scope(memory_scope.clone()),
+                )),
+                // As outras pontes não têm ferramentas próprias: o que oferecem chega pelas fontes nativas.
+                Some(_) => {}
+                None => out.sources.push(Box::new(PluginTools { context: context.clone(), hosts: s.plugin_hosts.clone(), id })),
+            }
         }
     }
     out
@@ -257,6 +305,7 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
     let cwd = query.cwd.clone().filter(|c| av_core::paths::is_absolute(c));
     let (session, client) = (query.session.clone(), query.client.clone().unwrap_or_default());
     let manager = s.manager.clone();
+    let dify_on = s.plugin_hosts.bridges().enabled(crate::plugins::bridges::id::DIFY);
     // Uma ida ao pool só: quem chama, as conexões e skills da pasta e o cadastro das conexões.
     let read = off_runtime(move || {
         let caller = match (session, cwd.as_deref()) {
@@ -265,7 +314,7 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
         };
         let (connections, skills, project) = manager.terminal_tools(cwd.as_deref()).unwrap_or_default();
         let all = read_connections(&manager, &connections);
-        (caller, connections, skills, project, all, dify_ready(&manager))
+        (caller, connections, skills, project, all, dify_on && dify_ready(&manager))
     })
     .await;
     let (caller, connections, skills, project, all, dify) =
@@ -489,8 +538,8 @@ fn describe(toolbox: &Toolbox) -> Value {
 /// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora. A tarefa
 /// é lida uma vez só: a que não existe responde 404.
 pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> ApiResult<Json<Value>> {
-    let code_index = s.code_index.clone();
-    let read = blocking(&s.manager, move |m| read_task(m, &code_index, task)).await?;
+    let readers = Readers::of(&s);
+    let read = blocking(&s.manager, move |m| read_task(m, &readers, task)).await?;
     let (toolbox, _) = assemble(&s, task, read, None).toolbox().await;
     Ok(Json(describe(&toolbox)))
 }

@@ -887,10 +887,17 @@ pub enum IntegrationError {
     NotConfigured(String),
     #[error("`{0}` não foi encontrado no PATH do daemon (ou defina {1})")]
     Missing(&'static str, &'static str),
+    /// A fonte embutida está desligada: o plugin oficial dela não está instalado e aprovado (o daemon decide,
+    /// [`Integrations::set_builtin_gate`]).
+    #[error("integração {0} desligada: instale e aprove o plugin oficial dela em Configurações → Plugins")]
+    Disabled(&'static str),
     #[error("item não encontrado: {0}")]
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// O repositório existe, mas as issues dele estão desligadas no GitHub: a fonte deixa de valer.
+    #[error("as issues do repositório {0} estão desligadas no GitHub")]
+    IssuesDisabled(String),
     /// A CLI falhou (sem login, sem acesso, rede); a mensagem é a dela.
     #[error("{0}")]
     Cli(String),
@@ -979,6 +986,9 @@ const IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 const IMAGE_URL_CHARS: usize = 4096;
 const ATTACHMENTS_LIMIT: usize = 50;
 
+/// Por quanto tempo um repositório com as issues desligadas fica fora das fontes sem perguntar de novo.
+const ISSUES_OFF_TTL: Duration = Duration::from_secs(6 * 3600);
+
 /// As colunas do board mudam pouco.
 const COLUMNS_TTL: Duration = Duration::from_secs(300);
 const COLUMNS_LIMIT: usize = 50;
@@ -1004,9 +1014,18 @@ pub struct Integrations {
     downloads: tokio::sync::Semaphore,
     /// Colunas do board. Chave: (fonte, recorte).
     columns: TtlCache<(ProviderId, String), Vec<String>>,
+    /// Repositórios (pelo endereço) que responderam que as issues estão desligadas, e quando.
+    issues_off: std::sync::Mutex<HashMap<String, std::time::Instant>>,
     /// Fontes de fora do core (os plugins), registradas pelo daemon.
     external: std::sync::RwLock<Option<std::sync::Arc<dyn ExternalSources>>>,
+    /// Se uma fonte embutida pode rodar agora (o daemon liga cada uma pelo plugin oficial dela). Sem
+    /// registro, todas valem.
+    gate: std::sync::RwLock<Option<BuiltinGate>>,
 }
+
+/// Quem diz se uma fonte embutida está ligada ([`Integrations::set_builtin_gate`]). Precisa ser barato: é
+/// perguntado a cada uso da CLI.
+pub type BuiltinGate = std::sync::Arc<dyn Fn(Provider) -> bool + Send + Sync>;
 
 impl Default for Integrations {
     fn default() -> Self {
@@ -1030,13 +1049,38 @@ impl Integrations {
             texts: TtlCache::new(TEXTS_TTL),
             downloads: tokio::sync::Semaphore::new(IMAGE_DOWNLOADS),
             columns: TtlCache::new(COLUMNS_TTL),
+            issues_off: std::sync::Mutex::new(HashMap::new()),
             external: std::sync::RwLock::new(None),
+            gate: std::sync::RwLock::new(None),
         }
+    }
+
+    /// Registra quem liga e desliga as fontes embutidas (o daemon, pelos plugins oficiais). Desligada, uma
+    /// fonte some de [`Integrations::sources`] e toda operação dela responde [`IntegrationError::Disabled`].
+    pub fn set_builtin_gate(&self, gate: BuiltinGate) {
+        *self.gate.write().unwrap_or_else(|e| e.into_inner()) = Some(gate);
+    }
+
+    /// A fonte embutida pode rodar agora.
+    pub fn builtin_enabled(&self, provider: Provider) -> bool {
+        self.gate.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|gate| gate(provider))
     }
 
     /// Registra quem fornece as fontes externas (o daemon, com os plugins). Substitui o anterior.
     pub fn set_external(&self, external: std::sync::Arc<dyn ExternalSources>) {
         *self.external.write().unwrap_or_else(|e| e.into_inner()) = Some(external);
+    }
+
+    /// Esquece quais repositórios têm as issues desligadas: a próxima leitura pergunta de novo.
+    pub fn forget_issues_off(&self) {
+        self.issues_off.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    fn issues_off(&self, source: &Source) -> bool {
+        let Source::Github { remote, .. } = source else { return false };
+        let mut off = self.issues_off.lock().unwrap_or_else(|e| e.into_inner());
+        off.retain(|_, at| at.elapsed() < ISSUES_OFF_TTL);
+        off.contains_key(&remote.web_url())
     }
 
     /// As fontes externas do projeto, sem as que repetem o id de uma embutida.
@@ -1055,6 +1099,9 @@ impl Integrations {
     }
 
     fn require(&self, provider: Provider) -> Result<PathBuf> {
+        if !self.builtin_enabled(provider) {
+            return Err(IntegrationError::Disabled(provider.label()));
+        }
         self.program(provider)
             .ok_or(IntegrationError::Missing(provider.binary(), provider.env_var()))
     }
@@ -1185,7 +1232,8 @@ impl Integrations {
     }
 
     /// Fontes de itens do projeto, sem chamar as CLIs: as embutidas (pelo remote e pela configuração)
-    /// e, depois delas, as externas ([`ExternalSources`]).
+    /// e, depois delas, as externas ([`ExternalSources`]). O GitHub que já respondeu que as issues estão
+    /// desligadas fica de fora, e o projeto usa a outra fonte dele.
     pub async fn sources(
         &self,
         project: impl Into<ProjectRef>,
@@ -1195,6 +1243,7 @@ impl Integrations {
         let remote = detect_blocking(project.path.clone()).await?;
         let mut out: Vec<IntegrationInfo> = sources(remote.as_ref(), settings)
             .into_iter()
+            .filter(|source| self.builtin_enabled(source.provider()) && !self.issues_off(source))
             .map(|source| {
                 let provider = source.provider();
                 let (label, url, sprint) = match &source {
@@ -1268,10 +1317,19 @@ impl Integrations {
         refresh: bool,
     ) -> Result<Vec<WorkItem>> {
         let provider = provider.into();
-        let integration = self.integration(project.into(), &provider, settings).await?;
+        let project = project.into();
+        let path = project.path.clone();
+        let integration = self.integration(project, &provider, settings).await?;
         let query = query.map(str::trim).filter(|q| !q.is_empty());
         let key = (provider, integration.key(), query.unwrap_or_default().to_owned());
-        self.lists.get(key, refresh, || integration.list(query)).await
+        let result = self.lists.get(key, refresh, || integration.list(query)).await;
+        if let Err(IntegrationError::IssuesDisabled(_)) = &result
+            && let Some(remote) = detect_blocking(path).await?
+        {
+            let mut off = self.issues_off.lock().unwrap_or_else(|e| e.into_inner());
+            off.insert(remote.web_url(), std::time::Instant::now());
+        }
+        result
     }
 
     pub async fn get(
@@ -1928,7 +1986,10 @@ impl Integration for GitHub {
                 None => "sort:updated-desc".to_owned(),
             };
             args.extend(["--search", &search]);
-            parse_gh_list(&json(&self.run(&args).await?)?)
+            match self.run(&args).await {
+                Err(IntegrationError::Cli(m)) if m.contains("has disabled issues") => Err(IntegrationError::IssuesDisabled(repo)),
+                result => parse_gh_list(&json(&result?)?),
+            }
         })
     }
 
@@ -2206,7 +2267,7 @@ impl AzureDevOps {
         let top = format!("$top={COMMENT_LIMIT}");
         let args = [
             "devops", "invoke", "--area", "wit", "--resource", "comments", "--route-parameters", &route_project,
-            &route_item, "--query-parameters", &top, "order=desc", "--api-version", "7.1-preview", "--org",
+            &route_item, "--query-parameters", &top, "order=desc", "$expand=renderedText", "--api-version", "7.1-preview", "--org",
             &self.scope.organization, "-o", "json",
         ];
         Ok(parse_ado_comments(&json(&run(&self.program, &args).await?)?))
@@ -2759,9 +2820,14 @@ fn parse_ado_comments(value: &Value) -> Vec<WorkItemComment> {
             comment_of(
                 c["createdBy"]["displayName"].as_str().map(str::to_owned),
                 c["createdDate"].as_str().map(str::to_owned),
-                &match (c["text"].as_str()?, c["format"].as_str()) {
-                    (text, Some(format)) if format.eq_ignore_ascii_case("markdown") => clip_markdown(text),
-                    (text, _) => html_to_markdown_within(text, COMMENT_CHARS),
+                &match (c["text"].as_str()?, c["format"].as_str(), c["renderedText"].as_str()) {
+                    // O Markdown guarda a menção como `@<id da pessoa>`; o `renderedText` (pedido com
+                    // `$expand=renderedText`) já traz o nome, e passa pelo mesmo conversor do HTML.
+                    (_, Some(format), Some(html)) if format.eq_ignore_ascii_case("markdown") && !html.trim().is_empty() => {
+                        html_to_markdown_within(html, COMMENT_CHARS)
+                    }
+                    (text, Some(format), _) if format.eq_ignore_ascii_case("markdown") => clip_markdown(text),
+                    (text, _, _) => html_to_markdown_within(text, COMMENT_CHARS),
                 },
             )
         })
@@ -3713,6 +3779,13 @@ exit 1
         );
         let comments = parse_ado_comments(&json!({"comments": [{"text": "**ok** <b>", "format": "markdown"}, {"text": "<b>ok</b>", "format": "html"}]}));
         assert_eq!(comments.iter().map(|c| c.body.as_str()).collect::<Vec<_>>(), ["**ok**", "**ok** <b>"]);
+        // Comentário em Markdown com menção: o texto guarda o id da pessoa, o `renderedText` traz o nome.
+        let comments = parse_ado_comments(&json!({"comments": [{
+            "text": "@<5748BE7C-E868-66CA-A4C9-4995C33CB53D>, favor seguir.",
+            "format": "markdown",
+            "renderedText": "<p><a href=\"\" data-vss-mention=\"version:2.0,5748BE7C\" class=\"mention-link \">@Maria Souza</a>, favor seguir.</p>\n",
+        }]}));
+        assert_eq!(comments[0].body, "@Maria Souza, favor seguir.");
     }
 
     const GUID: &str = "1ab2c3d4-0000-4000-8000-00000000000f";

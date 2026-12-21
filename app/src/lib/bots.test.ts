@@ -106,8 +106,8 @@ test("tarefa que falha e item novo valem nos projetos que o bot alcança, só ro
   const alone = botSentences(t, { ...input, link_ids: [], home_project: undefined }, { projects, presets: [], links: [], schedules: [] });
   expect(alone).toContain("Sem projeto da casa nem vínculos, o bot não alcança nenhum projeto: tarefas que falham e itens novos não o disparam.");
   expect(alone).not.toContain("Sem vínculos, nenhum PR é acompanhado: adicione um vínculo para os gatilhos de PR funcionarem.");
-  expect(triggerActions("task_failed")).toEqual(["run"]);
-  expect(triggerActions("pull_opened")).toEqual(["run", "docs_review"]);
+  expect(triggerActions("task_failed")).toEqual(["run", "run_workflow"]);
+  expect(triggerActions("pull_opened")).toEqual(["run", "run_workflow", "docs_review"]);
   expect(triggerVariables("task_failed")).toEqual(["{{task.title}}", "{{task.id}}", "{{task.error}}", "{{bot.name}}", "{{project.name}}"]);
   expect(triggerVariables("work_item_added")).toContain("{{item.provider}}");
 });

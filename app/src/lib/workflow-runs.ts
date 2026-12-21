@@ -1,6 +1,6 @@
-// Execuções, Ao vivo e Histórico da tela Workflows: regras puras do app (filtros, contagens, agrupamento por dia).
+// Execuções, Ao vivo e Histórico das Automações: regras puras do app (filtros, contagens, agrupamento por dia).
 // Quem decide o estado de uma execução é o daemon; aqui só se separa e se conta o que ele mandou.
-import type { WorkflowHistoryEvent, WorkflowHistoryKind, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus } from "@/api";
+import type { Task, WorkflowHistoryEvent, WorkflowHistoryKind, WorkflowRun, WorkflowRunItem, WorkflowRunOrigin, WorkflowRunStatus } from "@/api";
 
 /** Os grupos de estado do filtro da lista, cada um com a contagem. */
 export const RUN_STATES = ["all", "running", "waiting", "failed", "succeeded", "cancelled"] as const;
@@ -21,14 +21,30 @@ export const stateOf = (status: WorkflowRunStatus) => STATE_OF[status];
 export const RUN_PERIODS = ["today", "7d", "30d", "90d", "all"] as const;
 export type RunPeriod = (typeof RUN_PERIODS)[number];
 
-export const RUN_ORIGINS: readonly WorkflowRunOrigin[] = ["user", "task", "terminal", "trigger", "schedule"];
+/** O que rodou: um workflow, a tarefa de um bot ou a tarefa comum que a agenda abriu. */
+export const RUN_KINDS = ["all", "workflow", "bot", "task"] as const;
+export type RunKind = (typeof RUN_KINDS)[number];
+
+type RunFields = Pick<WorkflowRun, "id" | "workflow" | "project" | "status" | "started_at" | "origin">;
+/** Uma linha das Execuções: o workflow inteiro em `run`, ou a tarefa em `task` (`lib/automations.ts`). */
+export type ListedRun = RunFields & { kind: Exclude<RunKind, "all">; run?: WorkflowRunItem; task?: Task };
+
+export const workflowRow = (run: WorkflowRunItem): ListedRun => ({
+  id: run.id, workflow: run.workflow, project: run.project, status: run.status, started_at: run.started_at, origin: run.origin, kind: "workflow", run,
+});
+
+/** As duas fontes numa lista só, das mais novas para as mais antigas. */
+export const mergeRuns = (...lists: readonly ListedRun[][]): ListedRun[] =>
+  lists.flat().sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
+
+export const RUN_ORIGINS: readonly WorkflowRunOrigin[] = ["user", "task", "terminal", "trigger", "schedule", "bot"];
 export type OriginFilter = WorkflowRunOrigin | "all";
 
-export type RunFilters = { query: string; state: RunState; origin: OriginFilter; period: RunPeriod };
-export const DEFAULT_RUN_FILTERS: RunFilters = { query: "", state: "all", origin: "all", period: "all" };
+export type RunFilters = { query: string; kind: RunKind; state: RunState; origin: OriginFilter; period: RunPeriod };
+export const DEFAULT_RUN_FILTERS: RunFilters = { query: "", kind: "all", state: "all", origin: "all", period: "all" };
 
 export const sameFilters = (a: RunFilters, b: RunFilters) =>
-  a.query === b.query && a.state === b.state && a.origin === b.origin && a.period === b.period;
+  a.query === b.query && a.kind === b.kind && a.state === b.state && a.origin === b.origin && a.period === b.period;
 
 const DAY_MS = 86_400_000;
 
@@ -52,9 +68,10 @@ export function periodStart(period: RunPeriod, now: number): number | null {
  * A execução passa pelos filtros que não são o estado: a busca (no workflow, no projeto e no começo do id), quem pediu
  * e o período. O estado fica de fora para as contagens dos botões valerem para a busca de agora.
  */
-export function matchesRun(run: WorkflowRun, filters: RunFilters, now: number, projectName = ""): boolean {
+export function matchesRun(run: RunFields & { kind?: ListedRun["kind"] }, filters: RunFilters, now: number, projectName = ""): boolean {
   const query = filters.query.trim().toLocaleLowerCase();
   if (query && ![run.workflow, projectName, run.id].some((text) => text.toLocaleLowerCase().includes(query))) return false;
+  if (filters.kind !== "all" && (run.kind ?? "workflow") !== filters.kind) return false;
   if (filters.origin !== "all" && run.origin !== filters.origin) return false;
   const start = periodStart(filters.period, now);
   return start === null || Date.parse(run.started_at) >= start;
@@ -68,7 +85,7 @@ export function countStates(runs: readonly Pick<WorkflowRun, "status">[]): Recor
 }
 
 /** A lista filtrada, na ordem do daemon (as mais novas primeiro). */
-export function filterRuns<T extends WorkflowRun>(runs: readonly T[], filters: RunFilters, now: number, projectName: (id: string) => string): {
+export function filterRuns<T extends RunFields & { kind?: ListedRun["kind"] }>(runs: readonly T[], filters: RunFilters, now: number, projectName: (id: string) => string): {
   shown: T[];
   counts: Record<RunState, number>;
 } {

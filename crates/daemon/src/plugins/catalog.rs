@@ -42,6 +42,26 @@ fn prepare(dir: &Path, id: &str, files: &[Entry]) -> Result<Staging, String> {
     Ok(staging)
 }
 
+/// O resumo SHA-256 do pacote embutido `id`, no formato da aprovação (`sha256:<hex>`), como o
+/// [`super::digest::content_digest`] calcularia na pasta instalada. `None` se o id não está no catálogo.
+/// As pontes ([`super::bridges`]) só atendem um pacote com este resumo.
+pub(crate) fn digest(id: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut files: Vec<_> = FILES.iter().filter(|f| f.0 == id).collect();
+    if files.is_empty() {
+        return None;
+    }
+    files.sort_by_key(|f| f.1);
+    let mut hash = Sha256::new();
+    for &(_, path, bytes, executable) in files {
+        let mut payload = vec![u8::from(executable)];
+        payload.extend_from_slice(&Sha256::digest(bytes));
+        super::digest::record(&mut hash, b'F', path, &payload);
+    }
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("sha256:{hex}"))
+}
+
 #[test]
 fn separa_arquivos_por_id_e_descarta_area_temporaria() {
     let tmp = tempfile::tempdir().unwrap();

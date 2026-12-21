@@ -1,6 +1,5 @@
 // Loja de apps: a tela Apps (Descobrir, Instalados e Fontes), o detalhe de um app e o plano de instalação.
 export const en = {
-  "nav.apps": "Apps",
   "apps.screen.title": "Apps",
   "apps.screen.subtitle": "Declarative apps bring skills, presets, connections, task templates, workflows and tool guides. Nothing runs or turns on by itself: you see the plan and confirm by typing the app id.",
   "apps.loading": "Loading apps…",
@@ -157,7 +156,6 @@ export const en = {
   "jobs.kind.apps.install": "App install",
   "error.code.store_not_found": "This app, version or source was not found in the store.",
   // Telas de apps, atualizar e Publicar.
-  "nav.appScreens": "App screens",
   "apps.tab.publish": "Publish",
   "apps.itemType.screen": "Screen",
   "apps.becomes.screen": "becomes a screen in App screens; it only shows, never runs code",
@@ -342,7 +340,6 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, string> = {
-  "nav.apps": "Apps",
   "apps.screen.title": "Apps",
   "apps.screen.subtitle": "Apps declarativos trazem skills, presets, conexões, modelos de tarefa, workflows e guias de ferramenta. Nada roda nem liga sozinho: você vê o plano e confirma digitando o id do app.",
   "apps.loading": "Carregando os apps…",
@@ -500,7 +497,6 @@ export const pt: Record<keyof typeof en, string> & Record<`${string}_many`, stri
   "jobs.kind.apps.install": "Instalação de app",
   "error.code.store_not_found": "Esse app, versão ou fonte não foi encontrado na loja.",
   // Telas de apps, atualizar e Publicar.
-  "nav.appScreens": "Telas de apps",
   "apps.tab.publish": "Publicar",
   "apps.itemType.screen": "Tela",
   "apps.becomes.screen": "vira uma tela em Telas de apps; só mostra, nunca executa código",

@@ -259,7 +259,7 @@ test("bot apagado: o selo leva às tarefas dele, e a tela do bot diz que ele foi
 
   await router.navigate({ to: "/bots/$botId", params: { botId: "b1" } });
   expect(await screen.findByRole("heading", { name: "Este bot foi apagado" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Todos os bots" }).getAttribute("href")).toBe("/bots");
+  expect(screen.getByRole("link", { name: "Todos os bots" }).getAttribute("href")).toBe("/automations?type=bot");
   expect(screen.getByRole("link", { name: "Ver as tarefas dele" }).getAttribute("href")).toBe("/tasks?bot=b1");
   expect(api.botRequests).not.toHaveBeenCalled();
   expect(api.botRuns).not.toHaveBeenCalledWith("b1");

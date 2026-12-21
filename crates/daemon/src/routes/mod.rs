@@ -24,6 +24,8 @@ pub(super) mod jobs;
 pub(super) mod pending;
 pub(super) mod plugins;
 pub(super) mod presets;
+pub(super) mod cases;
+pub(super) mod environments;
 pub(super) mod schedules;
 pub(super) mod projects;
 pub(super) mod services;
@@ -137,6 +139,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::SkillNotFound(_)
         | ManagerError::DocbotNotFound(_)
         | ManagerError::ScheduleNotFound(_)
+        | ManagerError::CaseNotFound(_)
         | ManagerError::ApprovalNotFound(_)
         | ManagerError::StoreNotFound(_)
         | ManagerError::PendingNotFound(_) => {
@@ -149,6 +152,7 @@ pub(crate) fn manager_error(e: ManagerError) -> Response {
         | ManagerError::PermissionNotOpen(_)
         | ManagerError::PublishWarn(_)
         | ManagerError::LinkInUse(_)
+        | ManagerError::CaseIncomplete(_)
         | ManagerError::ModelBlocked(_) => {
             StatusCode::CONFLICT
         }

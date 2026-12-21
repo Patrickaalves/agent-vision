@@ -4,6 +4,10 @@ Como o agent-vision lê os work items do Azure DevOps (pelo board do time ou pel
 delegar tarefas a partir deles. O Delegar a partir de um item, a janela **Work items** e o comentário do
 resultado funcionam igual ao GitHub e estão descritos em [GitHub](github.md#delegar-a-partir-de-um-item).
 
+> **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `azure-devops` em
+> **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+
 ## Requisitos
 
 O daemon usa a CLI oficial `az` com a extensão `azure-devops`, com o login que você já tem nela

@@ -45,7 +45,7 @@ const STATE_TEXT: Record<WorkflowScheduleState, string> = {
 };
 
 /**
- * Agendados: os agendamentos de workflow (do projeto escolhido, ou de todos), com a regra, o estado, a próxima vez e o
+ * O grupo Workflows da Agenda: os agendamentos de workflow (do projeto escolhido, ou de todos), com a regra, o estado, a próxima vez e o
  * resultado da última. O workflow do projeto que mudou desde a confirmação para e pede reconfirmação aqui.
  */
 export function WorkflowSchedules({ project, onOpenRun }: { project: string | null; onOpenRun: (id: string) => void }) {
@@ -74,8 +74,8 @@ export function WorkflowSchedules({ project, onOpenRun }: { project: string | nu
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-fg max-w-prose text-sm">{t("workflowRuns.schedules.hint")}</p>
-        <Button className={PRIMARY} onClick={() => setEditing("new")}>
-          <CalendarPlusIcon aria-hidden className="size-4" /> <span>{t("workflowRuns.schedules.new")}</span>
+        <Button onClick={() => setEditing("new")}>
+          <CalendarPlusIcon aria-hidden className="size-4" /> <span>{t("automations.agenda.newWorkflow")}</span>
         </Button>
       </div>
       {toReconfirm > 0 && <p role="status" className="text-waiting text-sm">{t("workflowRuns.schedules.toReconfirm", { count: toReconfirm })}</p>}

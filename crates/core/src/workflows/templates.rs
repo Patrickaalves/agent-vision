@@ -16,6 +16,9 @@ pub const BLANK_TEMPLATE: &str = "em-branco";
 /// Os modelos, na ordem em que a tela mostra: o id e o YAML.
 const TEMPLATES: &[(&str, &str)] = &[
     ("em-branco", include_str!("templates/em-branco.yaml")),
+    ("coordenar-e-distribuir", include_str!("templates/coordenar-e-distribuir.yaml")),
+    ("escrever-documento", include_str!("templates/escrever-documento.yaml")),
+    ("analisar-por-nivel", include_str!("templates/analisar-por-nivel.yaml")),
     ("revisar-diff", include_str!("templates/revisar-diff.yaml")),
     ("com-confirmacao", include_str!("templates/com-confirmacao.yaml")),
     ("chamar-api", include_str!("templates/chamar-api.yaml")),
@@ -23,6 +26,25 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("pesquisar-no-codigo", include_str!("templates/pesquisar-no-codigo.yaml")),
     ("em-paralelo", include_str!("templates/em-paralelo.yaml")),
     ("app-do-dify", include_str!("templates/app-do-dify.yaml")),
+    ("chamado-analise", include_str!("templates/chamado-analise.yaml")),
+    ("comparar-opcoes", include_str!("templates/comparar-opcoes.yaml")),
+    ("chamado-preparacao", include_str!("templates/chamado-preparacao.yaml")),
+    ("chamado-desenvolvimento", include_str!("templates/chamado-desenvolvimento.yaml")),
+    ("chamado-fechamento", include_str!("templates/chamado-fechamento.yaml")),
+    ("escrever-adr", include_str!("templates/escrever-adr.yaml")),
+    ("chamado-deploy", include_str!("templates/chamado-deploy.yaml")),
+];
+
+/// Os modelos feitos para as etapas dos chamados (ADR 0048): o id, a etapa padrão em que a tela o oferece e os tipos
+/// (vazio: todos). Recebem `titulo`, `pasta` e `contexto`, que a tela do chamado preenche.
+const CASE_TEMPLATES: &[(&str, &str, &[&str])] = &[
+    ("chamado-analise", "analysis", &["case", "analysis"]),
+    ("comparar-opcoes", "analysis", &["adr", "analysis", "poc"]),
+    ("chamado-preparacao", "setup", &[]),
+    ("chamado-desenvolvimento", "build", &[]),
+    ("chamado-fechamento", "review", &["case", "poc"]),
+    ("escrever-adr", "review", &["adr", "analysis"]),
+    ("chamado-deploy", "deploy", &[]),
 ];
 
 /// Um modelo como a tela mostra: o id, o título e a descrição de dentro do YAML, os tipos de passo e o texto.
@@ -36,9 +58,15 @@ pub struct WorkflowTemplate {
     pub steps: usize,
     /// Os tipos de passo (`agent`, `confirm`, `http`...), sem repetir, na ordem em que aparecem.
     pub kinds: Vec<&'static str>,
-    /// As CLIs dos passos `agent`, sem repetir.
+    /// As CLIs escritas nos passos `agent`, sem repetir.
     pub agents: Vec<String>,
+    /// Os níveis de modelo fixos dos passos (`light`, `standard`, `strong`), sem repetir.
+    pub levels: Vec<String>,
     pub source: &'static str,
+    /// A etapa dos chamados em que a tela o oferece, e os tipos de trabalho (vazio: todos).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub case_stage: Option<&'static str>,
+    pub case_kinds: &'static [&'static str],
 }
 
 fn kind_of(kind: &StepKind) -> &'static str {
@@ -60,10 +88,14 @@ pub fn templates() -> Vec<WorkflowTemplate> {
             let workflow = parse(source).ok();
             let mut kinds = Vec::new();
             let mut agents = Vec::new();
+            let mut levels: Vec<String> = Vec::new();
             for step in workflow.iter().flat_map(|w| &w.steps) {
                 let kind = kind_of(&step.kind);
                 if !kinds.contains(&kind) {
                     kinds.push(kind);
+                }
+                if let Some(level) = step.agent().and_then(|a| a.level.as_ref()).filter(|l| !l.contains("{{") && !levels.contains(l)) {
+                    levels.push(level.clone());
                 }
                 if let StepKind::Agent(agent) = &step.kind
                     && let Some(cli) = agent.agent
@@ -74,13 +106,17 @@ pub fn templates() -> Vec<WorkflowTemplate> {
                     }
                 }
             }
+            let case = CASE_TEMPLATES.iter().find(|(t, ..)| t == id);
             WorkflowTemplate {
+                case_stage: case.map(|(_, stage, _)| *stage),
+                case_kinds: case.map_or(&[][..], |(.., kinds)| *kinds),
                 id,
                 title: workflow.as_ref().and_then(|w| w.title.clone()),
                 description: workflow.as_ref().and_then(|w| w.description.clone()),
                 steps: workflow.as_ref().map_or(0, |w| w.steps.len()),
                 kinds,
                 agents,
+                levels,
                 source,
             }
         })
@@ -130,6 +166,24 @@ mod tests {
             assert!(kinds.contains(&kind), "falta um modelo com passo {kind}");
         }
         assert!(template_source("nenhum", "x").is_none());
+    }
+
+    /// A tela do chamado preenche as entradas pelo nome e cria o modelo com o id como nome.
+    #[test]
+    fn modelos_dos_chamados_tem_as_entradas_que_a_tela_preenche() {
+        let settings = crate::cases::CaseSettings::default();
+        for (id, stage, kinds) in CASE_TEMPLATES {
+            let workflow = parse(&template_source(id, id).unwrap()).unwrap();
+            let inputs: Vec<&str> = workflow.inputs.iter().map(|i| i.id.as_str()).collect();
+            assert_eq!(inputs[..3], ["titulo", "pasta", "contexto"], "{id}");
+            assert!(settings.stage(stage).is_some(), "{id}: {stage}");
+            assert!(kinds.iter().all(|kind| settings.position(kind, stage).is_some()), "{id}");
+            // Nada publica nem abre PR sem a pessoa.
+            assert!(workflow.steps.iter().all(|s| !s.runs_in_daemon()), "{id}");
+        }
+        for stage in &settings.stages {
+            assert!(CASE_TEMPLATES.iter().any(|(_, s, _)| *s == stage.id), "etapa sem modelo: {}", stage.id);
+        }
     }
 
     #[test]

@@ -128,8 +128,9 @@ impl Manager {
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
             cwd: parent.run_dir().to_owned(),
             role: request.role.clone(),
-            model: request.model.clone().or_else(|| preset.and_then(|p| p.model.clone())),
-            effort: request.effort.clone().or_else(|| preset.and_then(|p| p.effort.clone())),
+            // O modelo do preset só existe na CLI dele.
+            model: request.model.clone().or_else(|| preset.filter(|p| p.agent == agent).and_then(|p| p.model.clone())),
+            effort: request.effort.clone().or_else(|| preset.filter(|p| p.agent == agent).and_then(|p| p.effort.clone())),
             autonomy,
             isolated,
             // A subtarefa trabalha no mesmo item que o pai.

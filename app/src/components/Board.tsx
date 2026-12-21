@@ -1,5 +1,5 @@
 import { useScope } from "@/lib/workspaces";
-// O Quadro (ADR 0024): Plano, Trabalho e Execuções, com busca e projeto comuns e o detalhe do item ao
+// O Quadro (ADR 0024): Plano, Trabalho, Chamados e Execuções, com busca e projeto comuns e o detalhe do item ao
 // lado. Cada visão cuida dos próprios filtros; a visão e o item abertos ficam na URL.
 import { useActionHandler } from "@/lib/actions";
 import { isPlannedTarget } from "@/lib/actions/planned";
@@ -18,10 +18,11 @@ import { useProjects } from "@/lib/daemon";
 import { ExecutionsView } from "./board/executions/ExecutionsView";
 import { PlanView } from "./board/plan/PlanView";
 import { WorkItemPanel } from "./board/plan/WorkItemPanel";
+import { CasesView } from "./cases/CasesView";
 import { WorkView } from "./board/work/WorkView";
 
 const ALL = "all";
-const VIEW = { plan: PlanView, work: WorkView, executions: ExecutionsView } as const;
+const VIEW = { plan: PlanView, work: WorkView, cases: CasesView, executions: ExecutionsView } as const;
 
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);

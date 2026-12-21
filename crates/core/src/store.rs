@@ -21,6 +21,7 @@ pub(crate) mod deliveries;
 pub(crate) mod docbot;
 pub(crate) mod notes;
 pub(crate) mod pending;
+pub(crate) mod cases;
 pub(crate) mod schedules;
 mod usage;
 mod workflows;
@@ -690,6 +691,9 @@ impl Store {
              -- por `meta` e de `bot_overview`.
              CREATE INDEX IF NOT EXISTS tasks_bot ON tasks(json_extract(data, '$.meta.\"bot.id\"'), created_at)
                  WHERE json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL;
+             -- E as abertas por um agendamento, para `automation_tasks`.
+             CREATE INDEX IF NOT EXISTS tasks_schedule ON tasks(json_extract(data, '$.meta.\"schedule.id\"'), created_at)
+                 WHERE json_extract(data, '$.meta.\"schedule.id\"') IS NOT NULL;
              -- Feed durável de mudanças das tarefas, gravado por `upsert_task`/`delete_task`.
              CREATE TABLE IF NOT EXISTS task_changes (
                  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -876,6 +880,7 @@ impl Store {
         work::init(&conn)?;
         docbot::init(&conn)?;
         schedules::init(&conn)?;
+        cases::init(&conn)?;
         pending::init(&conn)?;
         vault::init(&conn)?;
         migrate_review(&conn)?;
@@ -1043,6 +1048,19 @@ impl Store {
             out.entry(bot).or_default().0 = u32::try_from(count).unwrap_or(u32::MAX);
         }
         Ok(out)
+    }
+
+    /// As tarefas que um bot ou um agendamento abriu, das mais novas às mais antigas: a parte das Execuções que não é
+    /// workflow (ADR 0051). Cada metade usa o próprio índice (`tasks_bot`, `tasks_schedule`).
+    pub fn automation_tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
+        const BOT: &str = "json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL";
+        const SCHEDULE: &str = "json_extract(data, '$.meta.\"schedule.id\"') IS NOT NULL";
+        let sql = format!(
+            "SELECT data FROM tasks WHERE id IN (
+                 SELECT id FROM tasks WHERE {BOT} UNION SELECT id FROM tasks WHERE {SCHEDULE}
+             ) ORDER BY created_at DESC, id DESC LIMIT ?1"
+        );
+        json_rows(&self.read(), &sql, [limit as i64])
     }
 
     /// As tarefas criadas a partir de `since`, menos os chats do painel.
@@ -2716,6 +2734,23 @@ mod tests {
         assert!(row["summary"].is_null());
         assert!(row.get("instructions").is_none());
         assert!(row.to_string().len() < serde_json::to_string(&t).unwrap().len() / 2);
+    }
+
+    #[test]
+    fn tarefas_de_automacao_juntam_bots_e_agendamentos_sem_repetir() {
+        let store = Store::in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (day, keys) in [(1, vec!["bot.id"]), (2, vec![]), (3, vec!["schedule.id"]), (4, vec!["bot.id", "schedule.id"])] {
+            let mut t = task(&format!("2026-01-0{day}T00:00:00Z"), "codex", None, "completed", 0.);
+            t.meta.extend(keys.iter().map(|k| ((*k).to_owned(), "x".to_owned())));
+            store.save_task(&t).unwrap();
+            if !keys.is_empty() {
+                ids.insert(0, t.id);
+            }
+        }
+        let read = |limit| store.automation_tasks(limit).unwrap().iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!(read(10), ids);
+        assert_eq!(read(1), ids[..1]);
     }
 
     #[test]

@@ -65,7 +65,7 @@ async fn create_terminal(State(s): State<AppState>, Json(mut spec): Json<Termina
         // Um shell solto roda qualquer comando: só em pastas que o daemon conhece.
         None => {
             if !known_dir(&s.manager, &spec.cwd)? {
-                return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos ou de tarefas").into());
+                return Err(error(StatusCode::FORBIDDEN, "o terminal só abre em pastas de projetos, de tarefas ou de chamados").into());
             }
             terminal::shell_program()
         }
@@ -160,13 +160,17 @@ async fn spawn_response(terminals: terminal::Terminals, program: PathBuf, spec: 
     }
 }
 
-/// A pasta é de um projeto cadastrado (ou está dentro de um) ou de uma worktree de tarefa.
+/// A pasta é de um projeto cadastrado, de um chamado cadastrado (ou está dentro de um deles) ou de uma worktree de
+/// tarefa. Uma pasta qualquer vinda do cliente não serve: o shell roda qualquer comando.
 fn known_dir(manager: &Manager, cwd: &str) -> Result<bool, ManagerError> {
     // Caminho canônico sem a forma estendida do Windows, como o da pasta do projeto (`av_core::paths`).
     let Ok(dir) = av_core::paths::canonicalize(cwd) else { return Ok(false) };
     let worktrees = av_core::paths::canonicalize(manager.worktrees_dir()).ok();
+    // A pasta do chamado vem como o usuário a escolheu: canonicaliza para comparar com a do pedido (link, `..`).
+    let within_case = |case: &String| av_core::paths::canonicalize(case).is_ok_and(|case| av_core::paths::path_within(&dir, &case));
     Ok(worktrees.is_some_and(|w| av_core::paths::path_within(&dir, &w))
-        || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path))))
+        || manager.projects()?.iter().any(|p| av_core::paths::path_within(&dir, std::path::Path::new(&p.path)))
+        || manager.case_dirs()?.iter().any(within_case))
 }
 
 fn agent_program(manager: &Manager, kind: AgentKind) -> Option<PathBuf> {

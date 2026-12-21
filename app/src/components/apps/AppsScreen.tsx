@@ -15,6 +15,7 @@ import { AppDetail } from "@/components/apps/AppDetail";
 import { AppPlanDialog } from "@/components/apps/AppPlanDialog";
 import { AppPublish } from "@/components/apps/AppPublish";
 import { AppSources, TrustPill } from "@/components/apps/AppSources";
+import { AutomationNav } from "@/components/automations/AutomationNav";
 import { AreaPage } from "@/components/bots/BotsArea";
 import { PluginCatalog } from "@/components/settings/PluginCatalog";
 import { NO_FILTERS, filterApps, hasFilters, installedState, updateFor, type AppSort, type DiscoverFilters, type InstalledState } from "@/lib/app-store";
@@ -41,20 +42,26 @@ type Updating = { source: string; app: string; version: string; project?: string
  */
 export function AppsScreen() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [selected, setSelected] = useState<Selected>();
   const [tab, setTab] = useState<string>("discover");
   const installed = useInstalledApps();
 
   if (selected) {
     return (
-      <AreaPage title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}>
+      <AreaPage nav={<AutomationNav />} title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}>
         <AppDetail source={selected.source} app={selected.app} onBack={() => setSelected(undefined)} />
       </AreaPage>
     );
   }
   const installedCount = installed.data?.length ?? 0;
   return (
-    <AreaPage title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}>
+    <AreaPage nav={<AutomationNav />} title={t("apps.screen.title")} subtitle={t("apps.screen.subtitle")}
+      actions={(
+        <Button onClick={() => void navigate({ to: "/app-screens" })}>
+          <LayoutPanelTopIcon aria-hidden className="size-4" /> <span>{t("apps.screens.title")}</span>
+        </Button>
+      )}>
       <Tabs value={tab} onValueChange={(next) => setTab(String(next))} className="flex flex-col">
         <TabsList aria-label={t("apps.tabs")} className="mb-3 shrink-0">
           <TabsTab value="discover">{t("apps.tab.discover")}</TabsTab>

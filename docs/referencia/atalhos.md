@@ -19,9 +19,12 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 |---|---|---|---|---|---|
 | Ir para a visão geral | `G` depois `H` | Ir para | - | sim | `go.home` |
 | Ir para o quadro | `G` depois `B` | Ir para | - | sim | `go.board` |
+| Chamados | - | Ir para | - | sim | `go.cases` |
 | Todas as tarefas | - | Ir para | - | sim | `go.table` |
 | Ao vivo | - | Ir para | - | sim | `go.live` |
 | Uso | - | Ir para | - | sim | `go.usage` |
+| Abrir automações | - | Ir para | - | sim | `go.automations` |
+| Abrir execuções das automações | - | Ir para | - | sim | `go.automationRuns` |
 | Abrir bots | - | Ir para | - | sim | `go.bots` |
 | Abrir vínculos | - | Ir para | - | sim | `go.links` |
 | Abrir agendamentos | - | Ir para | - | sim | `go.schedules` |
@@ -36,6 +39,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Mostrar ou ocultar a janela Work items | `Alt+5` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleWorkItems` |
 | Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |
 | Mostrar ou ocultar a janela Revisão | `Alt+7` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleReview` |
+| Mostrar ou ocultar o Explorador | `Alt+8` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleFiles` |
 | Alternar janela de plugins | - | Janelas de ferramentas | - | sim | `view.togglePluginWindow` |
 | Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
 | Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |

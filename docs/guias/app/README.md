@@ -16,6 +16,7 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Chat](chat.md) | `#/chat`: conversar com um agent numa pasta, as listas de conversas, comandos de barra, modo e diffs |
 | [Delegar tarefa](delegar.md) | o diálogo de envio: modelo, esforço, agenda, encadeamento, tentativas, comparação |
 | [Quadro](quadro.md) | colunas por estado, seleção em massa, filtros, faixas, board de work items, teclado |
+| [Chamados](chamados.md) | a visão **Chamados** do Quadro (`#/board?view=cases`): cada chamado na etapa dele, os passos, a pasta e a importação |
 | [Backlog do projeto](backlog.md) | épicos, features e tarefas; delegar uma tarefa, executar uma feature com um coordenador, revisão e aceite |
 | [Planejamento no app](planejamento.md) | onde épicos, features e tarefas aparecem fora do backlog: lateral, execução, quadro, paleta, visão geral e uso |
 | [Tela da tarefa](tarefa.md) | conversa, linha do tempo, detalhes, revisão do diff, mesclar, falhas, exportar |
@@ -23,8 +24,9 @@ sobrevivam ao app, rode `av daemon` separadamente.
 | [Todas as tarefas, Busca e Comparar](tarefas.md) | `#/tasks`, `#/search` e `#/compare` |
 | [Mural ao vivo](ao-vivo.md) | `#/live`: tarefas, sessões, ajudantes e serviços rodando |
 | [Diário](diario.md) | falas gravadas, resumo de tarefa e sessão, panorama do projeto, modelo de resumo |
-| [Bots](bots.md) | `#/bots`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
-| [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot ou uma tarefa numa hora marcada, de uma vez ou sempre |
+| [Automações](automacoes.md) | `#/automations`: bots, workflows e apps do Dify numa lista só, as execuções e por onde criar |
+| [Bots](bots.md) | `#/automations?type=bot`: criar um bot (modelo, identidade, missão, vínculos, gatilhos), pedir ao bot, execuções, vínculos |
+| [Agendamentos](agendamentos.md) | `#/schedules`: rodar um bot, uma tarefa ou um workflow numa hora marcada, de uma vez ou sempre |
 | [Bot de documentação](bot-de-documentacao.md) | a ação **Revisão de documentação**: parecer de um PR sobre a documentação, pendências, preparar e publicar |
 | [Visão do projeto](projeto.md) | `#/projects/<id>`: saúde, commits, padrões, instruções, teto, pausa |
 | [Sessões locais](sessoes.md) | as conversas das CLIs fora do app: ler, buscar, continuar, exportar |
@@ -109,6 +111,19 @@ ligue **Agents leem e editam todos os projetos do espaço**, na aba **Projetos**
 - **A outra pasta é alterada direto.** Numa tarefa isolada, a worktree e a revisão cobrem só o projeto da
   tarefa; confira a outra pasta pelo git antes de commitar.
 - Uma tarefa no ai-jail continua presa à própria pasta, e as tarefas que já existiam não mudam.
+
+### Conversa no espaço
+
+Com um espaço escolhido no seletor, o **+** ao lado de **Projetos**, no topo da lateral, abre **Conversa no espaço**.
+É um chat comum, que roda na pasta do projeto que herda do espaço (ou do primeiro por nome; dá para trocar no
+formulário) e aparece em **Conversas** desse projeto.
+
+- O agent recebe o mapa do espaço: cada projeto com nome, pasta e branch atual, e as instruções do espaço.
+- Ele alcança as pastas de todos os projetos do espaço, **mesmo com a opção acima desligada**: abrir a conversa no
+  espaço já é a escolha. A autonomia vale em todas (só leitura só lê), e o ai-jail continua preso à própria pasta.
+- Como acima, o que mudar nas outras pastas vai direto para elas, fora da revisão.
+
+A decisão está na [ADR 0052](../../contribuir/decisoes/0052-conversa-no-espaco-de-trabalho.md).
 
 ## Lateral
 
@@ -203,6 +218,18 @@ ferramentas** ficam em volta da tela atual:
 | **Ajuda** | o assistente do [code-index](../integracoes/code-index.md) | `Alt+3` |
 | **Serviços** | ver [Serviços](../servicos.md) | `Alt+4` |
 | **Work items** | ver [Azure DevOps](../integracoes/azure-devops.md) | `Alt+5` |
+| **Explorador** | a árvore de arquivos do chamado ou de um projeto (abaixo) | `Alt+8` |
+
+O **Explorador** fica à direita. Na tela de um chamado ele mostra a pasta do chamado e ganha um alternador
+**Chamado | Projeto**; fora de um chamado mostra um projeto. O projeto é o da tela aberta (ou o do chamado); a
+lista ao lado do alternador troca por outro, entre os do espaço de trabalho escolhido na lateral (ou todos). A árvore
+do projeto é a mesma lista do `@arquivo`, que respeita o `.gitignore`, e num projeto muito grande para no limite do
+índice e avisa. As setas andam pela árvore, a seta para a direita e o Enter abrem uma pasta, e o Enter ou o clique
+num arquivo o abre: o do projeto no editor do projeto, o do chamado numa aba ao lado da tela do chamado, só de
+leitura (Markdown formatado, imagem PNG, JPEG, GIF ou WebP com zoom e tela cheia, o resto em fonte fixa), com o botão de
+copiar o caminho completo ([Chamados](chamados.md#o-chamado)). O campo
+**Filtrar arquivos** mostra só os caminhos com todos os termos, com as pastas abertas; as pastas abertas sem busca
+ficam em `av.fileTree.<chamado ou projeto>`.
 
 - Cada janela fica numa posição (esquerda, direita ou embaixo), com um botão nas faixas das bordas da
   tela. Clicar no botão abre e fecha. O botão da janela aberta ganha uma borda na cor de destaque.

@@ -99,7 +99,7 @@ async fn publish(manager: &Manager, bin: &Path, task: &Task) -> Result<(), Strin
     }
     let settings = {
         let manager = manager.clone();
-        blocking(&manager, |m| Ok(ai_memory_status::settings(m))).await.map_err(|e| e.to_string())?
+        blocking(&manager, |m| Ok(ai_memory_status::effective(m))).await.map_err(|e| e.to_string())?
     };
     if !settings.enabled || !settings.handoff {
         return Ok(());

@@ -1,8 +1,6 @@
 // Bots genéricos, vínculos e agendamentos (ADR 0034): as telas Bots, Vínculos e Agendamentos, o assistente de
 // novo bot, o "Pedir ao bot" e o editor de agendamento.
 export const en = {
-  "bots.area.nav": "Bots area",
-  "bots.area.bots": "Bots",
   "bots.area.links": "Links",
   "bots.area.agents": "Agents",
   "nav.agenda": "Schedule",
@@ -43,10 +41,6 @@ export const en = {
   "agenda.week.every_other": "{{count}} runs",
   "agenda.week.error": "Could not load the next runs: {{message}}",
 
-  "bots.screen.title": "Bots",
-  "bots.screen.subtitle":
-    "A bot is an agent with a name and a mission. Ask it anything, or let it act by itself when a pull request changes, a task fails, a new item shows up or at a set time. Every run is an ordinary task.",
-  "bots.screen.list": "Bots",
   "bots.screen.back": "All bots",
   "bots.screen.deleted": "This bot was deleted",
   "bots.screen.deletedHint": "The tasks it opened are still there, with its name.",
@@ -98,7 +92,6 @@ export const en = {
   "bots.state.pending_other": "{{count}} pending",
   "bots.state.idle": "idle",
 
-  "bots.card.triggers": "When {{name}} acts",
   "bots.card.onlyAsk": "Only when you ask",
   "bots.card.triggersOff": "Triggers off",
   "bots.card.recent": "Last runs",
@@ -426,7 +419,7 @@ export const en = {
 
   "schedules.screen.title": "Schedule",
   "schedules.screen.subtitle":
-    "Run a bot or an ordinary task at set times. Times are the local time of the computer running agent-vision; every run opens as a task.",
+    "Run a bot, a task or a workflow at set times. Times are the local time of the computer running agent-vision; every run opens as a task.",
   "schedules.screen.empty": "No schedules yet. Create one to run a bot or a task by itself.",
   "schedules.screen.list": "Schedules",
   "schedules.action.new": "New schedule",
@@ -604,8 +597,6 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<string, string> = {
-  "bots.area.nav": "Área dos bots",
-  "bots.area.bots": "Bots",
   "bots.area.links": "Vínculos",
   "bots.area.agents": "Agents",
   "nav.agenda": "Agenda",
@@ -647,10 +638,6 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "agenda.week.every_other": "{{count}} execuções",
   "agenda.week.error": "Não deu para ler as próximas execuções: {{message}}",
 
-  "bots.screen.title": "Bots",
-  "bots.screen.subtitle":
-    "Um bot é um agent com nome e missão. Peça o que quiser, ou deixe que ele aja sozinho quando um PR muda, uma tarefa falha, aparece um item novo ou numa hora marcada. Toda execução é uma tarefa comum.",
-  "bots.screen.list": "Bots",
   "bots.screen.back": "Todos os bots",
   "bots.screen.deleted": "Este bot foi apagado",
   "bots.screen.deletedHint": "As tarefas que ele abriu continuam lá, com o nome dele.",
@@ -705,7 +692,6 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "bots.state.pending_other": "{{count}} pendências",
   "bots.state.idle": "parado",
 
-  "bots.card.triggers": "Quando {{name}} age",
   "bots.card.onlyAsk": "Só quando você pede",
   "bots.card.triggersOff": "Gatilhos desligados",
   "bots.card.recent": "Últimas execuções",
@@ -1043,7 +1029,7 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
 
   "schedules.screen.title": "Agenda",
   "schedules.screen.subtitle":
-    "Rode um bot ou uma tarefa comum em horas marcadas. A hora é a local do computador onde o agent-vision roda; toda execução abre como tarefa.",
+    "Rode um bot, uma tarefa ou um workflow em horas marcadas. A hora é a local do computador onde o agent-vision roda; toda execução abre como tarefa.",
   "schedules.screen.empty": "Nenhum agendamento ainda. Crie um para rodar um bot ou uma tarefa sozinho.",
   "schedules.screen.list": "Agendamentos",
   "schedules.action.new": "Novo agendamento",

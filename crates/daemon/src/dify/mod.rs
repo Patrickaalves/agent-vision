@@ -50,6 +50,9 @@ pub(crate) const THROTTLE: Duration = Duration::from_secs(15 * 60);
 pub(crate) enum DifyError {
     #[error("o Dify não está configurado: ligue e informe o endereço na tela Dify")]
     NotConfigured,
+    /// O plugin oficial `dify` não está aprovado (ponte, `plugins::bridges`): nada sai para o Dify.
+    #[error("{}", crate::plugins::bridges::disabled(crate::plugins::bridges::id::DIFY))]
+    Disabled,
     #[error("endereço do Dify inválido: {0}")]
     InvalidUrl(String),
     #[error("o Dify em {0} é um endereço público: use https:// para a chave não viajar em claro (http:// só vale para loopback ou rede privada)")]
@@ -194,6 +197,9 @@ impl Dify {
 
     /// A configuração ligada e a raiz; desligada ou sem endereço é [`DifyError::NotConfigured`].
     pub(crate) async fn ready(&self) -> Result<(DifyConfig, Url), DifyError> {
+        if !self.manager.bridge_enabled(crate::plugins::bridges::id::DIFY) {
+            return Err(DifyError::Disabled);
+        }
         let config = self.config().await?;
         if !config.ready() {
             return Err(DifyError::NotConfigured);

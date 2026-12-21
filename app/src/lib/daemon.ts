@@ -148,6 +148,7 @@ export {
   type GapAction,
   useGapAction,
   useBotSummaries,
+  useAutomationTasks,
   useBotRuns,
   useRunBot,
   useLinks,

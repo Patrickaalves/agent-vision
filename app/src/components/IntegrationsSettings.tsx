@@ -16,6 +16,7 @@ import {
 import { INTEGRATION_BRAND } from "@/lib/brands";
 import { cx } from "@/lib/cx";
 import { parseBoardUrl } from "@/lib/integrations";
+import { BridgeNotice } from "@/components/BridgeNotice";
 
 const BACKLOG_LEVELS: BacklogLevel[] = ["all", "requirements", "features", "epics"];
 
@@ -59,6 +60,7 @@ export function IntegrationsSettings({
   return (
     <>
       <p className="text-muted-fg text-sm">{t("integrations.description")}</p>
+      <BridgeNotice ids={["github", "azure-devops"]} />
 
       <Section
         provider="github"
@@ -233,7 +235,7 @@ function Section({
   );
 }
 
-function Toggle({
+export function Toggle({
   label,
   description,
   checked,
@@ -261,7 +263,7 @@ function Toggle({
   );
 }
 
-function TextField({
+export function TextField({
   label,
   value,
   disabled,

@@ -43,7 +43,7 @@ caminho do banco, a pasta de workflows segue a dele.
 - A pasta do projeto é aberta sem seguir links (`nofollow`); cada arquivo tem teto de 256 KiB.
 - **Rascunhos** ficam em `drafts/` dentro da pasta de workflows do projeto ou da global
   (`<projeto>/.agent-vision/workflows/drafts/` ou `<dados>/workflows/drafts/`). Eles não aparecem na biblioteca e
-  não rodam: a aba **Rascunhos** do app permite adotá-los, e adotar nunca substitui um workflow que já existe.
+  não rodam: o bloco **Rascunhos** de Automações permite adotá-los, e adotar nunca substitui um workflow que já existe.
   Um rascunho de projeto adotado continua pedindo aprovação; um global adotado passa a ser confiável.
 
 ## Exemplo completo
@@ -156,6 +156,8 @@ Aprovar, Refazer ou Rejeitar. Todos os passos usam a permissão padrão, só lei
 - **Cada passo `agent` é uma tarefa comum**, criada na pasta do projeto (ou numa worktree própria com
   `worktree: true`), com o título `<workflow>: <nome ou id do passo>`. Ela entra na fila, conta no custo e no teto
   diário, tem conversa ao vivo e aparece no quadro como qualquer tarefa.
+- **Skills obrigatórias:** `skills: [nome]` manda o agent carregar cada skill da biblioteca antes de começar. Se
+  faltar uma, o workflow não começa.
 - **Preset ou CLI:** `preset` traz agent, modelo, esforço, instruções e teto de custo; `agent`, `model` e
   `effort` do passo sobrescrevem os do preset.
 - **Autonomia:** o passo declara um teto em `permission` (`read-only`, o padrão; `edit`; ou `unattended`, que vale
@@ -271,7 +273,7 @@ fim de linha normalizado para `\n`). Qualquer mudança no arquivo, mesmo um espa
   pelo `permission` de cada passo.
 - Sem aprovação, **nada roda**: ao pedir a execução, o pedido fica esperando em **Aprovações** e a resposta diz
   `needs_approval`, com o id do pedido e o resumo. Aprovar é só da pessoa, no app: nenhuma ferramenta MCP aprova.
-- Na tela **Workflows** do app, a Biblioteca mostra o estado de cada arquivo (aprovado, esperando aprovação, precisa
+- No app, **Automações** mostra o estado de cada arquivo (aprovado, esperando aprovação, precisa
   de aprovação ou recusado pela política do projeto), os problemas de leitura e validação com a linha, o botão para
   pedir a aprovação e o formulário de execução gerado das `inputs`.
 
@@ -290,8 +292,8 @@ em qualquer passo num workflow em grafo:
     on_reject: fail
 ```
 
-Quando a execução chega no passo, ele fica `running` esperando uma pendência na tela **Decisões** do app, e a
-execução passa a `waiting_human`. O relógio do `max_duration` para enquanto isso; os outros ramos do grafo seguem.
+Quando a execução chega no passo, ele fica `running` esperando uma pendência, que você responde na própria execução
+ou na tela **Decisões** do app, e a execução passa a `waiting_human`. O relógio do `max_duration` para enquanto isso; os outros ramos do grafo seguem.
 A pendência traz a mensagem, a saída do passo revisado (como dado, entre `<data>` e `</data>`) e as opções:
 
 - **Aprovar:** o passo termina bem e a execução segue para os próximos passos.
@@ -331,24 +333,25 @@ pelo teto diário de custo). O estado de cada passo é `pending`, `running`, `su
 
 ## No app
 
-A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (ou «só os globais»):
+Os workflows ficam em [Automações](app/automacoes.md), com os bots e os apps do Dify. O seletor de projeto vale para a
+lista e para as execuções:
 
-- **Biblioteca:** os workflows que o projeto alcança, com origem (projeto ou global), número de passos, estado de
+- **Automações**, com o filtro **Workflows**: os workflows de todos os projetos ou do escolhido, com origem (projeto ou global), número de passos, estado de
   aprovação, descrição e problemas (com linha e coluna). Dá para buscar pelo nome ou pela descrição e filtrar pela
   origem e pela situação (prontos para rodar, esperando aprovação, com problemas). O botão **Aprovar** pede a
   aprovação (ou leva a **Aprovações**, quando o pedido já existe); aprovado e sem erros, **Rodar** abre o formulário
   das entradas. O menu **⋯** de cada um tem **Duplicar…** (a cópia nasce com o texto de agora e o nome novo) e
   **Apagar…**, que pede confirmação; apagar um workflow do projeto tira também a aprovação dele.
-- **Novo workflow** (na Biblioteca) pergunta o nome e onde criar:
+- **Novo workflow** (ou **Nova automação**, **Vários passos em ordem**) pergunta o nome e onde criar:
   - **Neste projeto** grava em `<projeto>/.agent-vision/workflows/`. Criar não aprova nada: ele pede aprovação antes
     de rodar, como qualquer conteúdo novo.
   - **Global** grava na pasta de dados; o diálogo avisa que um global roda sem pedir aprovação em todo projeto.
   - **A partir de um modelo:** em branco, revisar o diff, com confirmação, chamar uma API (`http`), rodar um comando
-    (`command`), pesquisar no código, dois agentes em paralelo e rodar um app do Dify. Todo modelo passa na
+    (`command`), [coordenar e distribuir](niveis-de-modelo.md#coordenar-e-distribuir), escrever um documento, analisar
+    no nível escolhido, pesquisar no código, dois agentes em paralelo, rodar um app do Dify e os das
+    etapas dos [chamados](app/chamados.md#automação). Todo modelo passa na
     validação. O arquivo é criado e o editor abre com ele. Criar nunca substitui um workflow que já existe.
-  - **Pedir a um agente:** descreva o que o workflow deve fazer e escolha o agent. Abre uma tarefa na pasta do
-    projeto (pode editar, sem worktree) que escreve o rascunho em `.agent-vision/workflows/drafts/<nome>.yaml` e o
-    confere com `workflow_validate`. O rascunho aparece em **Rascunhos** para você revisar e adotar.
+  - **Pedir para a IA:** veja [abaixo](#pedir-para-a-ia).
 - **Editor** (botão **Editar**): o desenho dos passos, o inspector do passo escolhido e o YAML lado a lado, com a
   validação ao vivo (cada problema com linha e coluna leva ao trecho). **Acrescentar passo** escreve um passo novo
   (agente, confirmação, `http`, `command` ou app do Dify) já válido no fim do YAML; o inspector edita os campos de
@@ -356,14 +359,14 @@ A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (
   em frases curtas o que o passo faz e tira o passo (e o nome dele dos `needs` dos outros). Mapas como `headers`,
   `env` e `effects` se editam no YAML.
 - **Ao vivo:** as execuções rodando ou esperando você (essas primeiro), cada uma com o passo atual, «passo n de N», a
-  barra dos passos e o tempo correndo; ao lado, o detalhe da escolhida. Sem nada rodando, leva à Biblioteca.
-- **Execuções:** a lista com busca (workflow, projeto ou id), os estados com a contagem (rodando, esperando você,
+  barra dos passos e o tempo correndo; ao lado, o detalhe da escolhida. Sem nada rodando, leva à lista.
+- **Execuções:** a lista, junto com as dos bots e as das tarefas agendadas, com busca (workflow, projeto ou id), os estados com a contagem (rodando, esperando você,
   falharam, concluídas, canceladas), quem pediu (você pelo app, uma tarefa, o terminal, um gatilho ou um agendamento)
   e o período, 25 por vez. Cada linha mostra os passos andados, quando começou e quanto durou. O detalhe traz o
   resumo (projeto, quem pediu, passos), o que roda **agora**, as entradas, a linha do tempo de cada passo (estado,
   duração, saída com o JSON formatado, saídas tipadas, tentativa, rodada, link para a tarefa e para a decisão),
   **Copiar o id**, **Cancelar** e **Retomar**.
-- **Agendados:** rodar um workflow num horário, com as entradas fixas (detalhes em
+- **Agenda:** rodar um workflow num horário, com as entradas fixas (detalhes em
   [Agendamentos](app/agendamentos.md#workflows-agendados)). Cada linha mostra a regra, o estado, a próxima vez, a
   última execução (que abre nas Execuções) e o histórico; **Rodar agora**, ligar e pausar, **Editar** e **Apagar**.
 - **Histórico:** o que aconteceu com os workflows, agrupado por dia: pedidos de aprovação, aprovações, recusas e
@@ -371,6 +374,19 @@ A tela **Workflows** fica na barra lateral e tem um seletor de projeto no topo (
   confirmações (aprovar, refazer, rejeitar, cancelada). Filtra pelo tipo, pelo período e por busca, e abre a execução.
   Só leitura: é montado do que o banco já guarda, sem registro próprio.
 - **Rascunhos:** os arquivos da pasta `drafts/`, com **Adotar**.
+
+### Pedir para a IA
+
+O botão **Pedir para a IA** está em Automações, no editor (para mudar o workflow aberto) e na
+[automação de um chamado](app/chamados.md#automação). Descreva o que precisa e escolha o nível do modelo que vai desenhar.
+
+A IA recebe o formato completo, exemplos e o que existe na sua máquina: [níveis](niveis-de-modelo.md), CLIs e modelos
+(os que o app já consultou), presets, skills, apps do Dify com chave, nomes dos segredos, ferramentas e os workflows que
+você já tem. Ela lê o projeto, mas não edita nem roda nada. O resultado é conferido; se houver erro, ela corrige, em até
+três tentativas.
+
+A tela mostra os passos, o nível de cada um, as observações e o custo. **Nada é salvo até você usar o rascunho**, que
+abre no editor. Fechar a janela não para o pedido: ele continua no daemon, e o resultado está lá quando você voltar.
 
 ## Pelo MCP
 

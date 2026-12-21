@@ -101,6 +101,7 @@ impl Manager {
 
     /// O Local Hub configurado e os fronts que ele conhece (`crate::local_hub`).
     pub fn local_hub(&self) -> Result<LocalHubStatus> {
+        // A tela vê o que foi salvo; o portão do plugin só vale para as sugestões.
         let settings: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
         let (fronts, error) = match settings.dir.as_str() {
             "" => (Vec::new(), None),
@@ -111,6 +112,14 @@ impl Manager {
         };
         let detected = self.projects()?.into_iter().map(|p| p.path).find(|path| local_hub::is_hub(Path::new(path)));
         Ok(LocalHubStatus { settings, detected, fronts, error })
+    }
+
+    /// A configuração do hub, desligada enquanto o plugin oficial `local-hub` não estiver aprovado (ponte, ADR 0055):
+    /// a pasta escolhida fica guardada, só não sugere nada.
+    fn local_hub_settings(&self) -> Result<LocalHubSettings> {
+        let mut settings: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
+        settings.enabled &= self.bridge_enabled(local_hub::PROFILE);
+        Ok(settings)
     }
 
     /// Ligado, a pasta precisa ser um hub que dê para ler; desligado, guarda o que veio.
@@ -142,7 +151,7 @@ impl Manager {
             .into_iter()
             .map(|s| (s.input.command, s.input.cwd))
             .collect();
-        let hub: LocalHubSettings = self.load_setting(LOCAL_HUB_KEY)?;
+        let hub = self.local_hub_settings()?;
         let inner: Vec<PathBuf> = self
             .projects()?
             .into_iter()

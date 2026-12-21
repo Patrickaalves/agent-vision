@@ -32,6 +32,11 @@ import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
 import { ProjectBots } from "./bots/ProjectBots";
+import { CollapsedColumn, ProjectColumn } from "./ProjectColumn";
+import { showInColumn, useColumnState } from "@/lib/project-column";
+import { openConversations } from "@/lib/project-conversation";
+import { useProjectConversations } from "@/lib/daemon";
+import { useNavigate } from "@tanstack/react-router";
 
 /**
  * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
@@ -55,6 +60,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const templates = useTemplates().data ?? [];
   const now = Date.now();
   const costMode = useCostDisplay();
+  const column = useColumnState(projectId);
+  const conversations = useProjectConversations(projectId).data;
+  const navigate = useNavigate();
 
   const mine = useMemo(
     () => tasks.filter((task) => projectOf(task.origin_dir ?? task.cwd, projects)?.id === projectId),
@@ -99,7 +107,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <Button render={<Link to="/board/$projectId" params={{ projectId }} />}>
             <SquareKanbanIcon aria-hidden /> {t("projectView.board")}
           </Button>
-          <Button render={<Link to="/projects/$projectId/conversation" params={{ projectId }} search={(s) => s} />}>
+          {/* A conversa do projeto abre na coluna, ao lado do editor; sem nenhuma aberta, a tela dela começa uma. */}
+          <Button onClick={() => {
+            const latest = openConversations(conversations ?? [])[0];
+            if (latest) showInColumn(projectId, { kind: "chat", taskId: latest.id });
+            else void navigate({ to: "/projects/$projectId/conversation", params: { projectId }, search: (s) => s });
+          }}>
             <MessagesSquareIcon aria-hidden /> {t("projectConversation.open")}
           </Button>
           <Button className="bg-primary text-primary-fg border-primary" onClick={() => runAction("tasks.delegate", { kind: "prefill", prompt: "", cwd: project.path })}>
@@ -188,7 +201,14 @@ export function ProjectView({ projectId }: { projectId: string }) {
     <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
       <FilesSplit
         open={filesOpen}
-        main={<EditorSplit files={files}>{overview}</EditorSplit>}
+        main={column.collapsed ? (
+          <div className="grid h-full min-h-0 min-w-0 grid-cols-[max-content_minmax(0,1fr)]">
+            <CollapsedColumn projectId={projectId} />
+            {files.workspace.files.length > 0
+              ? <EditorSplit files={files}>{null}</EditorSplit>
+              : <p className="text-muted-fg m-auto p-8 text-center text-sm">{t("projectColumn.noFiles")}</p>}
+          </div>
+        ) : <EditorSplit files={files}><ProjectColumn project={project} overview={overview} /></EditorSplit>}
         files={
           <FilesPanel
             files={files}

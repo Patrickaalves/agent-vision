@@ -6,7 +6,7 @@ limits: { max_duration: 20m }
 steps:
   - id: revisar
     name: Revisar as mudanças
-    agent: claude
+    level: standard
     permission: read-only
     timeout: 15m
     prompt: |

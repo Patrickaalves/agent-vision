@@ -1,15 +1,12 @@
-// Workflows: as abas Ao vivo, Execuções, Agendados e Histórico (o resto da tela fica em `workflows.ts`).
+// As Execuções das Automações (Ao vivo, Execuções e Histórico) e o grupo Workflows da Agenda.
 export const en = {
-  "schedules.screen.workflows_one": "{{count}} workflow schedule is managed in Workflows.",
-  "schedules.screen.workflows_other": "{{count}} workflow schedules are managed in Workflows.",
-  "schedules.screen.openWorkflows": "Open Scheduled",
   "schedules.row.workflow": "workflow {{name}}",
   "workflowRuns.tab.live": "Live",
   "workflowRuns.tab.scheduled": "Scheduled",
   "workflowRuns.tab.history": "History",
 
   "workflowRuns.search": "Filter by workflow, project or id",
-  "workflowRuns.empty": "No run yet. Start one in the Library.",
+  "workflowRuns.empty": "No run yet. Start one from Automations.",
   "workflowRuns.emptyFiltered": "No run matches these filters.",
   "workflowRuns.clear": "Clear filters",
   "workflowRuns.more_one": "Show {{count}} more",
@@ -30,6 +27,7 @@ export const en = {
   "workflowRuns.origin.terminal": "Terminal",
   "workflowRuns.origin.trigger": "Trigger",
   "workflowRuns.origin.schedule": "Schedule",
+  "workflowRuns.origin.bot": "A bot trigger",
   "workflowRuns.period.label": "Period",
   "workflowRuns.period.today": "Today",
   "workflowRuns.period.7d": "Last 7 days",
@@ -48,7 +46,7 @@ export const en = {
 
   "workflowRuns.live.emptyTitle": "Nothing running",
   "workflowRuns.live.empty": "Runs that are going or waiting for you show up here, with the current step and the time so far.",
-  "workflowRuns.live.toLibrary": "Open the Library",
+  "workflowRuns.live.toLibrary": "See the automations",
   "workflowRuns.live.count_one": "{{count}} run going",
   "workflowRuns.live.count_other": "{{count}} runs going",
   "workflowRuns.live.waiting_one": "{{count}} waiting for you",
@@ -60,7 +58,6 @@ export const en = {
   "workflowRuns.live.stepsMore_other": "{{step}} and {{count}} more",
 
   "workflowRuns.schedules.hint": "Run a workflow on a schedule with fixed inputs. A project workflow only runs while its file is the version you confirmed; if it changes, the schedule stops and asks you to reconfirm.",
-  "workflowRuns.schedules.new": "New schedule",
   "workflowRuns.schedules.emptyTitle": "No scheduled workflow",
   "workflowRuns.schedules.empty": "Create a schedule to run a workflow every day, on weekdays, every few hours or once.",
   "workflowRuns.schedules.toReconfirm_one": "{{count}} schedule stopped because its workflow changed: reconfirm to run again.",
@@ -137,17 +134,13 @@ export const en = {
 };
 
 export const pt: Record<keyof typeof en, string> & Record<string, string> = {
-  "schedules.screen.workflows_one": "{{count}} agendamento de workflow fica na tela Workflows.",
-  "schedules.screen.workflows_many": "{{count}} agendamentos de workflow ficam na tela Workflows.",
-  "schedules.screen.workflows_other": "{{count}} agendamentos de workflow ficam na tela Workflows.",
-  "schedules.screen.openWorkflows": "Abrir Agendados",
   "schedules.row.workflow": "workflow {{name}}",
   "workflowRuns.tab.live": "Ao vivo",
   "workflowRuns.tab.scheduled": "Agendados",
   "workflowRuns.tab.history": "Histórico",
 
   "workflowRuns.search": "Filtrar por workflow, projeto ou id",
-  "workflowRuns.empty": "Nenhuma execução ainda. Rode um workflow pela Biblioteca.",
+  "workflowRuns.empty": "Nenhuma execução ainda. Rode algo pelas Automações.",
   "workflowRuns.emptyFiltered": "Nenhuma execução com esses filtros.",
   "workflowRuns.clear": "Limpar filtros",
   "workflowRuns.more_one": "Mostrar mais {{count}}",
@@ -169,6 +162,7 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "workflowRuns.origin.terminal": "Terminal",
   "workflowRuns.origin.trigger": "Gatilho",
   "workflowRuns.origin.schedule": "Agendamento",
+  "workflowRuns.origin.bot": "Gatilho de um bot",
   "workflowRuns.period.label": "Período",
   "workflowRuns.period.today": "Hoje",
   "workflowRuns.period.7d": "Últimos 7 dias",
@@ -187,7 +181,7 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
 
   "workflowRuns.live.emptyTitle": "Nada em andamento",
   "workflowRuns.live.empty": "As execuções rodando ou esperando você aparecem aqui, com o passo atual e o tempo até agora.",
-  "workflowRuns.live.toLibrary": "Abrir a Biblioteca",
+  "workflowRuns.live.toLibrary": "Ver as automações",
   "workflowRuns.live.count_one": "{{count}} execução andando",
   "workflowRuns.live.count_many": "{{count}} execuções andando",
   "workflowRuns.live.count_other": "{{count}} execuções andando",
@@ -202,7 +196,6 @@ export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "workflowRuns.live.stepsMore_other": "{{step}} e mais {{count}}",
 
   "workflowRuns.schedules.hint": "Rode um workflow num horário, com as entradas fixas. O workflow do projeto só roda enquanto o arquivo for a versão que você confirmou; se mudar, o agendamento para e pede reconfirmação.",
-  "workflowRuns.schedules.new": "Novo agendamento",
   "workflowRuns.schedules.emptyTitle": "Nenhum workflow agendado",
   "workflowRuns.schedules.empty": "Crie um agendamento para rodar um workflow todo dia, nos dias úteis, a cada algumas horas ou uma vez só.",
   "workflowRuns.schedules.toReconfirm_one": "{{count}} agendamento parou porque o workflow mudou: reconfirme para voltar a rodar.",

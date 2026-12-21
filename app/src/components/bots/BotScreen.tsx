@@ -20,7 +20,9 @@ import { ApiError, isSettled, type Bot, type DocRequest } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { RunRow } from "@/components/bots/BotRuns";
-import { BotState } from "@/components/bots/BotsScreen";
+import { WorkflowRunStatusBadge } from "@/components/workflows/WorkflowRunDetail";
+import { useWorkflowRuns } from "@/lib/daemon/workflows";
+import { BotState } from "@/components/bots/BotCard";
 import { LinkEnds } from "@/components/bots/LinksScreen";
 import { RequestStateBadge, VerdictBadge } from "@/components/docbot/DocbotBadges";
 import { PendingList } from "@/components/docbot/PendingList";
@@ -42,6 +44,7 @@ import { linkInputOf, projectName, pullLabel, shortSha, showsEventText } from "@
 import { dateTime, money, percent, relative, count } from "@/lib/format";
 import { RUN_ORIGINS, botStats } from "@/lib/bot-stats";
 import { targetsBot } from "@/lib/schedules";
+import { useNow } from "@/hooks/use-now";
 import { validateRootSearch } from "@/router-search";
 import { useCostDisplay } from "@/lib/cost";
 
@@ -75,7 +78,7 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8">
-      <Link to="/bots" className="text-muted-fg hover:text-fg inline-flex w-fit items-center gap-1 text-xs no-underline">
+      <Link to="/automations" search={(s) => ({ ...validateRootSearch(s), type: "bot" })} className="text-muted-fg hover:text-fg inline-flex w-fit items-center gap-1 text-xs no-underline">
         <ChevronLeftIcon aria-hidden className="size-3.5" /> {t("bots.screen.back")}
       </Link>
       <BotHeader bot={bot.data} running={running} pending={pendingCount} docs={docs} />
@@ -101,7 +104,10 @@ export function BotScreen({ botId, tab, requestId, onNavigate }: {
         </TabsList>
         <TabsPanel value="overview" className="min-h-0 flex-1"><Overview bot={bot.data} /></TabsPanel>
         <TabsPanel value="runs" className="min-h-0 flex-1">
-          <Runs botId={botId} onRequests={docs ? () => onNavigate({ tab: "requests" }) : undefined} />
+          <div className="flex flex-col gap-4">
+            <BotWorkflowRuns botId={botId} />
+            <Runs botId={botId} onRequests={docs ? () => onNavigate({ tab: "requests" }) : undefined} />
+          </div>
         </TabsPanel>
         {docs && (
           <TabsPanel value="requests" className="min-h-0 flex-1">
@@ -127,7 +133,7 @@ function DeletedBot({ botId }: { botId: string }) {
       <h1 className="text-xl font-semibold">{t("bots.screen.deleted")}</h1>
       <p className="text-muted-fg text-sm">{t("bots.screen.deletedHint")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button render={<Link to="/bots" search={(s) => validateRootSearch(s)} />}>
+        <Button render={<Link to="/automations" search={(s) => ({ ...validateRootSearch(s), type: "bot" })} />}>
           <ChevronLeftIcon aria-hidden className="size-4" /> {t("bots.screen.back")}
         </Button>
         <Button render={<Link to="/tasks" search={(s) => ({ ...validateRootSearch(s), bot: botId })} />}>
@@ -311,10 +317,11 @@ function Block({ title, action, children }: { title: string; action?: ReactNode;
 function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void }) {
   const { t } = useTranslation();
   const runs = useBotRuns(botId);
+  const workflows = useBotWorkflowRuns(botId);
   const list = runs.data ?? [];
   if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
   if (runs.isPending) return <p role="status" className="av-shimmer text-muted-fg text-sm">{t("docbot.loading")}</p>;
-  if (list.length === 0 && onRequests) {
+  if (list.length === 0 && onRequests && !workflows.data?.length) {
     return (
       <div className="flex flex-col items-start gap-2">
         <p className="text-muted-fg text-sm">{t("bots.runs.docsEmpty")}</p>
@@ -322,11 +329,39 @@ function Runs({ botId, onRequests }: { botId: string; onRequests?: () => void })
       </div>
     );
   }
-  if (list.length === 0) return <p className="text-muted-fg text-sm">{t("bots.runs.empty")}</p>;
+  if (list.length === 0) return workflows.data?.length ? null : <p className="text-muted-fg text-sm">{t("bots.runs.empty")}</p>;
   return (
     <ul aria-label={t("bots.tab.runs")} className="border-line divide-line flex flex-col divide-y rounded-lg border">
       {list.map((task) => <RunRow key={task.id} task={task} />)}
     </ul>
+  );
+}
+
+const useBotWorkflowRuns = (botId: string) => useWorkflowRuns({ bot: botId, limit: 20 });
+
+/** Os workflows que os gatilhos do bot abriram; some quando ele não abriu nenhum. */
+function BotWorkflowRuns({ botId }: { botId: string }) {
+  const { t } = useTranslation();
+  const now = useNow(60_000);
+  const runs = useBotWorkflowRuns(botId);
+  if (runs.isError) return <p role="alert" className="text-failed text-sm">{runs.error.message}</p>;
+  if (!runs.data?.length) return null;
+  return (
+    <section aria-labelledby="bot-workflow-runs" className="flex flex-col gap-2">
+      <h2 id="bot-workflow-runs" className="text-sm font-semibold">{t("automations.runs.ofBot")}</h2>
+      <ul aria-labelledby="bot-workflow-runs" className="border-line divide-line flex flex-col divide-y rounded-lg border">
+        {runs.data.map((run) => (
+          <li key={run.id}>
+            <Link to="/automations/runs" search={(s) => ({ ...validateRootSearch(s), tab: "runs", run: run.id })}
+              className="hover:bg-muted/60 flex flex-wrap items-center gap-3 px-3 py-2 text-sm no-underline">
+              <span className="min-w-0 flex-1 truncate font-medium">{run.workflow}</span>
+              <span className="text-muted-fg text-xs tabular-nums" title={dateTime(run.started_at)}>{relative(run.started_at, now)}</span>
+              <WorkflowRunStatusBadge status={run.status} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

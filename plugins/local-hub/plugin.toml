@@ -1,0 +1,10 @@
+id = "local-hub"
+name = "Local Hub"
+version = "1.0.0"
+description = "Liga as sugestões do Local Hub na janela Serviços: sobe vários fronts juntos pelo proxy do usuário. Só sugere; nada é salvo nem executado sem o usuário."
+api = 1
+command = ["/usr/bin/python3", "-B", "../main.py"]
+
+[permissions]
+network = false
+scopes = []

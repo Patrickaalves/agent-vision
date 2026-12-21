@@ -51,6 +51,8 @@ const UNSUPPORTED_FIELD: Rule =
 const WRONG_STEP_FIELD: Rule =
     Rule::error("wrong_step_field", "Mova o campo para um passo do tipo certo ou apague-o.");
 const UNKNOWN_VALUE: Rule = Rule::error("unknown_value", "Use um dos valores aceitos.");
+const BAD_REQUIREMENT: Rule =
+    Rule::error("bad_requirement", "Escreva só o nome do programa, `docs` com https:// e `install` por sistema (all, linux, windows, macos).");
 const UNSUPPORTED_VALUE: Rule = Rule::error("unsupported_value", "Use um dos valores aceitos: este ainda não roda aqui.");
 const UNSUPPORTED_AGENT: Rule = Rule::error("unsupported_agent", "Use claude, codex, antigravity ou omp.");
 const UNSUPPORTED_VERSION: Rule = Rule::error("unsupported_version", "Use `version: 3`.");
@@ -63,7 +65,8 @@ const STEP_WITHOUT_KIND: Rule = Rule::error(
      `type: dify` com `app:`, `type: http` com `url:` ou `type: command` com `run:`.",
 );
 
-const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "inputs", "limits", "on", "steps"];
+const TOP_FIELDS: &[&str] = &["version", "name", "title", "description", "requires", "inputs", "limits", "on", "steps"];
+const REQUIRE_FIELDS: &[&str] = &["program", "why", "docs", "install"];
 const TOP_UNSUPPORTED: &[&str] = &["account", "tipo", "workspaces", "roles", "mcp_servers"];
 /// Os gatilhos de `on:`; os outros tipos do formato completo ainda não rodam aqui.
 const TRIGGER_KINDS: &[&str] = &["dify"];
@@ -77,13 +80,13 @@ const OUTPUT_FIELDS: &[&str] = &["format", "schema", "max_chars"];
 const OUTPUT_UNSUPPORTED: &[&str] = &["file", "on_exists", "pattern", "trim_preamble"];
 /// Os passos aceitam o controle de fluxo da etapa 4b (`when`, `retry`, `on_error`, `defaults`, `outputs`, `for_each`).
 const AGENT_FIELDS: &[&str] = &[
-    "id", "name", "type", "needs", "agent", "preset", "model", "effort", "permission", "prompt", "timeout", "worktree",
+    "id", "name", "type", "needs", "agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree",
     "output", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items", "parallel", "on_item_error",
 ];
 const AGENT_ONLY: &[&str] =
-    &["agent", "preset", "model", "effort", "permission", "prompt", "timeout", "worktree", "output"];
+    &["agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "timeout", "worktree", "output"];
 /// Os campos só do passo de agent, que nem `http` nem `command` têm.
-const AGENT_BODY: &[&str] = &["agent", "preset", "model", "effort", "prompt", "output"];
+const AGENT_BODY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "prompt", "output"];
 const HTTP_FIELDS: &[&str] = &[
     "id", "name", "type", "needs", "permission", "method", "url", "headers", "body", "timeout", "max_response",
     "expect", "allow_private", "effects", "when", "retry", "on_error", "defaults", "outputs", "for_each", "max_items",
@@ -115,7 +118,7 @@ const DIFY_FIELDS: &[&str] = &[
 ];
 const DIFY_ONLY: &[&str] = &["app", "app_version", "inputs"];
 /// Os campos só de agent que o passo `dify` também não aceita (o `timeout` ele aceita).
-const AGENT_NOT_DIFY: &[&str] = &["agent", "preset", "model", "effort", "permission", "prompt", "worktree", "output"];
+const AGENT_NOT_DIFY: &[&str] = &["agent", "preset", "level", "model", "effort", "skills", "permission", "prompt", "worktree", "output"];
 const DECL_FIELDS: &[&str] = &["type", "of", "from", "schema"];
 const RETRY_FIELDS: &[&str] = &["max", "wait", "factor", "max_wait", "on"];
 /// Campos de passo do formato completo (isolamento, revisão, contas, o corpo do passo `mcp-tool`, a `key` do
@@ -436,6 +439,13 @@ impl Parser {
         w.name = self.field_text(&f, "", "name").unwrap_or_default();
         w.title = self.field_text(&f, "", "title");
         w.description = self.field_text(&f, "", "description");
+        if let Some(v) = f.get("requires") {
+            w.requires = self.list(v, "requires", |p, item, path| p.program_need(item, path));
+            if w.requires.len() > crate::requirements::MAX_PROGRAMS {
+                let message = format!("são {} programas; o limite é {}", w.requires.len(), crate::requirements::MAX_PROGRAMS);
+                self.err(BAD_REQUIREMENT, pos(v), "requires", message);
+            }
+        }
         if let Some(v) = f.get("inputs") {
             w.inputs = self.list(v, "inputs", |p, item, path| p.input(item, path));
         }
@@ -648,6 +658,26 @@ impl Parser {
             input.choices = self.text_list(v, &join(path, "choices")).unwrap_or_default();
         }
         Some(input)
+    }
+
+    /// Um item de `requires`: o programa, o motivo, a documentação e a instrução por sistema.
+    fn program_need(&mut self, item: &Item, path: &str) -> Option<crate::requirements::ProgramNeed> {
+        let shape = Shape { accepted: REQUIRE_FIELDS, unsupported: &[], foreign: &[], extensions: false };
+        let f = self.fields(item, path, &shape)?;
+        self.require(&f, path, &["program"]);
+        let mut need = crate::requirements::ProgramNeed {
+            program: self.field_text(&f, path, "program").unwrap_or_default(),
+            why: self.field_text(&f, path, "why"),
+            docs: self.field_text(&f, path, "docs"),
+            ..Default::default()
+        };
+        if let Some(v) = f.get("install") {
+            need.install = self.text_map(v, &join(path, "install"));
+        }
+        if let Some(problem) = need.problem() {
+            self.err(BAD_REQUIREMENT, pos(item), path, problem);
+        }
+        Some(need)
     }
 
     /// `on:`, um mapa (`on: { dify: {...} }`) ou uma lista deles (`on: [ { dify: {...} } ]`).
@@ -987,11 +1017,15 @@ impl Parser {
         self.require(f, path, &["prompt"]);
         let mut step = AgentStep {
             preset: self.field_text(f, path, "preset"),
+            level: self.field_text(f, path, "level"),
             model: self.field_text(f, path, "model"),
             effort: self.field_text(f, path, "effort"),
             prompt: self.field_text(f, path, "prompt").unwrap_or_default(),
             ..AgentStep::default()
         };
+        if let Some(v) = f.get("skills") {
+            step.skills = self.text_list(v, &join(path, "skills")).unwrap_or_default();
+        }
         if let Some(v) = f.get("agent") {
             step.agent = self.word(v, &join(path, "agent"), AGENTS, AGENTS_UNSUPPORTED, UNSUPPORTED_AGENT);
         }

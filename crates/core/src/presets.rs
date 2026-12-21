@@ -7,14 +7,14 @@
 //! - Banco novo: todos são criados, menos o Assistente code-index, que o daemon cria quando a ajuda é usada
 //!   com o code-index configurado (`Manager::ensure_code_index_assistant`).
 //! - Subiu [`VERSION`]: os que existem recebem a definição nova (descrição, instruções, autonomia, worktree,
-//!   teto, code-index e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
-//!   Os comandos liberados só entram onde a lista está vazia, e o ai-memory só é ligado, nunca desligado.
+//!   teto e delegação); nome, modelo, esforço, conexões, skills e plugins continuam os do usuário.
+//!   Os comandos liberados só entram onde a lista está vazia. Acessos antigos às integrações são preservados.
 //! - Os padrões vêm sem teto de custo (versão 2): o limite fica nos tetos gerais (`Limits`) e em quem escolher um.
 //! - O isolamento (`isolation`, ai-jail) é escolha do usuário: nenhum padrão vem isolado, e atualizar a definição
 //!   mantém o que o usuário escolheu.
 //! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
-//!   comando, code-index e ai-memory (versão 3). Sem o code-index ou o ai-memory configurado, a tarefa roda sem as
-//!   ferramentas deles.
+//!   comando e, no Windows, as integrações nativas (code-index e ai-memory). No Linux o usuário escolhe os plugins
+//!   (pontes, ADR 0055): o acesso antigo de um preset vira a seleção do plugin oficial aprovado.
 //!   Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
 //!   criação e a cada atualização.
@@ -123,7 +123,7 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
             ),
         },
         RESEARCHER => {
-            let mut input = input(
+            let input = input(
                 "Investigador",
                 "Explora o código, o histórico e as ferramentas do projeto (git, gh, az) para responder uma pergunta ou mapear onde algo é feito.",
                 AgentKind::ClaudeCode,
@@ -137,7 +137,6 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
                  resposta."
                     .into(),
             );
-            input.code_index = true;
             Definition { key: RESEARCHER, legacy_name: "Investigador", agents: claude_first, delegates: &[], input }
         }
         TECH_LEAD => Definition {
@@ -198,13 +197,13 @@ pub fn definition(key: &str, id_of: impl Fn(&str) -> Option<Uuid>) -> Option<Def
         }
         _ => return None,
     };
-    // Os de trabalho rodam comandos, consultam o code-index e o ai-memory; a ajuda continua só lendo.
+    // A ajuda é só leitura. No Windows os plugins ainda estão bloqueados: lá ficam as integrações nativas.
     if definition.key != CODE_INDEX_ASSISTANT {
         let input = &mut definition.input;
         input.autonomy = Autonomy::Edit;
         input.commands = vec![crate::model::ANY_COMMAND.to_owned()];
-        input.code_index = true;
-        input.ai_memory = true;
+        input.code_index = cfg!(windows);
+        input.ai_memory = cfg!(windows);
     }
     definition.input.avatar = Some(Avatar::Art { id: art(definition.key).into() });
     Some(definition)
@@ -250,7 +249,7 @@ pub fn apply(existing: &Preset, definition: &Definition, delegates: Vec<Uuid>, a
         instructions: input.instructions.clone(),
         delegates_to,
         max_cost_usd: input.max_cost_usd,
-        code_index: input.code_index,
+        code_index: existing.code_index || input.code_index,
         commands: if existing.commands.is_empty() { input.commands.clone() } else { existing.commands.clone() },
         ai_memory: existing.ai_memory || input.ai_memory,
         builtin: Some(definition.key.to_owned()),
@@ -354,11 +353,11 @@ mod tests {
         for key in [IMPLEMENTER, REVIEWER, RESEARCHER, TECH_LEAD] {
             let input = definition(key, |_| None).unwrap().input;
             assert_eq!((input.autonomy, input.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()), "{key}");
-            assert!(input.code_index && input.ai_memory, "{key}");
+            assert_eq!((input.code_index, input.ai_memory), (cfg!(windows), cfg!(windows)), "{key}");
         }
         let help = definition(CODE_INDEX_ASSISTANT, |_| None).unwrap().input;
         assert_eq!((help.autonomy, help.commands.len(), help.ai_memory), (Autonomy::ReadOnly, 0, false));
-        assert!(definition(RESEARCHER, |_| None).unwrap().input.code_index);
+        assert!(help.code_index);
     }
 
     #[test]

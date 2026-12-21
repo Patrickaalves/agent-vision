@@ -2,7 +2,7 @@ import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { createContext, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { defaultTranslations, Streamdown, type Components } from "streamdown";
+import { defaultTranslations, Streamdown, type Components, type StreamdownProps } from "streamdown";
 import { Button } from "@ui-sdk/react/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
@@ -23,12 +23,14 @@ export const MarkdownComponents = createContext<Components | undefined>(undefine
  * objeto precisa ser estável, e o texto é lido como pronto, sem completar o Markdown que ficou aberto. Sem ele,
  * valem os de [`MarkdownComponents`].
  */
-export function Markdown({ text, className, live = false, caret = false, components }: {
+export function Markdown({ text, className, live = false, caret = false, components, rehypePlugins }: {
   text: string;
   className?: string;
   live?: boolean;
   caret?: boolean;
   components?: Components;
+  /** Troca os plugins rehype do Streamdown (os arquivos Markdown, que resolvem os links relativos); estável. */
+  rehypePlugins?: StreamdownProps["rehypePlugins"];
 }) {
   const { t } = useTranslation();
   const inherited = useContext(MarkdownComponents);
@@ -45,6 +47,7 @@ export function Markdown({ text, className, live = false, caret = false, compone
       translations={translations}
       mode={components ? "static" : undefined}
       components={components ?? inherited}
+      rehypePlugins={rehypePlugins}
       animated={animate ?? undefined}
       isAnimating={animate !== null || showCaret}
       caret={showCaret ? "block" : undefined}

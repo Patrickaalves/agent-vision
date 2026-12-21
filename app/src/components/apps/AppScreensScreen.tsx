@@ -7,6 +7,7 @@ import { Input } from "@ui-sdk/react/input";
 import type { AppScreenEntry, AppScreenItem } from "@/api";
 import { TrustPill } from "@/components/apps/AppSources";
 import { ScreenRenderer } from "@/components/apps/ScreenRenderer";
+import { AutomationNav } from "@/components/automations/AutomationNav";
 import { AreaPage } from "@/components/bots/BotsArea";
 import { runAction } from "@/lib/actions";
 import { useAppScreen, useAppScreens } from "@/lib/daemon/apps";
@@ -20,7 +21,7 @@ export function useOpenAppItem() {
       case "preset":
         return void navigate({ to: "/agents", search: { preset: item.target } });
       case "workflow":
-        return void navigate({ to: "/workflows" });
+        return void navigate({ to: "/automations", search: { type: "workflow" } });
       case "template":
         return void runAction("tasks.templates");
       case "skill":
@@ -60,7 +61,7 @@ export function AppScreensScreen() {
   const total = screens.data?.length ?? 0;
 
   return (
-    <AreaPage title={t("apps.screens.title")} subtitle={t("apps.screens.subtitle")}>
+    <AreaPage nav={<AutomationNav />} title={t("apps.screens.title")} subtitle={t("apps.screens.subtitle")}>
       <div className="flex flex-col gap-4">
         {total > 0 && (
           <div className="relative max-w-md">
@@ -141,7 +142,7 @@ export function AppScreenPage({ source, app, screen }: { source: string; app: st
   );
   if (view.isError || !data) {
     return (
-      <AreaPage title={t("apps.screens.title")} subtitle="">
+      <AreaPage nav={<AutomationNav />} title={t("apps.screens.title")} subtitle="">
         <div className="flex flex-col items-start gap-3">
           {back}
           {view.isError ? (
@@ -157,7 +158,7 @@ export function AppScreenPage({ source, app, screen }: { source: string; app: st
     );
   }
   return (
-    <AreaPage title={data.screen.title} subtitle={data.screen.summary ?? ""}>
+    <AreaPage nav={<AutomationNav />} title={data.screen.title} subtitle={data.screen.summary ?? ""}>
       <div className="flex flex-col gap-4">
         <header className="flex flex-wrap items-center gap-2">
           {back}

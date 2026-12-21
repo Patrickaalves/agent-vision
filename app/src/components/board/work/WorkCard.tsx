@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { toast } from "@ui-sdk/react/toast";
 import type { PlannedWorkItem, Project } from "@/api";
+import { ItemCaseChip } from "@/components/cases/CaseChip";
 import { WORK_KIND_ICON } from "@/components/WorkTrail";
 import { cx } from "@/lib/cx";
 import { openExternal } from "@/lib/links";
@@ -70,6 +71,7 @@ export function WorkCard({ item, index, project, current, onItem }: {
             {t(`plannedWork.kind.${item.kind}`)}
           </span>
           {link && <ExternalNumber provider={link.provider} id={link.item} url={link.url} />}
+          {link && <ItemCaseChip provider={link.provider} id={link.item} url={link.url} />}
           {attention && <span className="ms-auto shrink-0">{t(`plannedWork.status.${item.status}`)}</span>}
         </p>
         <a

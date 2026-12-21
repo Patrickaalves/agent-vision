@@ -1,5 +1,5 @@
-/** As visões do Quadro (ADR 0024): o que entregar, em que pé está e o que as CLIs estão fazendo. */
-export const BOARD_VIEWS = ["plan", "work", "executions"] as const;
+/** As visões do Quadro (ADR 0024 e 0051): o que entregar, em que pé está, os chamados por etapas e o que as CLIs estão fazendo. */
+export const BOARD_VIEWS = ["plan", "work", "cases", "executions"] as const;
 export type BoardViewId = (typeof BOARD_VIEWS)[number];
 
 /** Recorte do Quadro na URL: a visão e o item aberto no painel de detalhe. */

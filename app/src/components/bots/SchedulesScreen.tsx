@@ -2,14 +2,16 @@ import { MenuItem } from "@ui-sdk/react/menu";
 import { RowMenu } from "@/components/menus/ActionMenu";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "@tanstack/react-router";
-import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { BotIcon, CalendarDaysIcon, ChevronDownIcon, HistoryIcon, PencilIcon, PlayIcon, PlusIcon, SquareTerminalIcon, Trash2Icon, WorkflowIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import type { Schedule, TaskStatus } from "@/api";
 import { EntityAvatar } from "@/components/EntityAvatar";
 import { RunRow } from "@/components/bots/BotRuns";
+import { AutomationNav } from "@/components/automations/AutomationNav";
+import { WorkflowSchedules } from "@/components/workflows/WorkflowSchedules";
 import { AreaPage, PRIMARY } from "@/components/bots/BotsArea";
 import { AgendaGuide } from "@/components/bots/BotsGuide";
 import { ProjectIcon } from "@/components/ProjectIcon";
@@ -34,13 +36,14 @@ const HISTORY_LIMIT = 10;
  */
 export function SchedulesScreen() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const schedules = useSchedules();
   const list = [...(schedules.data ?? [])].sort((a, b) => sortKey(a) - sortKey(b) || a.name.localeCompare(b.name));
   const groups = groupSchedules(list);
-  // Os de workflow se editam na tela Workflows (aba Agendados): aqui só entram na agenda e no resumo.
-  const workflows = list.filter((s) => s.target.kind === "workflow").length;
+  const openRun = (run: string) => void navigate({ to: "/automations/runs", search: (s) => ({ ...validateRootSearch(s), tab: "runs", run }) });
   return (
     <AreaPage
+      nav={<AutomationNav />}
       guide={<AgendaGuide />}
       title={t("schedules.screen.title")}
       subtitle={t("schedules.screen.subtitle")}
@@ -58,14 +61,6 @@ export function SchedulesScreen() {
         <p className="text-muted-fg text-sm">{t("schedules.screen.empty")}</p>
       ) : (
         <>
-          {workflows > 0 && (
-            <p className="text-muted-fg text-sm">
-              {t("schedules.screen.workflows", { count: workflows })}{" "}
-              <Link to="/workflows" search={(s) => ({ ...validateRootSearch(s), tab: "scheduled" })} className="text-primary underline">
-                {t("schedules.screen.openWorkflows")}
-              </Link>
-            </p>
-          )}
           <SchedulesSummary schedules={list} />
           <WeekAgenda schedules={list} />
           {groups.map(({ group, schedules: items }) => (
@@ -82,6 +77,13 @@ export function SchedulesScreen() {
           ))}
         </>
       )}
+      {/* O agendamento de workflow confirma a versão do arquivo e se edita no diálogo próprio. */}
+      <section aria-labelledby="schedules-workflow" className="flex flex-col gap-2">
+        <h2 id="schedules-workflow" className="text-muted-fg flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+          <WorkflowIcon aria-hidden className="size-3.5" /> {t("automations.agenda.workflows")}
+        </h2>
+        <WorkflowSchedules project={null} onOpenRun={openRun} />
+      </section>
     </AreaPage>
   );
 }

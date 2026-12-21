@@ -179,7 +179,7 @@ test("ao vivo sem nada rodando mostra o vazio e abre a Biblioteca", async () => 
   setupDaemon({ list: [run({ id: "r-ok" })] });
   const router = renderApp("/workflows?tab=live&project=p-api");
   expect(await screen.findByText("Nada em andamento")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Abrir a Biblioteca" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ver as automações" }));
   await waitFor(() => expect(router.state.location.search).not.toHaveProperty("tab"));
 });
 
@@ -221,8 +221,10 @@ test("agendados: o novo agendamento confirma a versão do workflow e leva as ent
   const create = vi.spyOn(api, "createSchedule").mockResolvedValue(schedule());
   renderApp("/workflows?tab=scheduled&project=p-api");
   expect(await screen.findByText("Nenhum workflow agendado")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Novo agendamento" }));
+  fireEvent.click(screen.getByRole("button", { name: "Agendar um workflow" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Agendar um workflow" }));
+  fireEvent.click(dialog.getByRole("combobox", { name: "Projeto" }));
+  fireEvent.click(await screen.findByRole("option", { name: "api" }));
   fireEvent.click(dialog.getByRole("combobox", { name: "Workflow" }));
   fireEvent.click(await screen.findByRole("option", { name: "Revisar PR" }));
   expect(await dialog.findByText(/Salvar confirma Revisar PR na versão de agora \(abababababab\)/)).toBeTruthy();

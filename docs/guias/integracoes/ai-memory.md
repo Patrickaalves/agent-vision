@@ -4,6 +4,10 @@ Integração com o [ai-memory](https://github.com/akitaonrails/ai-memory), a mem
 projetos: o que foi feito e decidido em sessões anteriores, de qualquer CLI. Com ela ligada num preset, as
 tarefas do preset consultam a memória do próprio projeto pelas ferramentas `memory_*`.
 
+> **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `ai-memory` em
+> **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0055-integracoes-como-plugins.md).
+
 ## O que já acontece sem a integração
 
 Se o ai-memory está instalado com os hooks do Claude Code e do Codex, as tarefas do agent-vision **já são
@@ -23,6 +27,11 @@ autonomia, sem precisar saber o nome do projeto no ai-memory.
 
 Não há login nem token no agent-vision: o daemon chama `ai-memory call <ferramenta> <json>` e a CLI usa
 o servidor e a credencial dela (`config.toml`, `auth-token`, perfil de servidor do `.ai-memory.toml`).
+
+## Nos chamados
+
+As conversas dos [chamados](../app/chamados.md#memória) usam o ai-memory sem preset, num projeto fixo dito em
+**Configurar etapas**.
 
 ## Como funciona
 

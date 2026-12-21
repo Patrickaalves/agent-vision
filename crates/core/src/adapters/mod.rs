@@ -363,7 +363,7 @@ fn shared_guide(spec: &TaskSpec) -> Option<String> {
         "Você pode ler e editar estas pastas quando a tarefa pedir mudanças nos dois lados, cada uma com as próprias \
          regras (AGENTS.md, CLAUDE.md)"
     };
-    Some(format!("Outros projetos do mesmo espaço de trabalho. {access}:\n{}", dirs.join("\n")))
+    Some(format!("Outros projetos e pastas ligados a este trabalho. {access}:\n{}", dirs.join("\n")))
 }
 
 /// `--add-dir` das pastas do espaço de trabalho, nas CLIs que o aceitam em todo turno. No terminal da tarefa vale

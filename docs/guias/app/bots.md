@@ -17,9 +17,9 @@ Um bot tem quatro partes:
 
 ## A área de Bots
 
-**Bots**, na barra do cabeçalho, tem três abas:
+Os bots ficam em [Automações](automacoes.md), na barra do cabeçalho, junto dos workflows e dos apps do Dify:
 
-- **Bots**: os cartões dos bots, cada um com o agent com que roda (o nome leva à aba Agents), os gatilhos ligados
+- **Automações**, com o filtro **Bots**: os cartões dos bots, cada um com o agent com que roda (o nome leva à aba Agents), os gatilhos ligados
   e as últimas execuções.
 - **Agents**: o cadastro dos agents (os [presets](../presets-e-modelos.md#presets-de-agent)), que antes era um
   diálogo do cabeçalho. O agent aberto fica na URL (`#/agents?preset=<id>`). Cada agent mostra **Bots com este
@@ -27,7 +27,7 @@ Um bot tem quatro partes:
   com ele já escolhido.
 - **Vínculos**: os [vínculos](#vínculos) entre projetos.
 
-Os agendamentos ficam na [Agenda](agendamentos.md), item próprio do cabeçalho, porque valem para o app inteiro (um
+Os agendamentos ficam na [Agenda](agendamentos.md), na mesma área, porque valem para o app inteiro (um
 agendamento também abre tarefa comum, sem bot). O **Como funciona** da área de Bots mostra o fluxo em cinco
 passos (agent, bot, vínculos, quando age, acompanhar), cada um com o atalho para o lugar.
 
@@ -39,7 +39,7 @@ execuções de todos os bots que o usam.
 
 ## Criar um bot
 
-Em **Bots** (no cabeçalho), **Novo bot**. O assistente vai em passos:
+Em **Automações**, **Nova automação** e **Alguém que reage sozinho** (ou **Novo bot**, com o filtro **Bots**). O assistente vai em passos:
 
 1. **Ponto de partida**: escolha um modelo.
    - **Revisor de documentação**: PRs abertos ou com commit novo disparam a
@@ -130,7 +130,7 @@ rodando, as pendências, os gatilhos ligados em pílulas ("PR aberto", "Dias út
 execuções como bolinhas na cor do estado (passe o mouse para ver o título e quando; clique para abrir a tarefa), a
 última execução e o próximo agendamento.
 
-No alto de **Bots**, **Vínculos** e **Agendamentos**, **Como funciona** resume o fluxo em quatro passos (criar o
+No alto de **Automações**, **Vínculos** e **Agenda**, **Como funciona** resume o fluxo em quatro passos (criar o
 bot, vincular projetos, escolher quando ele age e acompanhar), cada um com o botão que leva ao lugar. A ajuda vem
 aberta enquanto não há bots; se você a abrir ou recolher, o app lembra.
 
@@ -155,6 +155,22 @@ autonomia é a menor entre a do preset, o teto de cada vínculo do bot e o teto 
 editar**. Cada bot abre no máximo 10 execuções por hora a partir de eventos (`AV_BOT_RUNS_PER_HOUR`); acima
 disso o disparo fica no **Histórico** do bot com o motivo, e o PR é tentado de novo na volta seguinte. Texto que não é do bot (o título do PR, o título e o erro da tarefa, o título do item) entra no pedido
 como dado, num bloco à parte, nunca como instrução: no lugar da variável fica só uma referência ao bloco.
+
+### Rodar um workflow
+
+Com a ação **Roda um workflow**, o evento abre uma execução de [workflow](../workflows.md) em vez de uma tarefa do bot.
+Escolha o projeto, o workflow e o valor de cada entrada.
+
+- As entradas aceitam só dados curtos do evento: `{{bot.name}}` em todos; nos de PR, `{{pull.url}}`, `{{pull.number}}` e
+  `{{pull.repo}}`; em tarefa que falhou, `{{task.id}}` e `{{project.name}}`; em item novo, `{{item.url}}`, `{{item.id}}`
+  e `{{item.provider}}`. Título e erro são escritos por outras pessoas e ficam de fora: o passo os lê na fonte.
+- **Salvar confirma o conteúdo do workflow do projeto.** Se o arquivo mudar, o gatilho para até você confirmar de novo. A
+  aprovação em **Aprovações** continua valendo.
+- Nenhum passo passa de **Pode editar**, e a execução conta no mesmo teto por hora do bot.
+- A falha de uma execução aberta assim não dispara **Tarefa que falhou**, para os dois não entrarem em laço.
+
+As execuções aparecem na aba **Execuções** do bot, em **Workflows abertos por este bot**, e em
+[Automações](automacoes.md), **Execuções**.
 
 **Eventos de PR.** A vigia (`AV_DOCBOT_WATCH_SECS`, ver [Variáveis de ambiente](../../referencia/ambiente.md))
 lista pelo `gh` os PRs abertos dos projetos de origem dos vínculos de cada bot que tem um gatilho ligado. Ao ligar

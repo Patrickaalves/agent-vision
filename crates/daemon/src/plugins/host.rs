@@ -127,11 +127,13 @@ pub struct HostOptions {
     pub timings: Timings,
     pub availability: AvailabilityFn,
     pub bridge: bridge::Limits,
+    /// As pontes ([`super::bridges`]) valem sem o plugin: Windows (sem sandbox) e os testes do roteador.
+    pub native_bridges: bool,
 }
 
 impl Default for HostOptions {
     fn default() -> Self {
-        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default() }
+        Self { timings: Timings::default(), availability, bridge: bridge::Limits::default(), native_bridges: cfg!(windows) }
     }
 }
 
@@ -156,6 +158,8 @@ pub struct Hosts {
     defaults: Mutex<Vec<(String, super::extensions::Extensions)>>,
     /// Registro independente do processo. Um restart não abre uma janela sem veto.
     hooks: Mutex<Vec<(String, Vec<super::extensions::Hook>)>>,
+    /// As pontes ligadas, refeitas a cada [`Hosts::sync`] (`super::bridges`).
+    bridges: super::bridges::Gate,
 }
 
 /// Um plugin com processo (rodando, subindo, ou parado com o estado guardado).
@@ -225,7 +229,9 @@ impl Host {
     fn new(plugin: ApprovedPlugin, log: Arc<PluginLog>) -> Self {
         let contributes = &plugin.manifest.contributes;
         // Ferramentas e fonte de work items sobem sob demanda; só eventos (ou nada a atender) pede ficar no ar.
-        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || (!contributes.tools && contributes.work_items.is_none());
+        // Ponte sem ferramentas não tem o que atender: o daemon faz o trabalho e só lê a aprovação.
+        let idle = !contributes.tools && contributes.work_items.is_none() && !super::bridges::is_bridge(&plugin.manifest.id);
+        let always_on = plugin.extensions.cron.is_some() || plugin.extensions.interval_secs.is_some() || contributes.events || idle;
         Self {
             in_hook: Arc::default(),
             id: plugin.manifest.id.clone(),
@@ -288,7 +294,6 @@ impl Hosts {
             hosts: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
             logs_dir,
-            options,
             started: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             sync_lock: tokio::sync::Mutex::new(()),
@@ -296,6 +301,8 @@ impl Hosts {
             defaults: Mutex::default(),
             workers: Mutex::default(),
             metrics: Mutex::default(),
+            bridges: super::bridges::Gate::new(options.native_bridges),
+            options,
         })
     }
 
@@ -334,6 +341,11 @@ impl Hosts {
         });
     }
 
+    /// As pontes ligadas agora (`super::bridges`): o código nativo de cada integração pergunta aqui.
+    pub(crate) fn bridges(&self) -> super::bridges::Gate {
+        self.bridges.clone()
+    }
+
     /// Como este hospedeiro confere o sandbox (o de verdade, ou o dos testes).
     pub fn availability_fn(&self) -> AvailabilityFn {
         self.options.availability
@@ -366,15 +378,25 @@ impl Hosts {
         }
         let _guard = self.sync_lock.lock().await;
         if self.closing.load(Ordering::SeqCst) { return; }
-        let (registry, manager) = (self.registry.clone(), self.manager.clone());
-        let approved = match tokio::task::spawn_blocking(move || registry.approved(&manager)).await {
-            Ok(Ok(list)) => list,
+        let (registry, manager, availability) = (self.registry.clone(), self.manager.clone(), self.options.availability);
+        let read = tokio::task::spawn_blocking(move || {
+            registry.approved(&manager).map(|list| (list, matches!(availability(), sandbox::Availability::Ready { .. })))
+        });
+        let (approved, sandboxed) = match read.await {
+            Ok(Ok(read)) => read,
             Ok(Err(e)) => {
                 tracing::warn!("plugins: não deu para ler os plugins aprovados: {e}");
                 return;
             }
             Err(_) => return,
         };
+        // Sem sandbox nenhum plugin roda, e nenhuma ponte vale (o Windows fica no nativo).
+        self.bridges.set(
+            approved
+                .iter()
+                .filter(|p| sandboxed && super::bridges::official(&p.manifest.id, p.digest.as_deref()))
+                .map(|p| p.manifest.id.as_str()),
+        );
         *self.defaults.lock().unwrap() = approved.iter()
             .filter(|p| p.extensions.tools_without_preset && p.manifest.contributes.tools)
             .map(|p| (p.manifest.id.clone(),p.extensions.clone())).collect();
@@ -817,7 +839,11 @@ impl Hosts {
         let mut hosts = self.hosts.lock().unwrap();
         if let Some(current) = hosts.get(id) {
             let old = current.plugin.lock().unwrap();
-            if old.extensions != plugin.extensions || old.manifest != plugin.manifest {
+            if old.extensions != plugin.extensions
+                || old.manifest != plugin.manifest
+                || (super::bridges::is_bridge(id)
+                    && (old.digest != plugin.digest || old.generation != plugin.generation || old.config != plugin.config))
+            {
                 return Err("permissões em transição, tente novamente".into());
             }
         }
@@ -827,6 +853,43 @@ impl Hosts {
 
     async fn tools_host(self: &Arc<Self>, id: &str) -> Result<Arc<Host>, String> {
         self.demand_host(id, Demand::Tools).await
+    }
+
+    /// O plano de uma ponte com escolha (`integration/resolve`, `super::integration`). Reconfere a aprovação,
+    /// a política e a origem inclusive na chamada. A resposta do plugin nunca escolhe executável, URL,
+    /// diretório, projeto ou credencial: só a ordem dos transportes, instruções e o catálogo da CLI.
+    pub(crate) async fn integration(self: &Arc<Self>, id: &str, context: Option<&Value>) -> Result<(Value, Value), String> {
+        if !super::bridges::get(id).is_some_and(|b| b.resolves) {
+            return Err(format!("{id} não é uma ponte com plano"));
+        }
+        let host = self.tools_host(id).await?;
+        // Sem contexto só na sondagem do token mestre, que não executa ferramentas.
+        if let Some(ctx) = context {
+            host.authorize_tools(ctx)?;
+        }
+        let config = {
+            let plugin = host.plugin.lock().unwrap();
+            if !super::bridges::official(id, plugin.digest.as_deref()) {
+                return Err("a integração exige o pacote do catálogo oficial".into());
+            }
+            let mut config = plugin.config.clone();
+            // Uma coordenada global misturaria a memória de repositórios diferentes.
+            config.remove("workspace");
+            config.remove("project");
+            if let Some(ctx) = context
+                && let Some(local) = plugin.extensions.project(ctx["project_id"].as_str())?
+            {
+                config.extend(local.config.clone());
+            }
+            Value::Object(config)
+        };
+        let peer = self.ensure_running(&host).await?;
+        let plan = peer
+            .request("integration/resolve", json!({"config": config}), crate::tool_sources::LIST_TIMEOUT)
+            .await
+            .map_err(|e| e.message)?;
+        host.touch();
+        Ok((config, plan))
     }
 
     /// As fontes de work items que valem agora: plugins ligados, aprovados, com `contributes.work_items` e

@@ -88,3 +88,9 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0045](0045-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
 | [0046](0046-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
 | [0047](0047-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
+| [0048](0048-chamados-por-etapas.md) | Chamados por etapas | 2026-12-17 |
+| [0049](0049-deploy-e-ambientes.md) | Deploy e ambientes pelos chamados | 2026-12-17 |
+| [0050](0050-niveis-de-modelo-e-workflow-pela-ia.md) | Níveis de modelo e workflow escrito pela IA | 2026-12-17 |
+| [0051](0051-automacoes-e-quadro-num-lugar-so.md) | Automações e quadro num lugar só | 2026-12-17 |
+| [0052](0052-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-18 |
+| [0055](0055-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |

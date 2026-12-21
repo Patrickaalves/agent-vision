@@ -75,7 +75,7 @@ Em **Configurações → Terminal → Efeitos do terminal** dá para pôr shader
 ## Shell solto
 
 O **Terminal** do [painel inferior](painel-inferior.md) abre o shell do daemon num PTY do
-daemon, na pasta da tarefa aberta ou de um projeto: `AV_SHELL` ou, sem ela, no Linux o seu `$SHELL` (shell de login,
+daemon, na pasta da tarefa aberta, de um projeto ou do chamado aberto: `AV_SHELL` ou, sem ela, no Linux o seu `$SHELL` (shell de login,
 `-l`) e no Windows o `pwsh`, o `powershell` (com `-NoLogo`) ou o `cmd` (ver
-[Ambiente](../../referencia/ambiente.md#serviços)). Por segurança, o daemon só abre o shell em pastas de
-projetos cadastrados ou de worktrees de tarefas (ver [Segurança](../../conceitos/seguranca.md)).
+[Ambiente](../../referencia/ambiente.md#serviços)). Por segurança, o daemon só abre o shell em pastas (e
+subpastas) de projetos e de chamados cadastrados ou de worktrees de tarefas (ver [Segurança](../../conceitos/seguranca.md)).
