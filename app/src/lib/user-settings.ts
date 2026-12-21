@@ -31,8 +31,11 @@ export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as co
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
-/** As janelas da área de trabalho: cada uma com moldura e espaço próprios, como no VS Code, ou coladas por um traço. */
-export const PANES = ["separated", "joined"] as const;
+/**
+ * As janelas da área de trabalho: cada uma com moldura e espaço próprios, como no VS Code, ou coladas por um traço.
+ * `theme` segue o tema: separadas nos temas de vidro, coladas nos outros.
+ */
+export const PANES = ["theme", "separated", "joined"] as const;
 /** O espaço entre as janelas separadas, em px; `theme` segue o tema (os vidros com profundidade têm o próprio). */
 export const PANE_GAPS = ["theme", "2", "4", "6", "8", "12", "16"] as const;
 export const RADII = ["none", "sm", "md"] as const;
@@ -364,7 +367,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shape: "theme",
   fontSize: "md",
   density: "comfortable",
-  panes: "separated",
+  panes: "theme",
   paneGap: "theme",
   detailLayout: readDetailLayout(null),
   detailWidth: 352,

@@ -1375,13 +1375,14 @@ pre code {
   resize: none;
 }
 
-/* Janelas separadas (`panes`, o padrão), como no VS Code: cada área da área de trabalho (lateral, tela, janelas da
+/* Janelas separadas (`panes`), como no VS Code: cada área da área de trabalho (lateral, tela, janelas da
    direita e de baixo) tem moldura própria e espaço em volta; nenhuma encosta na outra. O espaço é o padding de cada
    painel folha (metade de cada lado), e o divisor de 1px fica transparente no meio dele, com a mesma área de arrasto.
    Fora de camada, para vencer o `p-0` dos painéis. Os vidros com profundidade já separam nas laterais (bloco do
    `glass3d` acima, pelo `--av-gap`, que segue a mesma escolha) e ganham aqui só o espaço entre a tela e a janela de
-   baixo. */
-:root:not([data-av-panes="joined"]) .av-workbench {
+   baixo. Sem escolha (`theme`), só os temas de vidro separam; os outros seguem colados, e "Separadas" liga em qualquer
+   tema. */
+.av-workbench {
   --av-pane-gap: var(--av-pane-gap-choice, 6px);
 }
 /* O tamanho escolhido (`paneGap`); sem escolha, cada tema usa o seu. */
@@ -1395,7 +1396,7 @@ pre code {
 :root[data-av-panes="joined"][data-av-preset^="glass"]:not([data-av-preset="glass"]) {
   --av-gap: 0px;
 }
-:root:not([data-av-panes="joined"]):not([data-av-preset^="glass"]),
+:root[data-av-panes="separated"]:not([data-av-preset^="glass"]),
 :root:not([data-av-panes="joined"])[data-av-preset="glass"] {
   & .av-workbench {
     padding: calc(var(--av-pane-gap) / 2);

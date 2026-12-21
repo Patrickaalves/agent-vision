@@ -181,7 +181,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
     section: "appearance", block: "text", label: "settings.density",
   }),
-  choice("panes", PANES, (v, t) => t(v === "separated" ? "settings.panes.separated" : "settings.panes.joined"), {
+  choice("panes", PANES, (v, t) => t(`settings.panes.${v}`), {
     section: "appearance", block: "text", label: "settings.panes", description: "settings.panesDescription",
   }),
   choice("paneGap", PANE_GAPS, (v, t) => (v === "theme" ? t("settings.paneGap.theme") : `${v} px`), {
