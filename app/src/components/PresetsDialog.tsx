@@ -192,7 +192,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
               key={p.id}
               value={p.id}
               label={p.name}
-              className="hover:bg-[var(--av-hover-surface)] data-highlighted:bg-[var(--av-hover-surface)] data-selected:bg-[var(--av-surface,var(--ui-muted))] data-selected:shadow-[inset_2px_0_var(--ui-primary)] flex flex-col items-start gap-1 rounded-md border-0 px-2.5 py-2 text-left"
+              className="hover:bg-[var(--av-hover-surface)] data-highlighted:bg-[var(--av-hover-surface)] data-selected:bg-[var(--av-surface,var(--ui-muted))] data-selected:shadow-[inset_2px_0_var(--ui-primary)] flex shrink-0 flex-col items-start gap-1 rounded-md border-0 px-2.5 py-2 text-left"
             >
               <span className="flex w-full min-w-0 items-center gap-2">
                 <EntityAvatar avatar={p.avatar} name={p.name} size="sm" />

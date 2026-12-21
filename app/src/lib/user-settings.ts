@@ -31,6 +31,8 @@ export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as co
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
+/** As janelas da área de trabalho: cada uma com moldura e espaço próprios, como no VS Code, ou coladas por um traço. */
+export const PANES = ["separated", "joined"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
@@ -116,6 +118,7 @@ export type AccentPlace = (typeof ACCENT_PLACES)[number];
 export type Shape = (typeof SHAPES)[number];
 export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
+export type Panes = (typeof PANES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
@@ -179,6 +182,7 @@ export type UserSettings = {
   shape: Shape;
   fontSize: FontSize;
   density: Density;
+  panes: Panes;
   radius: Radius;
   reduceMotion: ReduceMotion;
   /** Entrada do texto novo: conversa ao vivo e mural. */
@@ -358,6 +362,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shape: "theme",
   fontSize: "md",
   density: "comfortable",
+  panes: "separated",
   detailLayout: readDetailLayout(null),
   detailWidth: 352,
   detailDensity: "inherit",
@@ -548,6 +553,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailRemember: bool(values.detailRemember, d.detailRemember),
     detailMotion: bool(values.detailMotion, d.detailMotion),
     density: oneOf(DENSITIES, values.density, d.density),
+    panes: oneOf(PANES, values.panes, d.panes),
     radius: oneOf(RADII, values.radius, d.radius),
     reduceMotion: oneOf(MOTIONS, values.reduceMotion, d.reduceMotion),
     textAnimation: oneOf(TEXT_ANIMATIONS, values.textAnimation, d.textAnimation),
@@ -691,6 +697,7 @@ export const APPEARANCE = {
   "data-av-shape": "shape",
   "data-av-font-size": "fontSize",
   "data-av-density": "density",
+  "data-av-panes": "panes",
   "data-av-radius": "radius",
   "data-av-motion": "reduceMotion",
   "data-av-code-size": "codeFontSize",

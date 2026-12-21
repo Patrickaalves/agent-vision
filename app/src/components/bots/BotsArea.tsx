@@ -4,7 +4,8 @@ import { BotsGuide } from "@/components/bots/BotsGuide";
 
 /**
  * O esqueleto de uma tela de área (Automações, Aprovações): a navegação da área, o título, a ação principal, a ajuda e o
- * conteúdo, com o mesmo espaçamento. Com `fill`, o conteúdo ocupa a altura restante sem rolagem dupla.
+ * conteúdo, com o mesmo espaçamento. Com `fill`, o conteúdo ocupa a altura restante; quando ela fica pequena (a janela de
+ * baixo subiu), ele para numa altura mínima e a tela rola, em vez de esmagar o conteúdo.
  */
 export function AreaPage({ nav, guide, title, subtitle, actions, fill = false, children }: {
   nav?: ReactNode;
@@ -16,7 +17,7 @@ export function AreaPage({ nav, guide, title, subtitle, actions, fill = false, c
   children: ReactNode;
 }) {
   return (
-    <section className={`flex min-h-0 flex-1 flex-col gap-4 px-4 py-6 md:px-8 ${fill ? "overflow-hidden" : "overflow-y-auto"}`}>
+    <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6 md:px-8 [&>*]:shrink-0">
       {nav}
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -26,7 +27,7 @@ export function AreaPage({ nav, guide, title, subtitle, actions, fill = false, c
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
       {guide}
-      {children}
+      {fill ? <div className="flex min-h-[28rem] flex-1 flex-col">{children}</div> : children}
     </section>
   );
 }
