@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { NetworkIcon, PlusIcon } from "lucide-react";
+import { NetworkIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useScope } from "@/lib/workspaces";
 import { assistantActionsKey, proposalPhase, requestsPlan } from "@/lib/assistant";
@@ -11,6 +11,12 @@ import { useChats, useProjects } from "@/lib/daemon";
 import { usePlans } from "@/lib/orchestration";
 import { count } from "@/lib/format";
 import { PlanPanel } from "./PlanPanel";
+import { useTaskRuns } from "./automations/use-task-runs";
+import { RunRow as TaskRow } from "./bots/BotRuns";
+import { WorkflowRunStatusBadge } from "./workflows/WorkflowRunDetail";
+import { useWorkflowRuns } from "@/lib/daemon/workflows";
+import { liveRuns } from "@/lib/workflow-runs";
+import { validateRootSearch } from "@/router-search";
 import { WorkLink } from "./WorkTrail";
 
 const filters = ["open", "attention", "closed"] as const;
@@ -31,7 +37,15 @@ export function Orchestration() {
     return phase ? [{ chat, phase }] : [];
   });
   const drafts = proposals.filter(({ phase }) => filter === "open" || (filter === "attention" && phase !== "preparing"));
-  const attention = rows.filter(r => r.summary?.attention).length + proposals.filter(p => p.phase !== "preparing").length;
+  // As automações em andamento (workflows, bots e agenda), no mesmo acompanhamento dos planos: as que esperam você
+  // contam como atenção. Vêm das mesmas listas das Execuções.
+  const runs = liveRuns(useWorkflowRuns({}).data ?? []).filter(run => scope.includes(run.project));
+  const botTasks = useTaskRuns(null).live.filter(run => scope.includes(run.project));
+  const waitingRuns = runs.filter(run => run.status === "waiting_human");
+  const waitingTasks = botTasks.filter(({ task }) => task?.asking || task?.waiting === "permission");
+  const automations = filter === "open" ? { runs, tasks: botTasks } : filter === "attention" ? { runs: waitingRuns, tasks: waitingTasks } : { runs: [], tasks: [] };
+  const attention = rows.filter(r => r.summary?.attention).length + proposals.filter(p => p.phase !== "preparing").length
+    + waitingRuns.length + waitingTasks.length;
   const active = rows.reduce((sum, r) => sum + (r.summary?.running.length ?? 0), 0);
   const shown = rows.filter(r => filter === "attention" ? r.summary?.attention : r.closed === (filter === "closed"))
     .sort((a, b) => Number(!!b.summary?.attention) - Number(!!a.summary?.attention));
@@ -66,7 +80,26 @@ export function Orchestration() {
             </Link>
           ))}
         </section>}
-        {!shown.length && !drafts.length && !overview.isError && <div className="mx-auto max-w-md py-8 text-center">
+        {(automations.runs.length > 0 || automations.tasks.length > 0) && <section className="space-y-2" aria-labelledby="orch-automations">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="orch-automations" className="font-semibold">{t("orch.automations.title")}</h2>
+            <Link to="/automations/runs" search={s => ({ ...validateRootSearch(s), tab: "live" })} className="text-primary text-sm hover:underline">
+              {t("orch.automations.all")}
+            </Link>
+          </div>
+          <ul aria-labelledby="orch-automations" className="divide-y divide-line rounded-lg border border-line bg-surface">
+            {automations.runs.map(run => <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+              <WorkflowRunStatusBadge status={run.status} />
+              <WorkflowIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+              <Link to="/automations/runs" search={s => ({ ...validateRootSearch(s), tab: "live", run: run.id })}
+                className="hover:text-primary min-w-0 flex-1 truncate text-sm font-medium">{run.workflow}</Link>
+              {run.task && <span className="text-muted-fg text-xs">{t("orch.automations.fromPlan")}</span>}
+              <span className="text-muted-fg text-xs">{projects.find(p => p.id === run.project)?.name}</span>
+            </li>)}
+            {automations.tasks.map(({ id, task }) => task && <TaskRow key={id} task={task} />)}
+          </ul>
+        </section>}
+        {!shown.length && !drafts.length && !automations.runs.length && !automations.tasks.length && !overview.isError && <div className="mx-auto max-w-md py-8 text-center">
           <h2 className="font-medium">{t(loading ? "orch.loading" : `orch.empty.${filter}`)}</h2>
           {!loading && filter === "open" && <p className="mt-2 text-muted-fg">{t("orch.hint")}</p>}
         </div>}

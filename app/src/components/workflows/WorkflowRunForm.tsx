@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { PlayIcon, ShieldCheckIcon } from "lucide-react";
@@ -30,16 +31,23 @@ export function missingInputs(inputs: readonly WorkflowInput[], values: Record<s
  * lista (`choice`) e chave (`bool`). Sem aprovação (o conteúdo mudou desde a lista), mostra o resumo e o caminho para a
  * tela Aprovações; nada roda.
  */
-export function WorkflowRunForm({ workflow, project, known, onStarted }: {
+export function WorkflowRunForm({ workflow, project, known, start, onStarted }: {
   workflow: WorkflowEntry;
   project: string;
   /** O valor que quem abriu já sabe para uma entrada (o chamado aberto); vale mais que o padrão dela. */
   known?: (input: string) => string | undefined;
+  /**
+   * Dispara por outro caminho (o painel do plano, que liga a execução a ele) em vez da rota do workflow; devolve o id
+   * da execução. Ali a falta de aprovação volta como erro, com o caminho para Aprovações no texto.
+   */
+  start?: (inputs: Record<string, string>) => Promise<string>;
   onStarted: (run: string) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const run = useRunWorkflow();
+  const direct = useRunWorkflow();
+  const other = useMutation({ mutationFn: (inputs: Record<string, string>) => start!(inputs) });
+  const run = start ? other : direct;
   const [values, setValues] = useState(() => {
     const values = initialValues(workflow.inputs);
     return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, known?.(id) ?? value]));
@@ -52,7 +60,16 @@ export function WorkflowRunForm({ workflow, project, known, onStarted }: {
   const submit = () => {
     if (missing.length > 0 || run.isPending) return;
     setNeedsApproval(undefined);
-    run.mutate({ name: workflow.name, project, inputs: values }, {
+    if (start) {
+      other.mutate(values, {
+        onSuccess: (id) => {
+          toast.success(t("workflows.run.started", { name }));
+          onStarted(id);
+        },
+      });
+      return;
+    }
+    direct.mutate({ name: workflow.name, project, inputs: values }, {
       onSuccess: (result) => {
         if (result.status === "needs_approval") {
           setNeedsApproval(result.summary);

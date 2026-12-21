@@ -4831,7 +4831,12 @@ bot?: string | null,
 /**
  * O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
  */
-trigger_ref?: string | null, };
+trigger_ref?: string | null, 
+/**
+ * A tarefa que pediu (`origin` `task`), ou a coordenadora do plano em que a pessoa disparou: o plano mostra a
+ * execução entre as automações dele.
+ */
+task?: string | null, };
 
 /**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
@@ -4889,7 +4894,12 @@ bot?: string | null,
 /**
  * O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
  */
-trigger_ref?: string | null, };
+trigger_ref?: string | null, 
+/**
+ * A tarefa que pediu (`origin` `task`), ou a coordenadora do plano em que a pessoa disparou: o plano mostra a
+ * execução entre as automações dele.
+ */
+task?: string | null, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.

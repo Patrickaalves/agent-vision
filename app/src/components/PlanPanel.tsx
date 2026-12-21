@@ -12,7 +12,8 @@ import { Link } from "@tanstack/react-router";
 import { planDecisions, planDelivery, planQuery, planSummary, planTimeline, type PlanDecision } from "@/lib/orchestration";
 import { useCheckSuites, useTaskReview } from "@/lib/daemon";
 import { WorkLink, WORK_STATUS_TEXT } from "./WorkTrail";
-import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon } from "lucide-react";
+import { NetworkIcon, ArrowRightIcon, GitBranchIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
+import { PlanAutomationDialog, PlanAutomations } from "./PlanAutomations";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
 import { useNow } from "@/hooks/use-now";
 import { count, dateTime, elapsed, money } from "@/lib/format";
@@ -148,6 +149,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
   const [suite, setSuite] = useState<string | null>(null);
   const suites = useCheckSuites();
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [automating, setAutomating] = useState(false);
   const command = useMutation({
     mutationFn: (body: Parameters<typeof api.planCommand>[1]) => api.planCommand(id, body),
     onSuccess: (state) => {
@@ -181,6 +183,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
       const item = tasks.find(i => i.id === step.item);
       return t(`orch.step.${step.action}`, { name: item?.title ?? step.item.slice(0, 8), agent: row ? AGENT_LABEL[row.agent] : step.agent.slice(0, 8) });
     }
+    if (typeof detail.value === "object") return t(`plan.log.${detail.action}`, { name: detail.value.name });
     const target = tasks.find(i => i.execution_id === detail.target);
     return [t(`plan.log.${detail.action}`), target?.title, typeof detail.value === "number" ? money(detail.value) : detail.value,
       detail.command, detail.ok != null && t(detail.ok ? "plan.passed" : "plan.invalid")].filter(Boolean).join(" · ");
@@ -256,7 +259,11 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
               setExpanded(true);
               requestAnimationFrame(() => direction.current?.focus());
             }}>{t("orch.steer")}</Button>}
+            {!paused && <Button type="button" disabled={busy} onClick={() => setAutomating(true)}>
+              <PlayIcon aria-hidden className="size-4" />{t("plan.automations.run")}
+            </Button>}
           </>}
+          {automating && <PlanAutomationDialog id={id} plan={plan} onClose={() => setAutomating(false)} />}
         </div>
       </div>
       <CollapsiblePanel>
@@ -267,6 +274,7 @@ export function PlanPanel({ id, central = false }: { id: string; central?: boole
           </div>
           {plan.lead.note && <p>{plan.lead.note}</p>}
           <div><h4 className="font-medium">{t("plan.team")}</h4><Executors plan={plan} /></div>
+          <PlanAutomations plan={plan} />
           {!stopped && <>
             {plan.required && !decisions.includes("isolation") && <div className="space-y-1">
               <p>{t("plan.trust")}</p>

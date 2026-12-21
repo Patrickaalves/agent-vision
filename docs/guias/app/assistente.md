@@ -30,6 +30,12 @@ Cada plano é um cartão, e o que ele espera de você vem primeiro:
 - **O indicador na barra** fica ao lado de **Orquestração** em qualquer tela: o número de decisões pendentes
   nos planos abertos do escopo, ou um ponto quando só há agents rodando. Pedidos de proposta ainda sem plano
   não entram na conta.
+- **Automações em andamento** fica acima dos planos: os workflows rodando ou esperando você e as execuções de bots e
+  da agenda, as mesmas da aba Ao vivo das Execuções. As que esperam você contam em **Pedem atenção**.
+- **Rodar automação**, no rodapé do cartão, dispara um workflow ou um bot como passo do plano. O workflow roda no
+  projeto do plano e entra na lista **Automações** do cartão, junto com os que a coordenadora pediu pelo MCP. O bot
+  roda como subtarefa da coordenadora, que recebe o resultado como o de qualquer subtarefa. Com o plano pausado, o
+  botão some.
 - **Linha do tempo**, em **Acompanhar**, junta o que foi registrado: delegações, correções, novas tentativas,
   redistribuições, entregas declaradas, aceites, devoluções, resultado da suíte, vereditos de revisão e os
   seus comandos. Nenhuma linha é escrita por modelo. O cartão recolhido mostra as três mais recentes.

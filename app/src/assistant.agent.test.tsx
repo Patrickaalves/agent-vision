@@ -357,3 +357,47 @@ test("o turno encerrado só com texto fica na central e o pedido de proposta é 
   const field = await screen.findByDisplayValue(/Ainda não aprovo a execução/);
   expect((field as HTMLTextAreaElement).value.match(/task_delegate/g)).toHaveLength(1);
 });
+
+test("a central acompanha as automações e o plano dispara um bot como passo", async () => {
+  const lead = { id: "feature", project_id: "p", title: "Login", kind: "feature", criteria: [], evidence: [],
+    status: "in_progress", description: "", dependencies: [], revision: 1,
+    integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null } as const;
+  vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead], executions: [], links: [] });
+  const row = { id: chat.id, agent: "codex" as const, status: "running" as const, turns: 1, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
+  const state: import("@/api").PlanState = {
+    version: "v1", policy: { paused: false, check: null }, next: "work", verified: false, proof: null,
+    required: false, history: [], spent: 1, unknown: false, items: [], lead, tasks: [row],
+    automations: [{ id: "run-plano", workflow: "contraprova", status: "succeeded", task: chat.id, started_at: chat.created_at, finished_at: null, error: null }],
+  };
+  vi.spyOn(api, "planState").mockImplementation(async () => ({ ...state }));
+  const command = vi.spyOn(api, "planCommand").mockImplementation(async () => ({
+    ...state, version: "v2", history: [{ at: chat.created_at, detail: { action: "ask_bot", value: { name: "Revisor", task: "t2" } } }],
+  }));
+  const waiting = { id: "run-espera", workflow: "deploy", project: "p", status: "waiting_human", started_at: chat.created_at,
+    finished_at: null, inputs: {}, hash: "h", error: null, waited_secs: 0, waiting_since: chat.created_at, resumed_from: null,
+    progress: { total: 2, done: 1, failed: 0 }, running: [] };
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([waiting] as never);
+  vi.spyOn(api, "automationTasks").mockResolvedValue([]);
+  vi.spyOn(api, "workflows").mockResolvedValue([]);
+  vi.spyOn(api, "bots").mockResolvedValue([{ id: "bot-1", name: "Revisor", home_project: "p", links: [] }] as never);
+  renderApp("/orchestration");
+
+  // A execução que espera você aparece com os planos e conta como atenção.
+  const live = within(await screen.findByRole("list", { name: "Automações em andamento" }));
+  expect(live.getByRole("link", { name: "deploy" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Pedem atenção" }));
+  expect(await screen.findByRole("link", { name: "deploy" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Em aberto" }));
+
+  // O plano mostra o workflow ligado a ele e dispara um bot pela coordenadora.
+  fireEvent.click(await screen.findByRole("button", { name: "Acompanhar" }));
+  expect(within(await screen.findByRole("list", { name: "Automações" })).getByRole("link", { name: "contraprova" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Rodar automação" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Rodar uma automação neste plano" }));
+  fireEvent.click(dialog.getByRole("tab", { name: "Bot" }));
+  fireEvent.click(await dialog.findByRole("combobox", { name: "Bot" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Revisor" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Pedido" }), { target: { value: "revise a API" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Pedir ao bot" }));
+  await waitFor(() => expect(command).toHaveBeenCalledWith(chat.id, { version: "v1", action: "ask_bot", value: { bot: "bot-1", prompt: "revise a API" } }));
+});

@@ -315,6 +315,9 @@ pub enum WorkflowOrigin {
     User,
     /// Uma tarefa, pelo MCP: a trava contra laço e o teto da autonomia dela valem.
     Task(Uuid),
+    /// A pessoa, pelo painel do plano de que `Uuid` é a coordenadora: sem teto, como o pedido dela, e a execução fica
+    /// ligada ao plano. Plano isolado continua isolado.
+    Plan(Uuid),
     /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
     Terminal(Autonomy),
     /// Um gatilho de entrada `on: dify` (ADR 0051), com o teto `max_permission` dele: passo acima recusa o disparo.
@@ -334,7 +337,7 @@ impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
     fn recorded(self) -> workflows::WorkflowRunOrigin {
         match self {
-            WorkflowOrigin::User => workflows::WorkflowRunOrigin::User,
+            WorkflowOrigin::User | WorkflowOrigin::Plan(_) => workflows::WorkflowRunOrigin::User,
             WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Trigger(_) => workflows::WorkflowRunOrigin::Trigger,
@@ -1131,7 +1134,7 @@ impl Manager {
     /// O portão e o começo de uma execução; com `previous`, a retomada dela.
     fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>, trigger_ref: Option<String>) -> Result<WorkflowStart> {
         let ceiling = match request.origin {
-            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) => None,
+            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) | WorkflowOrigin::Plan(_) => None,
             WorkflowOrigin::Task(task) => {
                 if let Some(run) = self.workflow_of_task(task)? {
                     return Err(invalid(format!(
@@ -1146,7 +1149,7 @@ impl Manager {
         };
         // Quem está isolado não sai do isolamento por um workflow: a execução herda (também na retomada).
         let isolated = match request.origin {
-            WorkflowOrigin::Task(task) => self.task_isolated(task)?,
+            WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) => self.task_isolated(task)?,
             _ => false,
         } || previous.is_some_and(|p| p.run.isolated);
         let project = self.project(request.project)?;
@@ -1222,6 +1225,9 @@ impl Manager {
         }
         if let WorkflowOrigin::Bot(bot) = request.origin {
             run.bot = Some(bot);
+        }
+        if let WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) = request.origin {
+            run.task = Some(task);
         }
         run.trigger_ref = trigger_ref;
         let graph = Graph::build(&workflow);
@@ -3361,6 +3367,7 @@ mod engine_tests {
             let request = WorkflowRequest { origin: WorkflowOrigin::Task(origin), ..s.request("iso") };
             let WorkflowStart::Started { run } = s.mgr.run_workflow(request).unwrap() else { panic!("não começou") };
             assert!(run.isolated, "a execução herda o isolamento");
+            assert_eq!(run.task, Some(origin), "a execução guarda a tarefa que pediu");
             assert_eq!(s.task(run.id, "a").spec.isolation, Isolation::AiJail, "o preset não pede, mas o passo nasce isolado");
             s.finish(run.id, "a", TaskStatus::Completed, "A");
             assert_eq!(s.task(run.id, "b").spec.isolation, Isolation::AiJail, "passo sem preset também");

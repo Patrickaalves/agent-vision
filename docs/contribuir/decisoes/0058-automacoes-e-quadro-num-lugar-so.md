@@ -50,6 +50,22 @@ já é um chamado aparece com o selo dele na Entrada do Trabalho, e a tarefa de 
 
 Os endereços antigos (`#/bots`, `#/workflows`, `#/cases`) continuam valendo e levam ao lugar novo.
 
+## Automações dentro da orquestração
+
+A central de orquestração acompanha também as automações, para o que roda e o que espera a pessoa ficarem num lugar só:
+
+- **Execuções juntas.** Acima dos planos, as execuções de workflow rodando ou esperando uma pessoa e as de bots e da
+  agenda, lidas das mesmas listas das Execuções. As que esperam alguém contam como atenção.
+- **Automação como passo do plano.** O plano dispara um workflow ou um bot pelo comando dele (`run_workflow` e
+  `ask_bot` em `POST /api/plans/{id}`), com a mesma conferência de versão dos outros comandos. O workflow guarda quem
+  pediu (`WorkflowRun.task`: a tarefa, pelo MCP, ou a coordenadora, pelo painel) e o estado do plano lista os ligados a
+  ele. O bot não precisa de vínculo novo: a execução dele já é subtarefa da coordenadora e entrega o resultado a ela
+  (ADR 0022). Disparar pelo painel é pedido da pessoa: o workflow roda sem o teto da coordenadora, e o de um plano
+  isolado continua isolado.
+
+O resultado de um workflow não volta à coordenadora sozinho, como volta o de uma subtarefa: ela o consulta com
+`workflow_status`. Entregar o fim de uma execução à tarefa que a pediu fica para depois.
+
 ## O que ficou separado, e por quê
 
 - **Os dados.** Bot, workflow, agendamento, item planejado e chamado seguem sendo coisas próprias. Fundir mudaria o

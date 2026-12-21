@@ -1930,6 +1930,9 @@ export interface ListedWorkItem extends WorkItem {
 
 export type ContextRef = { kind: "project_file"; projectId: string; path: string } | { kind: "git" } | { kind: "task"; id: string };
 
+/** O que o histórico do plano guarda de uma automação disparada no painel (`run_workflow`, `ask_bot`). */
+export interface PlanLogValue { name: string; run?: string; task?: string }
+
 export interface PlanState {
   decisions?: string[];
   verifying?: boolean;
@@ -1945,7 +1948,10 @@ export interface PlanState {
   tasks: { id: string; parent: string | null; agent: AgentKind; role: string | null; status: TaskStatus; turns: number;
     asking?: boolean; tool?: { name: string; at: string } | null; worktree?: WorktreeState | null;
     review: string | null; cost: number | null; previous: string | null; branch: string | null; commit: string | null }[];
-  history: { at: string; detail: { action: string; value?: string | number; ok?: boolean; command?: string; target?: string } }[];
+  history: { at: string; detail: { action: string; value?: string | number | PlanLogValue; ok?: boolean; command?: string; target?: string } }[];
+  /** Os workflows ligados ao plano: pedidos pelas tarefas dele ou disparados no painel (`WorkflowRun.task`). */
+  automations?: { id: string; workflow: string; status: WorkflowRunStatus; task: string | null; started_at: string;
+    finished_at: string | null; error: string | null }[];
   spent: number;
   unknown: boolean;
   required: boolean;
@@ -2280,7 +2286,7 @@ export const api = {
     request<ProjectRepoStatus[]>(`/github/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
   planState: (id: string, signal?: AbortSignal) => request<PlanState>(`/plans/${id}`, { signal }),
-  planCommand: (id: string, body: { version: string; action: string; value?: string | number }) =>
+  planCommand: (id: string, body: { version: string; action: string; value?: string | number | Record<string, unknown> }) =>
     request<PlanState>(`/plans/${id}`, { method: "POST", body: JSON.stringify(body) }),
   plannedWorkOverview: (signal?: AbortSignal) => request<PlannedWorkOverview>("/work", { signal }),
   plannedWork: (projectId: string, signal?: AbortSignal) =>

@@ -448,3 +448,34 @@ async fn redirecionamento_recusado_nao_altera_historico_nem_versao() {
     assert_eq!(before["version"], after["version"]);
     m.shutdown().await;
 }
+
+#[tokio::test]
+async fn workflow_disparado_no_painel_fica_ligado_ao_plano() {
+    use serde_json::json;
+    let s = Scene::new();
+    let (_, parent, _) = plan(&s).await;
+    let m = &s.mgr;
+    let global = s.dir.path().join("global");
+    std::fs::create_dir_all(&global).unwrap();
+    std::fs::write(global.join("apoio.yaml"), "version: 3\nname: apoio\nsteps:\n  - {id: a, agent: claude, prompt: apoio}\n").unwrap();
+    m.set_workflows_dir(global);
+    let version = |state: &serde_json::Value| state["version"].as_str().unwrap().to_owned();
+
+    let view = m.plan_state(parent).unwrap();
+    assert_eq!(view["automations"], json!([]));
+    assert!(m.plan_command(parent, &version(&view), "run_workflow", json!({"name": " "})).is_err(), "sem nome não dispara");
+    assert!(m.plan_command(parent, &version(&view), "ask_bot", json!({"bot": Uuid::new_v4().to_string()})).is_err(), "bot inexistente");
+
+    let started = m.plan_command(parent, &version(&view), "run_workflow", json!({"name": "apoio"})).unwrap();
+    let automations = started["automations"].as_array().unwrap();
+    assert_eq!(automations.len(), 1);
+    assert_eq!(automations[0]["workflow"], "apoio");
+    assert_eq!(automations[0]["task"], json!(parent));
+    assert_eq!(started["history"][0]["detail"]["action"], "run_workflow");
+    assert_eq!(started["history"][0]["detail"]["value"]["name"], "apoio");
+
+    // Com o plano pausado, nada dispara.
+    let paused = m.plan_command(parent, &version(&started), "pause", json!(null)).unwrap();
+    assert!(m.plan_command(parent, &version(&paused), "run_workflow", json!({"name": "apoio"})).is_err());
+    assert_eq!(m.plan_state(parent).unwrap()["automations"].as_array().unwrap().len(), 1);
+}

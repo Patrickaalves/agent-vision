@@ -189,9 +189,26 @@ impl Manager {
                     .filter(|r| r.event != super::outcomes::Event::Attempt && items.iter().any(|i| i.id == r.item))
                     .map(|r| json!({"at": r.at, "item": r.item, "event": r.event.as_str(), "agent": r.agent, "execution": r.execution}))
                     .collect();
+                // Os workflows que as tarefas do plano pediram ou que a pessoa disparou no painel (`WorkflowRun::task`). Os
+                // bots não entram aqui: a execução deles já é subtarefa e aparece em `tasks`.
+                let ids = json!(tasks.iter().map(|t| t.id.to_string()).collect::<Vec<_>>()).to_string();
+                let mut stmt = c.prepare(
+                    "SELECT data FROM workflow_runs WHERE json_extract(data,'$.task') IN (SELECT value FROM json_each(?1))
+                     ORDER BY started_at DESC LIMIT 50",
+                ).map_err(anyhow::Error::from)?;
+                let automations = stmt
+                    .query_map([ids], |r| r.get::<_, String>(0))
+                    .map_err(anyhow::Error::from)?
+                    .map(|row| {
+                        let run: crate::workflows::WorkflowRun = serde_json::from_str(&row?)?;
+                        Ok(json!({"id": run.id, "workflow": run.workflow, "status": run.status, "task": run.task,
+                            "started_at": run.started_at, "finished_at": run.finished_at, "error": run.error}))
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?;
                 Ok(
                     json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
-                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
+                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying,
+                "automations":automations}),
                 )
             })())
         })?
@@ -204,6 +221,9 @@ impl Manager {
         action: &str,
         value: Value,
     ) -> Result<Value> {
+        if matches!(action, "run_workflow" | "ask_bot") {
+            return self.plan_automation(id, version, action, value);
+        }
         let claim = self.inner.claims.lock(id);
         let t = self.get_task(id)?;
         self.inner.store.write_work(|c| {
@@ -270,6 +290,85 @@ impl Manager {
         if action == "check" {
             self.resume_lead(id);
         }
+        self.publish(crate::BusMessage::TaskUpdated(self.get_task(id)?));
+        self.plan_state(id)
+    }
+
+    /// Uma automação disparada pela pessoa no painel do plano: um workflow (`run_workflow`, `{"name","inputs"}`), que
+    /// roda na pasta do projeto do plano e fica ligado a ele (`WorkflowRun::task`), ou um bot (`ask_bot`,
+    /// `{"bot","prompt"}`), cuja execução nasce subtarefa da coordenadora e entrega o resultado a ela (ADR 0022).
+    /// A conferência da versão fica sob a trava do plano, solta antes do disparo: abrir a subtarefa do bot pega a
+    /// trava da raiz, que é a própria coordenadora.
+    fn plan_automation(&self, id: Uuid, version: &str, action: &str, value: Value) -> Result<Value> {
+        let claim = self.inner.claims.lock(id);
+        let (stale, paused, project) = self.inner.store.read_work(|c| {
+            let (current, policy, lead, _) = snapshot(c, id)?;
+            let stale = version != current || policy["cancelled"] == true || lead.status == super::WorkStatus::Accepted;
+            Ok((stale, policy["paused"] == true, lead.project_id))
+        })?;
+        drop(claim);
+        if stale {
+            return Err(conflict("o plano mudou ou encerrou. Confira o estado atual"));
+        }
+        if paused {
+            return Err(invalid("o plano está pausado: retome antes de disparar uma automação"));
+        }
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
+        let logged = match action {
+            "run_workflow" => {
+                let name = text("name");
+                if name.is_empty() {
+                    return Err(invalid("escolha o workflow"));
+                }
+                let inputs = match value.get("inputs") {
+                    None | Some(Value::Null) => Default::default(),
+                    Some(Value::Object(map)) => map
+                        .iter()
+                        .map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                        .collect::<Option<std::collections::HashMap<_, _>>>()
+                        .ok_or_else(|| invalid("as entradas do workflow são texto"))?,
+                    Some(_) => return Err(invalid("as entradas do workflow são texto")),
+                };
+                let request = crate::manager::workflows::WorkflowRequest {
+                    project,
+                    name: name.clone(),
+                    inputs,
+                    origin: crate::manager::workflows::WorkflowOrigin::Plan(id),
+                };
+                match self.run_workflow(request)? {
+                    crate::manager::workflows::WorkflowStart::Started { run } => json!({"name": name, "run": run.id}),
+                    crate::manager::workflows::WorkflowStart::NeedsApproval { .. } => {
+                        return Err(invalid(&format!(
+                            "o workflow {name} precisa de aprovação: aprove em Aprovações e rode de novo"
+                        )));
+                    }
+                }
+            }
+            _ => {
+                let bot = value
+                    .get("bot")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse::<Uuid>().ok())
+                    .ok_or_else(|| invalid("escolha o bot"))?;
+                let found = self.bots()?.into_iter().find(|b| b.id == bot).ok_or_else(|| invalid("bot inexistente"))?;
+                if !found.reaches(project) {
+                    return Err(invalid(&format!(
+                        "o bot {} não alcança o projeto do plano: ele roda no projeto da casa e nos dos vínculos dele",
+                        found.name
+                    )));
+                }
+                let input = crate::bots::BotRunInput {
+                    prompt: text("prompt"),
+                    project_id: Some(project),
+                    source: crate::bots::RunSource::Manual,
+                    parent_id: Some(id),
+                    ..Default::default()
+                };
+                let task = self.bot_run(bot, input)?;
+                json!({"name": found.name, "task": task.id})
+            }
+        };
+        self.inner.store.write_work(|c| record(c, id, v::control(c, id)?, action, &logged))?;
         self.publish(crate::BusMessage::TaskUpdated(self.get_task(id)?));
         self.plan_state(id)
     }

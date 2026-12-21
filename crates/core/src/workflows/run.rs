@@ -71,6 +71,10 @@ pub struct WorkflowRun {
     /// O que disparou (`bot:{bot}:{gatilho}:...`, como o `client_ref` de uma tarefa): o mesmo evento não abre duas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger_ref: Option<String>,
+    /// A tarefa que pediu (`origin` `task`), ou a coordenadora do plano em que a pessoa disparou: o plano mostra a
+    /// execução entre as automações dele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<Uuid>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -113,6 +117,7 @@ impl WorkflowRun {
             schedule: None,
             bot: None,
             trigger_ref: None,
+            task: None,
         }
     }
 
