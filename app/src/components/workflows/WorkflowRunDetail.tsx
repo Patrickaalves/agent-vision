@@ -17,11 +17,6 @@ import { cx } from "@/lib/cx";
 import { useProjects, useSchedules } from "@/lib/daemon";
 import { projectName } from "@/lib/bot-links";
 import { PendingDetail } from "@/components/pending/PendingDetail";
-import { PermissionCard } from "@/components/PermissionCard";
-import { useTask, useTaskEvents } from "@/lib/daemon/tasks";
-import { useTaskChat } from "@/lib/task-chat";
-import { openPermission } from "@/lib/transcript";
-import type { Task } from "@/api";
 import { usePendingList } from "@/lib/daemon/pending";
 import { canResume, isActive, useCancelWorkflowRun, useResumeWorkflowRun, useWorkflowRun, waitsDecision } from "@/lib/daemon/workflows";
 import { dateTime, duration, shortId } from "@/lib/format";
@@ -271,7 +266,6 @@ function StepRow({ step, now }: { step: WorkflowStepRun; now: number }) {
           <Link to="/decisions" search={(s) => s} className="text-primary underline">{t("workflows.step.openDecision")}</Link>
         )}
       </div>
-      {step.task && step.status === "running" && <StepPermission id={step.task} />}
       {step.feedback && <p className="text-muted-fg text-xs">{t("workflows.step.feedback", { text: step.feedback })}</p>}
       {step.error && <p className={cx("text-sm break-words", step.status === "failed" ? "text-failed" : "text-waiting")}>{step.error}</p>}
       {typed.length > 0 && (
@@ -296,21 +290,4 @@ function StepRow({ step, now }: { step: WorkflowStepRun; now: number }) {
       )}
     </li>
   );
-}
-
-/**
- * O pedido de permissão do passo `permission: ask` (ADR 0063), no próprio cartão: os eventos da tarefa só são lidos
- * enquanto ela espera a resposta. A resposta é a mesma da tela da tarefa.
- */
-function StepPermission({ id }: { id: string }) {
-  const task = useTask(id).data;
-  if (task?.waiting !== "permission") return null;
-  return <StepPermissionCard task={task} />;
-}
-
-function StepPermissionCard({ task }: { task: Task }) {
-  const events = useTaskEvents(task.id).data ?? [];
-  const { messages } = useTaskChat(task, events);
-  const entry = openPermission(messages);
-  return entry ? <PermissionCard key={entry.requestId} entry={entry} taskId={task.id} /> : null;
 }

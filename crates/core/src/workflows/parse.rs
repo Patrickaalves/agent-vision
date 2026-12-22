@@ -150,7 +150,7 @@ const INPUT_KINDS: &[(&str, InputKind)] = &[
     ("bool", InputKind::Bool),
 ];
 const PERMISSIONS: &[(&str, Permission)] =
-    &[("read-only", Permission::ReadOnly), ("edit", Permission::Edit), ("ask", Permission::Ask), ("unattended", Permission::Unattended)];
+    &[("read-only", Permission::ReadOnly), ("edit", Permission::Edit), ("unattended", Permission::Unattended)];
 const FORMATS: &[(&str, OutputFormat)] = &[("text", OutputFormat::Text), ("json", OutputFormat::Json)];
 const ON_REJECT: &[(&str, OnReject)] = &[("fail", OnReject::Fail)];
 const ON_ERROR: &[(&str, OnError)] = &[("fail", OnError::Fail), ("continue", OnError::Continue), ("default", OnError::Default)];

@@ -793,9 +793,6 @@ pub enum Permission {
     #[default]
     ReadOnly,
     Edit,
-    /// Pergunta antes do que `edit` não cobre (Bash fora da lista, MCP pessoal): só no Claude Code, com a sessão viva
-    /// e alguém para responder; sem ninguém (gatilho, agenda, bot), vira `edit`.
-    Ask,
     /// Sem ninguém para aprovar nada: `full`.
     Unattended,
 }
@@ -806,7 +803,6 @@ impl Permission {
         match self {
             Permission::ReadOnly => "read-only",
             Permission::Edit => "edit",
-            Permission::Ask => "ask",
             Permission::Unattended => "unattended",
         }
     }
@@ -815,7 +811,6 @@ impl Permission {
         match self {
             Permission::ReadOnly => Autonomy::ReadOnly,
             Permission::Edit => Autonomy::Edit,
-            Permission::Ask => Autonomy::Ask,
             Permission::Unattended => Autonomy::Full,
         }
     }

@@ -434,5 +434,4 @@ Enquanto roda, a execução aparece acima da conversa, com os passos e a confirm
 texto e imagens coladas ou arrastadas, que vão junto ao passo refeito. A conversa continua livre. Quando a execução
 acaba, o resultado volta à conversa como mensagem (estado, passos e o começo das saídas), e o agent confere e sugere o
 próximo passo. A tarefa de cada passo abre pelo link dele, com as ações da worktree (diff, publicar PR, trazer,
-descartar), sempre pelo seu clique. Num passo do Claude Code com `permission: ask`, o pedido de permissão (um Bash fora da
-lista, um MCP pessoal) aparece ali mesmo, com as mesmas respostas da tela da tarefa.
+descartar), sempre pelo seu clique.
