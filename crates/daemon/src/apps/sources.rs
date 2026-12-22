@@ -1,4 +1,4 @@
-//! As fontes de apps cadastradas (ADR 0050): em `settings`, chave [`SOURCES_KEY`], a lista de
+//! As fontes de apps cadastradas (ADR 0055): em `settings`, chave [`SOURCES_KEY`], a lista de
 //! [`av_core::apps::AppSource`]. As regras do que é uma fonte válida ficam no core (`validate_source`).
 //!
 //! - **Fonte nova entra como `community`**; só [`set_trust`] muda o nível, e nunca para `official`, que é do

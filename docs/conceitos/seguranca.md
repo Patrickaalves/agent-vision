@@ -50,7 +50,7 @@ Checagens em `crates/daemon/src/lib.rs` (`guard`), aplicadas a todas as rotas, i
 
 Não afrouxe essas checagens.
 
-**A exceção: os gatilhos do Dify** (decisão 0051). Para o Dify em contêiner
+**A exceção: os gatilhos do Dify** (decisão 0056). Para o Dify em contêiner
 chamar um workflow (`on: dify`), o daemon pode ouvir num endereço da rede local, mas **num servidor separado**
 (`crates/daemon/src/dify/hooks.rs`), nunca na porta da API: desligado por padrão, só loopback ou IP privado
 (`AV_DIFY_HOOKS_ADDR`), uma rota só (`POST /hooks/v1/<id>`), um token por gatilho guardado no cofre (o token mestre
@@ -232,7 +232,7 @@ não guarda tokens. As CLIs dos agents falam com os provedores por conta própri
 
 ### Cofre de segredos
 
-Decisão: [ADR 0046](../contribuir/decisoes/0046-cofre-no-chaveiro-do-sistema.md). Código em
+Decisão: [ADR 0051](../contribuir/decisoes/0051-cofre-no-chaveiro-do-sistema.md). Código em
 `crates/daemon/src/vault.rs` e `crates/daemon/src/routes/vault.rs`.
 
 O cofre é o lugar de um segredo que a pessoa entrega ao agent-vision, como a chave de uma API usada por

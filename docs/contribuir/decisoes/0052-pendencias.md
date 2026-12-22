@@ -1,4 +1,4 @@
-# 0047. Pendências: decisões duráveis pedidas pelos agents
+# 0052. Pendências: decisões duráveis pedidas pelos agents
 
 - **Estado:** proposta
 - **Data:** 2026-12-14
@@ -20,7 +20,7 @@ deve ficar parado esperando**. Ele pode seguir com o que não depende da respost
 quando abrir o app, daqui a horas, e a resposta tem de voltar ao agent mesmo que o processo, a sessão e até o daemon
 tenham reiniciado. Isso vale para qualquer CLI (Codex, Oh My Pi, Antigravity também), em tarefa de qualquer nível, e
 para o que o próprio daemon quiser pedir a uma pessoa (a confirmação de um workflow, a proposta de uma importação, a
-aprovação de um app: [0048](0048-aprovacao-por-conteudo.md), [0049](0049-workflows-nativos.md)).
+aprovação de um app: [0053](0053-aprovacao-por-conteudo.md), [0054](0054-workflows-nativos.md)).
 
 ## Decisão
 

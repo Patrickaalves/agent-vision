@@ -146,7 +146,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 
 ### Listener dos gatilhos do Dify
 
-Decisão 0051: o Dify em contêiner não alcança o `127.0.0.1:7317` da
+Decisão 0056: o Dify em contêiner não alcança o `127.0.0.1:7317` da
 API, e a API não se abre para a rede: os gatilhos `on: dify` de um workflow chegam por um servidor separado
 (`crates/daemon/src/dify/hooks.rs`), em `AV_DIFY_HOOKS_ADDR`.
 

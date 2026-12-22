@@ -36,7 +36,7 @@ const SUGGESTIONS = [
 
 const RECENT_LIMIT = 4;
 
-/** `workspaceId`: a conversa no espaço (ADR 0059), nas pastas dos projetos dele e com o mapa que o daemon monta. */
+/** `workspaceId`: a conversa no espaço (ADR 0063), nas pastas dos projetos dele e com o mapa que o daemon monta. */
 export function NewChatScreen({ projectId, workspaceId, coordinate }: { projectId?: string; workspaceId?: string; coordinate?: boolean }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();

@@ -14,7 +14,7 @@ A tela **Decisões** (`#/decisions`) junta as decisões que as tarefas pediram a
 pede uma pendência quando chega a uma escolha que não é dele (qual caminho de uma migração, qual de três
 desenhos); ele segue com o resto ou termina, e a sua resposta volta à tarefa como mensagem, mesmo que o
 processo ou o daemon tenham reiniciado. Como funciona por dentro está na
-[decisão 0047](../../contribuir/decisoes/0047-pendencias.md).
+[decisão 0052](../../contribuir/decisoes/0052-pendencias.md).
 
 O número na navegação diz quantas esperam você, somando os [pedidos do assistente](#pedidos-do-assistente) (em
 vermelho quando alguma decisão venceu). O aviso de decisão nova é

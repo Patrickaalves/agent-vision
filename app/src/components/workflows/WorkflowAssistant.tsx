@@ -21,7 +21,7 @@ const proposalOf = (result: unknown): WorkflowProposal | null => {
 const inlineCode = (text: string) => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
 /**
- * "Pedir para a IA" (ADR 0057): um job do daemon entrega ao modelo o que existe nesta máquina e devolve o YAML já
+ * "Pedir para a IA" (ADR 0061): um job do daemon entrega ao modelo o que existe nesta máquina e devolve o YAML já
  * conferido (`crates/daemon/src/workflow_assist.rs`). Nada é gravado aqui: quem usa o rascunho é `onUse`. O job segue
  * no daemon com a tela fechada; `mine` diz qual dos já feitos é desta tela, para reencontrá-lo ao voltar.
  */

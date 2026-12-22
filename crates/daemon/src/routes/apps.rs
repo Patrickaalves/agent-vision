@@ -1,4 +1,4 @@
-//! Rotas da loja de apps (ADR 0050). As regras ficam em `crate::apps` (fontes, busca, plano, instalação e remoção) e
+//! Rotas da loja de apps (ADR 0055). As regras ficam em `crate::apps` (fontes, busca, plano, instalação e remoção) e
 //! no contrato do core (`av_core::apps`).
 //!
 //! - **Só o token mestre** (sem linha em `scopes.rs`): ler o catálogo vai à rede das fontes, e instalar, remover e

@@ -124,7 +124,7 @@ impl Manager {
         if let Some(parent) = task.parent_id {
             self.deliver(parent);
         }
-        // Passo de workflow: grava a saída e solta os próximos (ADR 0049).
+        // Passo de workflow: grava a saída e solta os próximos (ADR 0054).
         self.workflow_task_settled(task);
     }
 

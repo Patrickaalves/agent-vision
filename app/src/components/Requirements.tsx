@@ -1,4 +1,4 @@
-// Pré-requisitos (ADR 0060): o que skills e workflows precisam na máquina, o que falta e como instalar.
+// Pré-requisitos (ADR 0064): o que skills e workflows precisam na máquina, o que falta e como instalar.
 // A instrução é texto do autor, para copiar: o app nunca a roda.
 import { useTranslation } from "react-i18next";
 import { CheckIcon, ExternalLinkIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";

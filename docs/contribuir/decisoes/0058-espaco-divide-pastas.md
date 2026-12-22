@@ -1,4 +1,4 @@
-# 0053. O espaço de trabalho pode dividir as pastas dos projetos
+# 0058. O espaço de trabalho pode dividir as pastas dos projetos
 
 - **Estado:** aceita
 - **Data:** 2026-12-17

@@ -28,7 +28,7 @@ cada CLI e o cofre; o pacote não recebe credenciais, não abre rede nem roda co
 ponte liga a integração**, e desligar o plugin a desliga. O daemon só atende o pacote idêntico ao do catálogo: uma
 cópia alterada, mesmo aprovada, não liga nada. A aba **Sistema** mostra quais pontes estão ligadas. No Windows, sem
 sandbox, as integrações seguem nativas. O porquê está na
-[ADR 0062](../contribuir/decisoes/0062-integracoes-como-plugins.md); para transformar outra integração em ponte, veja
+[ADR 0065](../contribuir/decisoes/0065-integracoes-como-plugins.md); para transformar outra integração em ponte, veja
 [Adicionar uma ponte](../contribuir/adicionar-ponte.md).
 
 ### Ferramentas externas

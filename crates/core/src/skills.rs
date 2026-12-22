@@ -68,7 +68,7 @@ pub struct Skill {
     /// Projetos que citam a skill (nomes).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
-    /// Os programas de que a skill precisa (`requires.yaml`, ADR 0060). Arquivo inválido conta como vazio aqui;
+    /// Os programas de que a skill precisa (`requires.yaml`, ADR 0064). Arquivo inválido conta como vazio aqui;
     /// o problema aparece na conferência ([`SkillLibrary::requires`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<crate::requirements::ProgramNeed>,

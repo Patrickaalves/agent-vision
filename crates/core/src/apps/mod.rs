@@ -1,4 +1,4 @@
-//! Loja de apps (ADR 0050): pacotes declarativos, sem código executável, cujos itens viram o que o agent-vision já
+//! Loja de apps (ADR 0055): pacotes declarativos, sem código executável, cujos itens viram o que o agent-vision já
 //! tem (skill, preset, conexão, modelo de tarefa, workflow, guia de ferramenta).
 //!
 //! - [`index`]: o `index.yaml` de uma fonte (contrato 1): a loja, os apps, as versões e o SHA-256 de cada arquivo.

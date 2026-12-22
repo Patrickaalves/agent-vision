@@ -116,7 +116,7 @@ export const TASK_ACTIONS: ActionDef[] = [
     id: "task.openTerminal", full: true, title: "terminal.open", icon: SquareTerminalIcon, menu: [1, 7],
     visible: (task) => !task.closed_at && canMessage(task),
   }),
-  // A conversa parou (cota, login): segue noutra CLI, com o histórico da sessão como contexto (ADR 0061).
+  // A conversa parou (cota, login): segue noutra CLI, com o histórico da sessão como contexto (ADR 0049).
   task({
     id: "task.handoff", full: true, title: "session.handoff", icon: ArrowRightLeftIcon, menu: [1, 8],
     visible: (task) => !!task.session_id && isIdle(task.status) && !task.worktree,

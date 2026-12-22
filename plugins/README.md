@@ -1,7 +1,7 @@
 # Plugins oficiais
 
 O catálogo inclui o [My TODO](todo/README.md) e as **pontes**, as integrações do daemon ligadas por plugin
-([ADR 0062](../docs/contribuir/decisoes/0062-integracoes-como-plugins.md)):
+([ADR 0065](../docs/contribuir/decisoes/0065-integracoes-como-plugins.md)):
 
 | Plugin | Liga |
 |---|---|

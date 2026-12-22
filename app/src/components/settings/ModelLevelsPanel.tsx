@@ -1,4 +1,4 @@
-// Quem atende cada nível de modelo (ADR 0057). Vale para os workflows e para o que um agent delega.
+// Quem atende cada nível de modelo (ADR 0061). Vale para os workflows e para o que um agent delega.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";

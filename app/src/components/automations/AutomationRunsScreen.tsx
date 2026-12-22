@@ -14,7 +14,7 @@ export type RunTab = (typeof RUN_TABS)[number];
 const ALL = "all";
 
 /**
- * `#/automations/runs` (ADR 0058): o que bots, workflows e agenda rodaram ou estão rodando, num lugar só. A aba, o
+ * `#/automations/runs` (ADR 0062): o que bots, workflows e agenda rodaram ou estão rodando, num lugar só. A aba, o
  * projeto e a execução aberta ficam na URL.
  */
 export function AutomationRunsScreen({ tab, project, run, onNavigate, onLibrary }: {
