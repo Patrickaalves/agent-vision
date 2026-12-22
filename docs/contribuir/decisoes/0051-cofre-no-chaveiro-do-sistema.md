@@ -1,4 +1,4 @@
-# 0046. Cofre de segredos no chaveiro do sistema
+# 0051. Cofre de segredos no chaveiro do sistema
 
 - **Data:** 2026-12-14
 - **Estado:** aceita (revisa em parte a [0005](0005-core-sem-rede.md))

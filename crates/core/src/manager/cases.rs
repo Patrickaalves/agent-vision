@@ -1,4 +1,4 @@
-//! Os chamados no `Manager` (ADR 0055): junta o cadastro, as etapas do usuário e o que a pasta mostra. As regras
+//! Os chamados no `Manager` (ADR 0059): junta o cadastro, as etapas do usuário e o que a pasta mostra. As regras
 //! puras ficam em `crate::cases`.
 //!
 //! A conversa de uma etapa é uma tarefa comum de chat (`ChatKind::Case`), com `meta` `case.id` e `case.stage`, que só
@@ -181,7 +181,7 @@ impl Manager {
         self.change_case(id, |case| case.services = services)
     }
 
-    /// A configuração dos conectores, dos ambientes e da esteira (ADR 0056).
+    /// A configuração dos conectores, dos ambientes e da esteira (ADR 0060).
     pub fn environment_settings(&self) -> Result<EnvironmentSettings> {
         self.load_setting(environments::SETTINGS_KEY)
     }

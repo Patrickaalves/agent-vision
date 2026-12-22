@@ -11,7 +11,7 @@ keywords: [pré-requisitos, programas, instalar, requirements, install, programs
 
 Uma skill ou um workflow pode dizer de quais programas precisa na máquina, como o `postman` ou o `gh`. Antes de rodar,
 o app confere e mostra o que falta, com o comando para instalar e o link do guia. O porquê do desenho está na
-[ADR 0060](../contribuir/decisoes/0060-pre-requisitos-de-skills-e-workflows.md).
+[ADR 0064](../contribuir/decisoes/0064-pre-requisitos-de-skills-e-workflows.md).
 
 ## Onde aparece
 

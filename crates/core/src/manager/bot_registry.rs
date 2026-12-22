@@ -225,7 +225,7 @@ impl Manager {
     }
 
     /// O `gh` dos bots e do PR das tarefas. Recusa com o plugin oficial do GitHub desligado (o mesmo portão das
-    /// integrações, `Integrations::builtin_enabled`, ADR 0062).
+    /// integrações, `Integrations::builtin_enabled`, ADR 0065).
     pub(super) fn bot_gh(&self) -> Result<PathBuf> {
         if !self.integrations().builtin_enabled(crate::integrations::Provider::Github) {
             return Err(invalid(crate::integrations::IntegrationError::Disabled("GitHub").to_string()));

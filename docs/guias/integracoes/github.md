@@ -7,7 +7,7 @@ item, a janela **Work items**, o comentário do resultado e a mudança de estado
 
 > **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `github` em
 > **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
-> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0062-integracoes-como-plugins.md).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0065-integracoes-como-plugins.md).
 
 ## Configuração
 

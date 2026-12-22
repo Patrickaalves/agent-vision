@@ -6,7 +6,7 @@ resultado funcionam igual ao GitHub e estão descritos em [GitHub](github.md#del
 
 > **No Linux, esta integração é ligada por um plugin.** Instale e aprove o plugin oficial `azure-devops` em
 > **Configurações → Plugins → Plugins oficiais**; sem ele, ela fica desligada (a configuração salva continua guardada).
-> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0062-integracoes-como-plugins.md).
+> No Windows ela segue nativa. Veja [Integrações como plugins](../../contribuir/decisoes/0065-integracoes-como-plugins.md).
 
 ## Requisitos
 

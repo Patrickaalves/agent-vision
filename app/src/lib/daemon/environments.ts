@@ -1,4 +1,4 @@
-// Deploy e ambientes (ADR 0056): o que está no ar, a esteira, os logs e o Postman de um chamado.
+// Deploy e ambientes (ADR 0060): o que está no ar, a esteira, os logs e o Postman de um chamado.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CaseService, type EnvironmentSettings, type LogQuery } from "@/api";
 import { isRunningBuild } from "@/lib/environments";

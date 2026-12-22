@@ -261,7 +261,7 @@ struct ContinueBody {
     /// Continua como chat do painel em vez de tarefa do quadro.
     #[serde(default)]
     chat: bool,
-    /// Outra CLI (ADR 0061): a conversa segue nela, com o histórico da sessão nas instruções, em vez de retomar a
+    /// Outra CLI (ADR 0049): a conversa segue nela, com o histórico da sessão nas instruções, em vez de retomar a
     /// sessão. A mesma CLI da sessão, ou nada, retoma como antes.
     #[serde(default)]
     to: Option<AgentKind>,

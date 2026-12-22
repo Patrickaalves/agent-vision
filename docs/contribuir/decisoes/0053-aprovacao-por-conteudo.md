@@ -1,4 +1,4 @@
-# 0048. Aprovação por conteúdo para workflows e apps
+# 0053. Aprovação por conteúdo para workflows e apps
 
 - **Estado:** aceita
 - **Data:** 2026-12-14
@@ -10,8 +10,8 @@
 Os plugins não rodam nada antes de o usuário aprovar: a aprovação guarda o resumo SHA-256 da pasta
 (`plugins/digest.rs`), o hospedeiro compara esse resumo a cada reconciliação e, mudou um byte, o plugin volta a
 `needs_approval` ([0011](0011-plugins-fora-do-processo-e-identidades.md)). Isso vale para uma pasta que
-roda um programa. Os workflows ([0049](0049-workflows-nativos.md)) e os apps da loja
-([0050](0050-loja-de-apps.md)) são arquivos que não têm programa nenhum, mas dizem a agents com acesso ao disco o
+roda um programa. Os workflows ([0054](0054-workflows-nativos.md)) e os apps da loja
+([0055](0055-loja-de-apps.md)) são arquivos que não têm programa nenhum, mas dizem a agents com acesso ao disco o
 que fazer, em qual CLI, com qual autonomia. Um workflow que veio num repositório clonado, ou numa fonte de
 loja, é conteúdo de outra pessoa: se bastasse abri-lo para ele rodar, clonar um repositório seria o mesmo que
 executá-lo.
@@ -38,7 +38,7 @@ aprovado pode conceder é limitado por um teto de autonomia que ele mesmo declar
    (`\r\n` e `\r` viram `\n`) antes de calcular, no mesmo formato `sha256:<64 hex>` do resumo dos plugins. Não há
    lista de campos cosméticos: qualquer outro byte invalida a aprovação, e um campo só ganha esse tratamento por
    uma decisão nova. Revogar também invalida. Para `app` e `source`, quem calcula o hash é o plano de instalação
-   ([0050](0050-loja-de-apps.md)); a regra daqui é a mesma, e o portão só compara.
+   ([0055](0055-loja-de-apps.md)); a regra daqui é a mesma, e o portão só compara.
 2. **O escopo é o repositório, pela pasta comum do git.** A aprovação grava `repo_key`, a pasta comum do
    repositório (a `commondir` da `git2`, canônica por `av_core::paths`), que é a mesma na pasta principal e em toda
    worktree dela. Aprovar numa vale nas outras, desde que o conteúdo seja igual. O escopo `folder` guarda o
@@ -53,7 +53,7 @@ aprovado pode conceder é limitado por um teto de autonomia que ele mesmo declar
    `read_only` < `edit` < `full`; `ask` conta como `edit` (`Autonomy::unattended`,
    [0028](0028-sessao-viva-do-claude-code.md)). O teto só reduz: um preset mais restrito que ele continua como está. Como o teto faz parte do arquivo, ampliá-lo
    muda o hash e pede nova aprovação; o preset fica fora do hash, e editá-lo nunca passa do que foi aprovado. O
-   passo sem teto escrito recebe o padrão que a [0049](0049-workflows-nativos.md) define, que não pode ser
+   passo sem teto escrito recebe o padrão que a [0054](0054-workflows-nativos.md) define, que não pode ser
    maior que `edit`.
 5. **Há um portão só: `approval_check(kind, subject, hash)`.** `kind` é `workflow`, `app` ou `source`; `subject`, o
    caminho relativo ao projeto ou o id. O daemon chama o portão antes de executar um workflow, antes de instalar

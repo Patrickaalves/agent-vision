@@ -1,4 +1,4 @@
-//! Deploy e ambientes (ADR 0056): roda as CLIs dos conectores (`argocd`, `aws`, `postman` e o `gh` das integrações) e
+//! Deploy e ambientes (ADR 0060): roda as CLIs dos conectores (`argocd`, `aws`, `postman` e o `gh` das integrações) e
 //! fala com o OpenSearch. Os pedidos e a leitura das respostas são do core (`av_core::environments`).
 //!
 //! - **Só leitura, por construção.** Cada chamada é uma lista fixa de argumentos: `argocd app list|logs|…`,

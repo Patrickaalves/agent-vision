@@ -1,4 +1,4 @@
-//! Deploy e ambientes (ADR 0056): a configuração dos conectores (ArgoCD, AWS, OpenSearch e Postman), os pedidos que
+//! Deploy e ambientes (ADR 0060): a configuração dos conectores (ArgoCD, AWS, OpenSearch e Postman), os pedidos que
 //! vão para cada um e a leitura do que devolvem. Puro: quem abre processo e fala com a rede é o `environments.rs` do
 //! daemon.
 //!

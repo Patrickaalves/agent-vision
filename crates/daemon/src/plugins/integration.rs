@@ -1,10 +1,10 @@
-//! Ferramentas das pontes com plano (ADR 0062): ai-memory e Code Index. O sandbox escolhe entre
+//! Ferramentas das pontes com plano (ADR 0065): ai-memory e Code Index. O sandbox escolhe entre
 //! transportes fechados. Só o daemon resolve login, executável e escopo. A descoberta pode tentar outro
 //! transporte, a chamada não. O catálogo pertence a uma tarefa e a uma configuração. Uma mudança exige nova
 //! descoberta. As pontes sem plano (ADO, GitHub, Ambientes, Dify, Local Hub) só passam pelo portão
 //! ([`super::bridges::Gate`]).
 //!
-//! A conversa de um chamado fixa o projeto do ai-memory por nome (`MemoryScope`, ADR 0055): o plugin não muda isso.
+//! A conversa de um chamado fixa o projeto do ai-memory por nome (`MemoryScope`, ADR 0059): o plugin não muda isso.
 
 use std::path::{Path, PathBuf};
 
