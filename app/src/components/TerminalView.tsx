@@ -174,6 +174,7 @@ export function TerminalScreen({
   const termRef = useRef<Terminal>(null);
   const settings = useUserSettings();
   const fullBleed = settings.terminalFullBleed;
+  const gpu = settings.terminalGpu;
   const inputLabel = t("terminal.input");
   const revalidate = useEffectEvent(() => void qc.invalidateQueries({ queryKey }));
   const shouldFocus = useEffectEvent(() => autoFocus);
@@ -197,6 +198,7 @@ export function TerminalScreen({
     let retry: number | undefined;
     let term: Terminal | undefined;
     let output: OutputTransform | undefined;
+    let stopGpu: (() => void) | undefined;
     const fit = new FitAddon();
     const resize = new ResizeObserver(() => fit.fit());
     const encoder = new TextEncoder();
@@ -259,7 +261,7 @@ export function TerminalScreen({
         box.current!.style.backgroundColor = theme.background ?? "";
         term.loadAddon(fit);
         term.open(el);
-        enableWebgl(term);
+        if (gpu) stopGpu = enableWebgl(term);
         termRef.current = term;
         const opened = term;
         output = makeTransform((text) => opened.write(text));
@@ -299,10 +301,11 @@ export function TerminalScreen({
       socket?.close();
       output?.dispose();
       termRef.current = null;
+      stopGpu?.();
       if (term) announce(undefined);
       term?.dispose();
     };
-  }, [id, url, onExit]);
+  }, [id, url, onExit, gpu]);
 
   if (error) {
     return (
@@ -325,14 +328,21 @@ export function TerminalScreen({
 }
 
 // O renderizador padrão (DOM) é bem mais lento no WebKitGTK; sem WebGL2 ele continua valendo.
-function enableWebgl(term: Terminal) {
+function enableWebgl(term: Terminal): () => void {
+  let webgl: WebglAddon;
   try {
-    const webgl = new WebglAddon();
+    webgl = new WebglAddon();
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch {
     // Fica no renderizador padrão.
+    return () => {};
   }
+  // Os glifos ficam numa textura da GPU, desenhados uma vez. Uma fonte (ou um peso dela) que chega depois deixava
+  // letras em branco nessa textura até o terminal ser refeito: a cada fonte carregada, ela é redesenhada.
+  const redraw = () => webgl.clearTextureAtlas();
+  document.fonts.addEventListener("loadingdone", redraw);
+  return () => document.fonts.removeEventListener("loadingdone", redraw);
 }
 
 const DARK_ANSI: ITheme = {
