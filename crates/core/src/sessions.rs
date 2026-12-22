@@ -51,9 +51,9 @@ pub struct Session {
     id: String,
     agent: Agent,
     title: Option<String>,
-    cwd: Option<String>,
-    updated_at_ms: u64,
-    archived: bool,
+    pub(crate) cwd: Option<String>,
+    pub(crate) updated_at_ms: u64,
+    pub(crate) archived: bool,
     /// Tarefa do av dona da sessão (ela ou uma ancestral é a sessão da tarefa); `null` nas demais.
     task_id: Option<String>,
     /// Conta do Claude Code (a pasta de configuração, ver [`claude_account`]); `None` nas outras CLIs.
@@ -99,7 +99,7 @@ impl Session {
 #[derive(Default, Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SessionList {
-    sessions: Vec<Session>,
+    pub(crate) sessions: Vec<Session>,
     unreadable: usize,
     /// Subagentes do Codex (rollouts soltos): fora da lista, só para o indexador.
     #[serde(skip)]
@@ -154,7 +154,7 @@ pub enum ConversationKind {
 #[derive(Serialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts", rename = "SessionSearchHit")]
 pub struct SessionHit {
-    session: Session,
+    pub(crate) session: Session,
     snippets: Vec<String>,
 }
 
@@ -169,6 +169,30 @@ fn records(path: &Path) -> io::Result<impl Iterator<Item = Value>> {
         .lines()
         .map_while(Result::ok)
         .filter_map(|line| serde_json::from_str(&line).ok()))
+}
+
+/// Converte só metadados de sessão. Não interpreta URIs em caminhos fornecidos ao
+/// sistema de arquivos nem transforma autoridades remotas em pastas locais.
+fn session_cwd(raw: &str) -> String {
+    #[cfg(windows)]
+    {
+        if let Some(uri) = raw.strip_prefix("file:///").or_else(|| raw.strip_prefix("file://localhost/")) {
+            let bytes = uri.as_bytes();
+            if bytes.first().is_some_and(u8::is_ascii_alphabetic)
+                && bytes.get(1..3) == Some(b":/")
+                && !uri.contains(['?', '#', '\\'])
+                && let Ok(decoded) = percent_encoding::percent_decode_str(uri).decode_utf8()
+                && !decoded.contains('\0')
+            {
+                return decoded.replace('/', "\\");
+            }
+        } else if let [b'/', drive, b'/', ..] = raw.as_bytes()
+            && drive.is_ascii_alphabetic()
+        {
+            return format!("{}:\\{}", char::from(*drive), raw[3..].replace('/', "\\"));
+        }
+    }
+    raw.to_owned()
 }
 
 /// A pasta `cwd` é um dos `projects` ou fica dentro de um deles, por componente (`/a/bc` não fica
@@ -216,7 +240,16 @@ impl Roots {
         let name = fold(name);
         self.0.iter().any(|root| {
             let encoded: String = fold(root).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-            name == encoded || name.strip_prefix(encoded.as_str()).is_some_and(|rest| rest.starts_with('-'))
+            let matches = |prefix: &str| name == prefix || name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('-'));
+            if matches(&encoded) {
+                return true;
+            }
+            // O Git Bash grava /c/pasta como -c-pasta e o Windows grava C:\pasta como C--pasta.
+            #[cfg(windows)]
+            if root.as_bytes().get(1) == Some(&b':') && encoded.len() >= 3 {
+                return matches(&format!("-{}-{}", &encoded[..1], &encoded[3..]));
+            }
+            false
         })
     }
 }
@@ -239,14 +272,17 @@ fn read_index(path: &Path, agent: Agent, roots: &Roots, unreadable: &mut usize) 
     let mut index = HashMap::<String, Labels>::new();
     for row in rows {
         let Some(id) = row[id_key].as_str() else { continue };
-        if agent == Agent::ClaudeCode && !row["project"].as_str().is_some_and(|p| roots.contains(p)) {
-            continue;
-        }
+        let project = if agent == Agent::ClaudeCode {
+            let Some(cwd) = row["project"].as_str().map(session_cwd).filter(|p| roots.contains(p)) else { continue };
+            Some(cwd)
+        } else {
+            None
+        };
         let entry = index.entry(id.to_owned()).or_default();
         let title = row[title_key].as_str().and_then(preview);
         if agent == Agent::ClaudeCode {
             entry.title = entry.title.take().or(title);
-            entry.cwd = entry.cwd.take().or_else(|| row["project"].as_str().map(str::to_owned));
+            entry.cwd = entry.cwd.take().or(project);
         } else {
             entry.title = title.or(entry.title.take());
         }
@@ -374,7 +410,7 @@ fn read_session(
                     continue;
                 }
                 if session.cwd.is_none() {
-                    session.cwd = row["cwd"].as_str().map(str::to_owned);
+                    session.cwd = row["cwd"].as_str().map(session_cwd);
                 }
                 if session.title.is_none() && row["type"] == "user" && row["isMeta"] != true {
                     session.title = first_text(&row["message"]["content"]);
@@ -386,7 +422,7 @@ fn read_session(
                     if let Some(id) = payload["id"].as_str().or_else(|| payload["session_id"].as_str()) {
                         session.id = id.to_owned();
                     }
-                    session.cwd = payload["cwd"].as_str().map(str::to_owned);
+                    session.cwd = payload["cwd"].as_str().map(session_cwd);
                     if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
                         return Ok(None);
                     }
@@ -406,7 +442,7 @@ fn read_session(
                     if let Some(id) = row["id"].as_str() {
                         session.id = id.to_owned();
                     }
-                    session.cwd = row["cwd"].as_str().map(str::to_owned);
+                    session.cwd = row["cwd"].as_str().map(session_cwd);
                     if !session.cwd.as_deref().is_some_and(|cwd| roots.contains(cwd)) {
                         return Ok(None);
                     }
@@ -1185,6 +1221,7 @@ pub fn codex_generated_images(
                     name: String::new(),
                     mime: mime.to_owned(),
                     data: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+                    source_path: None,
                 },
             })
         })
@@ -1310,6 +1347,9 @@ pub(crate) fn chunk_events(agent: Agent, id: &str, text: &str) -> Vec<Conversati
     events
 }
 
+#[cfg(windows)]
+pub(crate) mod windows;
+
 /// Sessão que o processo `pid` da CLI usa agora (o `/clear` troca). Claude Code: `sessions/<pid>.json` da
 /// conta; Codex e Oh My Pi: o arquivo de sessão que o processo, ou um filho dele, mantém aberto. Nunca
 /// deduz pelo arquivo mais novo da pasta, que pode ser de outra sessão do usuário.
@@ -1319,10 +1359,6 @@ pub(crate) fn process_session(homes: &Homes, agent: Agent, pid: u32, claude_home
         let row: Value = serde_json::from_slice(&fs::read(home.join("sessions").join(format!("{pid}.json"))).ok()?).ok()?;
         return (row["pid"] == pid).then(|| row["sessionId"].as_str().map(str::to_owned)).flatten();
     }
-    // PENDENTE (Windows nativo): sem `/proc`, não há como listar os arquivos abertos de um processo sem
-    // varrer os handles do sistema (`NtQuerySystemInformation`). O caminho viável é o inverso: perguntar ao
-    // Restart Manager (`RmGetList`) quem mantém abertos os arquivos de sessão mais novos e conferir se é o
-    // processo ou um filho dele (Toolhelp32). Até lá, no Windows só o Claude Code acha a sessão do processo.
     // PENDENTE (Antigravity): o `agy` não mantém o transcript aberto; a sessão do processo não sai do `/proc`.
     if cfg!(windows) || agent == Agent::Agy {
         return None;
@@ -1535,6 +1571,11 @@ impl SessionReader {
 
     /// Restringe as sessões antes do limite de leitura e do limite de resultados.
     pub fn search_in(&self, projects: Vec<String>, query: &str, limit: usize, includes: impl Fn(&str) -> bool) -> Vec<SessionHit> {
+        self.search_matching(projects, query, limit, |s| s.cwd.as_deref().is_some_and(&includes))
+    }
+
+    /// Aplica o recorte antes de ler os históricos e de contar o limite de sessões examinadas.
+    pub(crate) fn search_matching(&self, projects: Vec<String>, query: &str, limit: usize, includes: impl Fn(&Session) -> bool) -> Vec<SessionHit> {
         let terms = search_terms(query);
         let Some(homes) = self.homes().filter(|_| !terms.is_empty() && limit > 0) else {
             return Vec::new();
@@ -1544,7 +1585,7 @@ impl SessionReader {
         self.label_sessions(&mut list.sessions, &roots.0);
         let deadline = Instant::now() + SEARCH_TIME_LIMIT;
         let mut hits = Vec::new();
-        for session in list.sessions.into_iter().filter(|s| s.cwd.as_deref().is_some_and(&includes)).take(SEARCH_MAX_SESSIONS) {
+        for session in list.sessions.into_iter().filter(includes).take(SEARCH_MAX_SESSIONS) {
             if hits.len() >= limit || Instant::now() > deadline {
                 break;
             }
@@ -1603,7 +1644,8 @@ const FOLDER_HEAD: u64 = 1024 * 1024;
 pub fn session_folders(homes: &Homes, skip: &[String], home: Option<&Path>, limit: usize) -> Vec<SessionFolder> {
     let mut found: HashMap<String, (Vec<Agent>, u64)> = HashMap::new();
     let mut add = |cwd: &str, agent: Agent, at_ms: u64| {
-        let cwd = crate::paths::trim_end(cwd);
+        let normalized = session_cwd(cwd);
+        let cwd = crate::paths::trim_end(&normalized);
         // A raiz (`/`, que o corte deixa vazia, ou a unidade `C:\` no Windows) fica de fora.
         if cwd.is_empty() || !crate::paths::is_absolute(cwd) || Path::new(cwd).parent().is_none() {
             return;
@@ -1747,6 +1789,30 @@ fn head_cwd(path: &Path, agent: Agent) -> Option<String> {
 
 #[cfg(test)]
 mod folder_tests {
+    #[cfg(windows)]
+    #[test]
+    fn caminhos_de_sessao_do_git_bash_e_uri_respeitam_a_raiz() {
+        let roots = Roots::new(vec![r"C:\Meu projeto".into()]);
+        for raw in ["/c/Meu projeto/ação", "file:///C:/Meu%20projeto/a%C3%A7%C3%A3o", r"C:\Meu projeto\ação"] {
+            let cwd = session_cwd(raw);
+            assert!(roots.contains(&cwd));
+            assert!(crate::paths::same(&cwd, r"C:\Meu projeto\ação"));
+        }
+        for raw in ["file://host/C:/Meu%20projeto", "file:///C:/Meu%20projeto/%2e%2e/fora", "/c/Meu projeto2", "/d/Meu projeto"] {
+            assert!(!roots.contains(&session_cwd(raw)));
+        }
+        assert!(roots.has_claude_dir("-c-Meu-projeto-sub"));
+        assert!(!roots.has_claude_dir("-c-Meu-projeto2"));
+        let tmp = tempfile::tempdir().unwrap();
+        let history = tmp.path().join("history.jsonl");
+        std::fs::write(&history, r#"{"sessionId":"ok","project":"/c/Meu projeto","display":"pedido"}
+{"sessionId":"fora","project":"/c/Meu projeto2","display":"outro"}"#).unwrap();
+        let index = read_index(&history, Agent::ClaudeCode, &roots, &mut 0);
+        assert_eq!(index.len(), 1);
+        assert_eq!(index["ok"].cwd.as_deref(), Some(r"c:\Meu projeto"));
+        assert_eq!(session_cwd("/c/a%20b"), r"c:\a%20b");
+    }
+
     use super::*;
 
     #[test]

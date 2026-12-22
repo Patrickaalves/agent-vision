@@ -75,7 +75,7 @@ impl Manager {
         let file = self.workflow_file(project, name)?;
         let (workflow, _) = workflows::load(&file.source).map_err(|ds| invalid(format!("o workflow {name} tem erros: {}", super::workflows::problems(&ds))))?;
         let inputs = self.fill_case_inputs(&caller, &workflow, inputs)?;
-        let ceiling = caller.spec.autonomy.unattended();
+        let ceiling = caller.spec.autonomy;
         let wanted = super::workflows::max_autonomy(&workflow);
         if wanted <= ceiling || !caller.spec.chat {
             let staged = self.stage_copies(&own)?;
@@ -285,8 +285,6 @@ pub fn request_of(pending: &Pending) -> Option<WorkflowRequestRef> {
 fn autonomy_label(a: Autonomy) -> &'static str {
     match a {
         Autonomy::ReadOnly => "Só leitura",
-        Autonomy::Edit => "Editar",
-        Autonomy::Ask => "Perguntar",
         Autonomy::Full => "Autonomia total",
     }
 }

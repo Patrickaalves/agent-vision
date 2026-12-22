@@ -1,7 +1,6 @@
 // A tela Dify (`#/dify`): a ligação, os apps prontos e os gatilhos que o Dify chama.
 export const en = {
   "nav.dify": "Dify",
-  "settings.system.difyHooks": "Dify triggers",
   "dify.screen.title": "Dify",
   "dify.screen.subtitle": "Connect a Dify, pick the apps agents can run and let Dify start workflows through triggers. Keys and passwords stay in the vault: this screen only shows their names.",
   "dify.loading": "Loading the Dify connection…",
@@ -270,7 +269,6 @@ export const en = {
 
 export const pt: Record<keyof typeof en, string> & Record<string, string> = {
   "nav.dify": "Dify",
-  "settings.system.difyHooks": "Gatilhos do Dify",
   "dify.screen.title": "Dify",
   "dify.screen.subtitle": "Ligue um Dify, escolha os apps que os agents podem rodar e deixe o Dify iniciar workflows por gatilhos. Chaves e senhas ficam no cofre: esta tela só mostra os nomes delas.",
   "dify.loading": "Carregando a ligação com o Dify…",

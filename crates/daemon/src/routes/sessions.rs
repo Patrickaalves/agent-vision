@@ -221,6 +221,7 @@ async fn scan_sessions(State(s): State<AppState>) -> Response {
     let manager = s.manager.clone();
     super::jobs::accepted(s.manager.start_job(av_core::jobs::JobSpec::new("sessions.scan", ""), move |_| async move {
         let report = manager.scan_sessions().await?;
+        manager.refresh_all_cli_limits().await;
         Ok(serde_json::to_value(report).ok())
     }))
 }
@@ -312,7 +313,6 @@ async fn continue_session(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: None,
         skills: None,
         account,
@@ -382,7 +382,6 @@ async fn hand_off(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: None,
         skills: None,
         // A conta é do Claude Code da sessão de origem; a outra CLI usa a dela.

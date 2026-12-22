@@ -70,7 +70,6 @@ fn spec() -> TaskSpec {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: None,
         skills: None,
         account: None,
@@ -187,7 +186,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
     };
     let feature = mgr.work_item(project.id, feature.id).unwrap();
     let lead = mgr.submit_with(
-        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
     ).unwrap().0;
     running(lead.id).await;
@@ -233,7 +232,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
         title: (*title).into(), parent_id: Some(feature.id), criteria: vec!["feito".into()], review_required: review, ..Default::default()
     }).unwrap().id).collect();
     let lead = mgr.submit_with(
-        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
     ).unwrap().0;
     running(&mgr, lead.id).await;
@@ -322,7 +321,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
         title: "Implementar".into(), parent_id: Some(feature.id), criteria: vec!["feito".into()], workflow, ..Default::default()
     }).unwrap();
     let lead = mgr.submit_with(
-        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
     ).unwrap().0;
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -381,6 +380,41 @@ async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     cleanup(dir);
 }
 
+/// Coordenação sem worktree própria: o merge leva a entrega à pasta do projeto e cumpre a integração exigida.
+#[tokio::test]
+async fn integracao_exigida_se_cumpre_no_merge_e_libera_a_dependente() {
+    use av_core::work::{WorkAcceptor, WorkFields, WorkStatus};
+    let dir = git_project();
+    let (mgr, project, _, tasks, lead) = coordinating(&dir, false, &["Base", "Seguinte"]).await;
+    let edit = |id, change: &dyn Fn(&mut WorkFields)| {
+        let mut fields = mgr.work_item(project, id).unwrap().fields;
+        change(&mut fields);
+        mgr.update_work_item(project, id, fields).unwrap();
+    };
+    edit(tasks[0], &|f| f.integration_required = true);
+    edit(tasks[1], &|f| f.dependencies = vec![tasks[0]]);
+    let next = || mgr.delegate(lead.id, av_core::Delegation { work_item: Some(tasks[1]), isolated: Some(true), ..delegation("siga") });
+
+    let child = deliver(&mgr, lead.id, tasks[0]).await;
+    let delivered = mgr.work_item(project, tasks[0]).unwrap();
+    assert_eq!((delivered.status, delivered.integrated), (WorkStatus::InReview, false), "falta integrar");
+    assert!(next().is_err());
+    // O sinal da primeira não pode soltar a coordenadora nem a próxima.
+    let dir_filha = PathBuf::from(&child.worktree.as_ref().unwrap().dir);
+    std::fs::rename(dir_filha.join("liberar"), dir_filha.join("entrega")).unwrap();
+    mgr.merge_worktree(child.id).await.unwrap();
+    let accepted = mgr.work_item(project, tasks[0]).unwrap();
+    assert_eq!((accepted.status, accepted.accepted_by), (WorkStatus::Accepted, Some(WorkAcceptor::Auto)));
+    let next = next().unwrap();
+    running(&mgr, next.id).await;
+    let next = mgr.get_task(next.id).unwrap();
+    std::fs::write(PathBuf::from(&next.worktree.as_ref().unwrap().dir).join("liberar"), "").unwrap();
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    wait_terminal(&mgr, next.id).await;
+    wait_terminal(&mgr, lead.id).await;
+    cleanup(dir);
+}
+
 #[tokio::test]
 async fn coordenadora_devolve_tarefa_em_revisao_mas_nao_desfaz_aceite_do_usuario() {
     use av_core::work::{WorkAction, WorkStatus};
@@ -416,7 +450,7 @@ echo '{"type":"system","subtype":"init","session_id":"s1","model":"fake"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
     ));
     mgr.set_session_homes(av_core::sessions::Homes { claude: vec![home], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
-    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Full, ..spec() }).unwrap();
     let task = wait_terminal(&mgr, task.id).await;
     assert_eq!(task.session_id.as_deref(), Some("s1"));
     // O que a sessão já tinha antes do terminal não entra no turno dele.
@@ -566,7 +600,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#,
     }).unwrap().id;
     let get = || mgr.work_item(project, item).unwrap();
     let task = mgr.submit_with(
-        TaskSpec { cwd: dir.to_str().unwrap().into(), isolated: true, autonomy: Autonomy::Edit, ..spec() },
+        TaskSpec { cwd: dir.to_str().unwrap().into(), isolated: true, autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(item), ..Default::default() },
     ).unwrap().0;
     let worktree = PathBuf::from(&task.worktree.as_ref().unwrap().dir);
@@ -625,7 +659,7 @@ async fn subtarefa_comum_nao_recebe_item_planejado() {
 echo '{"type":"result","subtype":"success","result":"ok"}'"#));
     let project = mgr.add_project(root.path().to_str().unwrap(), None).unwrap();
     let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields { title: "Entrega".into(), ..Default::default() }).unwrap();
-    let parent = mgr.submit(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let parent = mgr.submit(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() }).unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while mgr.get_task(parent.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
     }).await.unwrap();
@@ -1063,6 +1097,77 @@ async fn tarefa_isolada_roda_na_worktree_e_o_merge_traz_o_resultado() {
     cleanup(project);
 }
 
+/// A limpeza que falha depois do merge não desfaz o registro dele, e o daemon a repete. A branch em uso por outra
+/// worktree faz a remoção falhar em qualquer sistema.
+#[tokio::test]
+async fn limpeza_que_falha_nao_perde_o_merge_e_e_repetida() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let wt = mgr.get_task(task.id).unwrap().worktree.unwrap();
+    let holder = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::open(&project).unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("outra", &head, false).unwrap();
+    let outra = repo.find_reference("refs/heads/outra").unwrap();
+    let mut options = git2::WorktreeAddOptions::new();
+    options.reference(Some(&outra));
+    let other = repo.worktree("outra", &holder.path().join("wt"), Some(&options)).unwrap();
+    std::fs::write(repo.path().join("worktrees/outra/HEAD"), format!("ref: refs/heads/{}\n", wt.branch)).unwrap();
+
+    let merged = mgr.merge_worktree(task.id).await.unwrap();
+    let pending = merged.worktree.unwrap();
+    assert_eq!((merged.status, pending.state), (TaskStatus::Completed, av_core::WorktreeState::Merged));
+    assert!(pending.cleanup_pending && pending.commit.is_some());
+    assert!(project.join("feito.txt").exists());
+
+    other.prune(Some(git2::WorktreePruneOptions::new().valid(true))).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while mgr.get_task(task.id).unwrap().worktree.unwrap().cleanup_pending {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a limpeza é repetida");
+    assert!(repo.find_branch(&wt.branch, git2::BranchType::Local).is_err());
+    cleanup(project);
+}
+
+/// O Windows não apaga a pasta atual de um processo: o merge vale mesmo assim, e a pasta sai quando ele fecha.
+#[cfg(windows)]
+#[tokio::test]
+async fn pasta_presa_por_um_processo_nao_perde_o_merge() {
+    let project = git_project();
+    let mgr = manager(fake_claude(WRITES_FILE));
+    let task = mgr.submit(TaskSpec { cwd: project.display().to_string(), isolated: true, ..spec() }).unwrap();
+    wait_terminal(&mgr, task.id).await;
+    let path = mgr.get_task(task.id).unwrap().worktree.unwrap().path;
+    let mut holder = std::process::Command::new("cmd")
+        .args(["/c", "pause"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .current_dir(&path)
+        .spawn()
+        .unwrap();
+
+    let merged = mgr.merge_worktree(task.id).await.unwrap().worktree.unwrap();
+    assert!(merged.state == av_core::WorktreeState::Merged && merged.cleanup_pending);
+    assert!(project.join("feito.txt").exists());
+
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while mgr.get_task(task.id).unwrap().worktree.unwrap().cleanup_pending {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a pasta sai depois que o processo fecha");
+    assert!(!std::path::Path::new(&path).exists());
+    cleanup(project);
+}
+
 #[tokio::test]
 async fn descartar_ou_apagar_a_tarefa_remove_a_worktree() {
     let project = git_project();
@@ -1214,7 +1319,7 @@ async fn veto_interno_impede_delegacao_antes_de_gravar_a_filha() {
     mgr.set_task_gate(std::sync::Arc::new(|_, parent, _| {
         if parent.is_some() { Err("sem delegação".into()) } else { Ok(()) }
     }));
-    let parent = mgr.submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let parent = mgr.submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() }).unwrap();
     running(&mgr, parent.id).await;
     let err = mgr.delegate(parent.id, delegation("espera")).unwrap_err();
     assert!(err.to_string().contains("sem delegação"), "{err}");
@@ -1228,7 +1333,7 @@ async fn veto_interno_impede_delegacao_antes_de_gravar_a_filha() {
 async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
     let dir = plain_dir();
     let mgr = manager(fake_claude(ORCHESTRATED));
-    let edit = TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() };
+    let edit = TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() };
     let parent = mgr.submit(edit.clone()).unwrap();
     assert_eq!((parent.parent_id, parent.root_id), (None, None));
 
@@ -1237,7 +1342,7 @@ async fn subtarefa_entra_na_arvore_sem_passar_da_autonomia_do_pai() {
         .unwrap();
     assert_eq!(child.parent_id, Some(parent.id));
     assert_eq!(child.root_id, Some(parent.id));
-    assert_eq!(child.spec.autonomy, Autonomy::Edit, "não passa da autonomia do pai");
+    assert_eq!(child.spec.autonomy, Autonomy::Full, "não passa da autonomia do pai");
     assert_eq!(child.spec.cwd, dir.display().to_string());
     assert!(child.worktree.is_none(), "fora de um repositório roda na própria pasta");
 
@@ -1269,7 +1374,7 @@ async fn limite_de_subtarefas_simultaneas() {
     let dir = plain_dir();
     let mgr = manager(fake_claude(ORCHESTRATED));
     let parent = mgr
-        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
         .unwrap();
     let limit = mgr.limits().max_active;
     let children: Vec<_> = (0..limit).map(|_| mgr.delegate(parent.id, delegation("espera")).unwrap()).collect();
@@ -1306,7 +1411,7 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
         .submit(TaskSpec {
             prompt: "espera".into(),
             cwd: project.display().to_string(),
-            autonomy: Autonomy::Edit,
+            autonomy: Autonomy::Full,
             isolated: true,
             ..spec()
         })
@@ -1339,7 +1444,7 @@ async fn ferramentas_delegam_esperam_e_mesclam_na_worktree_do_pai() {
 
     // Uma tarefa não mexe em subtarefa que não é dela.
     let other = mgr
-        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, ..spec() })
         .unwrap();
     assert!(call(&mgr, other.id, "result", &json!({ "id": id })).await.is_err());
     assert!(call(&mgr, other.id, "wait", &json!({})).await.is_err());
@@ -1363,7 +1468,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     let mgr = manager(bin);
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
 
-    let edit = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let edit = mgr.submit(TaskSpec { autonomy: Autonomy::Full, ..spec() }).unwrap();
     let args = wait_terminal(&mgr, edit.id).await.summary.unwrap();
     assert!(args.contains(&format!("http://127.0.0.1:7317/mcp/{}", edit.id)), "{args}");
     assert!(args.contains("--allowedTools mcp__agent_vision"), "{args}");
@@ -1390,7 +1495,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok"}}'"#,
     let mgr = manager(bin);
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
 
-    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let task = mgr.submit(TaskSpec { autonomy: Autonomy::Full, ..spec() }).unwrap();
     let token = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Ok(token) = std::fs::read_to_string(&seen) {
@@ -1470,7 +1575,7 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         agent: AgentKind::ClaudeCode,
         model: Some("  haiku ".into()),
         effort: None,
-        autonomy: Autonomy::Edit,
+        autonomy: Autonomy::Full,
         isolated: false,
         instructions: "Responda sempre em versos.".into(),
         delegates_to: Vec::new(),
@@ -1478,7 +1583,6 @@ fn preset_input(name: &str) -> av_core::PresetInput {
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -1612,54 +1716,19 @@ async fn plugins_com_ferramentas_sao_copiados_no_envio_e_nao_escolhidos_pelo_cli
     assert!(!Manager::uses_plugin_tools(&omp));
 }
 
-#[tokio::test]
-async fn comandos_liberados_vem_do_preset_e_sobem_a_autonomia_para_editar() {
-    let mgr = manager(fake_claude("true"));
-    let bad = |commands: &[&str]| {
-        let commands = commands.iter().map(|s| s.to_string()).collect();
-        mgr.create_preset(av_core::PresetInput { commands, ..preset_input("Ruim") }).unwrap_err().to_string()
-    };
-    // Só o nome do programa: nada de caminho, argumento ou opção.
-    for wrong in ["gh pr list", "/usr/bin/gh", "-rf", "gh;rm", ""] {
-        assert!(bad(&[wrong]).contains("comando inválido"), "{wrong}");
+#[test]
+fn nomes_antigos_de_autonomia_viram_total_e_a_lista_de_comandos_e_ignorada() {
+    // Bancos, bundles e clientes de antes da ADR 0050.
+    for old in ["edit", "ask", "full"] {
+        assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!(old)).unwrap(), Autonomy::Full, "{old}");
+        assert_eq!(old.parse::<Autonomy>().unwrap(), Autonomy::Full, "{old}");
     }
-    let many: Vec<String> = (0..=av_core::MAX_COMMANDS).map(|i| format!("c{i}")).collect();
-    assert!(bad(&many.iter().map(String::as_str).collect::<Vec<_>>()).contains("até"));
-
-    // Só leitura com comando vira `edit`: comando liberado não roda só lendo.
-    let preset = mgr
-        .create_preset(av_core::PresetInput {
-            autonomy: Autonomy::ReadOnly,
-            commands: vec![" gh ".into(), "az".into(), "gh".into()],
-            ..preset_input("Com gh")
-        })
-        .unwrap();
-    assert_eq!(preset.commands, ["gh", "az"]);
-    assert_eq!(preset.autonomy, Autonomy::Edit);
-    // `*` engole o resto; `full` fica `full`.
-    let any = mgr
-        .create_preset(av_core::PresetInput {
-            autonomy: Autonomy::Full,
-            commands: vec!["gh".into(), "*".into()],
-            ..preset_input("Tudo")
-        })
-        .unwrap();
-    assert_eq!((any.commands.as_slice(), any.autonomy), (["*".to_owned()].as_slice(), Autonomy::Full));
-    // Sem comandos, a autonomia escolhida fica.
-    let reader = mgr.create_preset(av_core::PresetInput { autonomy: Autonomy::ReadOnly, ..preset_input("Leitor") }).unwrap();
-    assert_eq!(reader.autonomy, Autonomy::ReadOnly);
-
-    let task = mgr.submit(TaskSpec { preset_id: Some(preset.id), ..spec() }).unwrap();
-    assert_eq!(task.spec.commands, ["gh", "az"]);
-    wait_terminal(&mgr, task.id).await;
-    // Editar o preset depois não muda a tarefa, e duplicar leva a lista.
-    mgr.update_preset(preset.id, av_core::PresetInput { commands: Vec::new(), ..preset_input("Com gh") }).unwrap();
-    assert_eq!(mgr.get_task(task.id).unwrap().spec.commands, ["gh", "az"]);
-    assert_eq!(mgr.duplicate_preset(any.id).unwrap().commands, ["*"]);
-
-    // Sem preset, quem envia não libera comandos.
-    let err = mgr.submit(TaskSpec { commands: vec!["gh".into()], ..spec() }).unwrap_err();
-    assert!(err.to_string().contains("só valem num preset"), "{err}");
+    assert_eq!(serde_json::to_value(Autonomy::Full).unwrap(), "full");
+    assert_eq!(serde_json::from_value::<Autonomy>(serde_json::json!("read_only")).unwrap(), Autonomy::ReadOnly);
+    let input: av_core::PresetInput = serde_json::from_value(serde_json::json!({
+        "name": "Antigo", "agent": "claude_code", "autonomy": "edit", "commands": ["gh"]
+    })).unwrap();
+    assert_eq!(input.autonomy, Autonomy::Full);
 }
 
 #[tokio::test]
@@ -1728,7 +1797,7 @@ async fn presets_padrao_de_um_banco_antigo_sao_marcados_e_atualizados() {
     assert_eq!(by_id(mine.id), &mine);
     // Os de trabalho vêm editando, com qualquer comando; as integrações nativas só são padrão no Windows.
     let updated = by_id(reviewer.id);
-    assert_eq!((updated.autonomy, updated.commands.as_slice()), (Autonomy::Edit, ["*".to_owned()].as_slice()));
+    assert_eq!(updated.autonomy, Autonomy::Full);
     assert_eq!((updated.code_index, updated.ai_memory), (cfg!(windows), cfg!(windows)));
 
     // Editar mantém a marca, duplicar não a copia, e a subida seguinte não desfaz a edição.
@@ -1774,7 +1843,7 @@ async fn presets_padrao_antigos_ganham_a_arte_uma_vez() {
     std::fs::remove_file(&path).ok();
 }
 
-/// `delegate` com `review`: o revisor roda só leitura na worktree da subtarefa e acha o diff por `changes`.
+/// `delegate` com `review`: o revisor roda em total na worktree da subtarefa e acha o diff por `changes`.
 #[tokio::test]
 async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
     use av_core::orchestration;
@@ -1782,7 +1851,7 @@ async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
     let mgr = manager(fake_claude(ORCHESTRATED));
     mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
     let lead = mgr
-        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, ..spec() })
         .unwrap();
     let work = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
     wait_terminal(&mgr, work.id).await;
@@ -1791,13 +1860,13 @@ async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
         &mgr,
         lead.id,
         "delegate",
-        &serde_json::json!({ "agent": "claude", "prompt": "espera a revisão", "review": work.id.to_string()[..8], "autonomy": "edit" }),
+        &serde_json::json!({ "agent": "claude", "prompt": "espera a revisão", "review": work.id.to_string()[..8] }),
     )
     .await
     .unwrap();
     let review = mgr.children(lead.id).unwrap().into_iter().find(|t| t.spec.review_of == Some(work.id)).expect(&out);
     assert_eq!(review.spec.cwd, mgr.get_task(work.id).unwrap().worktree.unwrap().dir);
-    assert_eq!(review.spec.autonomy, Autonomy::ReadOnly);
+    assert_eq!(review.spec.autonomy, Autonomy::Full);
     assert!(review.worktree.is_none() && Manager::uses_review(&review) && !mgr.can_delegate(&review));
 
     let diff = orchestration::changes(&mgr, review.id, &serde_json::json!({})).await.unwrap();
@@ -1808,12 +1877,91 @@ async fn revisor_roda_na_worktree_da_subtarefa_e_acha_o_diff() {
     assert!(orchestration::changes(&mgr, lead.id, &serde_json::json!({})).await.is_err());
     let invalid = |r: Result<av_core::Task, av_core::ManagerError>| matches!(r, Err(av_core::ManagerError::Invalid(_)));
     assert!(invalid(mgr.submit(TaskSpec { review_of: Some(work.id), ..spec() })));
-    let other = mgr.submit(TaskSpec { prompt: "espera".into(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let other = mgr.submit(TaskSpec { prompt: "espera".into(), autonomy: Autonomy::Full, ..spec() }).unwrap();
     assert!(invalid(mgr.delegate(other.id, av_core::Delegation { review: Some(work.id), ..delegation("x") })));
     // Sem worktree não há o que revisar.
     assert!(invalid(mgr.delegate(lead.id, av_core::Delegation { review: Some(review.id), ..delegation("x") })));
     mgr.cancel(other.id).unwrap();
     mgr.cancel(lead.id).unwrap();
+}
+
+/// Mesclar e descartar removem a worktree: com um revisor dela na fila ou rodando lá dentro, os dois recusam e a
+/// pasta fica; quando ele para, passam.
+#[tokio::test]
+async fn mesclar_e_descartar_esperam_o_revisor_que_roda_na_worktree() {
+    let project = git_project();
+    let limits = av_core::Limits { max_active: 1, ..av_core::Limits::default() };
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, fake_claude(ORCHESTRATED))]), limits).unwrap();
+    mgr.enable_orchestration("http://127.0.0.1:7317/mcp/");
+    let lead = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: project.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    let work = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(true), ..delegation("escreva") }).unwrap();
+    assert_eq!(wait_terminal(&mgr, work.id).await.status, TaskStatus::Review);
+    let dir = PathBuf::from(mgr.get_task(work.id).unwrap().worktree.unwrap().dir);
+    // Uma irmã ocupa a única vaga: o revisor espera na fila.
+    let busy = mgr.delegate(lead.id, av_core::Delegation { isolated: Some(false), ..delegation("espera") }).unwrap();
+    running(&mgr, busy.id).await;
+    let review = mgr.delegate(lead.id, av_core::Delegation { review: Some(work.id), ..delegation("espera a revisão") }).unwrap();
+    assert_eq!(mgr.get_task(review.id).unwrap().status, TaskStatus::Queued);
+
+    let refused = |mgr: Manager| async move {
+        for result in [mgr.merge_worktree(work.id).await, mgr.discard_worktree(work.id).await] {
+            let err = result.unwrap_err().to_string();
+            assert!(err.contains("um revisor ainda roda nesta worktree"), "{err}");
+        }
+    };
+    refused(mgr.clone()).await;
+    assert!(dir.exists());
+    // Rodando, também.
+    mgr.cancel(busy.id).unwrap();
+    running(&mgr, review.id).await;
+    refused(mgr.clone()).await;
+    // Apagar a revisada levaria a worktree junto: também espera o revisor, que não é subtarefa dela.
+    let err = mgr.delete_task(work.id).unwrap_err().to_string();
+    assert!(err.contains("um revisor ainda roda na worktree"), "{err}");
+    assert!(dir.exists());
+    assert_eq!(mgr.get_task(work.id).unwrap().worktree.unwrap().state, av_core::WorktreeState::Active);
+
+    // Parado o revisor, a worktree é mesclada.
+    mgr.cancel(review.id).unwrap();
+    wait_terminal(&mgr, review.id).await;
+    let merged = mgr.merge_worktree(work.id).await.unwrap();
+    assert_eq!(merged.worktree.unwrap().state, av_core::WorktreeState::Merged);
+    assert!(project.join("feito.txt").exists());
+    mgr.cancel(lead.id).unwrap();
+    wait_terminal(&mgr, lead.id).await;
+    cleanup(project);
+}
+
+/// `delegate` com `preset` e outro `agent`: modelo e esforço do preset são do agent dele e ficam de fora; o que o
+/// pedido traz vale sempre.
+#[tokio::test]
+async fn delegar_preset_com_outro_agent_nao_herda_modelo_nem_esforco() {
+    let dir = plain_dir();
+    let bin = fake_claude(ORCHESTRATED);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    let preset = mgr.create_preset(av_core::PresetInput { effort: Some("high".into()), ..preset_input("Poeta") }).unwrap();
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    running(&mgr, parent.id).await;
+    let ask = |agent: Option<AgentKind>, model: Option<&str>| {
+        let request = av_core::Delegation { preset: Some(preset.name.clone()), agent, model: model.map(Into::into), ..delegation("espera") };
+        let child = mgr.delegate(parent.id, request).unwrap();
+        (child.spec.agent, child.spec.model, child.spec.effort)
+    };
+    let (haiku, high) = (Some("haiku".to_owned()), Some("high".to_owned()));
+    // O agent do próprio preset, dito ou não, herda.
+    assert_eq!(ask(None, None), (AgentKind::ClaudeCode, haiku.clone(), high.clone()));
+    assert_eq!(ask(Some(AgentKind::ClaudeCode), None), (AgentKind::ClaudeCode, haiku, high));
+    // Outro agent, não; o modelo pedido vale.
+    assert_eq!(ask(Some(AgentKind::Codex), None), (AgentKind::Codex, None, None));
+    assert_eq!(ask(Some(AgentKind::Codex), Some("gpt-x")), (AgentKind::Codex, Some("gpt-x".to_owned()), None));
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
 }
 
 #[tokio::test]
@@ -1872,7 +2020,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","tot
 
     // Tarefa livre delega para qualquer preset ou agent; preset desconhecido é recusado.
     let free = mgr
-        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
         .unwrap();
     assert_eq!(mgr.delegate(free.id, by_name("Crítico")).unwrap().spec.preset_id, Some(other.id));
     mgr.delegate(free.id, delegation("oi")).unwrap();
@@ -2106,7 +2254,7 @@ async fn subtarefa_esperando_nao_ocupa_vaga_da_arvore() {
     let mut root = stored(parent, "2026-11-24T09:00:00Z", None, None);
     root.spec.cwd = dir.display().to_string();
     root.spec.prompt = "espera".into();
-    root.spec.autonomy = Autonomy::Edit;
+    root.spec.autonomy = Autonomy::Full;
     root.session_id = Some("sessao".into());
     store.save_task(&root).unwrap();
     let mgr = Manager::with_binaries(store, HashMap::from([(AgentKind::ClaudeCode, fake_claude(ORCHESTRATED))])).unwrap();
@@ -2255,7 +2403,7 @@ async fn delegacoes_em_paralelo_respeitam_o_limite_da_arvore() {
     let dir = plain_dir();
     let mgr = manager(fake_claude(ORCHESTRATED));
     let parent = mgr
-        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Edit, ..spec() })
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
         .unwrap();
     let limit = mgr.limits().max_active;
     // O agent chama a ferramenta várias vezes de uma vez: todas entram, e só `limit` abrem.
@@ -2765,7 +2913,7 @@ fn parked(status: TaskStatus, parent: Option<Uuid>, cwd: &str) -> av_core::Task 
     let mut task = stored(Uuid::new_v4(), "2026-11-24T10:00:00Z", parent, None);
     task.status = status;
     task.spec.cwd = cwd.into();
-    task.spec.autonomy = Autonomy::Edit;
+    task.spec.autonomy = Autonomy::Full;
     task.session_id = Some("sessao".into());
     task
 }
@@ -3112,7 +3260,7 @@ async fn padroes_do_projeto_sao_salvos_e_validados() {
     let bad = av_core::ProjectDefaults { preset_id: Some(Uuid::new_v4()), ..Default::default() };
     assert!(matches!(mgr.update_project(project.id, None, None, Some(bad)), Err(av_core::ManagerError::PresetNotFound(_))));
     let full = av_core::ProjectDefaults { autonomy: Some(Autonomy::Full), ..Default::default() };
-    assert!(matches!(mgr.update_project(project.id, None, None, Some(full)), Err(av_core::ManagerError::Invalid(_))));
+    assert_eq!(mgr.update_project(project.id, None, None, Some(full.clone())).unwrap().defaults, full, "total pode ser o padrão");
     let cleared = mgr.update_project(project.id, None, None, Some(Default::default())).unwrap();
     assert!(cleared.defaults.is_empty());
     cleanup(dir);
@@ -3406,7 +3554,7 @@ async fn duplicar_modelo_de_tarefa_copia_tudo_com_nome_livre() {
         role: Some("testador".into()),
         model: Some("gpt-5".into()),
         effort: Some("high".into()),
-        autonomy: Autonomy::Edit,
+        autonomy: Autonomy::Full,
         isolated: true,
     };
     let original = mgr.save_template(None, input).unwrap();
@@ -3676,7 +3824,7 @@ async fn subtarefa_de_chat_herda_a_marca_e_vira_tarefa_com_ele() {
     let mgr = manager(fake_claude(r#"while [ ! -f liberar ]; do sleep 0.02; done
 echo '{"type":"result","subtype":"success","result":"ok"}'"#));
     let cwd = root.path().to_str().unwrap().to_owned();
-    let chat = mgr.submit(TaskSpec { chat: true, chat_kind: ChatKind::Help, cwd: cwd.clone(), autonomy: Autonomy::Edit, ..spec() }).unwrap();
+    let chat = mgr.submit(TaskSpec { chat: true, chat_kind: ChatKind::Help, cwd: cwd.clone(), autonomy: Autonomy::Full, ..spec() }).unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while mgr.get_task(chat.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
     }).await.unwrap();
@@ -4169,17 +4317,11 @@ async fn botao_do_statusline_so_mexe_em_conta_conhecida() {
     mgr.set_session_homes(av_core::sessions::Homes { claude: vec![main, work.clone()], codex: root.join("codex"), omp: root.join("omp"), agy: root.join("agy") });
     mgr.set_limits_dir(root.join("limits"));
     assert!(mgr.set_claude_statusline("outra", true).is_err());
-    // No Windows o statusline não é instalado (`av_core::statusline`): recusa sem gravar nada.
-    if cfg!(windows) {
-        assert!(mgr.set_claude_statusline("claude-work", true).is_err());
-        assert!(!work.join("settings.json").exists());
-        return;
-    }
-
     let accounts = mgr.set_claude_statusline("claude-work", true).unwrap();
     let state = |list: &av_core::model::ClaudeAccounts, name: &str| list.accounts.iter().find(|a| a.name == name).unwrap().statusline;
     assert_eq!((state(&accounts, "claude"), state(&accounts, "claude-work")), (StatuslineState::None, StatuslineState::Installed));
-    assert!(std::fs::read_to_string(work.join("settings.json")).unwrap().contains("statusline.sh"));
+    let launcher = if cfg!(windows) { "powershell.exe" } else { "statusline.sh" };
+    assert!(std::fs::read_to_string(work.join("settings.json")).unwrap().contains(launcher));
     let accounts = mgr.set_claude_statusline("claude-work", false).unwrap();
     assert_eq!(state(&accounts, "claude-work"), StatuslineState::None);
 }
@@ -4840,8 +4982,8 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     assert_eq!(caller("sessao-um").unwrap().ceiling, Autonomy::Full);
     mgr.set_terminal_delegation(project.id, None).unwrap();
     assert!(caller("sessao-um").is_none());
-    assert!(mgr.set_terminal_delegation(Uuid::new_v4(), Some(Autonomy::Edit)).is_err());
-    mgr.set_terminal_delegation(project.id, Some(Autonomy::Edit)).unwrap();
+    assert!(mgr.set_terminal_delegation(Uuid::new_v4(), Some(Autonomy::Full)).is_err());
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();
     assert!(caller("curta").is_none() && caller("com espaco e /").is_none());
     assert!(mgr.terminal_caller("sessao-um", "x", "/").unwrap().is_none());
     let one = caller("sessao-um").unwrap();
@@ -4862,10 +5004,10 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     let models: serde_json::Value = serde_json::from_str(&list(serde_json::json!({ "agent": "claude" })).await.unwrap()).unwrap();
     assert!(models["models"].is_array() && models["presets"].is_null());
     assert!(list(serde_json::json!({ "agent": "outro" })).await.is_err());
-    // Pedir `full` com o teto em `edit` não passa; a tarefa é de topo e guarda de onde saiu.
+    // A tarefa é de topo e guarda de onde saiu.
     let first = id(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "autonomy": "full" }))).await.unwrap());
     let task = mgr.get_task(first).unwrap();
-    assert_eq!((task.spec.autonomy, task.parent_id), (Autonomy::Edit, None));
+    assert_eq!((task.spec.autonomy, task.parent_id), (Autonomy::Full, None));
     let origin = task.terminal.clone().unwrap();
     assert_eq!((origin.client.as_str(), origin.project), ("kiro-cli", project.id));
     wait_terminal(&mgr, first).await;
@@ -4884,6 +5026,16 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
         let review = ask(serde_json::json!({ "review": target.to_string() }));
         assert!(call_from_terminal(&mgr, who, "delegate", &review).await.is_err());
     }
+    // A tarefa de outra sessão do terminal (a mesma CLI reiniciada) segue fora de alcance, mas o erro diz por quê e
+    // por onde seguir; a do usuário, de fora dos terminais, não ganha a explicação. Um começo curto não confirma nada.
+    let args = |id: &str| serde_json::json!({ "id": id });
+    let other = call_from_terminal(&mgr, &two, "result", &args(&first.to_string()[..8])).await.unwrap_err();
+    assert!(other.contains("outra sessão do terminal") && other.contains(&format!("av show {}", &first.to_string()[..8])), "{other}");
+    assert!(!other.contains("status") && !other.contains(&first.to_string()), "só confirma que existe: {other}");
+    let short = call_from_terminal(&mgr, &two, "result", &args(&first.to_string()[..4])).await.unwrap_err();
+    assert!(!short.contains("outra sessão"), "{short}");
+    let user = call_from_terminal(&mgr, &one, "result", &args(&mine.id.to_string())).await.unwrap_err();
+    assert!(!user.contains("outra sessão"), "{user}");
     assert!(call_from_terminal(&mgr, &two, "wait", &serde_json::json!({})).await.is_err());
     assert!(call_from_terminal(&mgr, &one, "delegate", &ask(serde_json::json!({ "work_item": Uuid::new_v4() }))).await.is_err());
 
@@ -4891,7 +5043,7 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();
     let full = caller("sessao-um").unwrap();
     let plain = id(call_from_terminal(&mgr, &full, "delegate", &ask(serde_json::json!({}))).await.unwrap());
-    assert_eq!(mgr.get_task(plain).unwrap().spec.autonomy, Autonomy::Edit);
+    assert_eq!(mgr.get_task(plain).unwrap().spec.autonomy, Autonomy::Full);
     let high = id(call_from_terminal(&mgr, &full, "delegate", &ask(serde_json::json!({ "autonomy": "full" }))).await.unwrap());
     assert_eq!(mgr.get_task(high).unwrap().spec.autonomy, Autonomy::Full);
     wait_terminal(&mgr, high).await;
@@ -4905,6 +5057,50 @@ async fn terminal_delega_no_teto_do_projeto_e_so_alcanca_a_propria_sessao() {
     }
     mgr.set_terminal_delegation(project.id, None).unwrap();
     assert!(caller("sessao-um").is_none());
+}
+
+/// `AV_MAX_TREE_TASKS` conta só o que foi criado na janela (`AV_TREE_TASKS_WINDOW_HOURS`): as tarefas antigas da
+/// sessão não contam e as novas contam; com a janela em 0, todas contam.
+#[tokio::test]
+async fn limite_de_subtarefas_conta_so_as_criadas_na_janela() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = av_core::paths::canonicalize(dir.path()).unwrap().display().to_string();
+    let bin = fake_claude(ORCHESTRATED);
+    let open = |window: u32| {
+        let store = Store::in_memory().unwrap();
+        let project: av_core::Project = serde_json::from_value(serde_json::json!({
+            "id": Uuid::new_v4(), "name": "p", "path": cwd, "created_at": "2026-11-24T10:00:00Z"
+        })).unwrap();
+        store.insert_project(&project).unwrap();
+        // Duas tarefas da sessão de ontem, já paradas.
+        for _ in 0..2 {
+            let mut old = parked(TaskStatus::Completed, None, &cwd);
+            old.created_at = chrono::Utc::now() - chrono::Duration::hours(25);
+            old.terminal = Some(av_core::model::TerminalOrigin { session: "sessao-um".into(), client: "kiro-cli".into(), project: project.id });
+            store.save_task(&old).unwrap();
+        }
+        let limits = av_core::Limits { max_tree_tasks: 2, tree_tasks_window_hours: window, ..av_core::Limits::default() };
+        Manager::with_limits(store, HashMap::from([(AgentKind::ClaudeCode, bin.clone())]), limits).unwrap()
+    };
+    let ask = |mgr: &Manager| {
+        let caller = mgr.terminal_caller("sessao-um", "kiro-cli", &cwd).unwrap().unwrap();
+        mgr.delegate_from_terminal(&caller, av_core::Delegation { isolated: Some(false), ..delegation("oi") })
+    };
+
+    // Na janela de 24 h, as de ontem ficam de fora: cabem duas novas, e a terceira é recusada dizendo a janela.
+    let mgr = open(24);
+    let fresh = [ask(&mgr).unwrap().id, ask(&mgr).unwrap().id];
+    let err = ask(&mgr).unwrap_err().to_string();
+    assert!(err.contains("2 subtarefas nesta sessão nas últimas 24 h (limite 2"), "{err}");
+    assert!(err.contains("deixam de contar") && err.contains("AV_TREE_TASKS_WINDOW_HOURS"), "{err}");
+    for id in fresh {
+        wait_terminal(&mgr, id).await;
+    }
+
+    // Com 0, contam todas: as de ontem já enchem o limite.
+    let mgr = open(0);
+    let err = ask(&mgr).unwrap_err().to_string();
+    assert!(err.contains("2 subtarefas nesta sessão (limite 2") && !err.contains("AV_TREE_TASKS_WINDOW_HOURS"), "{err}");
 }
 
 /// Espera no barramento o fim do job `id`.
@@ -5358,7 +5554,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     let a = new(WorkKind::Task, "A", Some(feature), vec![]);
     let b = new(WorkKind::Task, "B", Some(feature), vec![]);
     let c = new(WorkKind::Task, "C", Some(feature), vec![a, b]);
-    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
     assert_eq!(wait_terminal(&mgr, lead).await.turns, 1);
     mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();
@@ -5397,7 +5593,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#));
         let feature = new(WorkKind::Feature, "Feature", None, vec![]);
         let a = new(WorkKind::Task, "A", Some(feature.id), vec![]);
         let b = new(WorkKind::Task, "B", Some(feature.id), vec![a.id]);
-        let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
             av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() }).unwrap().0.id;
         wait_terminal(&mgr, lead).await;
         mgr.set_project_paused(project.id, true).unwrap();
@@ -5433,7 +5629,7 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
     let feature = new(WorkKind::Feature, "Feature", None, vec![]);
     let a = new(WorkKind::Task, "A", Some(feature), vec![]);
     let b = new(WorkKind::Task, "B", Some(feature), vec![a]);
-    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+    let lead = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
         av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
     wait_terminal(&mgr, lead).await;
     std::fs::write(root.path().join("esperar"), "").unwrap();
@@ -5482,7 +5678,7 @@ echo '{{"type":"result","subtype":"success","result":"ok"}}'"#)));
         let feature = new(WorkKind::Feature, "Feature", None, vec![]);
         let a = new(WorkKind::Task, "A", Some(feature), vec![]);
         new(WorkKind::Task, "B", Some(feature), vec![a]);
-        let id = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        let id = mgr.submit_with(TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Full, ..spec() },
             av_core::SubmitOptions { work_id: Some(feature), ..Default::default() }).unwrap().0.id;
         wait_terminal(&mgr, id).await;
         mgr.transition_work_item(project.id, a, WorkAction::Accept, false).unwrap();

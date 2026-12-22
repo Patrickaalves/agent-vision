@@ -85,7 +85,8 @@ Cada etapa tem as suas conversas. A nova já vem com o pedido sugerido e roda na
 **O que vai junto** mostra o texto que o agent recebe: os dados do chamado, os passos em aberto, os arquivos, o que as
 conversas, os workflows e os apps anteriores concluíram e os trabalhos parecidos achados na memória.
 A conversa já sabe quais workflows estão presos à etapa, com os passos e a autonomia de cada um: peça, por exemplo,
-"rode o workflow de correção com este print". Se ele pedir mais autonomia que a conversa, aparece um cartão acima dela
+"rode o workflow de correção com este print". Com a conversa em Total, ele roda na hora; com ela só leitura e o
+workflow pedindo Total, aparece um cartão acima dela
 com **Rodar**, **Ajustar entradas** e **Não rodar** ([pedido de uma conversa](../workflows.md#pedido-de-uma-conversa)).
 Com a tela larga, a conversa aberta ocupa a altura que sobra e o campo de mensagem fica sempre à vista: abrir o painel
 de baixo (chats e terminais) encolhe o chamado, como no VS Code, e o painel do chamado ganha rolagem própria.

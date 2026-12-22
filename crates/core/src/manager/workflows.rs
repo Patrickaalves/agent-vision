@@ -338,7 +338,7 @@ pub enum WorkflowOrigin {
 }
 
 /// O teto da autonomia dos passos de uma execução disparada por um bot: o mesmo das tarefas que ele abre por evento.
-pub const BOT_CEILING: Autonomy = Autonomy::Edit;
+pub const BOT_CEILING: Autonomy = Autonomy::Full;
 
 impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
@@ -1172,9 +1172,9 @@ impl Manager {
                         "uma tarefa de workflow não inicia outro workflow (esta faz parte da execução {run})"
                     )));
                 }
-                Some(self.get_task(task)?.spec.autonomy.unattended())
+                Some(self.get_task(task)?.spec.autonomy)
             }
-            WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
+            WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
             WorkflowOrigin::Trigger(ceiling) => Some(ceiling),
             WorkflowOrigin::Bot(_) => Some(BOT_CEILING),
         };
@@ -2065,8 +2065,8 @@ impl Manager {
             },
         };
         let ceiling = agent.permission.autonomy();
-        // Sem ninguém para aprovar, `ask` vira `edit`; nunca acima do teto do passo.
-        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy.unattended()).min(ceiling);
+        // Nunca acima do teto do passo.
+        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy).min(ceiling);
         let instructions = match agent.output.format {
             OutputFormat::Json => Some(json_instructions(agent.output.schema.as_ref())),
             OutputFormat::Text => None,
@@ -2101,7 +2101,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -2639,8 +2638,8 @@ mod tests {
         let summary = approval_summary(&w, &[], &ModelLevels::default());
         assert_eq!(summary.steps.len(), 2);
         assert_eq!(summary.steps[0].cli.as_deref(), Some("codex"));
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
-        assert_eq!(max_autonomy(&w), Autonomy::Edit);
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
+        assert_eq!(max_autonomy(&w), Autonomy::Full);
     }
 }
 
@@ -3117,11 +3116,11 @@ mod engine_tests {
         // `max_parallel` padrão é 2: os dois primeiros abrem, os outros esperam a vez.
         let autonomy = |id: &str| s.task(run, id).spec.autonomy;
         assert_eq!(autonomy("a"), Autonomy::ReadOnly, "o preset `full` fica no teto só leitura");
-        assert_eq!(autonomy("b"), Autonomy::Edit);
+        assert_eq!(autonomy("b"), Autonomy::Full, "`edit` vale `full` (ADR 0050)");
         s.finish(run, "a", TaskStatus::Completed, "A");
         s.finish(run, "b", TaskStatus::Completed, "B");
         assert_eq!(autonomy("c"), Autonomy::Full);
-        assert_eq!(autonomy("d"), Autonomy::Edit, "`ask` sem ninguém para aprovar vira `edit`");
+        assert_eq!(autonomy("d"), Autonomy::Full, "o preset `ask`, nome antigo, vale `full`");
 
         // A tarefa do passo (ou uma subtarefa dela) não inicia outro workflow.
         let step = s.task(run, "a").id;
@@ -3129,13 +3128,13 @@ mod engine_tests {
         assert!(err.to_string().contains("não inicia outro workflow"), "{err}");
         assert_eq!(s.mgr.workflow_of_task(step).unwrap(), Some(run));
 
-        // Quem pede tem teto: a tarefa só leitura e o terminal `edit` não rodam um passo `unattended`.
+        // Quem pede tem teto: a tarefa e o terminal só leitura não rodam um passo `unattended`.
         let mut reader = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.task(run, "b").spec };
         reader.instructions = None;
         let reader = s.mgr.submit(reader).unwrap();
         let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Task(reader.id), ..s.request("teto") }).unwrap_err();
         assert!(err.to_string().contains("acima da de quem pediu"), "{err}");
-        let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::Edit), ..s.request("teto") }).unwrap_err();
+        let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::ReadOnly), ..s.request("teto") }).unwrap_err();
         assert!(err.to_string().contains("acima da de quem pediu"), "{err}");
     }
 
@@ -3150,7 +3149,7 @@ mod engine_tests {
             panic!("rodou sem aprovação");
         };
         assert_eq!(summary.steps[0].cli.as_deref(), Some("claude_code"));
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
         assert_eq!(s.mgr.approval(approval).unwrap().subject, ".agent-vision/workflows/do-projeto.yaml");
         assert!(s.mgr.workflow_runs(&WorkflowRunFilter::default()).unwrap().is_empty(), "nada rodou");
         s.mgr
@@ -3447,7 +3446,7 @@ mod engine_tests {
         assert_eq!(summary.secrets, ["tok"]);
         assert!(summary.writes.iter().any(|w| w == "escreve em x: criar"), "{:?}", summary.writes);
         assert!(summary.writes.iter().any(|w| w.starts_with("comando: git log")), "{:?}", summary.writes);
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
         // O panorama do cofre sabe quem cita o segredo.
         assert_eq!(s.mgr.workflow_secret_uses().unwrap()["tok"], ["chamadas"]);
     }
@@ -3606,7 +3605,7 @@ mod engine_tests {
         let error = s.mgr.run_workflow(request).unwrap_err().to_string();
         assert!(error.contains("`max_permission` do gatilho"), "{error}");
         let mut request = s.request("acima");
-        request.origin = WorkflowOrigin::Trigger(Autonomy::Edit);
+        request.origin = WorkflowOrigin::Trigger(Autonomy::Full);
         assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::Started { .. }));
     }
 
@@ -3870,12 +3869,6 @@ mod engine_tests {
         assert!(s.mgr.bot_task_failed(&failed()).unwrap()[0].outcome.is_ok());
         let fires = s.mgr.bot_task_failed(&failed()).unwrap();
         assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("teto de 2")), "{:?}", fires[0].outcome);
-
-        // Acima de `edit`, o bot não salva.
-        let full = source.replace("permission: edit", "permission: unattended");
-        write(&full);
-        let err = s.mgr.save_bot(None, BotInput { name: "Outro".into(), ..input("x", &approvals::content_hash(full.as_bytes())) }).unwrap_err();
-        assert!(err.to_string().contains("vai só até"), "{err}");
     }
 
     /// Uma conversa (`chat`) do projeto da cena, com a autonomia dada.
@@ -3900,14 +3893,14 @@ mod engine_tests {
         use super::super::workflow_requests::{TaskWorkflowStart, request_of};
         let s = Scene::new();
         s.global("acima", ACIMA);
-        let chat = conversation(&s, Autonomy::Edit);
+        let chat = conversation(&s, Autonomy::ReadOnly);
         let inputs = HashMap::from([("alvo".to_owned(), "o menu".to_owned())]);
         let TaskWorkflowStart::NeedsConfirmation { pending } = s.mgr.request_workflow(chat.id, s.project, "acima", inputs.clone(), &[]).unwrap() else {
             panic!("rodou sem a pessoa confirmar");
         };
         assert!(runs_of(&s, chat.id).is_empty());
         let reference = request_of(&pending).unwrap();
-        assert_eq!((reference.ceiling, reference.wanted), (Autonomy::Edit, Autonomy::Full));
+        assert_eq!((reference.ceiling, reference.wanted), (Autonomy::ReadOnly, Autonomy::Full));
         assert_eq!(reference.inputs["alvo"], "o menu");
         assert!(pending.context.contains("Autonomia total"), "{}", pending.context);
         // Pedir de novo com o cartão aberto devolve o mesmo pedido.
@@ -3944,9 +3937,9 @@ mod engine_tests {
     async fn pedido_dentro_da_autonomia_roda_e_tarefa_sem_conversa_e_recusada() {
         use super::super::workflow_requests::TaskWorkflowStart;
         let s = Scene::new();
-        s.global("leve", "steps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
+        s.global("leve", "steps:\n  - {id: a, agent: claude, prompt: oi, permission: read-only}\n");
         s.global("acima", ACIMA);
-        let chat = conversation(&s, Autonomy::Edit);
+        let chat = conversation(&s, Autonomy::ReadOnly);
         let TaskWorkflowStart::Started { run } = s.mgr.request_workflow(chat.id, s.project, "leve", HashMap::new(), &[]).unwrap() else {
             panic!("pediu confirmação dentro da autonomia");
         };
@@ -3967,7 +3960,7 @@ mod engine_tests {
         use super::super::workflow_requests::TaskWorkflowStart;
         let s = Scene::new();
         s.global("acima", ACIMA);
-        let chat = conversation(&s, Autonomy::Edit);
+        let chat = conversation(&s, Autonomy::ReadOnly);
         let ask = |alvo: &str| match s.mgr.request_workflow(chat.id, s.project, "acima", HashMap::from([("alvo".to_owned(), alvo.to_owned())]), &[]).unwrap() {
             TaskWorkflowStart::NeedsConfirmation { pending } => pending,
             other => panic!("não virou pedido: {other:?}"),
@@ -4036,7 +4029,7 @@ mod engine_tests {
         use super::super::workflow_requests::TaskWorkflowStart;
         let s = Scene::new();
         s.global("leve", "title: Leve\nsteps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
-        let chat = conversation(&s, Autonomy::Edit);
+        let chat = conversation(&s, Autonomy::Full);
         let TaskWorkflowStart::Started { run } = s.mgr.request_workflow(chat.id, s.project, "leve", HashMap::new(), &[]).unwrap() else {
             panic!("não rodou");
         };

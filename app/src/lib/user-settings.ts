@@ -31,8 +31,11 @@ export const ACCENT_PLACES = ["chrome", "selection", "blocks", "messages"] as co
 export const SHAPES = ["theme", "flat", "relief", "pixel"] as const;
 export const FONT_SIZES = ["sm", "md", "lg"] as const;
 export const DENSITIES = ["comfortable", "compact"] as const;
-/** As janelas da área de trabalho: cada uma com moldura e espaço próprios, como no VS Code, ou coladas por um traço. */
-export const PANES = ["separated", "joined"] as const;
+/**
+ * As janelas da área de trabalho: cada uma com moldura e espaço próprios, como no VS Code, ou coladas por um traço.
+ * `theme` segue o tema: separadas nos temas de vidro, coladas nos outros.
+ */
+export const PANES = ["theme", "separated", "joined"] as const;
 /** O espaço entre as janelas separadas, em px; `theme` segue o tema (os vidros com profundidade têm o próprio). */
 export const PANE_GAPS = ["theme", "2", "4", "6", "8", "12", "16"] as const;
 export const RADII = ["none", "sm", "md"] as const;
@@ -238,6 +241,8 @@ export type UserSettings = {
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;
+  /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
+  workbenchTabs: boolean;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -366,7 +371,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shape: "theme",
   fontSize: "md",
   density: "comfortable",
-  panes: "separated",
+  panes: "theme",
   paneGap: "theme",
   detailLayout: readDetailLayout(null),
   detailWidth: 352,
@@ -415,6 +420,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   repoStatusRefreshMinutes: 5,
   helpBot: true,
   toolWindowStripes: true,
+  workbenchTabs: true,
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -466,7 +472,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   // Segue o idioma do sistema: na primeira abertura o app já fala português onde o sistema fala.
   language: "system",
   agent: "claude_code",
-  autonomy: "edit",
+  autonomy: "full",
   defaultModels: {},
   claudeAccount: "",
   coordinatorPreset: DEFAULT_COORDINATOR,
@@ -592,6 +598,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     repoStatusRefreshMinutes: REPO_STATUS_REFRESH_MINUTES.find((m) => m === values.repoStatusRefreshMinutes) ?? d.repoStatusRefreshMinutes,
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
+    workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
@@ -644,7 +651,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
     workItemBlockedTags: typeof values.workItemBlockedTags === "string" ? values.workItemBlockedTags : d.workItemBlockedTags,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
-    autonomy: values.autonomy === "read_only" || values.autonomy === "full" ? values.autonomy : d.autonomy,
+    autonomy: values.autonomy === "read_only" ? "read_only" : d.autonomy,
     defaultModels: readModels(values.defaultModels),
     delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
     delegateIsolated: bool(values.delegateIsolated, d.delegateIsolated),

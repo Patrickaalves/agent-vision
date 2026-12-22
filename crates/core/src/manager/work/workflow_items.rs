@@ -17,6 +17,7 @@ use super::super::workflows::{WorkflowOrigin, WorkflowRequest, WorkflowStart};
 use super::{Manager, Result, Uuid, WorkStatus, accept, conflict, db, descends, invalid, ready, start_ancestors};
 use crate::store::off_runtime;
 use crate::workflows::{WorkflowRun, WorkflowRunStatus};
+use crate::work::WorkAcceptor;
 
 impl Manager {
     /// A coordenadora `caller` roda o workflow do item `item`. Devolve a execução que começou.
@@ -89,7 +90,7 @@ impl Manager {
                     item.status = WorkStatus::InReview;
                     item.revision += 1;
                 } else {
-                    accept(conn, &mut item)?;
+                    accept(conn, &mut item, WorkAcceptor::Auto)?;
                 }
             } else {
                 let why = run.error.as_deref().filter(|e| !e.is_empty()).unwrap_or(run.status.as_str());

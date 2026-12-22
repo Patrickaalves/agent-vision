@@ -140,7 +140,7 @@ impl Manager {
         let dirs: Vec<String> =
             case.path.iter().cloned().chain(linked).filter(|dir| !paths::same(dir, &input.cwd) && Path::new(dir).is_dir()).collect();
         let mut context = self.case_context(id, &stage.id, memory)?;
-        let ceiling = input.autonomy.unattended();
+        let ceiling = input.autonomy;
         context.push_str(&self.stage_workflows_note(case.project_id, &stage.workflows, ceiling));
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": input.agent, "prompt": input.prompt, "cwd": input.cwd, "model": input.model, "effort": input.effort,

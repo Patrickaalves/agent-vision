@@ -39,8 +39,9 @@ pub(crate) const QUESTION_NOTE: &str =
     "TERMINOU COM UMA PERGUNTA: o trabalho não acabou. Responda com `send` antes de mesclar ou aceitar";
 
 const WAIT_DEFAULT_SECS: u64 = 120;
-/// Algumas CLIs cortam uma chamada de ferramenta em 60 s.
+/// Padrão e teto do `wait` no terminal ([`wait_secs`]): algumas CLIs cortam uma chamada de ferramenta em 60 s.
 const TERMINAL_WAIT_SECS: u64 = 50;
+/// Teto do `wait` das tarefas: as CLIs delas abrem o MCP com prazo de 600 s.
 const WAIT_MAX_SECS: u64 = 300;
 /// Limite de caracteres de diff devolvido por `result`.
 const MAX_DIFF: usize = 30_000;
@@ -97,12 +98,13 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delegate",
-        doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo. \
-              A subtarefa trabalha na mesma pasta que você, não recebe o seu contexto e nunca tem \
-              mais autonomia que a sua. As que podem escrever rodam numa worktree git própria \
-              (isolada) para não atrapalhar umas às outras: use `merge` para trazer o resultado. Pode delegar \
-              tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre sozinho, em \
-              ordem. A worktree parte do commit que existir quando ela abrir.",
+        doc: "Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo, não recebe o \
+              seu contexto e nunca tem mais autonomia que a sua. A só leitura (ou de um preset sem worktree) \
+              roda na sua pasta e vê o que está nela. A que pode escrever roda numa worktree git própria, que \
+              parte do último commit quando ela abre: o que você editou e não commitou não vai junto. Traga o \
+              resultado com `merge`, que recusa se a sua pasta tiver mudanças locais nos mesmos arquivos. Pode \
+              delegar tudo de uma vez: o que passar do limite de subtarefas rodando espera na fila e abre \
+              sozinho, em ordem.",
         params: &[
             param(
                 "preset",
@@ -124,7 +126,7 @@ pub const TOOLS: &[Tool] = &[
             param("role", ParamKind::Text, false, "Função do agent, quando não há preset (revisor, implementador...)."),
             param("model", ParamKind::Text, false, "Modelo. Vazio usa o padrão da CLI."),
             param("effort", ParamKind::Text, false, "Esforço de raciocínio (low, medium, high...)."),
-            param("autonomy", ParamKind::Text, false, "read-only, edit ou full. Padrão: a do preset ou a sua."),
+            param("autonomy", ParamKind::Text, false, "read-only (só lê, sem rodar comandos) ou full. Padrão: a do preset ou a sua."),
             param(
                 "isolated",
                 ParamKind::Flag,
@@ -144,8 +146,8 @@ pub const TOOLS: &[Tool] = &[
                 "review",
                 ParamKind::Text,
                 false,
-                "Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda só leitura \
-                 dentro da worktree e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
+                "Id de uma subtarefa sua, parada e com worktree, para a nova revisar: ela roda \
+                 dentro da worktree, pode rodar os testes e acha o diff sozinha (ferramenta `changes`). Não cole o diff no prompt; \
                  diga o que foi pedido e o que conferir.",
             ),
         ],
@@ -509,8 +511,7 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
             devolve o id na hora; ela roda em paralelo, aparece no app e conta como uma tarefa desta sessão, então \
             `wait`, `result`, `send` e `cancel` a alcançam. Vale mesmo com o bot pausado. A execução não recebe o seu \
             contexto: escreva um pedido completo. Conta nos limites da sessão, como `delegate`. Recusa quando o bot \
-            roda com mais autonomia que o teto dos terminais no projeto ou pede aprovação (`ask`), que só aparece no \
-            app.",
+            roda com mais autonomia que o teto dos terminais no projeto.",
         _ => return None,
     })
 }
@@ -518,22 +519,25 @@ fn terminal_doc(tool: &str) -> Option<&'static str> {
 /// O mesmo para os parâmetros.
 fn terminal_param_doc(tool: &str, param: &str) -> Option<String> {
     Some(match (tool, param) {
-        ("delegate", "autonomy") => "read-only, edit ou full. Padrão: a do preset, no máximo edit. Nunca passa da permissão \
-            máxima do projeto; só peça full se o usuário pedir."
+        ("delegate", "autonomy") => "read-only (só lê, sem rodar comandos) ou full. Padrão: a do preset; sem preset, full. Nunca \
+            passa do que o projeto permite aos terminais."
             .into(),
         ("delegate", "isolated") => "Rodar numa worktree própria. Padrão: o que o preset pede; sem preset, sim quando a \
             tarefa pode escrever e a pasta é um repositório git."
             .into(),
         ("delegate", "prompt") => "Instruções completas para a tarefa.".into(),
-        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda só \
-            leitura dentro da worktree e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
+        ("delegate", "review") => "Id de uma tarefa desta sessão, parada e com worktree, para a nova revisar: ela roda \
+            dentro da worktree, pode rodar os testes e acha o diff sozinha. Não cole o diff no prompt; diga o que foi pedido e o que \
             conferir."
             .into(),
         ("ask_bot", "project") => "Nome do projeto onde a execução roda (ou o começo do id): a casa do bot ou um projeto \
             dos vínculos dele. Padrão: o projeto da casa do bot."
             .into(),
         ("wait", "ids") => "Tarefas a esperar. Vazio: todas as desta sessão.".into(),
-        ("wait", "timeout_seconds") => format!("Tempo máximo de espera (padrão {TERMINAL_WAIT_SECS}, máximo {WAIT_MAX_SECS})."),
+        ("wait", "timeout_seconds") => format!(
+            "Tempo máximo de espera, em segundos (padrão e máximo {TERMINAL_WAIT_SECS}; um valor maior vale como \
+             {TERMINAL_WAIT_SECS}). Se acabar antes, chame de novo para continuar esperando."
+        ),
         ("workflow_status" | "workflow_wait", "id") => RUN_ID.doc.into(),
         (_, "id") => "Id da tarefa (ou o começo dele).".into(),
         _ => return None,
@@ -627,14 +631,13 @@ async fn run(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Res
             if ids.is_empty() {
                 return Err(ManagerError::Invalid("você não delegou nenhuma tarefa".into()));
             }
-            let default = if matches!(caller, Caller::Terminal(_)) { TERMINAL_WAIT_SECS } else { WAIT_DEFAULT_SECS };
-            let secs = args["timeout_seconds"].as_f64().map_or(default, |s| s.max(0.0) as u64);
+            let secs = wait_secs(matches!(caller, Caller::Terminal(_)), args["timeout_seconds"].as_f64());
             // Quem espera não ocupa vaga: as subtarefas dele podem precisar dela.
             let _pause = match caller {
                 Caller::Task(id) => mgr.pause_slot(id),
                 Caller::Terminal(_) => None,
             };
-            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs.min(WAIT_MAX_SECS))).await?;
+            let (tasks, waiting) = mgr.wait_first(&caller.reader(), &ids, Duration::from_secs(secs)).await?;
             // Os avisos das subtarefas (`notify_parent`) vão junto e ficam lidos.
             let notes = match caller {
                 Caller::Task(id) => off_runtime(|| mgr.take_notes(id))?,
@@ -1385,8 +1388,7 @@ pub const SERVICE_TOOLS: &[Tool] = &[
     },
 ];
 
-/// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: pedem poder editar, e numa tarefa `ask` pedem
-/// aprovação ao usuário.
+/// As ferramentas de [`SERVICE_TOOLS`] que mexem no processo: a tarefa só leitura e a revisão não as recebem.
 pub const SERVICE_CONTROL: [&str; 3] = ["service_start", "service_restart", "service_stop"];
 
 /// Orientação que o servidor MCP entrega junto com [`SERVICE_TOOLS`].
@@ -1549,6 +1551,14 @@ pub(crate) fn diff_text(review: &crate::git::TaskReview, path: Option<&str>) -> 
     out
 }
 
+/// O prazo do `wait`, em segundos: o pedido (ou o padrão) até o teto de quem chama. No terminal, o teto é
+/// [`TERMINAL_WAIT_SECS`]: a CLI que desiste da chamada não avisa o daemon, que seguiria esperando e marcaria
+/// como lido um fim que ela nunca recebeu.
+fn wait_secs(terminal: bool, requested: Option<f64>) -> u64 {
+    let (default, max) = if terminal { (TERMINAL_WAIT_SECS, TERMINAL_WAIT_SECS) } else { (WAIT_DEFAULT_SECS, WAIT_MAX_SECS) };
+    requested.map_or(default, |s| s.max(0.0) as u64).min(max)
+}
+
 fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerError> {
     let id = id.trim().to_ascii_lowercase();
     let mut matches: Vec<Task> = caller
@@ -1558,7 +1568,16 @@ fn resolve(mgr: &Manager, caller: Caller<'_>, id: &str) -> Result<Task, ManagerE
         .collect();
     match matches.len() {
         1 => Ok(matches.remove(0)),
-        0 => Err(ManagerError::Invalid(format!("nenhuma subtarefa sua com id `{id}`"))),
+        0 => Err(ManagerError::Invalid(match caller {
+            // A sessão só alcança o que ela delegou (ADR 0020); a CLI reiniciada é outra sessão. O erro diz que a
+            // tarefa existe e por onde seguir, sem mais nada dela.
+            Caller::Terminal(terminal) if mgr.other_session_task(terminal, &id)? => format!(
+                "nenhuma subtarefa sua com id `{id}`: a tarefa é de outra sessão do terminal neste projeto, provavelmente \
+                 de antes de a CLI reiniciar, e cada sessão só alcança o que ela mesma delegou. Acompanhe pelo app do \
+                 agent-vision ou pela CLI `av`: `av show {id}`, `av diff {id}` e, com o usuário de acordo, `av merge {id}`."
+            ),
+            _ => format!("nenhuma subtarefa sua com id `{id}`"),
+        })),
         n => Err(ManagerError::Invalid(format!("o id `{id}` é ambíguo ({n} subtarefas)"))),
     }
 }
@@ -1665,15 +1684,13 @@ mod tests {
              usuário revisa e salva na conversa. Claude Code e Codex recebem as seis \
              ferramentas pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) também as recebem, \
              para o projeto da pasta, e quem aprova cada chamada é a CLI do usuário.\n\n\
-             - Tarefa só leitura recebe só `services`, `service_logs` e `service_propose`.\n\
+             - Tarefa só leitura e revisão recebem só `services`, `service_logs` e `service_propose`.\n\
              - **Tarefa isolada numa worktree aberta** opera a execução dela (decisão 0037): o mesmo serviço roda o código \
              da worktree, com porta e pasta de dados que o daemon dá (as marcas `{port}` e `{data}` do cadastro), ao lado \
              da execução do projeto, que ela não lista nem toca. A execução para quando a worktree é mesclada ou \
              descartada.\n\
              - `service_propose` só confere o rascunho pelas regras do cadastro e o devolve normalizado (`message`, \
              `service`, `existing`, `notes`); nada é salvo nem executado.\n\
-             - Numa tarefa com aprovação (`ask`), `service_start`, `service_restart` e `service_stop` pedem a aprovação \
-             do usuário.\n\
              - O log de `service_logs` passa pelo filtro de segredos antes de chegar ao agent.\n\
              - O serviço que uma tarefa subiu para quando ela é encerrada ou apagada, a menos que o usuário o tenha \
              iniciado ou reiniciado pelo app depois.\n\n",
@@ -1689,7 +1706,7 @@ mod tests {
              tem tarefa mãe e alcança qualquer projeto; a chamada por `@assistente` de dentro de outra conversa é \
              subtarefa dela e só muda sem clique o projeto daquela conversa. Nenhuma outra tarefa, subtarefa ou sessão \
              do terminal vê estas ferramentas.\n\n\
-             - As que só leem (`projects`, `workspaces`, `presets`, `tasks`, `task`, `task_wait`) executam sempre.\n\
+             - As que só leem (`projects`, `workspaces`, `presets`, `conversations`, `conversation`, `task_wait`) executam sempre.\n\
              - `project_add`, `task_delegate`, `task_message`, `task_cancel`, `workspace_create` e `preset_create` \
              seguem o nível: em **perguntar** a chamada devolve `pendente` na hora e o resultado chega ao assistente \
              numa mensagem, depois do clique do usuário; em **total** executam, até o teto por hora \
@@ -1713,13 +1730,11 @@ mod tests {
              - `ask_bot` é o pedido direto do app (origem `manual`): a execução usa o preset, a missão e o projeto do bot \
              e vale mesmo com o bot pausado. Com `project`, ele precisa ser um que o bot alcança: a casa ou uma ponta \
              dos vínculos dele.\n\
-             - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (`ask` \
-             conta como `edit`, e a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
+             - **Numa tarefa**, a execução nasce como subtarefa dela: a autonomia nunca passa da de quem pediu (a tarefa só leitura não chega a receber as ferramentas), conta nos limites da árvore \
              (`AV_MAX_DEPTH` e `AV_MAX_TREE_TASKS`) e o resultado é entregue a ela como o de `delegate`. \
              Fora do teto por hora dos bots, que só vale para os eventos.\n\
              - **No terminal**, recusa quando a autonomia da execução passa do teto dos terminais no projeto da sessão ou \
-             no projeto onde ela roda (com a delegação desligada lá, também recusa), e recusa o bot que pede aprovação \
-             (`ask`), porque a aprovação só aparece no app. A execução guarda a sessão na `meta` `bot.terminal` (o \
+             no projeto onde ela roda (com a delegação desligada lá, também recusa). A execução guarda a sessão na `meta` `bot.terminal` (o \
              reenvio não a copia), e por isso `wait`, `result`, `send`, `cancel`, `merge` e `discard` da sessão a \
              alcançam, como as tarefas que ela delegou; `send`, `merge` e `discard` conferem de novo o teto dos \
              terminais no projeto da execução. As execuções pedidas contam nos limites da sessão (`AV_MAX_TREE_TASKS`), junto com as tarefas que ela delegou.\n\n\
@@ -1833,6 +1848,20 @@ mod tests {
     }
 
     #[test]
+    fn wait_do_terminal_nao_passa_do_prazo_que_as_clis_aguentam() {
+        // No terminal, o pedido maior é reduzido ao teto, sem erro.
+        assert_eq!(wait_secs(true, None), TERMINAL_WAIT_SECS);
+        assert_eq!(wait_secs(true, Some(300.0)), TERMINAL_WAIT_SECS);
+        assert_eq!(wait_secs(true, Some(10.0)), 10);
+        assert_eq!(wait_secs(true, Some(-5.0)), 0);
+        // As tarefas seguem com 120 de padrão e 300 de máximo.
+        assert_eq!(wait_secs(false, None), 120);
+        assert_eq!(wait_secs(false, Some(200.0)), 200);
+        assert_eq!(wait_secs(false, Some(900.0)), 300);
+        assert!(terminal_param_doc("wait", "timeout_seconds").unwrap().contains(&format!("máximo {TERMINAL_WAIT_SECS}")));
+    }
+
+    #[test]
     fn esquema_marca_os_obrigatorios() {
         let delegate = TOOLS.iter().find(|t| t.name == "delegate").unwrap();
         let schema = input_schema(delegate);
@@ -1884,7 +1913,7 @@ mod tests {
             role: None,
             model: None,
             effort: None,
-            autonomy: crate::model::Autonomy::Edit,
+            autonomy: crate::model::Autonomy::Full,
             isolated: false,
             isolation: Default::default(),
             shared_dirs: Vec::new(),
@@ -1907,7 +1936,6 @@ mod tests {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,

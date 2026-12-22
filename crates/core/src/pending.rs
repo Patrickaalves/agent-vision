@@ -1,6 +1,6 @@
 //! Pendências: decisões duráveis que um agent pede à pessoa, fora do turno (a tela «Decisões» do app).
 //!
-//! Diferente de `Autonomy::Ask` e da pergunta no fim do turno, que acontecem com a tarefa ao vivo, a pendência
+//! Diferente da pergunta no fim do turno, que acontece com a tarefa ao vivo, a pendência
 //! fica guardada: a tarefa segue ou termina, e a resposta volta a ela depois, como mensagem
 //! (`manager/pending.rs`). Regras:
 //!

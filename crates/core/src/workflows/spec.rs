@@ -810,7 +810,8 @@ impl Permission {
     pub fn autonomy(self) -> Autonomy {
         match self {
             Permission::ReadOnly => Autonomy::ReadOnly,
-            Permission::Edit => Autonomy::Edit,
+            // Sem o nível `edit` (ADR 0050), o passo que escreve roda em `full`.
+            Permission::Edit => Autonomy::Full,
             Permission::Unattended => Autonomy::Full,
         }
     }

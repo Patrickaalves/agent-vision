@@ -4,7 +4,8 @@
 - **Data:** 2026-12-22
 - **Relacionadas:** [0054](0054-workflows-nativos.md) (workflows nativos), [0059](0059-chamados-por-etapas.md)
   (chamados por etapas), [0062](0062-automacoes-e-quadro-num-lugar-so.md) (automações e quadro num lugar só) e
-  [0022](0022-entrega-de-subtarefas.md) (entrega ao pai).
+  [0022](0022-entrega-de-subtarefas.md) (entrega ao pai) e [0050](0050-dois-niveis-de-autonomia.md) (dois níveis de
+  autonomia).
 
 ## Contexto
 
@@ -15,8 +16,8 @@ cada passo. Faltavam três coisas:
 - **A conversa do chamado não via os workflows da etapa.** O agent só os achava se alguém citasse o nome, e o
   `run_workflow` do MCP procurava o projeto pela pasta da tarefa. Uma conversa aberta na pasta do chamado, fora de
   qualquer projeto, nunca achava um workflow.
-- **O teto da conversa barrava o workflow que a pessoa queria.** Uma conversa `edit` pedir um workflow com um passo
-  `full` era recusado (`autonomia acima da de quem pediu`). O teto está certo para quem age sozinho, mas aqui a pessoa
+- **O teto da conversa barrava o workflow que a pessoa queria.** Uma conversa só leitura pedir um workflow com um passo
+  Total era recusado (`autonomia acima da de quem pediu`). O teto está certo para quem age sozinho, mas aqui a pessoa
   está na frente e pode decidir.
 - **Imagem e anexo não chegavam ao workflow.** A conversa recebe prints colados; o workflow não tinha como levá-los
   ao passo que precisa deles.
@@ -59,14 +60,16 @@ refeito (`feedback_attachments`).
 
 **Workflow como item do plano.** Uma tarefa do plano pode levar `workflow: {name, inputs}`. Só a coordenadora a roda,
 com `run_workflow` e `work_item` (o `delegate` recusa o item), com as dependências aceitas. A execução usa a origem
-`Plan`, sem o teto da coordenadora: a pessoa aprovou o plano vendo os passos e o aviso de autonomia Total. As entradas
+`Plan`, sem o teto da coordenadora: a pessoa aprovou o plano vendo os passos e a autonomia de cada um. As entradas
 do plano valem sobre as que a coordenadora passa. O fim da execução fecha o item (aceito ou em revisão; falha volta a
 aberto com o motivo) antes de entregar o fim à coordenadora.
 
 ## Consequências
 
-- O fluxo "analisa com o Claude, implementa com o Oh My Pi" roda a partir da conversa do chamado sem dar autonomia
-  total à conversa: só o passo que precisa recebe, e só depois do clique.
+- O fluxo "analisa com o Claude, implementa com o Oh My Pi" roda a partir da conversa do chamado. Com a conversa em
+  Total (o padrão), roda direto; com ela só leitura, só o passo que precisa recebe Total, e só depois do clique.
+- Com dois níveis de autonomia (ADR 0050), não há nível intermediário para o passo pedir aprovação de cada ferramenta:
+  o passo roda só leitura ou Total.
 - O pedido usa a infraestrutura das pendências (Decisões, contagem de "pedem atenção", prazo, série), sem tela nova
   para aprovar.
 - Ação de pendência passou a ser executada pelo core (`run_answered_action`), não só registrada. Ação nova desse tipo

@@ -273,7 +273,7 @@ mod tests {
         mudou.apps[0].files[0].sha256 = "c".repeat(64);
         assert_ne!(plan_hash(&mudou), hash, "outro arquivo é outro plano");
         let mut teto = base;
-        teto.apps[0].ceiling = Autonomy::Edit;
+        teto.apps[0].ceiling = Autonomy::Full;
         assert_ne!(plan_hash(&teto), hash, "pedir mais é outro plano");
     }
 

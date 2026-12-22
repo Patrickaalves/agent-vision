@@ -15,7 +15,7 @@ Valem em qualquer posição da linha de comando.
 | Opção | Padrão | Descrição |
 |---|---|---|
 | `--addr <ADDR>` | `127.0.0.1:7317` | Endereço do daemon. Variável de ambiente: `AV_ADDR`. |
-| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
+| `--json` | - | Saída em JSON para scripts (run, ps, show, wait, tree, diff, logs, merge, discard, watch, usage, templates, projects, clone, fetch, pause, resume, prune, search, pin, unpin, note, label, comment, source-state, config import, favorites, bot, schedule, plugin). |
 
 ## Comandos
 
@@ -24,6 +24,8 @@ Valem em qualquer posição da linha de comando.
 - [`av run`](#av-run): Delega uma tarefa a um agent.
 - [`av presets`](#av-presets): Lista os presets (agents pré-configurados) que dá para usar em `av run`.
 - [`av projects`](#av-projects): Lista os projetos cadastrados, com estado de pausa.
+- [`av clone`](#av-clone): Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+- [`av fetch`](#av-fetch): Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
 - [`av deliveries`](#av-deliveries): Mostra o desfecho das entregas planejadas de um projeto, por agent e modelo: entregues, aceitas, de primeira, devolvidas, suíte na primeira rodada, revisões aprovadas e custo por aceita.
 - [`av pause`](#av-pause): Pausa um projeto: tarefas novas esperam na fila até retomar. Aceita nome, pasta, prefixo do id ou `.` (o projeto da pasta atual).
 - [`av resume`](#av-resume): Retoma um projeto pausado.
@@ -128,7 +130,7 @@ av run [opções] <AGENT> <PROMPT>...
 | `-r, --role <ROLE>` | - | Função atribuída ao agent (ex.: revisor, implementador). |
 | `-m, --model <MODEL>` | - | Modelo da CLI (veja `av models`). Padrão: o do preset, ou o da CLI. |
 | `-e, --effort <EFFORT>` | - | Esforço de raciocínio (low, medium, high...; veja `av models`). |
-| `-a, --autonomy <AUTONOMY>` | - | read-only, edit, ask ou full. Padrão: a do preset, ou edit. `ask` (só Claude Code) pergunta antes de cada ferramenta que a CLI não libera, e a resposta é dada no app. |
+| `-a, --autonomy <AUTONOMY>` | - | full (edita e roda comandos) ou read-only (só lê, sem rodar comandos). Padrão: a do preset, ou full. |
 | `-w, --worktree` | - | Roda numa worktree e branch próprias (`av/<id>`), sem tocar na pasta do projeto. |
 | `--mode <MODO>` | - | Como trabalhar: direct (na pasta), review (worktree e revisão ao concluir) ou coordinated (o Tech lead divide e delega). Sem ele, valem só as outras opções. Valores: `direct`, `review`, `coordinated`. |
 | `-f, --follow` | - | Acompanha a saída até a tarefa terminar. |
@@ -153,6 +155,37 @@ Lista os projetos cadastrados, com estado de pausa.
 ```sh
 av projects
 ```
+
+### `av clone`
+
+Clona um repositório e cadastra a pasta como projeto. Usa o login do git (ou do `gh`) desta máquina.
+
+```sh
+av clone [opções] <URL>
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `<URL>` | sim | Endereço https ou ssh (ex.: https://github.com/dono/repo.git, git@github.com:dono/repo.git). |
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--name <NAME>` | - | Nome da pasta e do projeto. Padrão: o do repositório. |
+| `-b, --branch <BRANCH>` | - | Branch em que a pasta começa. Padrão: a do repositório. |
+| `--recent` | - | Baixa só os commits recentes (repositório grande). |
+| `--into <PASTA>` | - | Pasta onde criar a do projeto. Padrão: a de `AV_PROJECTS`. |
+
+### `av fetch`
+
+Busca do remoto as novidades de um projeto clonado pelo agent-vision. Nunca mexe em trabalho local.
+
+```sh
+av fetch [PROJECT]
+```
+
+| Argumento | Obrigatório | Descrição |
+|---|---|---|
+| `[PROJECT]` | não | Projeto (nome, id ou pasta). Padrão: o da pasta atual. |
 
 ### `av deliveries`
 
@@ -792,7 +825,7 @@ av token rotate
 
 ### `av token create`
 
-Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, presets:read, presets:write, events:read, work_items:read, work_items:write, stats:read.
+Cria um token com escopo para um sistema externo. O valor aparece uma única vez: o daemon guarda só o hash. Escopos: tasks:read, tasks:write, tasks:delete, worktrees:write, projects:read, projects:write, projects:clone, presets:read, presets:write, events:read, work_items:read, work_items:write, stats:read.
 
 ```sh
 av token create [opções] <NAME>
@@ -1032,6 +1065,7 @@ av plugin enable [opções] <ID>
 |---|---|---|
 | `-y, --yes` | - | Não pergunta (as permissões continuam sendo mostradas antes). |
 | `--no-actions` | - | Liga sem liberar as ações de interface do manifesto (onde o plugin aparece no app); dá para liberar depois com `av plugin extensions`. |
+| `--trust-windows` | - | No Windows, aceita executar esta versão sem sandbox, com acesso aos arquivos e à rede do usuário. |
 
 ### `av plugin restart`
 

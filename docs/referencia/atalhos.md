@@ -45,6 +45,13 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
 | Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |
 | Restaurar o layout padrão das janelas | - | Janelas de ferramentas | - | sim | `window.reset` |
+| Fechar aba ativa | `Alt+W` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.close` |
+| Próxima aba | `Ctrl+Alt+→` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.next` |
+| Aba anterior | `Ctrl+Alt+←` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.prev` |
+| Reabrir aba fechada | `Alt+Shift+T` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `tabs.reopen` |
+| Fixar ou desafixar aba ativa | - | Janelas de ferramentas | - | sim | `tabs.togglePin` |
+| Fechar outras abas | - | Janelas de ferramentas | - | sim | `tabs.closeOthers` |
+| Fechar todas as abas | - | Janelas de ferramentas | - | sim | `tabs.closeAll` |
 | Delegar tarefa | `N` | Tarefas | - | sim | `tasks.delegate` |
 | Parar todas as tarefas | - | Tarefas | - | sim | `tasks.stopAll` |
 | Modelos de tarefa | - | Tarefas | - | sim | `tasks.templates` |
@@ -79,7 +86,7 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
-| Trocar a autonomia da próxima mensagem: pode editar, perguntar, só leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
+| Alternar a autonomia da próxima mensagem entre total e somente leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
 
 ## Janela Serviços
 

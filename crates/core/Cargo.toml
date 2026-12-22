@@ -38,8 +38,9 @@ libc = "0.2"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+percent-encoding = "2"
 # Job Objects para encerrar a árvore de processos e reconhecer as CLIs das tarefas (`process.rs`).
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_RestartManager"] }
 
 [features]
 # Só nos testes, ligada pelos `[dev-dependencies]`: no Windows, o job das tarefas ganha um nome próprio do processo

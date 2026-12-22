@@ -325,7 +325,8 @@ impl Manager {
     /// disse; a que não é PNG, JPEG, GIF, WebP, AVIF ou SVG, passa de [`MAX_ATTACHMENT_BYTES`] ou não grava fica de fora.
     pub(crate) fn keep_tool_images(&self, task: Uuid, images: &mut Vec<crate::model::ToolImage>) {
         use base64::Engine;
-        if images.iter().all(|i| i.data.is_none()) {
+        // Já guardada (só o nome) não tem o que fazer; a que não foi lida (`source_path` fora das pastas) cai abaixo.
+        if images.iter().all(|i| i.data.is_none() && !i.name.is_empty()) {
             return;
         }
         let dir = self.attachments_dir(task);
@@ -412,18 +413,8 @@ impl Manager {
             task.spec.autonomy = autonomy;
         }
         if let Some(autonomy) = options.autonomy.filter(|_| leveled.is_none()) {
-            // Perguntar só vale onde alguém responde: na tarefa do usuário sem pai (ADR 0028).
-            if autonomy == Autonomy::Ask {
-                if task.parent_id.is_some() || task.terminal.is_some() {
-                    return Err(ManagerError::Invalid(
-                        "só a tarefa do usuário pergunta antes das ferramentas: uma subtarefa ou delegada de um terminal vai até edit".into(),
-                    ));
-                }
-                self.ask_available(task.spec.agent)?;
-            }
-            // Na comparação com o pai, `ask` conta como `edit`.
             if let Some(parent) = task.parent_id.and_then(|p| self.inner.store.get_task(p).ok().flatten())
-                && autonomy.unattended() > parent.spec.autonomy.unattended()
+                && autonomy > parent.spec.autonomy
             {
                 return Err(ManagerError::Invalid(
                     "a autonomia de uma subtarefa não passa da de quem a delegou".into(),
@@ -846,7 +837,7 @@ mod tests {
         mgr.set_attachments_dir(dir.path().to_path_buf());
         let task = Uuid::new_v4();
         let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
-        let image = |data: &[u8]| crate::model::ToolImage { name: String::new(), mime: "image/png".into(), data: Some(encode(data)) };
+        let image = |data: &[u8]| crate::model::ToolImage { name: String::new(), mime: "image/png".into(), data: Some(encode(data)), source_path: None };
         let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"></svg>"#;
         let mut images = vec![image(svg), image(b"<html><svg xmlns=\"http://www.w3.org/2000/svg\"></svg></html>")];
         mgr.keep_tool_images(task, &mut images);

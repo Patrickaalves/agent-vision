@@ -216,7 +216,7 @@ test("rodar um workflow do chamado preenche as entradas e registra a execução"
   vi.spyOn(api, "workflows").mockResolvedValue([{
     name: "meu", title: "Meu fluxo", scope: "global", steps: 1, errors: [], approval: { state: "approved", hash: "x" },
     inputs: [{ id: "titulo", type: "string", required: true }, { id: "contexto", type: "text", required: false }],
-    summary: { title: "Meu fluxo", steps: [{ name: "a", cli: "claude_code", autonomy: "edit" }, { name: "b", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] },
+    summary: { title: "Meu fluxo", steps: [{ name: "a", cli: "claude_code", autonomy: "read_only" }, { name: "b", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] },
   }]);
   const run = vi.spyOn(api, "runWorkflow").mockResolvedValue({ status: "started", run: { id: "r1" } } as never);
   const add = vi.spyOn(api, "addCaseRun").mockResolvedValue(item);
@@ -239,7 +239,7 @@ test("rodar um workflow do chamado preenche as entradas e registra a execução"
 
 test("a conversa do chamado mostra o pedido de workflow acima da autonomia e roda só com o clique", async () => {
   const chat: Task = {
-    ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "edit", status: "completed",
+    ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "read_only", status: "completed",
     created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null,
     retry_of: null, turns: 1,
   } as Task;
@@ -251,7 +251,7 @@ test("a conversa do chamado mostra o pedido de workflow acima da autonomia e rod
     inputs: [{ id: "alvo", type: "string", required: true }],
   }]);
   const summary = { steps: [{ name: "analisar", cli: "claude_code", autonomy: "read_only" }, { name: "codigo", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] };
-  const reference = JSON.stringify({ project: "p1", name: "corrigir", hash: "h", inputs: { alvo: "o menu" }, attachments: [], storage: "s", ceiling: "edit", wanted: "full", summary });
+  const reference = JSON.stringify({ project: "p1", name: "corrigir", hash: "h", inputs: { alvo: "o menu" }, attachments: [], storage: "s", ceiling: "read_only", wanted: "full", summary });
   const request = {
     seq: 7, id: "pd1", task_id: "t1", state: "open", kind: "question", title: "Rodar o workflow «Corrigir»", context: "", options: [],
     action: { kind: "workflow_run", reference, on: "A" },
@@ -263,7 +263,7 @@ test("a conversa do chamado mostra o pedido de workflow acima da autonomia e rod
   open("/cases/c1");
   fireEvent.click(await screen.findByRole("tab", { name: "Conversa" }));
   const card = within(await screen.findByRole("article", { name: "Pedido para rodar Corrigir" }));
-  expect(card.getByText(/Esta conversa vai até «Pode editar»; o workflow pede «Total»/)).toBeTruthy();
+  expect(card.getByText(/Esta conversa vai até «Somente leitura»; o workflow pede «Total»/)).toBeTruthy();
   expect(card.getByText("o menu")).toBeTruthy();
 
   fireEvent.click(card.getByRole("button", { name: "Ajustar entradas" }));
@@ -279,7 +279,7 @@ test("a conversa do chamado mostra o pedido de workflow acima da autonomia e rod
 });
 
 test("a execução que a conversa pediu aparece acima dela, aberta enquanto roda", async () => {
-  const chat = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "edit", status: "completed",
+  const chat = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "full", status: "completed",
     created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1 } as Task;
   vi.spyOn(api, "cases").mockResolvedValue({ settings, cases: [{ ...item, project_id: "p1", runs: [{ kind: "chat", stage: "analysis", target: "t1", title: "Conversa", at: now, output: null }] }] });
   vi.spyOn(api, "task").mockResolvedValue(chat);

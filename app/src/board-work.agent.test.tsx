@@ -45,7 +45,7 @@ const work = (id: string, title: string, column: string, kind = "User Story"): L
   plan_kind: kind === "Bug" ? "task" : "feature", url: `https://dev.azure.com/acme/Loja/_workitems/edit/${id}`, labels: [], assignees: [], updated_at: null,
 });
 const execution: Task = {
-  ...taskDefaults, id: "exec-1", agent: "codex", prompt: "Frete", cwd: loja.path, autonomy: "edit", status: "running",
+  ...taskDefaults, id: "exec-1", agent: "codex", prompt: "Frete", cwd: loja.path, autonomy: "full", status: "running",
   created_at: now, started_at: now, finished_at: null, exit_code: null, session_id: null, cost_usd: 1.2, summary: null, retry_of: null, turns: 1,
 };
 
@@ -327,6 +327,8 @@ test("só os arrastos que o daemon atende são aceitos", () => {
   expect(dropAction(byId("t3"), listId("", "attention"), listId("", "accepted"))).toBeNull();
   expect(dropAction(byId("t6"), listId("", "attention"), listId("", "accepted"))).toBe("accept");
   expect(dropAction({ item: { ...items[7]!, integration_required: true } }, listId("", "attention"), listId("", "accepted"))).toBe("detail");
+  expect(dropAction({ item: { ...items[7]!, integration_required: true, integrated: true } }, listId("", "attention"), listId("", "accepted")))
+    .toBe("accept");
   expect(dropAction(byId("t4"), listId("", "accepted"), listId("", "open"))).toBeNull();
 
   const [entry] = inboxEntries([{ projectIds: ["p2"], provider: "azure_devops", items: [work("346", "Pix", "Novo")] }], index);
@@ -343,7 +345,7 @@ test("só os arrastos que o daemon atende são aceitos", () => {
 
 /** A tarefa que já saiu do item 347, antes de ele estar no plano. */
 const done = (patch: Partial<Task> = {}): Task => ({
-  ...taskDefaults, id: "feita", agent: "claude_code", prompt: "x", cwd: loja.path, autonomy: "edit", status: "completed",
+  ...taskDefaults, id: "feita", agent: "claude_code", prompt: "x", cwd: loja.path, autonomy: "full", status: "completed",
   created_at: "2026-11-27T10:00:00Z", turns: 8, related: [],
   source: { provider: "azure_devops", id: "347", title: "Erro no total", url: "https://dev.azure.com/acme/Loja/_workitems/edit/347" },
   ...patch,

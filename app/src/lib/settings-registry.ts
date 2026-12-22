@@ -2,6 +2,7 @@
 // diálogo e da paleta, e sabe dizer se está diferente do padrão e como voltar a ele.
 import type { TFunction } from "i18next";
 import { AGENT_LABEL, isAgentKind, type AgentKind } from "@/api";
+import { AUTONOMIES } from "@/lib/autonomy";
 import { timeoutLabel } from "@/lib/timeout";
 import {
   GLASS_LEVELS,
@@ -181,7 +182,7 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("density", DENSITIES, (v, t) => t(v === "comfortable" ? "settings.comfortable" : "settings.compact"), {
     section: "appearance", block: "text", label: "settings.density",
   }),
-  choice("panes", PANES, (v, t) => t(v === "separated" ? "settings.panes.separated" : "settings.panes.joined"), {
+  choice("panes", PANES, (v, t) => t(`settings.panes.${v}`), {
     section: "appearance", block: "text", label: "settings.panes", description: "settings.panesDescription",
   }),
   choice("paneGap", PANE_GAPS, (v, t) => (v === "theme" ? t("settings.paneGap.theme") : `${v} px`), {
@@ -227,6 +228,7 @@ export const SETTINGS: readonly SettingDef[] = [
   onOff("detailRemember", { section: "details", block: "details", label: "details.detailRemember" }),
   onOff("detailMotion", { section: "details", block: "details", label: "details.detailMotion" }),
   onOff("toolWindowStripes", { section: "appearance", block: "text", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  onOff("workbenchTabs", { section: "appearance", block: "text", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
   onOff("terminalFullBleed", { section: "terminal", block: "terminal", label: "settings.terminalFullBleed", description: "settings.terminalFullBleedDescription" }),
   onOff("serviceLogColors", { section: "services", block: "services", label: "settings.serviceLogColors", description: "settings.serviceLogColorsDescription" }),
   onOff("serviceLogCompact", { section: "services", block: "services", label: "settings.serviceLogCompact", description: "settings.serviceLogCompactDescription" }),
@@ -311,9 +313,8 @@ export const SETTINGS: readonly SettingDef[] = [
     get: (s) => s.agent,
     set: (v) => (isAgentKind(v) ? { agent: v as AgentKind } : null),
   },
-  choice("autonomy", ["read_only", "edit", "full"], (v, t) => t(v === "read_only" ? "settings.readOnly" : v === "edit" ? "settings.edit" : "settings.fullAutonomy"), {
+  choice("autonomy", AUTONOMIES, (v, t) => t(`delegate.autonomy.${v}`), {
     section: "autonomy", label: "settings.defaultAutonomy", description: "settings.autonomyDescription",
-    warning: (s) => (s.autonomy === "full" ? "delegate.autonomyHint.full" : undefined),
   }),
   {
     id: "defaultModels", kind: "custom", keys: ["defaultModels"], layout: "stacked",
@@ -486,7 +487,7 @@ const aliases: Record<string, string> = {
  * seção. Por início de palavra, e não por trecho: "tema" não acha "Sistema".
  */
 export function searchSettings(query: string, t: TFunction): SettingDef[] {
-  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return [];
   return SETTINGS.filter((def) => {
     const text = normalizeSearch([
@@ -499,7 +500,23 @@ export function searchSettings(query: string, t: TFunction): SettingDef[] {
       aliases[def.section] ?? "",
       def.kind === "choice" ? def.options(t).map(([, label]) => label).join(" ") : "",
     ].join(" "));
-    const vocabulary = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    return words.every((word) => vocabulary.some((term) => term.startsWith(word)));
+    return matchesWords(words, text);
   });
+}
+
+/** As palavras buscadas, já normalizadas; vazio quando não há o que buscar. */
+export function searchWords(query: string): string[] {
+  return normalizeSearch(query).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Cada palavra começa algum termo de `text` (já normalizado). Identificadores com `_` (`AV_MAX_RUNNING`)
+ * valem inteiros, a partir de cada `_` (`max_running`) e partidos (`max`, `running`).
+ */
+export function matchesWords(words: readonly string[], text: string): boolean {
+  const vocabulary = text.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).flatMap((token) => {
+    const parts = token.split("_").filter(Boolean);
+    return [token, ...parts.map((_, i) => parts.slice(i).join("_"))];
+  });
+  return words.every((word) => vocabulary.some((term) => term.startsWith(word)));
 }

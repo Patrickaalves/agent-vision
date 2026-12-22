@@ -120,9 +120,8 @@ daemon para garantir isso.
 - **`tasks:write` executa código**: a tarefa criada roda a CLI do agent com a autonomia pedida, fora de
   qualquer sandbox. Um token externo é do usuário e segue as regras normais do envio, sem teto próprio de
   autonomia.
-- **Aprovar uma ferramenta é só do mestre** (`POST /api/tasks/{id}/permissions/{request_id}`, tarefas
-  [`ask`](../referencia/autonomia.md#ask-perguntar)): a rota não tem linha na tabela de escopos, e um token com
-  todos os escopos ou um plugin recebem `403`. Quem aprova é você, pelo app ou pela CLI com o token mestre.
+- **Responder uma pergunta do agent é só do mestre** (`POST /api/tasks/{id}/permissions/{request_id}`): a rota não tem linha na tabela de escopos, e um token com
+  todos os escopos ou um plugin recebem `403`. Quem responde é você.
 - **`meta`**: um token externo grava em qualquer namespace, menos no de um plugin instalado (o namespace
   de um plugin é o id dele, e vale para todo plugin na pasta, ligado ou não); um plugin só grava no
   próprio, menos a marca de origem `<id>.by`, que só o daemon grava.
@@ -147,6 +146,10 @@ continuam confiáveis dentro da autonomia escolhida.
   pasta, sem seguir links simbólicos, com tamanho e quantidade de entradas limitados (ver
   [Arquivos da tarefa](../guias/arquivos-da-tarefa.md)). `resolve-source` confere o caminho com as
   mesmas regras.
+- A **imagem que o Antigravity leu** chega só como caminho, que é texto do agent: o daemon só a copia se ela estiver na
+  pasta da tarefa, na dos anexos dela ou na da conversa dela no Antigravity (`brain/<sessão>`), sem seguir links, fora de
+  `.git`, até 10 MB e conferida pelos bytes. Caminho de rede nem é tocado
+  (`crates/core/src/manager/local_images.rs`).
 - Um **serviço** só roda com a pasta e o `env_file` dentro do projeto.
 
 ### Conteúdo não confiável
@@ -154,9 +157,14 @@ continuam confiáveis dentro da autonomia escolhida.
 - **Projetos**: o conteúdo de um projeto não é confiável. As sugestões de serviço leem arquivos com
   leitura limitada (`ProjectFiles`) e o comando é sempre montado pelo perfil de linguagem, nunca
   copiado do projeto (ver [Adicionar perfil de serviço](../contribuir/adicionar-perfil-de-servico.md)).
-- **Git com `git2`**: o daemon usa a libgit2 (vendorizada), nunca o binário `git`. O `git status`
-  do binário executa comandos da configuração do repositório (`core.fsmonitor`, filtros), e os agents
-  editam essas pastas.
+- **Git com `git2`**: nas pastas dos projetos o daemon usa a libgit2 (vendorizada), nunca o binário `git`. O
+  `git status` do binário executa comandos da configuração do repositório (`core.fsmonitor`, filtros), e os
+  agents editam essas pastas.
+- **Clone de projetos** ([ADR 0047](../contribuir/decisoes/0047-clonar-projetos-do-git.md)): o binário `git` só roda no
+  espelho, que os agents não recebem, com o login que a máquina já tem. O endereço passa por uma conferência: só
+  `https`, SSH e `http` local, sem senha e sem transportes que executam comandos. Um token com `projects:clone` só
+  alcança os servidores de `AV_CLONE_HOSTS` e **lê, com o seu login, qualquer repositório desses servidores** a que você
+  tem acesso. Dê esse escopo só a quem pode ver tudo isso.
 - **code-index**: a resposta do índice não é confiável. O daemon só aceita campos conhecidos, com
   tamanho limitado.
 - **Ferramentas MCP de fora** (code-index, ai-memory, conexões e plugins, `crates/daemon/src/tool_sources.rs`):
@@ -283,8 +291,8 @@ configurou:
   copiado.
 - **Tarefa só leitura** recebe só as ferramentas de leitura de cada conexão, pela lista da conexão ou pela
   marcação do servidor; sem nenhuma das duas, a ferramenta conta como escrita.
-- **Delegar do terminal** vale em todo projeto cadastrado, por padrão até `full`. A autonomia máxima de cada projeto é aplicada no
-  daemon e mudada ou desligada só com o token mestre. Evita acidente, mas não isola uma CLI com shell, que lê o token mestre
+- **Delegar do terminal** vale em todo projeto cadastrado, em `full`. A escolha de cada projeto é aplicada no
+  daemon e desligada só com o token mestre. Evita acidente, mas não isola uma CLI com shell, que lê o token mestre
   ([0020](../contribuir/decisoes/0020-delegacao-pelas-sessoes-do-terminal.md)).
 - **`/api/hub/mcp`** entrega ferramentas com as credenciais do usuário: só o token mestre, que o `av mcp`
   lê do arquivo como o resto da CLI. **Dentro de uma tarefa**, o `av mcp` que a CLI dela carregar responde
@@ -300,16 +308,21 @@ configurou:
 
 ### Sandbox dos plugins
 
-Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md). Código em
-`crates/daemon/src/sandbox/`: bubblewrap (`bwrap`), só no Linux. No Windows e em outro sistema não há
-sandbox e os plugins ficam bloqueados
-([ADR 0027](../contribuir/decisoes/0027-linux-e-windows-nativos.md)). Todo processo de plugin abre por `sandbox::command`, que recusa quando o
-sandbox não está disponível: **sem a ferramenta, ou se o teste real dela falhar, o plugin fica
-bloqueado**, com o motivo. Não há variável nem opção para desligar. O daemon testa uma vez, na
-primeira vez que precisa (`AV_BWRAP_BIN` troca o bwrap; ver [Ambiente](../referencia/ambiente.md)); a aba
-**Sistema** e a seção **Plugins** mostram a ferramenta e a versão, ou o motivo. Não existe o caminho contrário, de rodar sem
-sandbox. O `av plugin check --run` também abre o plugin por `sandbox::command`, numa cópia temporária da
-pasta e sem daemon (a ponte `api` responde erro).
+**Windows.** O modo de confiança inicia o plugin com as permissões da conta que roda o daemon.
+O plugin pode ler credenciais, modificar arquivos, iniciar programas e acessar a rede, mesmo com
+`permissions.network = false`. Os escopos limitam a API do AV. Eles não limitam o sistema operacional.
+Use somente código que você aceitaria executar diretamente no computador.
+
+A autorização é individual e exige o resumo atual da pasta. Uma alteração detectada no código exige
+nova aprovação. O resumo não cobre `data/`, o interpretador instalado no sistema ou dependências externas.
+O daemon reduz as variáveis herdadas e usa um Job Object para encerrar os processos. Isso não isola os
+arquivos nem impede que um plugin mal-intencionado deixe alterações permanentes. Desligar o plugin
+interrompe a execução e impede novas partidas, sem desfazer o que ele já fez.
+
+**Linux.** O sandbox continua obrigatório, conforme a [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-identidades.md).
+Se o bubblewrap faltar ou falhar no teste do daemon, os plugins ficam bloqueados.
+O [modo de confiança do Windows](../comecar/windows.md) não se aplica ao Linux.
+O comando `av plugin check --run` exige o sandbox em todos os sistemas.
 
 O que o sandbox garante:
 
@@ -375,19 +388,18 @@ Uma tarefa só alcança as próprias subtarefas, e a autonomia de uma subtarefa 
 Uma tarefa que só lê não recebe as ferramentas de delegação nem consegue chamá-las pelo nome. Ver
 [Orquestração](../guias/orquestracao.md) e [MCP](../referencia/mcp.md).
 
-### Aprovação de ferramentas
+### Autonomia total
 
-Numa tarefa `ask` ([ADR 0028](../contribuir/decisoes/0028-sessao-viva-do-claude-code.md#aprovação-de-ferramentas)),
-o Claude Code pergunta antes de cada ferramenta, e só o token mestre responde (acima). O que protege:
+O padrão é `full` em tudo: tarefas, subtarefas, revisões, bots, agendamentos e o que os terminais delegam
+([ADR 0050](../contribuir/decisoes/0050-dois-niveis-de-autonomia.md)). O agent roda como o seu usuário, sem sandbox nem
+aprovações: alcança arquivos fora do projeto, a rede e os logins da máquina. O que saber:
 
-- **"Permitir sempre" vale só na sessão do processo.** A CLI sugere gravar a regra em `.claude/settings.local.json`
-  da pasta da tarefa (`destination: "localSettings"`); o daemon reescreve o destino de toda sugestão para `session`
-  antes de devolvê-la e só oferece trocar o modo para `default` ou `acceptEdits`. Nada é gravado na pasta, que os
-  agents editam, e a regra some quando o processo fecha.
-- **Ninguém aprova por uma subtarefa.** `ask` só vale na tarefa do usuário sem pai; o que chega a uma subtarefa ou
-  a um terminal vira `edit`, e no teto dos terminais `ask` conta como `full`.
-- **Todo pedido tem fim**: a resposta, o prazo (`AV_PERMISSION_TIMEOUT_SECS`, negado), o cancelamento da CLI ou a
-  queda do processo, cada um com um evento no log. Os pedidos abertos ficam só em memória.
-- **Pedido que o daemon não mostra é negado na hora**, com o motivo: o de um processo que não é de uma tarefa
-  `ask` (inclusive `full`, que ainda pede a remoção de um caminho crítico) e o que chega sem turno para mostrá-lo.
-- As ferramentas de orquestração não passam por pergunta: continuam liberadas por `--allowedTools`.
+- **A worktree separa mudanças, não protege a máquina.** Ela evita que o agent mexa na sua pasta por engano; um comando
+  dele ainda alcança o resto do disco.
+- **Texto de fora pode virar comando.** Um pull request, uma issue ou uma página que o agent lê pode trazer instruções
+  escritas para ele. Num bot que reage ao que outras pessoas escrevem, use um preset em só leitura.
+- **`read_only` é o limite que existe.** Ele não edita nem roda comandos, e uma subtarefa nunca passa da autonomia do pai.
+- **Pedido de permissão da CLI é negado na hora.** Em `full`, o Claude Code ainda pede a remoção de um caminho crítico,
+  como a pasta do usuário: o daemon nega, com o motivo.
+- **Só as perguntas do agent esperam você** ([Esperando uma resposta](ciclo-da-tarefa.md#esperando-uma-resposta)). Todo
+  pedido tem fim: a resposta, o prazo, o cancelamento da CLI ou a queda do processo.
