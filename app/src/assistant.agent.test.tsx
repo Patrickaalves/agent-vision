@@ -359,9 +359,9 @@ test("o turno encerrado só com texto fica na central e o pedido de proposta é 
 });
 
 test("a central acompanha as automações e o plano dispara um bot como passo", async () => {
-  const lead = { id: "feature", project_id: "p", title: "Login", kind: "feature", criteria: [], evidence: [],
+  const lead: import("@/api").PlannedWorkItem = { id: "feature", project_id: "p", title: "Login", kind: "feature", criteria: [], evidence: [],
     status: "in_progress", description: "", dependencies: [], revision: 1,
-    integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null } as const;
+    integration_required: false, review_required: false, execution_id: chat.id, note: null, accepted_at: null, parent_id: null };
   vi.spyOn(api, "plannedWorkOverview").mockResolvedValue({ items: [lead], executions: [], links: [] });
   const row = { id: chat.id, agent: "codex" as const, status: "running" as const, turns: 1, parent: null, role: null, review: null, cost: 1, previous: null, branch: null, commit: null };
   const state: import("@/api").PlanState = {
