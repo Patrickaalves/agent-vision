@@ -110,18 +110,20 @@ test("acompanha a largura da conversa ao abrir e fechar Arquivos e mantém o cam
   await screen.findByText("Há um arquivo.", { selector: "p" });
   const input = field();
   const files = screen.getByRole("button", { name: "Arquivos" });
-  expect(input.form?.style.width).toBe("960px");
+  const columnWidthVar = () => input.form?.parentElement?.style.getPropertyValue("--av-transcript-w");
+  expect(input.form?.style.width).toBe("var(--av-transcript-w, 100%)");
+  expect(columnWidthVar()).toBe("");
   fireEvent.input(input, { target: { value: "rascunho" } });
 
   width = 680;
   fireEvent.click(files);
-  expect(input.form?.style.width).toBe("680px");
+  expect(columnWidthVar()).toBe("680px");
   expect(field()).toBe(input);
   expect(input.value).toBe("rascunho");
 
   width = 960;
   fireEvent.click(files);
-  expect(input.form?.style.width).toBe("960px");
+  expect(columnWidthVar()).toBe("");
   expect(field()).toBe(input);
 });
 
@@ -285,17 +287,20 @@ test("a linha do campo mostra agent, pasta, autonomia e contexto, e o modelo só
   const form = screen.getByRole("textbox", { name: "Continuar a conversa" }).closest("form")!;
   expect(within(form).getByText("Respondeu: claude-sonnet-5-5")).toBeTruthy();
   expect(within(form).getByText(/Contexto: 10%/)).toBeTruthy();
-  // Agent e pasta não mudam numa conversa; só a autonomia é escolha, com o aviso no nome.
+  // Agent e pasta não mudam numa conversa; só a autonomia é escolha.
   expect(within(form).getAllByRole("combobox").map((el) => el.getAttribute("aria-label"))).toEqual([
-    "Permissões da mensagem. Sem sandbox nem aprovações. Use com cuidado.",
+    "Permissões da mensagem",
   ]);
 });
 
 test("a autonomia escolhida na linha vai no próximo envio e não destaca o botão do modelo", async () => {
-  renderTask(base);
+  const reading: Task = { ...base, autonomy: "read_only" };
+  vi.spyOn(api, "task").mockResolvedValue(reading);
+  vi.spyOn(api, "tasks").mockResolvedValue([reading]);
+  renderTask(reading);
   await screen.findByText("Há um arquivo.", { selector: "p" });
   fireEvent.click(screen.getByRole("combobox", { name: "Permissões da mensagem" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Pode editar" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^Total/ }));
   expect(screen.getByRole("button", { name: "Modelo e esforço: Padrão" })).toBeTruthy();
   const sent = vi.spyOn(api, "sendMessage").mockResolvedValue({ ...base, status: "queued" });
   const result = await agent.act({
@@ -305,7 +310,7 @@ test("a autonomia escolhida na linha vai no próximo envio e não destaca o bot�
     ],
   });
   expect(result.ok, result.error?.message).toBe(true);
-  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "agora edite", { autonomy: "edit" }));
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(base.id, "agora edite", { autonomy: "full" }));
 });
 
 test("arquivo que não é imagem aparece como cartão com o nome, no campo e na conversa", async () => {

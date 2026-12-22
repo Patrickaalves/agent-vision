@@ -33,7 +33,7 @@ pub(super) fn control(conn: &Connection, id: Uuid) -> anyhow::Result<Value> {
         Some(v) => {
             let mut policy: Value = serde_json::from_str(&v)?;
             if let Some(fields) = policy.as_object_mut() {
-                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check"));
+                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check" | "profile" | "finish_runs"));
             }
             policy
         }
@@ -52,15 +52,18 @@ pub(super) fn log(conn: &Connection, id: Uuid, entry: Value) -> anyhow::Result<(
     Ok(())
 }
 
-pub(super) fn required(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+/// O plano coordena entregas em worktree isolada (exige integração das worktrees filhas).
+pub(super) fn isolated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind != WorkKind::Task) else {
         return Ok(false);
     };
-    // Sem a coordenadora não há o que verificar: o item volta à política de antes da coordenação.
     let Some(lead) = find(conn, id)? else { return Ok(false) };
-    Ok(item.fields.integration_required
-        || lead.spec.isolated
-        || control(conn, id)?["check"].is_string())
+    Ok(item.fields.integration_required || lead.spec.isolated)
+}
+
+/// Planos não exigem mais autorização manual de suíte de testes no orquestrador para entrega/aceite.
+pub(super) fn required(_conn: &Connection, _item: &WorkItem) -> anyhow::Result<bool> {
+    Ok(false)
 }
 
 pub(super) fn save(
@@ -110,6 +113,21 @@ fn inspection(t: &Task, item: &WorkItem) -> bool {
         && t.spec.review_with.is_none()
 }
 
+/// A tarefa exige integração, e o daemon já mesclou a worktree da execução responsável por ela.
+pub(super) fn integrated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task && item.fields.integration_required) else {
+        return Ok(false);
+    };
+    Ok(find(conn, id)?.and_then(|t| t.worktree).is_some_and(|wt| wt.state == WorktreeState::Merged))
+}
+
+/// A execução `child` declarou a entrega do item para `parent`, que coordena o plano. O plano isolado guarda a prova
+/// do conteúdo declarado; nos outros, sobram as evidências que o fim do turno gravou.
+pub(super) fn declared(conn: &Connection, parent: Uuid, child: Uuid, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(lead) = super::coordinated(conn, parent)? else { return Ok(false) };
+    Ok(if isolated(conn, &lead)? { proof(conn, child, "delivery")?.is_some() } else { !item.evidence.is_empty() })
+}
+
 pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task) else {
         return Ok(false);
@@ -123,7 +141,7 @@ pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Resul
     let Some(lead) = super::coordinated(conn, parent)? else {
         return Ok(false);
     };
-    Ok(required(conn, &lead)?
+    Ok(isolated(conn, &lead)?
         && !inspection(&child, item)
         && !child
             .worktree
@@ -137,7 +155,7 @@ pub(super) fn declare(conn: &Connection, item: &WorkItem, t: &Task) -> Result<()
     if item.kind == WorkKind::Task
         && let Some(parent) = t.parent_id
         && let Some(lead) = super::coordinated(conn, parent)?
-        && required(conn, &lead)?
+        && isolated(conn, &lead)?
     {
         let key = stamp(t)?;
         if inspection(t, item) && key != stamp(&task(conn, parent)?)? {
@@ -314,7 +332,9 @@ impl Manager {
                 let Some(lead) = super::coordinated(c, parent)? else {
                     return Ok(None);
                 };
-                if !required(c, &lead)? {
+                // `isolated`, e não `required`: a suíte do plano deixou de ser obrigatória (ADR 0046), mas a declaração
+                // e a revisão de cada entrega continuam valendo na integração.
+                if !isolated(c, &lead)? {
                     return Ok(None);
                 }
                 if control(c, parent)?["paused"] == true || self.stopping() {
@@ -334,7 +354,7 @@ impl Manager {
                 let review = proof(c, t.id, "review")?;
                 if item.fields.review_required || review.is_some() {
                     let (snapshot, record) = review
-                        .ok_or_else(|| conflict("delegue uma revisão somente leitura com delegate(review) antes de integrar"))?;
+                        .ok_or_else(|| conflict("delegue uma revisão com delegate(review) antes de integrar"))?;
                     let reviewer = task(
                         c,
                         serde_json::from_value(record["reviewer"].clone()).map_err(anyhow::Error::from)?,

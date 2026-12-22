@@ -5,10 +5,9 @@
 //!
 //! - **Por projeto** (`settings`, chave `terminal_delegation`), só com o token mestre; sem escolha, o teto
 //!   é total, e desligar é uma escolha gravada. Não mora em `ProjectDefaults`: tokens `projects:write`, plugins e bundles mexem ali.
-//! - **O teto é do daemon.** A autonomia pedida nunca passa da do projeto, e sem pedido nem preset vale
-//!   no máximo `edit`: `full` só quando alguém o pede e o projeto deixa. Baixar o teto vale também para
-//!   as tarefas que já existem (`send` e `merge`). `ask` (ADR 0028) não é teto nem nível de quem um terminal
-//!   delega (vira `edit`: ninguém aprova pelo app o que a sessão pediu); na conferência do teto, conta como `full`.
+//! - **O teto é do daemon.** A autonomia pedida, a do preset ou, sem elas, `full` nunca passa da do projeto. O app só
+//!   liga (`full`) e desliga; o teto `read_only` gravado antes da ADR 0050 continua valendo. Baixar o teto vale também
+//!   para as tarefas que já existem (`send` e `merge`).
 //! - **A sessão não é uma tarefa.** O que ela delega é tarefa de topo com `Task::terminal`, então
 //!   a fila e a pausa do projeto valem. Ela só alcança as tarefas da própria sessão.
 //! - `max_active` conta as tarefas de todos os terminais do projeto (abrir outra sessão não fura o limite; as
@@ -17,10 +16,10 @@
 //!   origem `manual`): a execução é do bot, com o preset e o projeto dele, e não uma tarefa de terminal. Só num
 //!   projeto que o bot alcança (`Bot::reaches`: a casa e as pontas dos vínculos). O teto vale igual: recusa se a
 //!   autonomia da execução passa do teto dos terminais no projeto da sessão ou no da execução (desligado lá,
-//!   recusa), e recusa `ask`, cuja aprovação só aparece no app. A execução leva `meta` [`BOT_TERMINAL_META`] com a
+//!   recusa). A execução leva `meta` [`BOT_TERMINAL_META`] com a
 //!   sessão (o reenvio não copia), e por ela entra em [`Manager::terminal_children`] (`wait`, `result`, `send`...) e
 //!   nos limites da sessão ([`Manager::check_session_limits`]: `AV_MAX_TREE_TASKS` conta as tarefas delegadas
-//!   e as execuções pedidas, com as árvores delas).
+//!   e as execuções pedidas, com as árvores delas, criadas dentro da janela `AV_TREE_TASKS_WINDOW_HOURS`).
 //! - **O teto de uma tarefa é o do projeto dela** ([`Manager::check_terminal_ceiling`]): a execução de bot em outro
 //!   projeto segue também o teto dos terminais de lá, e com a delegação desligada lá a sessão não age mais nela.
 
@@ -103,9 +102,6 @@ impl Manager {
         if !projects.iter().any(|p| p.id == project) {
             return Err(ManagerError::ProjectNotFound(project));
         }
-        if ceiling == Some(Autonomy::Ask) {
-            return Err(ManagerError::Invalid("o teto dos terminais é read-only, edit ou full: ninguém aprova o que eles delegam".into()));
-        }
         {
             let _claim = self.inner.claims.lock(project);
             let mut saved: BTreeMap<Uuid, Option<Autonomy>> = self.load_setting(KEY)?;
@@ -141,6 +137,19 @@ impl Manager {
         Ok(tasks)
     }
 
+    /// Se `prefix` (8 caracteres ou mais) começa o id de uma tarefa que outra sessão do terminal delegou neste
+    /// projeto: a mesma CLI reiniciada (`--resume`) vira outra sessão e perde o alcance (ADR 0020). Só confirma que
+    /// ela existe, para o erro explicar o caminho; a sessão continua sem alcançá-la.
+    pub fn other_session_task(&self, caller: &TerminalCaller, prefix: &str) -> Result<bool> {
+        let prefix = prefix.trim().to_ascii_lowercase();
+        if prefix.len() < 8 {
+            return Ok(false);
+        }
+        Ok(self.inner.store.terminal_tasks(&caller.origin.project.to_string())?.iter().any(|t| {
+            t.terminal.as_ref().is_some_and(|o| o.session != caller.origin.session) && t.id.to_string().starts_with(&prefix)
+        }))
+    }
+
     /// As execuções de bot que a sessão pediu (`ask_bot`), das mais antigas para as mais novas.
     fn session_bot_runs(&self, caller: &TerminalCaller) -> Result<Vec<Task>> {
         let meta = [(BOT_TERMINAL_META.to_owned(), caller.origin.session.clone())];
@@ -150,20 +159,21 @@ impl Manager {
         Ok(runs)
     }
 
-    /// Conta as tarefas delegadas e as execuções de bot da sessão, com suas subtarefas.
+    /// Conta as tarefas delegadas e as execuções de bot da sessão, com suas subtarefas (só as da janela, em
+    /// [`Manager::check_tree_tasks`]).
     /// Quem chama segura `claims.lock(caller.origin.project)` da contagem até a gravação.
     fn check_session_limits(&self, caller: &TerminalCaller) -> Result<()> {
         let origin = &caller.origin;
-        let mut count = 0;
+        let mut created = Vec::new();
         for task in self.inner.store.terminal_tasks(&origin.project.to_string())? {
             if task.terminal.as_ref().is_some_and(|o| o.session == origin.session) {
-                count += self.inner.store.tree(task.id)?.len();
+                created.extend(self.inner.store.tree(task.id)?);
             }
         }
         for run in self.session_bot_runs(caller)? {
-            count += self.inner.store.tree(run.id)?.len();
+            created.extend(self.inner.store.tree(run.id)?);
         }
-        self.check_tree_tasks(count, "nesta sessão")
+        self.check_tree_tasks(&created, "nesta sessão")
     }
 
     /// Pede ao bot (nome ou começo do id) em nome da sessão: a execução do pedido direto, no `project` (nome ou começo
@@ -200,21 +210,13 @@ impl Manager {
             Some(id) => Some(self.presets()?.into_iter().find(|p| p.id == id).ok_or(ManagerError::PresetNotFound(id))?),
             None => None,
         };
-        let autonomy = preset.map(|p| p.autonomy).or(target_project.defaults.autonomy).unwrap_or(Autonomy::Edit);
-        if autonomy == Autonomy::Ask {
-            return Err(invalid(format!(
-                "o bot {} roda pedindo aprovação (`ask`), e a aprovação só aparece no app; peça ao bot pelo app",
-                bot.name
-            )));
-        }
-        if autonomy.reach() > caller.ceiling.reach().min(target_ceiling.reach()) {
+        let autonomy = preset.map(|p| p.autonomy).or(target_project.defaults.autonomy).unwrap_or_default();
+        if autonomy > caller.ceiling.min(target_ceiling) {
             return Err(invalid(format!(
                 "o bot {} roda com autonomia {}, acima do que os terminais podem pedir neste projeto; peça pelo app",
                 bot.name,
                 match autonomy {
                     Autonomy::ReadOnly => "read-only",
-                    Autonomy::Edit => "edit",
-                    Autonomy::Ask => "ask",
                     Autonomy::Full => "full",
                 }
             )));
@@ -247,10 +249,9 @@ impl Manager {
         if project != Some(caller.origin.project) {
             let there = project.and_then(|id| self.terminal_delegation().ok()?.get(&id).copied().flatten());
             let Some(there) = there else { return refused() };
-            ceiling = if there.reach() < ceiling.reach() { there } else { ceiling };
+            ceiling = if there < ceiling { there } else { ceiling };
         }
-        // Com a aprovação do usuário, `ask` roda qualquer coisa: no teto conta como `full` (ADR 0028).
-        if task.spec.autonomy.reach() > ceiling.reach() {
+        if task.spec.autonomy > ceiling {
             return refused();
         }
         Ok(())
@@ -279,16 +280,7 @@ impl Manager {
             return invalid("informe `preset` ou `agent`".into());
         };
         self.program_for(agent)?;
-        let autonomy = match request.review {
-            Some(_) => Autonomy::ReadOnly,
-            // `full` só vale pedido na chamada: nem o teto nem um preset o ligam sozinhos. `ask` vira `edit`: o que
-            // um terminal delega não tem quem aprove no app (ADR 0028).
-            None => request
-                .autonomy
-                .unwrap_or_else(|| preset.map_or(Autonomy::Edit, |p| p.autonomy).min(Autonomy::Edit))
-                .unattended()
-                .min(caller.ceiling),
-        };
+        let autonomy = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or_default().min(caller.ceiling);
         let same = preset.is_none_or(|p| p.agent == agent);
         let preset_value = |value: fn(&crate::model::Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({

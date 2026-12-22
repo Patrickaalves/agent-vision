@@ -230,7 +230,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let manager = Manager::new(Store::in_memory().unwrap()).unwrap();
         let preset = manager.create_preset(preset_input("Revisor do pacote")).unwrap();
-        assert_eq!((preset.agent, preset.autonomy), (AgentKind::Codex, Autonomy::Edit));
+        assert_eq!((preset.agent, preset.autonomy), (AgentKind::Codex, Autonomy::Full));
         let input = PackageInput {
             id: "meu-app".into(),
             version: "1.0.0".into(),

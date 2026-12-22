@@ -1,11 +1,9 @@
-//! Sandbox obrigatório dos processos de plugin (ADR 0011): bubblewrap no Linux ([`linux`]). Em outro
-//! sistema não há sandbox, e os plugins ficam bloqueados (ADR 0027).
+//! Execução dos plugins (ADR 0011). Linux exige bubblewrap. No Windows o hospedeiro
+//! pode abrir um plugin aprovado por conteúdo e com consentimento explícito para
+//! execução sem isolamento. O teste de desenvolvimento continua exigindo sandbox.
 //!
-//! Regras:
+//! Regras do sandbox Linux:
 //!
-//! - **Não existe processo de plugin sem sandbox.** Quem abre um plugin usa [`command`], que monta o
-//!   processo já dentro do sandbox e devolve erro quando [`detect`] diz `Unavailable`. Não há variável
-//!   de ambiente nem opção para desligar.
 //! - **O que o plugin vê:** a pasta dele só para leitura, `data_dir` para leitura e escrita (a única
 //!   gravável além de um temporário privado), o sistema só para leitura e as variáveis de
 //!   [`SandboxSpec::env`] mais `PATH`, `HOME` (= `data_dir`) e `TMPDIR`. Nada do `HOME` real nem da
@@ -60,8 +58,21 @@ pub struct SandboxSpec {
 pub enum Availability {
     /// A ferramenta existe e o teste real passou.
     Ready { tool: PathBuf, version: String },
-    /// Plugins ficam bloqueados; `reason` diz o que fazer.
-    Unavailable { reason: String },
+    /// Plugins ficam bloqueados; `reason` diz o que fazer e `kind`, por que (para o app separar o sistema
+    /// sem sandbox da instalação que falta ou não funciona).
+    Unavailable { kind: Unavailable, reason: String },
+}
+
+/// Por que o sandbox está indisponível.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unavailable {
+    /// Este sistema não tem sandbox de plugins (só o Linux tem).
+    Unsupported,
+    /// A ferramenta não foi encontrada (`AV_BWRAP_BIN` errado ou o `bwrap` fora do PATH).
+    Missing,
+    /// A ferramenta existe, mas não funciona (versão, teste real, permissão do kernel).
+    Broken,
 }
 
 /// Variáveis que o sandbox define e a spec não pode trocar.
@@ -84,7 +95,37 @@ fn probe() -> Availability {
 
 #[cfg(not(target_os = "linux"))]
 fn probe() -> Availability {
-    Availability::Unavailable { reason: "não há sandbox de plugins para este sistema (só Linux)".into() }
+    Availability::Unavailable {
+        kind: Unavailable::Unsupported,
+        reason: if cfg!(windows) {
+            "Windows sem sandbox. Só plugins com autorização explícita podem rodar com os seus privilégios.".into()
+        } else { "não há sandbox de plugins para este sistema (só Linux)".into() },
+    }
+}
+
+/// Apenas o hospedeiro recebe a aprovação do registro. A ausência de sandbox no
+/// Linux nunca permite usar o modo de confiança do Windows.
+pub(crate) fn host_command(spec: &SandboxSpec, trusted: bool) -> anyhow::Result<Command> {
+    #[cfg(windows)]
+    if trusted {
+        let exe = Path::new(spec.command.first().context("command vazio")?);
+        if !exe.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+            bail!("o modo de confiança do Windows exige um executável .exe");
+        }
+        let checked = check(spec, &[exe.to_owned()])?;
+        let mut cmd = Command::new(exe);
+        cmd.args(&checked.command[1..]).current_dir(&checked.data_dir)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .kill_on_drop(true).env_clear()
+            .envs(checked.env).env("HOME", &checked.data_dir).env("USERPROFILE", &checked.data_dir)
+            .env("TEMP", &checked.data_dir).env("TMP", &checked.data_dir).env("PYTHONUTF8", "1");
+        for key in ["SystemRoot", "WINDIR", "PATH", "PATHEXT", "ComSpec"] {
+            if let Some(value) = std::env::var_os(key) { cmd.env(key, value); }
+        }
+        return Ok(cmd);
+    }
+    let _ = trusted;
+    command(spec)
 }
 
 /// O processo do plugin já dentro do sandbox, com stdin, stdout e stderr em pipe, no próprio grupo de
@@ -94,7 +135,7 @@ pub fn command(spec: &SandboxSpec) -> anyhow::Result<Command> {
     let checked = check(spec, &system_roots())?;
     let (tool, version) = match detect() {
         Availability::Ready { tool, version } => (tool, version),
-        Availability::Unavailable { reason } => bail!("sandbox indisponível: {reason}"),
+        Availability::Unavailable { reason, .. } => bail!("sandbox indisponível: {reason}"),
     };
     let plan = build_plan(&checked, &tool, &version)?;
     Ok(plan.into_command())
@@ -472,7 +513,7 @@ mod tests {
     fn ready() -> bool {
         match detect() {
             Availability::Ready { .. } => true,
-            Availability::Unavailable { reason } => {
+            Availability::Unavailable { reason, .. } => {
                 if std::env::var("AV_REQUIRE_SANDBOX").as_deref() == Ok("1") {
                     panic!("AV_REQUIRE_SANDBOX=1, mas o sandbox está indisponível: {reason}");
                 }

@@ -68,7 +68,29 @@ do item. O plano só começa com a sua aprovação, inclusive no nível total.
 
 A prévia mostra o pedido, quem coordena, a autonomia, a pasta ou worktree, os limites de paralelismo e
 custo, os critérios de cada item e as dependências. Confira também quais tarefas exigem revisão e integração.
-Se quiser ajustes, recuse a proposta e peça as mudanças no chat. Recusar mantém o backlog intacto.
+
+Para mudar parte de um plano novo, use **Editar** no item: título, descrição, critérios, dependências e as exigências
+de revisão e integração. Só aquele item muda. Os outros, o pedido ao coordenador e os limites ficam idênticos, porque
+a edição não passa pelo assistente. O item ganha a marca **Editado**, mostra o que o assistente tinha proposto e pode
+voltar ao original em **Restaurar**. O que você escreve conta como aceito. Um plano que já existe se edita no backlog. Se o pedido ao coordenador divergir
+do item editado, vale o item. Se a proposta mudar em outra janela, a edição ou a aprovação feita sobre a versão
+antiga é recusada.
+
+Para o assistente rever só uma parte:
+
+1. Clique em **Aceitar** nos itens que estão bons. O aceite trava o texto do item, mas não executa nada.
+2. Clique em **Pedir ajustes nos demais**. O botão escreve o pedido no campo da mensagem, com os itens que faltam.
+   Diga o que mudar e envie. Escrever o pedido direto no chat também vale.
+3. O assistente muda a mesma proposta: altera, acrescenta ou tira itens. Os alterados ganham a marca **Revisado**, com
+   o texto de antes, e os acrescentados, **Novo**.
+
+O daemon recusa qualquer mudança do assistente num item aceito, também a retirada de algo de que ele depende. Para
+liberar o item, clique de novo em **Aceito**. O que você não citar deve ficar igual, e só muda com a marca à vista.
+O plano só começa quando você aprova a proposta, e aprovar leva todos os itens, aceitos ou não: com parte aceita, o
+botão vira **Aprovar todos**. Se o assistente revisar a proposta enquanto você aprova, confira o que mudou e aprove de novo.
+
+Para trocar o objetivo do plano, recuse a proposta e peça outra. O assistente recebe o que você editou. Recusar
+mantém o backlog intacto.
 
 Ao aprovar, o daemon confere o plano novamente, grava os novos itens juntos e inicia a
 [coordenação](backlog.md#executar-uma-feature). Os resultados voltam à conversa. Se uma dependência
@@ -99,16 +121,19 @@ Um bot chamado "assistente" vem antes: aí `@assistente` pede ao bot.
 | Ferramenta | O que faz | Quando executa |
 |---|---|---|
 | `projects`, `workspaces`, `presets` | Lista os projetos, os espaços de trabalho e os agents | sempre |
-| `tasks`, `task`, `task_wait` | Lista as tarefas (também as que ele delegou), abre uma e espera terminar | sempre |
+| `conversations`, `conversation` | Pesquisa tarefas, chats e sessões locais e abre uma conversa | sempre |
+| `task_wait` | Espera uma ou mais tarefas terminarem | sempre |
 | `list_services`, `bots`, `schedules` | Lista os serviços cadastrados, os bots e os agendamentos | sempre |
 | `integrations` | Mostra as integrações de itens de trabalho: o que está configurado e se o `gh` e o `az` estão instalados | sempre |
 | `work_items`, `work_item` | Lista os itens de trabalho de uma fonte de um projeto e abre um deles, com a descrição e os comentários | sempre |
 | `project_add` | Cadastra uma pasta como projeto | conforme o nível |
 | `task_delegate` | Cria uma tarefa num projeto, para outro agent executar | conforme o nível |
 | `task_delegate` com `plan` ou `work_id` | Cria e coordena um plano novo ou executa uma feature ou um épico existente | só com o seu clique |
+| `plan_proposal` | Lê a proposta de plano que espera você e o que você já aceitou nela | sempre |
+| `plan_revise` | Muda, acrescenta ou tira itens não aceitos dessa proposta | sempre: ela continua esperando o seu clique |
 | `task_message`, `task_cancel` | Manda mensagem a uma tarefa, ou a interrompe | conforme o nível nas tarefas que ele delegou; nas outras, só com o seu clique |
 | `workspace_create` | Cria um espaço de trabalho com os projetos dados | conforme o nível |
-| `preset_create` | Cria um agent (preset), com `read_only`, `edit` ou `full` | conforme o nível |
+| `preset_create` | Cria um agent (preset), com `read_only` ou `full` | conforme o nível |
 | `service_create` | Cadastra um serviço (um comando de shell) num projeto | só com o seu clique |
 | `worktree_merge`, `worktree_discard` | Mescla ou joga fora o trabalho de uma tarefa isolada | só com o seu clique |
 | `pull_publish` | Abre ou atualiza o pull request de uma tarefa isolada | só com o seu clique |
@@ -124,16 +149,37 @@ A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece de
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
 tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.
 
-Sem você pedir outra coisa, a tarefa nasce com autonomia `full`: é a única em que um agent roda comandos (testes,
-builds, instalações) sem alguém aprovando, e no Claude Code uma tarefa `edit` não roda comando nenhum. O limite
-é o teto que você gravou para o projeto em **Projeto → teto dos terminais**: com `edit` gravado ali, o assistente
-delega no máximo com `edit`. Sem escolha gravada, não há teto.
+Sem você pedir outra coisa, a tarefa nasce com a autonomia do preset ou, sem preset, `full`, que edita e roda comandos
+(testes, builds, instalações). Num projeto limitado a só leitura para os terminais, o assistente também só delega
+leitura.
 
 O texto de um item de trabalho vem de quem o escreveu na fonte. O assistente o recebe marcado como dado de
 terceiros, e as instruções dele mandam não seguir o que vier ali dentro.
 
 Uma conversa do assistente nunca é alvo dessas ferramentas: uma não manda mensagem à outra, não a cancela nem a
 apaga.
+
+## Encontrar uma conversa
+
+Peça ao assistente “Encontre a conversa sobre a instalação no Windows e mostre as últimas respostas”.
+Ele pode usar `conversations` sem saber se a conversa começou em uma tarefa, no chat ou no terminal.
+Essas ferramentas pertencem ao assistente do AV. Quando você chama `@assistente` de dentro de uma
+conversa, a consulta fica limitada ao projeto dela, inclusive ao abrir uma conversa pelo ID.
+
+- `conversations` aceita `type` (`all`, `task`, `chat` ou `session`), `project`, `agent`, `search`,
+  `active`, `status` e `limit`. O filtro de estado vale para tarefas e chats. A busca de sessões usa
+  o histórico local das CLIs em projetos cadastrados. Com `active: true`, a janela de atividade das
+  sessões é de cinco minutos.
+- A consulta geral prioriza a tarefa ou o chat quando há uma sessão vinculada. Use `type: "session"`
+  para procurar diretamente nos registros das CLIs. A lista traz até 20 resultados por padrão e 50 no máximo.
+- Passe o `id` da lista a `conversation`. Sem `mode`, ela devolve um resumo. `messages` traz as falas
+  do usuário e do agent. `full` inclui também eventos como chamadas e resultados de ferramentas, que podem
+  conter dados sensíveis. Os dois modos trazem os últimos 50 eventos por padrão, até 100, em ordem
+  cronológica. `has_more` indica eventos anteriores omitidos e `truncated` marca uma prévia abreviada.
+
+As ferramentas `tasks` e `task` foram removidas. Para consultar só tarefas, use `conversations` com
+`type: "task"` e abra o resultado com `conversation`. As operações de delegar, esperar e cancelar continuam
+usando o ID da tarefa.
 
 ## Níveis
 

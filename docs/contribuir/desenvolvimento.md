@@ -239,9 +239,12 @@ uma resposta certa.
 - **Preferência do app** (aparência, padrões de delegação, o que a barra lateral mostra): campo em
   `UserSettings` e `DEFAULT_SETTINGS` (`app/src/lib/user-settings.ts`, com validação na leitura),
   uma entrada em `SETTINGS` (`app/src/lib/settings-registry.ts`), textos em `en` e `pt` e teste em
-  `app/src/settings.agent.test.tsx`. Se nenhuma seção servir, crie uma. Documente em
+  `app/src/settings*.agent.test.tsx` (um arquivo por assunto). Se nenhuma seção servir, crie uma. Documente em
   [Configurações do app](../referencia/configuracoes-do-app.md).
 - **Comportamento do daemon** (caminhos, limites, binários): variável `AV_*` lida na subida, com um
   padrão que funcione sem configurar nada, documentada em [Ambiente](../referencia/ambiente.md).
-  Mostre o valor em uso na aba **Sistema**: campo em `GET /api/system` (`crates/daemon/src/routes/system.rs`),
-  em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel`.
+  Mostre o valor em uso na aba **Sistema**: campo em `SystemInfo` de `GET /api/system`
+  (`crates/daemon/src/routes/system.rs`) e o nome da variável em `PANEL_ENV` ao lado, em `SystemInfo`
+  (`app/src/api.ts`; o teste `system_info_e_health_batem_com_os_tipos_do_app` compara os dois), uma linha em
+  `SYSTEM_FIELDS` (`app/src/lib/system-fields.ts`: grupo, variável, ajuda e busca) e o valor no grupo dela
+  (`components/settings/system/`). Ver [Sistema](../referencia/configuracoes-do-app.md#sistema).

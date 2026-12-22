@@ -42,13 +42,12 @@ import { ConnectionChoices, SkillChoices } from "./ToolChoices";
 import { AgentChip, BrandDot } from "./StatusBadge";
 import { AvatarButton } from "./AvatarPicker";
 import { EntityAvatar } from "./EntityAvatar";
-import { PresetCommands } from "./PresetCommands";
+import { AUTONOMIES } from "@/lib/autonomy";
 import { ActionButton } from "./ActionButton";
 import { usePresetHandlers } from "./PresetActionHost";
 import { IsolationField } from "./settings/IsolationPanel";
 
 
-const AUTONOMY: Autonomy[] = ["read_only", "edit", "full"];
 /** Valor do Listbox para o preset que ainda não foi salvo. */
 const NEW = "new";
 function blank(defaults: UserSettings): PresetInput {
@@ -66,7 +65,6 @@ function blank(defaults: UserSettings): PresetInput {
     ai_memory: false,
     mcp_servers: [],
     plugin_tools: [],
-    commands: [],
     connections: [],
     skills: [],
   };
@@ -302,7 +300,7 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
             className="w-full"
           >
             <SegmentedControlIndicator />
-            {AUTONOMY.map((id) => (
+            {AUTONOMIES.map((id) => (
               <SegmentedControlItem key={id} value={id} className="flex-1">
                 {t(`delegate.autonomy.${id}`)}
               </SegmentedControlItem>
@@ -313,16 +311,6 @@ export function PresetEditor({ active, defaults, initialId, onSelect, onSaved, o
         </div>
 
         <div className="flex flex-col gap-4">
-        <PresetCommands
-          // Um preset por vez: o aviso de autonomia e o campo livre não passam para o próximo.
-          key={selected}
-          commands={draft.commands ?? []}
-          agent={draft.agent}
-          autonomy={draft.autonomy}
-          onChange={(next) => set("commands", next)}
-          onAutonomy={(next) => set("autonomy", next)}
-        />
-
         <Field>
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-col gap-1">

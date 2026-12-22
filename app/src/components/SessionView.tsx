@@ -3,7 +3,7 @@ import { DesktopBadge } from "./DesktopBadge";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon, ArrowRightLeftIcon } from "lucide-react";
+import { ArrowRightLeftIcon, FolderOpenIcon, PanelRightIcon, PlayIcon, SquareTerminalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";

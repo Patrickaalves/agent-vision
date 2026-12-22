@@ -255,7 +255,7 @@ export function useSetContinuousWork(id: string) {
 export function useRemoveProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.removeProject(id),
+    mutationFn: ({ id, files }: { id: string; files?: boolean }) => api.removeProject(id, files),
     onSuccess: () => invalidateProjects(qc),
   });
 }
