@@ -220,6 +220,14 @@ pub const TOOLS: &[Tool] = &[
                 "Anexos desta conversa (imagens e arquivos que o usuário mandou), pelo nome do arquivo ou pelo caminho \
                  que você recebeu. O primeiro passo de agent do workflow os recebe.",
             ),
+            param(
+                "work_item",
+                ParamKind::Text,
+                false,
+                "Coordenando um plano: o id do item do plano que é um workflow. Roda o workflow do item com as entradas \
+                 do plano (as suas só preenchem as que faltam), sem o teto da sua autonomia: aprovar o plano aprovou. O \
+                 fim fecha o item e chega a você como mensagem.",
+            ),
         ],
     },
     Tool {
@@ -951,6 +959,11 @@ async fn workflow_tool(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Val
                 inputs.insert(id.trim().to_owned(), value.to_owned());
             }
             let name = required(args, "name")?.to_owned();
+            if let (Caller::Task(id), Some(item)) = (caller, args["work_item"].as_str().map(str::trim).filter(|s| !s.is_empty())) {
+                let item: uuid::Uuid = item.parse().map_err(|_| ManagerError::Invalid("`work_item` é o id do item do plano".into()))?;
+                let run = off_runtime(|| mgr.run_work_workflow(id, item, &name, inputs))?;
+                return Ok(task_workflow_json(crate::manager::workflow_requests::TaskWorkflowStart::Started { run }));
+            }
             if let Caller::Task(id) = caller {
                 let attachments = task_attachments(mgr, id, &args["attachments"])?;
                 let start = off_runtime(|| mgr.request_workflow(id, project, &name, inputs, &attachments))?;

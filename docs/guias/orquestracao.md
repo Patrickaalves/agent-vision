@@ -21,6 +21,17 @@ e invoque essas ferramentas por `av_call`. Ver [planejamento](../contribuir/deci
 A sequência inteira, com links para o código, está no
 [diagrama de delegação](../diagramas/delegacao-entre-agents.html) (abra no navegador a partir de um clone).
 
+### Workflow como item do plano
+
+Uma tarefa do plano pode ser um workflow (`workflow: {name, inputs}` no rascunho do Assistente). A prévia do plano
+mostra os passos com a CLI e a autonomia, e avisa quando algum roda com autonomia Total: **aprovar o plano aprova essa
+autonomia**. A coordenadora não delega esse item (`delegate` recusa); ela o roda com `run_workflow` e `work_item`, depois
+que as dependências forem aceitas. As entradas do plano valem; as que ela passa só preenchem as que faltam, como a saída
+de um item anterior. A confirmação de um passo `confirm` aparece em Decisões e conta em **Pedem atenção**. Quando a
+execução acaba, o item fecha sozinho (aceito, ou em revisão se o item pede; volta a aberto com o motivo se falhou), e o
+resultado chega à coordenadora como mensagem, para ela seguir o plano. O detalhe do item mostra o workflow e o link da
+execução. A decisão está na [ADR 0063](../contribuir/decisoes/0063-workflows-na-conversa-e-no-plano.md).
+
 ## Quem recebe as ferramentas
 
 Toda tarefa com autonomia `edit` ou `full` recebe as ferramentas de delegação, com três exceções:

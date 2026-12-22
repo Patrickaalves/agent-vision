@@ -21,6 +21,9 @@ struct Draft {
     review_required: bool,
     #[serde(default)]
     integration_required: bool,
+    /// Uma tarefa que é um workflow (ADR 0063): nome e entradas.
+    #[serde(default)]
+    workflow: Option<crate::work::PlannedWorkflow>,
 }
 
 fn key(title: &str) -> String {
@@ -36,6 +39,7 @@ fn flatten(project: Uuid, draft: Draft, parent: Option<Uuid>, rows: &mut Vec<(Wo
     let item = new_item(project, draft.kind, WorkFields {
         title: draft.title.trim().into(), description: draft.description, criteria: draft.criteria,
         parent_id: parent, review_required: draft.review_required, integration_required: draft.integration_required,
+        workflow: draft.workflow,
         ..Default::default()
     });
     let id = item.id;

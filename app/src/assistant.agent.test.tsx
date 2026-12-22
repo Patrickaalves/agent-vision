@@ -192,6 +192,27 @@ test("a prévia do plano mostra critérios e dependências antes de decidir", as
   await waitFor(() => expect(decide).toHaveBeenCalledWith(chat.id, proposal.id, false));
 });
 
+test("a prévia do plano mostra o item de workflow com os passos e o aviso da autonomia Total", async () => {
+  const proposal = { ...action, tool: "task_delegate", summary: "Criar e coordenar Menu", arguments: {
+    agent_label: "Tech lead", autonomy: "edit", isolated: true, max_active: 4,
+    new_plan: true, prompt: "Corrija o menu", referenced: [], plan: [
+      { id: "a", kind: "feature", title: "Menu", criteria: ["Abre"], dependencies: [], project_id: "p1" },
+      { id: "b", kind: "task", title: "Implementar", parent_id: "a", criteria: ["Feito"], dependencies: [], project_id: "p1",
+        workflow: { name: "implementar", inputs: { alvo: "o menu" } } },
+    ],
+  } };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([proposal]);
+  vi.spyOn(api, "workflows").mockResolvedValue([{
+    name: "implementar", title: "Implementar com OpenCode", scope: "global", steps: 1, errors: [], approval: { state: "approved", hash: "h" }, inputs: [],
+    summary: { title: "Implementar com OpenCode", steps: [{ name: "codigo", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] },
+  }]);
+  renderApp(`/chat/${chat.id}`);
+  const preview = within(await screen.findByRole("region", { name: "Prévia do plano" }));
+  expect(await preview.findByText(/Workflow Implementar com OpenCode/)).toBeTruthy();
+  expect(preview.getByText(/aprovar o plano aprova isso/)).toBeTruthy();
+  expect(preview.getByText("o menu")).toBeTruthy();
+});
+
 test("o painel da coordenadora mostra evidências e envia a versão exibida ao pausar", async () => {
   const result = JSON.stringify({ id: chat.id, work_id: "feature" });
   vi.spyOn(api, "assistantActions").mockResolvedValue([{ ...action, tool: "task_delegate", state: "done", result }]);

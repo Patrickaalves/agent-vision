@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { AssistantAction, PlannedWorkItem } from "@/api";
 import { count } from "@/lib/format";
+import { PlanWorkflow } from "@/components/workflows/PlanWorkflow";
 
 type Plan = {
   plan: PlannedWorkItem[];
@@ -57,6 +58,7 @@ export function AssistantPlanPreview({ action }: { action: AssistantAction }) {
             </p>}
             {item.review_required && <p>{t("assistant.plan.review")}</p>}
             {item.integration_required && <p>{t("assistant.plan.integration")}</p>}
+            {item.workflow && <PlanWorkflow project={item.project_id} workflow={item.workflow} />}
           </li>
         ))}
       </ol>

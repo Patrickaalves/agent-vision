@@ -2574,7 +2574,12 @@ export type PlannedWorkFields = { title: string, description: string, parent_id:
  * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
  * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
  */
-diagnose_first?: boolean, };
+diagnose_first?: boolean, 
+/**
+ * O item é um workflow (ADR 0063): a coordenadora o roda com `run_workflow` e `work_item`, nunca com `delegate`.
+ * Aprovar o plano aprova a autonomia dele. Só vale em tarefa.
+ */
+workflow?: PlannedWorkflow, };
 
 export type PlannedWorkItem = { id: string, project_id: string, kind: PlannedWorkKind, status: PlannedWorkStatus, execution_id: string | null, note: string | null, 
 /**
@@ -2586,7 +2591,11 @@ diagnosis?: string | null,
  * O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
  * declarada e a coordenadora não responde por ele.
  */
-diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, revision: number, 
+diagnosis_held?: boolean, 
+/**
+ * A execução do workflow do item (o item com `workflow`), a mais recente.
+ */
+workflow_run?: string, evidence: Array<string>, accepted_at: string | null, revision: number, 
 /**
  * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
  * leitura; nunca é gravado no item.
@@ -2601,7 +2610,12 @@ blocked?: PlannedWorkBlock, title: string, description: string, parent_id: strin
  * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
  * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
  */
-diagnose_first?: boolean, };
+diagnose_first?: boolean, 
+/**
+ * O item é um workflow (ADR 0063): a coordenadora o roda com `run_workflow` e `work_item`, nunca com `delegate`.
+ * Aprovar o plano aprova a autonomia dele. Só vale em tarefa.
+ */
+workflow?: PlannedWorkflow, };
 
 export type PlannedWorkKind = "epic" | "feature" | "task";
 
@@ -2636,6 +2650,11 @@ export type PlannedWorkSyncAuthority = "local" | "remote";
 export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
 
 export type PlannedWorkSyncMode = "manual" | "automatic";
+
+/**
+ * O workflow de um item do plano: o nome e as entradas que o plano fixou.
+ */
+export type PlannedWorkflow = { name: string, inputs: { [key in string]: string }, };
 
 /**
  * Os arquivos do Postman na pasta do chamado.

@@ -2166,6 +2166,8 @@ impl Manager {
             })
         })?;
         let Some((finished, true)) = updated else { return Ok(Vec::new()) };
+        // O item do plano que rodou este workflow fecha antes da entrega: a coordenadora já lê o estado novo.
+        self.work_workflow_finished(&finished);
         if finished.deliver {
             self.deliver_workflow_run_later(run);
         }

@@ -41,6 +41,20 @@ pub struct WorkFields {
     /// ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub diagnose_first: bool,
+    /// O item é um workflow (ADR 0063): a coordenadora o roda com `run_workflow` e `work_item`, nunca com `delegate`.
+    /// Aprovar o plano aprova a autonomia dele. Só vale em tarefa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<PlannedWorkflow>,
+}
+
+/// O workflow de um item do plano: o nome e as entradas que o plano fixou.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PlannedWorkflow {
+    pub name: String,
+    #[serde(default)]
+    pub inputs: std::collections::BTreeMap<String, String>,
 }
 
 /// Descendente novo na gravação de um plano. O pai vem da estrutura da árvore.
@@ -75,6 +89,10 @@ pub struct WorkItem {
     /// declarada e a coordenadora não responde por ele.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub diagnosis_held: bool,
+    /// A execução do workflow do item (o item com `workflow`), a mais recente.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow_run: Option<Uuid>,
     pub evidence: Vec<String>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub revision: i64,
@@ -239,7 +257,11 @@ pub fn execution_prompt(item: &WorkItem, tasks: &[&WorkItem], items: &[WorkItem]
             let deps = if deps.is_empty() { String::new() } else {
                 format!(" · {}: {}", lang.pick("depends on", "depende de"), deps.join(", "))
             };
-            format!("- [{}] {} ({}){deps}", lang.status(task.status), task.fields.title, task.id)
+            let workflow = task.fields.workflow.as_ref().map_or_else(String::new, |w| {
+                format!(" · workflow `{}`: {}", w.name, lang.pick("run it with run_workflow and work_item, not delegate",
+                    "rode com run_workflow e work_item, não com delegate"))
+            });
+            format!("- [{}] {} ({}){deps}{workflow}", lang.status(task.status), task.fields.title, task.id)
         }).collect();
         parts.push(format!("{}:\n{}", lang.pick("Tasks", "Tarefas"), list.join("\n")));
     }

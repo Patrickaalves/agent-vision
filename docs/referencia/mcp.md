@@ -127,6 +127,7 @@ Roda um workflow no seu projeto (na conversa de um chamado, no projeto do chamad
 | `name` | string | sim | Nome do workflow, como `list_workflows` mostra. |
 | `inputs` | array de string | não | As entradas, cada uma como `id=valor`. As que têm padrão podem faltar; na conversa de um chamado, as que o chamado conhece (`titulo`, `pasta`, `contexto`, `itens`, `id`, `url`, `objetivo`) vêm dele. |
 | `attachments` | array de string | não | Anexos desta conversa (imagens e arquivos que o usuário mandou), pelo nome do arquivo ou pelo caminho que você recebeu. O primeiro passo de agent do workflow os recebe. |
+| `work_item` | string | não | Coordenando um plano: o id do item do plano que é um workflow. Roda o workflow do item com as entradas do plano (as suas só preenchem as que faltam), sem o teto da sua autonomia: aprovar o plano aprovou. O fim fecha o item e chega a você como mensagem. |
 
 ### `workflow_status`
 
@@ -419,7 +420,7 @@ Cria uma tarefa num projeto cadastrado, para outro agent executar. A tarefa não
 |---|---|---|---|
 | `project` | string | sim | O projeto: o id ou o nome. |
 | `prompt` | string | sim | O pedido completo para o agent. |
-| `plan` | string | não | Para um plano novo, envie texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required e integration_required. Exige aprovação para criar e executar. Não combine com work_id. |
+| `plan` | string | não | Para um plano novo, envie texto JSON com kind (feature ou epic), title, description, criteria (lista de textos) e children. Cada filho repete o formato. Épico contém features, feature contém tarefas de kind task. Tarefas aceitam dependencies (títulos únicos do plano ou UUIDs locais), review_required, integration_required e workflow ({name, inputs}: a tarefa é um workflow do projeto, que a coordenadora roda com run_workflow e work_item; aprovar o plano aprova a autonomia dele). Exige aprovação para criar e executar. Não combine com work_id. |
 | `work_id` | string | não | UUID de feature ou épico já planejado no projeto. Coordena as tarefas e retoma após aceites. Sempre exige aprovação. Use apenas o ID fornecido pelo usuário. |
 | `preset` | string | não | O agent (preset) pelo nome ou id, de `presets`. Sem ele, a mesma CLI desta conversa. |
 | `autonomy` | string | não | read_only (só lê), edit (edita arquivos, mas no Claude Code não roda comando nenhum) ou full (roda comandos: testes, builds, instalações). Padrão: o do preset; sem preset, full. Vale o teto que o usuário gravou para o projeto, se gravou. |

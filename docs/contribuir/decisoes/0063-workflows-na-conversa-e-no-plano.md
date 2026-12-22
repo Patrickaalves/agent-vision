@@ -57,6 +57,12 @@ falhar, e a reconciliação entrega o que a queda deixou. Execução antiga, sem
 tarefa que perguntou e seguem com a mensagem, ou, na confirmação de um workflow, para a pasta da execução e para o passo
 refeito (`feedback_attachments`).
 
+**Workflow como item do plano.** Uma tarefa do plano pode levar `workflow: {name, inputs}`. Só a coordenadora a roda,
+com `run_workflow` e `work_item` (o `delegate` recusa o item), com as dependências aceitas. A execução usa a origem
+`Plan`, sem o teto da coordenadora: a pessoa aprovou o plano vendo os passos e o aviso de autonomia Total. As entradas
+do plano valem sobre as que a coordenadora passa. O fim da execução fecha o item (aceito ou em revisão; falha volta a
+aberto com o motivo) antes de entregar o fim à coordenadora.
+
 ## Consequências
 
 - O fluxo "analisa com o Claude, implementa com o Oh My Pi" roda a partir da conversa do chamado sem dar autonomia

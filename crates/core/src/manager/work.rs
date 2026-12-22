@@ -12,6 +12,7 @@ mod proposal;
 mod supervision;
 mod verification;
 mod control;
+mod workflow_items;
 pub(super) mod continuous;
 pub(crate) mod outcomes;
 
@@ -64,6 +65,18 @@ fn validate(items: &[WorkItem], item: &WorkItem) -> Result<()> {
     if item.fields.diagnose_first && item.kind != WorkKind::Task {
         return Err(invalid("diagnóstico antes do conserto só vale em tarefa"));
     }
+    if let Some(workflow) = &item.fields.workflow {
+        if item.kind != WorkKind::Task {
+            return Err(invalid("workflow no plano só vale em tarefa"));
+        }
+        if workflow.name.trim().is_empty() || workflow.name.len() > 200 || workflow.inputs.len() > 50
+            || workflow.inputs.iter().any(|(k, v)| k.len() > 100 || v.len() > MAX_DESCRIPTION) {
+            return Err(invalid("workflow do item inválido (nome e até 50 entradas)"));
+        }
+        if item.fields.diagnose_first {
+            return Err(invalid("item de workflow não tem diagnóstico antes do conserto"));
+        }
+    }
     let mut seen = std::collections::HashSet::new();
     let mut pending = item.fields.dependencies.clone();
     while let Some(id) = pending.pop() {
@@ -112,7 +125,7 @@ fn is_defect(kind: &str) -> bool {
 
 fn new_item(project: Uuid, kind: WorkKind, fields: WorkFields) -> WorkItem {
     WorkItem { id: Uuid::new_v4(), project_id: project, kind, fields,
-        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, evidence: vec![], accepted_at: None, revision: 1,
+        status: WorkStatus::Open, execution_id: None, note: None, diagnosis: None, diagnosis_held: false, workflow_run: None, evidence: vec![], accepted_at: None, revision: 1,
         check: None, blocked: None }
 }
 
@@ -172,6 +185,9 @@ fn bindable(conn: &Connection, project: Uuid, id: Uuid, revision: i64, retry_of:
     if matches!(item.status, WorkStatus::Accepted | WorkStatus::InReview) {
         return Err(conflict("este item não pode receber uma execução agora"));
     }
+    if let Some(workflow) = &item.fields.workflow {
+        return Err(conflict(&format!("este item é o workflow `{}`: rode com run_workflow e work_item, não com delegate", workflow.name)));
+    }
     if item.kind != WorkKind::Task && !has_pending_task(&db::list(conn, project)?, &item) {
         return Err(conflict("a feature ou o épico não tem tarefa pendente"));
     }
@@ -201,6 +217,7 @@ fn block(conn: &Connection, items: &[WorkItem], item: &WorkItem) -> anyhow::Resu
         WorkStatus::InReview if verification::pending_merge(conn, item)? => Some(WorkBlock::PendingMerge),
         WorkStatus::InReview => Some(WorkBlock::InReview),
         _ if item.execution_id.map(|e| active(conn, e)).transpose()?.unwrap_or(false) => Some(WorkBlock::Active),
+        _ if item.workflow_run.map(|r| workflow_active(conn, r)).transpose()?.unwrap_or(false) => Some(WorkBlock::Active),
         _ if !ready(conn, item)? => Some(WorkBlock::Dependencies),
         _ if item.kind != WorkKind::Task && !has_pending_task(items, item) => Some(WorkBlock::NoPendingTasks),
         _ => None,
@@ -232,6 +249,12 @@ fn coordinated(conn: &Connection, execution: Uuid) -> anyhow::Result<Option<Work
 fn active(conn: &Connection, execution: Uuid) -> anyhow::Result<bool> {
     Ok(conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND status IN {UNSETTLED})"),
         [execution.to_string()], |row| row.get(0))?)
+}
+
+/// A execução do workflow de um item ainda roda (ou espera uma pessoa).
+fn workflow_active(conn: &Connection, run: Uuid) -> anyhow::Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=?1 AND status IN ('running', 'waiting_human'))",
+        [run.to_string()], |row| row.get(0))?)
 }
 
 /// `id` fica abaixo de `ancestor` na hierarquia.

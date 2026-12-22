@@ -295,6 +295,62 @@ async fn diagnostico_recusa_arquivo_alterado_e_so_o_usuario_libera() {
     assert!(!released.diagnosis_held && released.diagnosis.is_some());
 }
 
+/// O workflow como item do plano (ADR 0063): só a coordenadora roda, sem o teto dela (aprovar o plano aprovou), o
+/// `delegate` recusa o item e o fim da execução aceita o item.
+#[tokio::test]
+async fn coordenadora_roda_o_item_de_workflow_e_o_fim_aceita_o_item() {
+    use av_core::work::{PlannedWorkflow, WorkFields, WorkKind, WorkStatus};
+    let dir = git_project();
+    let mgr = manager(fake_claude(
+        r#"while [ ! -f liberar ]; do sleep 0.02; done
+echo '{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}'
+echo '{"type":"result","subtype":"success","result":"ok"}'"#,
+    ));
+    let library = tempfile::tempdir().unwrap();
+    std::fs::write(
+        library.path().join("implementar.yaml"),
+        "version: 3\nname: implementar\ninputs:\n  - {id: alvo, required: true}\nsteps:\n  - {id: codigo, agent: claude, prompt: 'faça {{ inputs.alvo }}', permission: unattended}\n",
+    )
+    .unwrap();
+    mgr.set_workflows_dir(library.path().to_path_buf());
+    let project = mgr.add_project(dir.to_str().unwrap(), None).unwrap();
+    let feature = mgr.create_work_item(project.id, WorkKind::Feature, WorkFields {
+        title: "Feature".into(), criteria: vec!["feito".into()], ..Default::default()
+    }).unwrap();
+    let workflow = Some(PlannedWorkflow { name: "implementar".into(), inputs: [("alvo".to_owned(), "o menu".to_owned())].into() });
+    let item = mgr.create_work_item(project.id, WorkKind::Task, WorkFields {
+        title: "Implementar".into(), parent_id: Some(feature.id), criteria: vec!["feito".into()], workflow, ..Default::default()
+    }).unwrap();
+    let lead = mgr.submit_with(
+        TaskSpec { cwd: project.path.clone(), autonomy: Autonomy::Edit, ..spec() },
+        av_core::SubmitOptions { work_id: Some(feature.id), ..Default::default() },
+    ).unwrap().0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while mgr.get_task(lead.id).unwrap().status != TaskStatus::Running { tokio::time::sleep(Duration::from_millis(10)).await; }
+    }).await.unwrap();
+
+    let err = mgr.delegate(lead.id, av_core::Delegation { work_item: Some(item.id), ..delegation("implemente") }).unwrap_err();
+    assert!(err.to_string().contains("run_workflow e work_item"), "{err}");
+    let err = mgr.run_work_workflow(lead.id, item.id, "outro", Default::default()).unwrap_err();
+    assert!(err.to_string().contains("não `outro`"), "{err}");
+
+    let run = mgr.run_work_workflow(lead.id, item.id, "implementar", Default::default()).unwrap();
+    assert_eq!(run.inputs["alvo"], "o menu");
+    assert!(run.deliver, "o fim volta à coordenadora");
+    let shown = mgr.work_item(project.id, item.id).unwrap();
+    assert_eq!((shown.status, shown.workflow_run), (WorkStatus::InProgress, Some(run.id)));
+    assert!(mgr.run_work_workflow(lead.id, item.id, "implementar", Default::default()).is_err(), "rodando, não roda de novo");
+    let step = mgr.workflow_run(run.id).unwrap().steps[0].task.expect("o passo abriu tarefa");
+    assert_eq!(mgr.get_task(step).unwrap().spec.autonomy, Autonomy::Full, "sem o teto da coordenadora");
+
+    std::fs::write(dir.join("liberar"), "").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while mgr.work_item(project.id, item.id).unwrap().status != WorkStatus::Accepted { tokio::time::sleep(Duration::from_millis(20)).await; }
+    }).await.expect("o fim do workflow não aceitou o item");
+    let accepted = mgr.work_item(project.id, item.id).unwrap();
+    assert!(accepted.evidence[0].contains("implementar"), "{:?}", accepted.evidence);
+}
+
 #[tokio::test]
 async fn coordenadora_devolve_tarefa_aceita_e_mesclada_numa_nova_tentativa() {
     use av_core::work::WorkStatus;

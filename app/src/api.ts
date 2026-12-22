@@ -16,6 +16,7 @@ import type {
   UsageRecalculated,
   PlannedWorkFields as CorePlannedWorkFields,
   PlannedWorkItem,
+  PlannedWorkflow,
   PlannedWorkKind,
   PlannedWorkLink,
   PlannedWorkOverview,
@@ -585,7 +586,7 @@ export type TaskSpecInput = Pick<TaskSpec, "agent" | "prompt" | "cwd"> & Partial
 /** `meta`: mapa inicial de `Task.meta`, fora do `TaskSpec` (chaves `namespace.nome`). */
 export type TaskSubmission = TaskSpecInput & { attachments?: string[]; work_id?: string; meta?: Record<string, string> };
 
-export type { PlannedWorkItem, PlannedWorkOverview, PlannedWorkLink, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
+export type { PlannedWorkItem, PlannedWorkflow, PlannedWorkOverview, PlannedWorkLink, PlannedWorkKind, PlannedWorkStatus, PlannedWorkAction, PlannedWorkPolicy };
 export interface PlannedWorkChildInput {
   kind: "feature" | "task";
   title: string;

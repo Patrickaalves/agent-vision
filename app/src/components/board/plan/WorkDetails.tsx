@@ -10,6 +10,7 @@ import { toast } from "@ui-sdk/react/toast";
 import { PlayIcon } from "lucide-react";
 import { type PlannedWorkItem } from "@/api";
 import { PlanPanel } from "@/components/PlanPanel";
+import { PlanWorkflow } from "@/components/workflows/PlanWorkflow";
 import { PlannedWorkEditor } from "@/components/PlannedWorkEditor";
 import { PlannedWorkExternal } from "@/components/PlannedWorkExternal";
 import { AgentChip, StatusBadge } from "@/components/StatusBadge";
@@ -58,6 +59,11 @@ export function WorkDetails({ item, index }: { item: PlannedWorkItem; index: Wor
         )}
       </header>
       {item.kind !== "task" && item.execution_id && <PlanPanel key={item.execution_id} id={item.execution_id} />}
+      {item.workflow && (
+        <div className="border-line rounded-md border p-2 text-sm">
+          <PlanWorkflow project={item.project_id} workflow={item.workflow} run={item.workflow_run ?? null} />
+        </div>
+      )}
       {item.description && (
         <WorkItemMarkdown text={item.description} source={link ? { projectId: item.project_id, provider: link.provider, id: link.item } : null} />
       )}
