@@ -24,7 +24,8 @@ a execução precisa declarar a entrega pronta, com uma evidência por critério
 
 Numa tarefa de trabalho, **Delegar execução** abre o Delegar com o título, a descrição e os critérios. Quando
 o agent declara a entrega e o turno termina bem, a tarefa é aceita, ou vai para **em revisão** se exigir
-revisão ou integração. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve com
+revisão ou integração. Quando é o agent-vision que mescla a worktree da execução, a integração exigida já está
+feita, e o detalhe não pede para você confirmar. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve com
 uma mensagem para a execução. Em espera, **Responder** manda a resposta à execução.
 Uma tarefa que depende de outra só pode ser delegada depois que a outra for aceita.
 
@@ -81,6 +82,12 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 - Se a coordenadora encerrou o turno com uma pergunta e, depois, o seu aceite liberou tarefas, ela é
   retomada mesmo assim: a pergunta costuma ser sobre o próprio aceite. O aviso manda seguir se era isso e
   repetir a pergunta no fim do turno se era outra coisa.
+- Reabrir uma tarefa do plano também retoma a coordenadora que encerrou o turno com uma pergunta: ela costuma
+  pedir a reabertura, porque um agent não devolve o que você aceitou. Sem pergunta em aberto, reabrir não abre
+  turno. Se a tarefa reaberta é dependência de outra que espera o seu aceite, aceite a outra antes: o aceite
+  exige as dependências aceitas.
+- Na Orquestração e no painel do plano, a pergunta da coordenadora aparece em **Precisa de você** com o começo
+  do texto, um campo para responder ali mesmo e, quando há tarefas aceitas, **Reabrir a tarefa aceita**.
 - Se você editar a tarefa dependente, ela sai da retomada automática. Editar a feature ou o épico coordenado
   invalida as retomadas daquela coordenação. Use **Executar de novo** para trabalhar com o novo plano ou
   quando a execução anterior falhou ou teve a worktree encerrada.
@@ -133,9 +140,9 @@ continua sendo o que pega isso. A decisão está na
 
 ## Verificação integrada
 
-Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. A verificação é obrigatória quando a coordenação é isolada ou o objetivo exige integração. Sem uma worktree ativa, o plano que exige integração fica bloqueado.
+Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. Num plano isolado, cada entrega precisa ser declarada, revisada (quando a tarefa exige) e integrada na worktree da coordenadora. A suíte do conjunto é opcional ([ADR 0046](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md)): sem ela, ou com ela falhando, o plano ainda pode ir para a sua revisão.
 
-Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios em modo somente leitura. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
+Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios e pode rodar os testes. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item não exige a sua revisão, o merge conclui a entrega automaticamente, inclusive com **Exigir integração antes do aceite** ligado: o merge é essa integração. As tarefas que dependiam dela ficam liberadas.
 
 Para uma revisão final que só entrega um relatório, a coordenadora delega uma tarefa do plano com `work_item`, `autonomy: read_only` e `isolated: true` depois de integrar as implementações. Essa tarefa não deve exigir outra revisão nem integração própria. A executora declara as evidências na versão integrada, sem criar um commit. O daemon compara o HEAD e a árvore de arquivos com os da coordenadora. Se o conjunto mudar, a verificação exige uma nova revisão.
 
@@ -166,7 +173,7 @@ projeto. Começa desligado. São três modos:
 A política diz o que está autorizado:
 
 - **Quem executa.** Um preset, ou os padrões do projeto. A execução roda sem ninguém olhando: a autonomia é a
-  do preset sem pedir aprovação, nunca acima de `edit` nem do teto de delegação do projeto.
+  do preset (sem um, Total), e nunca passa da que o projeto permite aos terminais.
 - **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
   aparece na lista quando há um item dele no plano, e vem desmarcado.
 - **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a

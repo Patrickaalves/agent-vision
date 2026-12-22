@@ -74,6 +74,15 @@ fn record(c: &Connection, id: Uuid, mut policy: Value, action: &str, value: &Val
     Ok(())
 }
 
+/// Caracteres da pergunta que o estado do plano leva; o texto inteiro está na conversa da tarefa.
+const QUESTION_CHARS: usize = 600;
+
+fn question_excerpt(summary: &str) -> String {
+    let text = summary.trim();
+    let cut: String = text.chars().take(QUESTION_CHARS).collect();
+    if cut.len() < text.len() { format!("{cut}…") } else { cut }
+}
+
 impl Manager {
     pub fn plan_state(&self, id: Uuid) -> Result<Value> {
         let task = self.get_task(id)?;
@@ -90,7 +99,9 @@ impl Manager {
                 json!({"id":t.id,"parent":t.parent_id,"agent":t.spec.agent,
             "role":t.spec.role,"status":t.status,"turns":t.turns,"waiting":t.waiting,"review":t.spec.review_of,
             "cost":(t.cost_usd.is_some()||t.api_equivalent_usd.is_some()).then(||t.consumed_usd()),"previous":t.retry_of,
-            "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),"worktree":t.worktree.as_ref().map(|w|w.state),
+            "asking":t.asking || t.waiting == Some(crate::model::WaitReason::Permission),
+            // O começo da pergunta com que o turno acabou, para a tela não mandar "responder" sem dizer o quê.
+            "question":t.asking.then(|| t.summary.as_deref().map(question_excerpt)).flatten(),"worktree":t.worktree.as_ref().map(|w|w.state),
             "branch":t.worktree.as_ref().map(|w|&w.branch),"commit":t.worktree.as_ref().and_then(|w|w.commit.as_ref())})
             })
             .collect();
@@ -168,8 +179,6 @@ impl Manager {
                     }
                     if required && tasks[0].worktree.is_none() {
                         decisions.push("isolation");
-                    } else if required && policy["check"].is_null() {
-                        decisions.push("authorize");
                     }
                     if lead.status == super::WorkStatus::InReview && (!required || verified) {
                         decisions.push("accept");
@@ -189,9 +198,57 @@ impl Manager {
                     .filter(|r| r.event != super::outcomes::Event::Attempt && items.iter().any(|i| i.id == r.item))
                     .map(|r| json!({"at": r.at, "item": r.item, "event": r.event.as_str(), "agent": r.agent, "execution": r.execution}))
                     .collect();
+                let profile: crate::orchestration_profiles::OrchestrationProfile =
+                    serde_json::from_value(policy["profile"].clone()).unwrap_or_else(|_| {
+                        crate::orchestration_profiles::builtin_profiles()
+                            .into_iter()
+                            .find(|p| p.id == "standard")
+                            .expect("perfil padrão embutido")
+                    });
+                let all_tasks_done = !items.is_empty() && items.iter().all(|i| i.status == super::WorkStatus::Accepted);
+                let finish_runs: Vec<crate::orchestration_profiles::PlanStageRun> = profile
+                    .on_finish
+                    .iter()
+                    .map(|stage| {
+                        let saved = &policy["finish_runs"][&stage.id];
+                        let task_id = saved["task_id"].as_str().and_then(|s| Uuid::parse_str(s).ok());
+                        let mut status = match saved["status"].as_str() {
+                            Some("skipped") => crate::orchestration_profiles::PlanStageStatus::Skipped,
+                            Some("failed") => crate::orchestration_profiles::PlanStageStatus::Failed,
+                            Some("done") => crate::orchestration_profiles::PlanStageStatus::Done,
+                            Some("running") => crate::orchestration_profiles::PlanStageStatus::Running,
+                            _ if all_tasks_done && stage.gate == crate::orchestration_profiles::StageGate::Ask => {
+                                crate::orchestration_profiles::PlanStageStatus::WaitingApproval
+                            }
+                            _ => crate::orchestration_profiles::PlanStageStatus::Pending,
+                        };
+                        let mut error = saved["error"].as_str().map(str::to_owned);
+                        if let Some(tid) = task_id
+                            && let Ok(task) = self.get_task(tid)
+                        {
+                            status = if task.status.succeeded() {
+                                crate::orchestration_profiles::PlanStageStatus::Done
+                            } else if task.status == crate::TaskStatus::Failed || task.status == crate::TaskStatus::Cancelled {
+                                if error.is_none() {
+                                    error = task.summary.clone();
+                                }
+                                crate::orchestration_profiles::PlanStageStatus::Failed
+                            } else {
+                                crate::orchestration_profiles::PlanStageStatus::Running
+                            };
+                        }
+                        crate::orchestration_profiles::PlanStageRun {
+                            stage_id: stage.id.clone(),
+                            label: stage.label.clone(),
+                            status,
+                            task_id,
+                            error,
+                        }
+                    })
+                    .collect();
                 Ok(
                     json!({"version":version,"policy":policy,"lead":lead,"items":items,"tasks":rows,"spent":spent,"outcomes":outcomes,
-                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying}),
+                "unknown":unknown,"required":required,"verified":verified,"proof":proof,"history":history,"steps":steps,"next":next,"stages":stages,"decisions":decisions,"verifying":verifying,"profile":profile,"finish_runs":finish_runs}),
                 )
             })())
         })?
@@ -206,11 +263,21 @@ impl Manager {
     ) -> Result<Value> {
         let claim = self.inner.claims.lock(id);
         let t = self.get_task(id)?;
+        let mut launch_stage: Option<(crate::orchestration_profiles::OrchestrationStage, super::WorkItem, Vec<super::WorkItem>)> = None;
+        let resolved_profile = if action == "profile" {
+            let pid = value.as_str().ok_or_else(|| invalid("informe o id do perfil"))?;
+            Some(
+                self.orchestration_profile(pid)?
+                    .ok_or_else(|| invalid(&format!("perfil `{pid}` não encontrado")))?,
+            )
+        } else {
+            None
+        };
         self.inner.store.write_work(|c| {
-            let (current, mut policy, lead, _) = snapshot(c, id)?;
+            let (current, mut policy, lead, items) = snapshot(c, id)?;
             if version != current
                 || policy["cancelled"] == true
-                || lead.status == super::WorkStatus::Accepted
+                || (lead.status == super::WorkStatus::Accepted && !matches!(action, "run_stage" | "skip_stage"))
             {
                 return Err(conflict(
                     "o plano mudou ou encerrou. Confira o estado atual",
@@ -221,6 +288,30 @@ impl Manager {
                 "cancel" => {
                     policy["paused"] = json!(true);
                     policy["cancelled"] = json!(true);
+                }
+                "profile" => {
+                    let profile = resolved_profile.as_ref().expect("perfil resolvido");
+                    policy["profile"] = serde_json::to_value(profile).map_err(anyhow::Error::from)?;
+                }
+                "skip_stage" => {
+                    let stage_id = value.as_str().ok_or_else(|| invalid("informe o id da etapa"))?;
+                    if !policy["finish_runs"].is_object() {
+                        policy["finish_runs"] = json!({});
+                    }
+                    policy["finish_runs"][stage_id] = json!({"status": "skipped"});
+                }
+                "run_stage" => {
+                    let stage_id = value.as_str().ok_or_else(|| invalid("informe o id da etapa"))?;
+                    let profile: crate::orchestration_profiles::OrchestrationProfile =
+                        serde_json::from_value(policy["profile"].clone())
+                            .map_err(|_| invalid("o plano não tem um perfil com etapas de fechamento"))?;
+                    let stage = profile
+                        .on_finish
+                        .into_iter()
+                        .find(|s| s.id == stage_id)
+                        .ok_or_else(|| invalid(&format!("etapa `{stage_id}` não encontrada no perfil")))?;
+                    launch_stage = Some((stage, lead, items));
+                    return Ok(());
                 }
                 "check" => {
                     if !t.spec.isolated || value.as_str().and_then(v::suite).is_none() {
@@ -248,6 +339,40 @@ impl Manager {
             }
             record(c, id, policy, action, &value)
         })?;
+        if let Some((stage, lead, items)) = launch_stage {
+            let items_summary = items
+                .iter()
+                .filter(|i| i.kind == super::WorkKind::Task)
+                .map(|i| format!("- {} ({:?})", i.fields.title, i.status))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let evidence_summary = items
+                .iter()
+                .flat_map(|i| {
+                    i.fields.criteria.iter().enumerate().map(move |(idx, crit)| {
+                        let ev = i.evidence.get(idx).map(String::as_str).unwrap_or("");
+                        format!("- [{}] {}: {}", i.fields.title, crit, if ev.is_empty() { "pendente" } else { ev })
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let task_id = self.launch_plan_stage(
+                &t,
+                lead.project_id,
+                &stage,
+                &lead.fields.title,
+                &items_summary,
+                &evidence_summary,
+            )?;
+            self.inner.store.write_work(|c| {
+                let mut policy = v::control(c, id)?;
+                if !policy["finish_runs"].is_object() {
+                    policy["finish_runs"] = json!({});
+                }
+                policy["finish_runs"][&stage.id] = json!({"status": "running", "task_id": task_id});
+                record(c, id, policy, action, &value)
+            })?;
+        }
         if action == "redirect" {
             // A mesma trava cobre a versão e a entrega. Só registre o que entrou na fila ou abriu turno.
             self.queue_locked(id, value.as_str().unwrap_or_default().to_owned(), vec![])?;

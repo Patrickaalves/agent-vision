@@ -27,14 +27,13 @@
 //! - **Só o `Manager` escreve no stdin**, por [`LiveHandle`]; o `Runner` nunca manda duas mensagens sem um `result`
 //!   entre elas.
 //! - **Pedido da CLI que o host não atende é recusado na hora:** num processo sem `--permission-prompt-tool`, ou num
-//!   que o tem só para as perguntas (autonomia que não é `ask`, inclusive `full`, que ainda pede a remoção de caminho
-//!   crítico), um `can_use_tool` de outra ferramenta recebe `deny` com o motivo, e outro `control_request`, erro.
+//!   que o tem só para as perguntas (`full` ainda pede a remoção de caminho crítico), um `can_use_tool` de outra ferramenta recebe `deny` com o motivo, e outro `control_request`, erro.
 //!   Nenhum evento vai ao log.
 //! - **Perguntas (`AskUserQuestion`, ADR 0030):** o processo de uma tarefa com alguém para responder abre com
-//!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta é um pedido como os de permissão, aberto até
+//!   `--permission-prompt-tool stdio` em qualquer autonomia, e a pergunta fica aberta até
 //!   a resposta, o prazo, o cancelamento ou a queda. A resposta (`PermissionAnswer.answers`) só passa com uma
 //!   resposta para cada pergunta, conferida contra as do pedido, e volta à CLI em `updatedInput.answers`.
-//! - **Aprovação (`ask`, ADR 0028):** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` vira
+//! - **Pedidos abertos:** no processo aberto com `--permission-prompt-tool stdio`, o `can_use_tool` de uma pergunta vira
 //!   `EventKind::PermissionRequest` na linha entregue ao turno e fica aberto só aqui, no [`Actor`] (pedidos abertos
 //!   não sobrevivem ao processo). Todo pedido tem fim, sempre com um `EventKind::PermissionDecision` entregue como
 //!   [`Out::Event`]: a resposta do usuário (`Manager::answer_permission`, que o [`Actor`] escreve: vale a primeira),
@@ -47,7 +46,8 @@
 //! - **Abertura conferida:** o `initialize` responde em [`INIT_TIMEOUT`], ou o processo fecha e o turno roda no modo
 //!   por turno, com o motivo no log da tarefa (`EventKind::Notice`).
 //! - **Fecha** por ociosidade (`Limits.live_idle_secs`) e por excesso (`Limits.live_sessions`, sai o ocioso mais
-//!   antigo), só sem turno; ao abrir o terminal da tarefa, mesclar ou descartar a worktree, apagar a tarefa,
+//!   antigo), só sem turno; ao abrir o terminal da tarefa, mesclar ou descartar a worktree
+//!   (também os de quem roda nela sem ser o dono, como o revisor: `close_live_within`), apagar a tarefa,
 //!   reabrir (`session::reconcile`) e no desligamento. O fechamento é `end_session`, o stdin fechado e a árvore de
 //!   processos se ele não sair em `TERMINATE_GRACE`. Fechar com comando em segundo plano vivo grava no log da
 //!   tarefa que ele foi encerrado.
@@ -144,6 +144,10 @@ enum Cmd {
     Detach(mpsc::UnboundedReceiver<Out>, u64),
     /// Uma linha para o stdin (a mensagem de um turno).
     Write(String),
+    /// Espera o sinal `ready` da CLI (Oh My Pi `--mode rpc`).
+    AwaitReady(oneshot::Sender<Result<(), String>>),
+    /// Escreve uma linha JSON-RPC e espera a resposta com `request_id` (Codex `app-server`).
+    RawRequest(String, String, oneshot::Sender<Result<(), String>>),
     /// Um controle, com quem espera a resposta (só sucesso ou erro, nunca o payload).
     Control(Control, Option<oneshot::Sender<Result<(), String>>>),
     /// A resposta do usuário a um pedido de permissão aberto, pelo `request_id`.
@@ -171,8 +175,21 @@ pub(super) enum Close {
     Session,
     /// A abertura falhou ou o turno não acabou no prazo: a árvore, sem `end_session`.
     Killed,
+    /// Encerrada manualmente pelo usuário (aba Sistema).
+    User,
     /// O `Manager` foi largado.
     Dropped,
+}
+
+/// Resumo de um processo vivo aberto no daemon, para visibilidade e controle na aba Sistema.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LiveSessionInfo {
+    pub task_id: Uuid,
+    pub agent: AgentKind,
+    pub title: String,
+    pub busy: bool,
+    pub idle_secs: u64,
+    pub serial: u64,
 }
 
 impl Close {
@@ -187,6 +204,7 @@ impl Close {
             Close::Reopen => "o turno pediu outra invocação",
             Close::Session => "a sessão foi continuada numa tarefa nova",
             Close::Killed => "o processo foi encerrado à força",
+            Close::User => "encerrada pelo usuário",
             Close::Dropped => "o daemon largou a sessão",
         }
     }
@@ -197,11 +215,14 @@ impl Close {
 pub(super) struct LiveHandle {
     /// Distingue este processo de outro, aberto depois, da mesma tarefa.
     serial: u64,
+    agent: AgentKind,
     cmd: mpsc::UnboundedSender<Cmd>,
     tree: Tree,
     /// A invocação que descreve o processo agora: a da abertura com os controles aceitos depois
-    /// ([`session::applied`]). A [`session::reconcile`] do turno seguinte compara com ela.
+    /// ([`session::applied`]). A [`adapters::live::reconcile`] do turno seguinte compara com ela.
     current: Arc<std::sync::Mutex<Invocation>>,
+    /// Identificador da thread aberta na sessão viva (Codex `app-server`).
+    thread_id: Arc<std::sync::Mutex<Option<String>>>,
     /// O token do MCP da tarefa: vive e morre com o processo.
     token: Option<String>,
 }
@@ -209,6 +230,14 @@ pub(super) struct LiveHandle {
 impl LiveHandle {
     pub(super) fn serial(&self) -> u64 {
         self.serial
+    }
+
+    pub(super) fn agent(&self) -> AgentKind {
+        self.agent
+    }
+
+    pub(super) fn thread_id(&self) -> Option<String> {
+        self.thread_id.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// O que o processo tem agora: modo de permissão e modelo depois dos controles aceitos.
@@ -252,6 +281,30 @@ impl LiveHandle {
     pub(super) async fn control(&self, control: Control, wait: Duration) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         self.cmd.send(Cmd::Control(control, Some(tx))).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
+            Err(_) => Err(format!("sem resposta em {} s", wait.as_secs())),
+        }
+    }
+
+    /// Espera o quadro `ready` da CLI até `wait` (Oh My Pi `--mode rpc`).
+    async fn await_ready(&self, wait: Duration) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd.send(Cmd::AwaitReady(tx)).map_err(|_| "o processo já tinha fechado".to_owned())?;
+        match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err("o processo saiu antes de ficar pronto".into()),
+            Err(_) => Err(format!("sem sinal ready em {} s", wait.as_secs())),
+        }
+    }
+
+    /// Envia um pedido JSON-RPC e espera a resposta pelo `id` até `wait` (Codex `app-server`).
+    async fn raw_request(&self, id: &str, line: String, wait: Duration) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd
+            .send(Cmd::RawRequest(id.to_owned(), line, tx))
+            .map_err(|_| "o processo já tinha fechado".to_owned())?;
         match tokio::time::timeout(wait, rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => Err("o processo saiu antes de responder".into()),
@@ -342,8 +395,8 @@ impl Manager {
     }
 
     /// O turno deste agent pode rodar num processo vivo.
-    pub(super) fn live_enabled(&self, agent: AgentKind) -> bool {
-        agent == AgentKind::ClaudeCode && self.inner.limits.live_sessions > 0
+    pub(super) fn live_enabled(&self, _agent: AgentKind) -> bool {
+        self.inner.limits.live_sessions > 0
     }
 
     /// O token do MCP do processo vivo da tarefa: o turno seguinte usa o mesmo, porque a `--mcp-config` foi fixada
@@ -355,6 +408,84 @@ impl Manager {
     /// Quantos processos vivos há agora.
     pub fn live_sessions(&self) -> usize {
         self.live_map().entries.len()
+    }
+
+    /// Lista os processos vivos abertos agora (ocupados primeiro, depois os ociosos há mais tempo).
+    pub fn list_live_sessions(&self) -> Vec<LiveSessionInfo> {
+        let now = Instant::now();
+        let snapshot: Vec<(Uuid, AgentKind, bool, u64, u64)> = self
+            .live_map()
+            .entries
+            .iter()
+            .map(|(id, e)| {
+                let idle_secs = if e.busy { 0 } else { now.saturating_duration_since(e.idle_since).as_secs() };
+                (*id, e.handle.agent, e.busy, idle_secs, e.handle.serial)
+            })
+            .collect();
+        let mut out: Vec<LiveSessionInfo> = snapshot
+            .into_iter()
+            .map(|(task_id, agent, busy, idle_secs, serial)| {
+                let title = self
+                    .inner
+                    .store
+                    .get_task(task_id)
+                    .ok()
+                    .flatten()
+                    .map(|t| {
+                        t.title
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| t.spec.prompt.lines().next().unwrap_or(""))
+                            .chars()
+                            .take(80)
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default();
+                LiveSessionInfo { task_id, agent, title, busy, idle_secs, serial }
+            })
+            .collect();
+        out.sort_by(|a, b| b.busy.cmp(&a.busy).then_with(|| b.idle_secs.cmp(&a.idle_secs)));
+        out
+    }
+
+    /// Encerra um processo vivo ocioso a pedido do usuário. Recusa se houver um turno em andamento.
+    pub fn close_idle_live_session(&self, id: Uuid) -> super::Result<bool> {
+        let handle = {
+            let mut map = self.live_map();
+            match map.entries.get(&id) {
+                Some(e) if e.busy => {
+                    return Err(ManagerError::Busy(id));
+                }
+                Some(_) => map.take(id),
+                None => return Ok(false),
+            }
+        };
+        if let Some(handle) = handle {
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::User);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Encerra todos os processos vivos ociosos e devolve quantos foram fechados.
+    pub fn close_idle_live_sessions(&self) -> usize {
+        let handles: Vec<(Uuid, LiveHandle)> = {
+            let mut map = self.live_map();
+            let idle: Vec<Uuid> = map.entries.iter().filter(|(_, e)| !e.busy).map(|(id, _)| *id).collect();
+            idle.into_iter().filter_map(|id| map.take(id).map(|h| (id, h))).collect()
+        };
+        let count = handles.len();
+        for (id, handle) in handles {
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::User);
+        }
+        count
     }
 
     /// O processo vivo da tarefa, marcado como ocupado: não fecha por ociosidade nem por excesso até
@@ -499,7 +630,7 @@ impl Manager {
             subtask: Self::reports_to_parent(&task),
         };
         let ttl = off_runtime(|| self.cache_ttl_for(&spec));
-        let inv = adapters::claude::with_cache_ttl(session::invocation(&spec, program, &turn), ttl);
+        let inv = adapters::live::invocation(&spec, program, &turn, ttl);
         let cmd = match self.agent_command(&spec, &inv, jail.as_ref()) {
             Ok(cmd) => cmd,
             Err(why) => {
@@ -511,7 +642,7 @@ impl Manager {
                 return Ok(WarmOutcome::Failed);
             }
         };
-        match self.live_open(id, cmd, inv).await {
+        match self.live_open(id, spec.agent, cmd, inv, &spec, &turn).await {
             Ok((handle, rx, claim)) => {
                 // Sem turno: o processo fica ocioso e o relógio da ociosidade começa.
                 handle.detach(rx, claim);
@@ -537,6 +668,42 @@ impl Manager {
         }
         // Também o que já estava fechando (por ociosidade, por exemplo).
         let trees = self.closing_trees(id);
+        off_runtime(|| wait_trees_blocking(&trees));
+    }
+
+    /// Fecha os processos vivos de qualquer tarefa que rode dentro de `dir` e espera eles saírem: a revisão roda na
+    /// worktree da tarefa revisada, e o Windows não apaga a pasta atual de um processo. Para quem vai apagar a pasta,
+    /// depois de conferir que nenhuma revisão está aberta nela. Fica de pé só o processo ocupado de quem não é revisor.
+    pub(super) fn close_live_within(&self, dir: &str) {
+        let known: Vec<Uuid> = {
+            let map = self.live_map();
+            map.entries.keys().copied().chain(map.closing.values().map(|(id, _)| *id)).collect()
+        };
+        // O revisor que já assentou pode aparecer ocupado por um instante, até o turno dele soltar o processo.
+        let inside: Vec<(Uuid, bool)> = known
+            .into_iter()
+            .filter_map(|id| self.get_task(id).ok())
+            .filter(|t| crate::paths::is_within(t.run_dir(), dir))
+            .map(|t| (t.id, t.spec.review_of.is_some() && t.status.is_settled()))
+            .collect();
+        let handles: Vec<(Uuid, LiveHandle)> = {
+            let mut map = self.live_map();
+            inside
+                .iter()
+                .filter_map(|(id, reviewed)| {
+                    let free = map.entries.get(id).is_some_and(|e| *reviewed || !e.busy);
+                    free.then(|| map.take(*id)).flatten().map(|handle| (*id, handle))
+                })
+                .collect()
+        };
+        for (id, handle) in handles {
+            tracing::info!(task = %id, "fechando a sessão viva: {}", Close::Worktree.text());
+            if let Some(token) = &handle.token {
+                self.drop_task_token(id, token);
+            }
+            handle.close(Close::Worktree);
+        }
+        let trees: Vec<Tree> = inside.iter().flat_map(|(id, _)| self.closing_trees(*id)).collect();
         off_runtime(|| wait_trees_blocking(&trees));
     }
 
@@ -581,7 +748,15 @@ impl Manager {
     /// Abre o processo vivo da tarefa com `cmd` (montado de `inv`, com o lugar já reservado por
     /// [`Manager::live_reserve`]), já preso ao turno que abre, e confere o `initialize`. `Err` com o motivo, sem
     /// dado da conta: o processo já fechou e o turno roda no modo por turno.
-    pub(super) async fn live_open(&self, id: Uuid, mut cmd: Command, inv: Invocation) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
+    pub(super) async fn live_open(
+        &self,
+        id: Uuid,
+        agent: AgentKind,
+        mut cmd: Command,
+        inv: Invocation,
+        spec: &crate::model::TaskSpec,
+        turn: &adapters::Turn,
+    ) -> Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), String> {
         let mut child = match crate::process::spawn_agent(&mut cmd) {
             Ok(child) => child,
             Err(e) => {
@@ -595,17 +770,26 @@ impl Manager {
             return Err("a CLI abriu sem entrada ou saída".into());
         };
         let token = inv.env.iter().find(|(k, _)| k == MCP_TOKEN_ENV).map(|(_, v)| v.clone());
-        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa `ask` ou o de
-        // uma com alguém para responder às perguntas (ADR 0030). Quem aprova o resto é a autonomia da tarefa.
-        let ask = inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
+        // Só o processo aberto com `--permission-prompt-tool` manda os pedidos ao host: o de uma tarefa com
+        // alguém para responder às perguntas (ADR 0030).
+        let ask = agent == AgentKind::ClaudeCode && inv.args.iter().any(|a| a == session::PROMPT_TOOL_FLAG);
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let tree = child.tree().clone();
+        let thread_id = Arc::new(std::sync::Mutex::new(turn.resume.clone()));
         let (handle, replaced) = {
             let mut map = self.live_map();
             map.serial += 1;
             map.opening = map.opening.saturating_sub(1);
-            let handle = LiveHandle { serial: map.serial, cmd: cmd_tx, tree, current: Arc::new(std::sync::Mutex::new(inv)), token };
+            let handle = LiveHandle {
+                serial: map.serial,
+                agent,
+                cmd: cmd_tx,
+                tree,
+                current: Arc::new(std::sync::Mutex::new(inv)),
+                thread_id: thread_id.clone(),
+                token,
+            };
             // Ocupado pelo turno que abre, com o número [`OPEN_CLAIM`].
             let replaced = map.entries.insert(id, Entry { handle: handle.clone(), busy: true, claim: OPEN_CLAIM, idle_since: Instant::now() });
             (handle, replaced)
@@ -618,6 +802,7 @@ impl Manager {
         let actor = Actor {
             id,
             serial,
+            agent,
             mgr: Arc::downgrade(&self.inner),
             child,
             stdin: Some(stdin),
@@ -628,6 +813,8 @@ impl Manager {
             attach_by: None,
             hold: 0,
             pending: HashMap::new(),
+            ready: false,
+            ready_waiter: None,
             ask,
             asks: Vec::new(),
             permission_timeout: Duration::from_secs(self.inner.limits.permission_timeout_secs),
@@ -635,21 +822,44 @@ impl Manager {
             note: None,
             late_tx: late_writer(Arc::downgrade(&self.inner), id),
             state: ParseState::default(),
+            codex: adapters::codex::CodexLiveState::default(),
+            thread_id,
             next: 0,
             idle: Duration::from_secs(self.inner.limits.live_idle_secs),
             idle_since: Instant::now(),
         };
         tokio::spawn(actor.run(stdout, stderr));
-        if let Err(reason) = handle.control(Control::Initialize, INIT_TIMEOUT).await {
+        let handshake = match agent {
+            AgentKind::ClaudeCode => handle.control(Control::Initialize, INIT_TIMEOUT).await.map_err(|r| format!("o initialize falhou: {r}")),
+            AgentKind::Agy => Ok(()),
+            AgentKind::Omp => handle.await_ready(INIT_TIMEOUT).await.map(|()| {
+                let _ = handle.write(adapters::omp::live_get_state("av-state"));
+            }).map_err(|r| format!("o handshake RPC falhou: {r}")),
+            AgentKind::Codex => {
+                let init = adapters::codex::live_initialize_line("av-init");
+                match handle.raw_request("av-init", init, INIT_TIMEOUT).await {
+                    Err(r) => Err(format!("o initialize do app-server falhou: {r}")),
+                    Ok(()) => {
+                        let _ = handle.write(adapters::codex::live_initialized_line());
+                        let thread = adapters::codex::live_thread_line("av-thread", spec, turn);
+                        handle
+                            .raw_request("av-thread", thread, INIT_TIMEOUT)
+                            .await
+                            .map_err(|r| format!("a abertura da thread no app-server falhou: {r}"))
+                    }
+                }
+            }
+        };
+        if let Err(reason) = handshake {
             self.live_retire(id, Some(serial));
             handle.kill();
             handle.closed().await;
-            return Err(format!("o initialize falhou: {reason}"));
+            return Err(reason);
         }
         Ok((handle, out_rx, OPEN_CLAIM))
     }
 
-    /// Responde um pedido de permissão aberto de uma tarefa `ask` (ADR 0028): o dono do processo escreve `allow`
+    /// Responde uma pergunta aberta do agent (ADR 0030): o dono do processo escreve `allow`
     /// (com a sugestão escolhida, só na sessão) ou `deny` (com o motivo) e entrega o `PermissionDecision` ao turno,
     /// que o grava com a numeração dele. Vale a primeira resposta: pedido já decidido, cancelado pela CLI ou de
     /// outra tarefa devolve [`ManagerError::PermissionNotOpen`]. Não pega `claims` (o [`Actor`] decide sozinho qual
@@ -719,10 +929,7 @@ impl Manager {
     /// (`continue_session`), e duas CLIs na mesma sessão, nunca. Um processo no meio de um turno fica, como antes
     /// da sessão viva ficava o turno.
     pub(super) fn close_live_session(&self, agent: AgentKind, session: &str) {
-        if agent != AgentKind::ClaudeCode {
-            return;
-        }
-        let idle: Vec<Uuid> = self.live_map().entries.iter().filter(|(_, e)| !e.busy).map(|(id, _)| *id).collect();
+        let idle: Vec<Uuid> = self.live_map().entries.iter().filter(|(_, e)| !e.busy && e.handle.agent == agent).map(|(id, _)| *id).collect();
         for id in idle {
             if self.inner.store.get_task(id).ok().flatten().is_some_and(|t| t.session_id.as_deref() == Some(session)) {
                 self.close_live(id, Close::Session);
@@ -788,6 +995,11 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
                 let mut events = events;
                 for kind in &mut events {
                     if let EventKind::ToolResult { images, .. } = kind {
+                        if images.iter().any(|i| i.source_path.is_some())
+                            && let Ok(task) = mgr.get_task(id)
+                        {
+                            mgr.read_local_images(&task, images);
+                        }
                         mgr.keep_tool_images(id, images);
                     }
                 }
@@ -817,6 +1029,7 @@ fn append_late(mgr: &Weak<Inner>, id: Uuid, events: Vec<EventKind>) {
 struct Actor {
     id: Uuid,
     serial: u64,
+    agent: AgentKind,
     mgr: Weak<Inner>,
     child: Spawned,
     stdin: Option<ChildStdin>,
@@ -835,7 +1048,10 @@ struct Actor {
     hold: u64,
     /// Controles nossos esperando resposta, pelo `request_id`.
     pending: HashMap<String, Option<oneshot::Sender<Result<(), String>>>>,
-    /// O processo foi aberto com `--permission-prompt-tool stdio` (tarefa `ask`): os pedidos esperam o usuário.
+    /// A CLI já emitiu `ready` (Oh My Pi `--mode rpc`).
+    ready: bool,
+    ready_waiter: Option<oneshot::Sender<Result<(), String>>>,
+    /// O processo foi aberto com `--permission-prompt-tool stdio`: as perguntas esperam o usuário.
     ask: bool,
     /// Os pedidos de permissão abertos, na ordem em que chegaram. Só aqui: não sobrevivem ao processo.
     asks: Vec<OpenAsk>,
@@ -848,6 +1064,8 @@ struct Actor {
     /// A saída sem turno, na ordem, para quem a grava ([`late_writer`]).
     late_tx: mpsc::UnboundedSender<Vec<EventKind>>,
     state: ParseState,
+    codex: adapters::codex::CodexLiveState,
+    thread_id: Arc<std::sync::Mutex<Option<String>>>,
     next: u64,
     idle: Duration,
     idle_since: Instant,
@@ -862,7 +1080,7 @@ fn refuse_closing(cmd: Cmd) {
                 "o processo da tarefa está fechando; o pedido de permissão {request_id} não está mais aberto"
             ))));
         }
-        Cmd::Control(_, Some(reply)) => {
+        Cmd::Control(_, Some(reply)) | Cmd::AwaitReady(reply) | Cmd::RawRequest(_, _, reply) => {
             let _ = reply.send(Err("o processo está fechando".into()));
         }
         Cmd::Attach(..) | Cmd::Detach(..) | Cmd::Write(_) | Cmd::Control(_, None) | Cmd::Close(_) => {}
@@ -999,13 +1217,42 @@ impl Actor {
             Cmd::Write(line) => {
                 self.write(&line).await;
             }
+            Cmd::AwaitReady(reply) => {
+                if self.ready {
+                    let _ = reply.send(Ok(()));
+                } else {
+                    self.ready_waiter = Some(reply);
+                }
+            }
+            Cmd::RawRequest(id, line, reply) => {
+                if self.write(&line).await {
+                    self.pending.insert(id, Some(reply));
+                } else {
+                    let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                }
+            }
             Cmd::Control(control, reply) => {
                 self.next += 1;
                 let id = format!("av-{}", self.next);
-                if self.write(&session::control(&id, &control)).await {
-                    self.pending.insert(id, reply);
-                } else if let Some(reply) = reply {
-                    let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                let line = match &control {
+                    Control::Interrupt => adapters::live::interrupt_line(self.agent, &id, &self.codex),
+                    _ if self.agent == AgentKind::ClaudeCode => Some(session::control(&id, &control)),
+                    _ => None,
+                };
+                match line {
+                    Some(line) if self.write(&line).await => {
+                        self.pending.insert(id, reply);
+                    }
+                    Some(_) => {
+                        if let Some(reply) = reply {
+                            let _ = reply.send(Err("a CLI não recebe mais pelo stdin".into()));
+                        }
+                    }
+                    None => {
+                        if let Some(reply) = reply {
+                            let _ = reply.send(Err("controle não suportado por este agent".into()));
+                        }
+                    }
                 }
             }
             Cmd::Answer(request_id, answer, reply) => {
@@ -1092,31 +1339,18 @@ impl Actor {
     }
 
     /// Um `can_use_tool`. No processo com `--permission-prompt-tool`, com um turno para mostrar, a pergunta
-    /// (`AskUserQuestion`) e, numa tarefa `ask`, o pedido de permissão ficam abertos e vão ao log na linha; senão,
-    /// `deny` na hora, com o motivo, e nada no log.
+    /// (`AskUserQuestion`) fica aberta e vai ao log na linha; todo o resto leva `deny` na hora, com o motivo, e nada
+    /// no log: o que a autonomia não libera ninguém aprova (ADR 0050).
     async fn permission(&mut self, request: PermissionRequest, line: &mut session::Line) {
-        let approves = self.approves();
-        // A regra que faz o serviço perguntar vai em toda sessão que manda pedidos ao host (ADR 0032); fora do `ask`
-        // a ferramenta já estava liberada, e a resposta é a da CLI sem a regra.
-        if !approves && session::service_ask_rules().contains(&request.tool) {
-            self.write(&session::allow(&request.request_id, &request.input, &[])).await;
-            return;
-        }
-        let shown = request.tool == crate::model::QUESTION_TOOL || approves;
-        if self.ask && shown && (self.turn.is_some() || self.held.is_some()) {
+        let shown = self.ask && request.tool == crate::model::QUESTION_TOOL;
+        if shown && (self.turn.is_some() || self.held.is_some()) {
             line.events.push(request.event());
             self.asks.push(OpenAsk { deadline: Instant::now() + self.permission_timeout, request });
             return;
         }
-        let why = if self.ask && shown { NO_TURN } else { DENIED };
+        let why = if shown { NO_TURN } else { DENIED };
         tracing::warn!(task = %self.id, tool = %request.tool, "a CLI pediu permissão sem o host poder aprovar; negado");
         self.write(&session::deny(&request.request_id, why)).await;
-    }
-
-    /// A tarefa aprova ferramentas (autonomia `ask`, lida agora: ela muda por controle, sem reabrir o processo).
-    fn approves(&self) -> bool {
-        let Some(mgr) = self.manager() else { return false };
-        off_runtime(|| mgr.inner.store.get_task(self.id)).ok().flatten().is_some_and(|t| t.spec.autonomy == crate::model::Autonomy::Ask)
     }
 
     async fn write(&mut self, line: &str) -> bool {
@@ -1129,14 +1363,25 @@ impl Actor {
     }
 
     async fn stdout(&mut self, text: &str) {
-        let mut line = session::read_line(text, &mut self.state);
+        let mut line = adapters::live::read_line(self.agent, text, &mut self.state, &mut self.codex);
+        if let Some(tid) = self.codex.thread_id.as_ref() {
+            let mut slot = self.thread_id.lock().unwrap_or_else(|p| p.into_inner());
+            if slot.as_deref() != Some(tid.as_str()) {
+                *slot = Some(tid.clone());
+            }
+        }
         if let Some(mgr) = self.manager() {
-            mgr.note_formats(AgentKind::ClaudeCode, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
+            mgr.note_formats(self.agent, crate::formats::FormatSource::Stream, std::mem::take(&mut self.state.tally));
         }
         match line.frame.take() {
             // O payload fica aqui: a resposta do `initialize` traz a conta.
             Some(Frame::Response { request_id, outcome }) => {
-                if let Some(reply) = self.pending.remove(&request_id).flatten() {
+                if self.agent == AgentKind::Omp && request_id == "ready" {
+                    self.ready = true;
+                    if let Some(waiter) = self.ready_waiter.take() {
+                        let _ = waiter.send(Ok(()));
+                    }
+                } else if let Some(reply) = self.pending.remove(&request_id).flatten() {
                     let _ = reply.send(outcome.map(|_| ()).map_err(|e| e.message));
                 }
             }
@@ -1239,7 +1484,7 @@ impl Actor {
             .flat_map(|out| match out {
                 Out::Line(line) => line.events,
                 Out::Event(event) => vec![event],
-                Out::Stderr(line) => vec![adapters::of(AgentKind::ClaudeCode).parse_stderr(line)],
+                Out::Stderr(line) => vec![adapters::of(self.agent).parse_stderr(line)],
                 Out::TooLong(bytes) => vec![EventKind::Raw { line: format!("linha de {bytes} bytes descartada (o limite é {MAX_LINE_BYTES})") }],
                 Out::Notice(text) => vec![EventKind::Notice { text }],
                 Out::Exited(_) => Vec::new(),
@@ -1299,7 +1544,9 @@ impl Actor {
         let graceful = !matches!(why, Close::Killed);
         let mut exited = false;
         if graceful {
-            self.write(&session::control("av-end", &Control::EndSession)).await;
+            if let Some(line) = adapters::live::end_session_line(self.agent, "av-end") {
+                self.write(&line).await;
+            }
             self.stdin = None;
             let child = &mut self.child;
             exited = tokio::time::timeout(TERMINATE_GRACE, async {
@@ -1376,7 +1623,11 @@ done"#;
         let inv = Invocation { program: cli.clone(), args: Vec::new(), stdin: String::new(), env: Vec::new() };
         let mut cmd = Command::new(&cli);
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        let (handle, rx, claim) = mgr.live_open(id, cmd, inv).await.unwrap();
+        let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
+        })).unwrap();
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let (handle, rx, claim) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
         handle.detach(rx, claim);
         // O dono sai do laço e fecha, com o processo ainda no mapa (como entre achar o processo e mandar a resposta).
         handle.close(Close::Excess);
@@ -1406,7 +1657,11 @@ done"#;
         let inv = Invocation { program: cli.clone(), args: Vec::new(), stdin: String::new(), env: Vec::new() };
         let mut cmd = Command::new(&cli);
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        let (handle, rx, first) = mgr.live_open(id, cmd, inv).await.unwrap();
+        let dummy_spec: crate::model::TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "claude_code", "prompt": "p", "cwd": std::env::temp_dir(),
+        })).unwrap();
+        let dummy_turn = adapters::Turn { prompt: String::new(), resume: None, orchestration: None, attachments: Vec::new(), deliveries: Vec::new(), code_mode: false, subtask: false };
+        let (handle, rx, first) = mgr.live_open(id, AgentKind::ClaudeCode, cmd, inv, &dummy_spec, &dummy_turn).await.unwrap();
 
         // A ordem ruim, sem depender de carga: o turno seguinte ocupa o processo antes de o fim do primeiro chegar
         // ao dono do processo.

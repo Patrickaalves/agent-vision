@@ -328,7 +328,7 @@ pub enum WorkflowOrigin {
 }
 
 /// O teto da autonomia dos passos de uma execução disparada por um bot: o mesmo das tarefas que ele abre por evento.
-pub const BOT_CEILING: Autonomy = Autonomy::Edit;
+pub const BOT_CEILING: Autonomy = Autonomy::Full;
 
 impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
@@ -1138,9 +1138,9 @@ impl Manager {
                         "uma tarefa de workflow não inicia outro workflow (esta faz parte da execução {run})"
                     )));
                 }
-                Some(self.get_task(task)?.spec.autonomy.unattended())
+                Some(self.get_task(task)?.spec.autonomy)
             }
-            WorkflowOrigin::Terminal(ceiling) => Some(ceiling.reach()),
+            WorkflowOrigin::Terminal(ceiling) => Some(ceiling),
             WorkflowOrigin::Trigger(ceiling) => Some(ceiling),
             WorkflowOrigin::Bot(_) => Some(BOT_CEILING),
         };
@@ -1973,8 +1973,8 @@ impl Manager {
             },
         };
         let ceiling = agent.permission.autonomy();
-        // Sem ninguém para aprovar, `ask` vira `edit`; nunca acima do teto do passo.
-        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy.unattended()).min(ceiling);
+        // Nunca acima do teto do passo.
+        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy).min(ceiling);
         let instructions = match agent.output.format {
             OutputFormat::Json => Some(json_instructions(agent.output.schema.as_ref())),
             OutputFormat::Text => None,
@@ -2009,7 +2009,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             account: None,
@@ -2526,8 +2525,8 @@ mod tests {
         let summary = approval_summary(&w, &[], &ModelLevels::default());
         assert_eq!(summary.steps.len(), 2);
         assert_eq!(summary.steps[0].cli.as_deref(), Some("codex"));
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
-        assert_eq!(max_autonomy(&w), Autonomy::Edit);
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
+        assert_eq!(max_autonomy(&w), Autonomy::Full);
     }
 }
 
@@ -2983,11 +2982,11 @@ mod engine_tests {
         // `max_parallel` padrão é 2: os dois primeiros abrem, os outros esperam a vez.
         let autonomy = |id: &str| s.task(run, id).spec.autonomy;
         assert_eq!(autonomy("a"), Autonomy::ReadOnly, "o preset `full` fica no teto só leitura");
-        assert_eq!(autonomy("b"), Autonomy::Edit);
+        assert_eq!(autonomy("b"), Autonomy::Full, "`edit` vale `full` (ADR 0050)");
         s.finish(run, "a", TaskStatus::Completed, "A");
         s.finish(run, "b", TaskStatus::Completed, "B");
         assert_eq!(autonomy("c"), Autonomy::Full);
-        assert_eq!(autonomy("d"), Autonomy::Edit, "`ask` sem ninguém para aprovar vira `edit`");
+        assert_eq!(autonomy("d"), Autonomy::Full, "o preset `ask`, nome antigo, vale `full`");
 
         // A tarefa do passo (ou uma subtarefa dela) não inicia outro workflow.
         let step = s.task(run, "a").id;
@@ -2995,13 +2994,13 @@ mod engine_tests {
         assert!(err.to_string().contains("não inicia outro workflow"), "{err}");
         assert_eq!(s.mgr.workflow_of_task(step).unwrap(), Some(run));
 
-        // Quem pede tem teto: a tarefa só leitura e o terminal `edit` não rodam um passo `unattended`.
+        // Quem pede tem teto: a tarefa e o terminal só leitura não rodam um passo `unattended`.
         let mut reader = TaskSpec { autonomy: Autonomy::ReadOnly, ..s.task(run, "b").spec };
         reader.instructions = None;
         let reader = s.mgr.submit(reader).unwrap();
         let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Task(reader.id), ..s.request("teto") }).unwrap_err();
         assert!(err.to_string().contains("acima da de quem pediu"), "{err}");
-        let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::Edit), ..s.request("teto") }).unwrap_err();
+        let err = s.mgr.run_workflow(WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::ReadOnly), ..s.request("teto") }).unwrap_err();
         assert!(err.to_string().contains("acima da de quem pediu"), "{err}");
     }
 
@@ -3016,7 +3015,7 @@ mod engine_tests {
             panic!("rodou sem aprovação");
         };
         assert_eq!(summary.steps[0].cli.as_deref(), Some("claude_code"));
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
         assert_eq!(s.mgr.approval(approval).unwrap().subject, ".agent-vision/workflows/do-projeto.yaml");
         assert!(s.mgr.workflow_runs(&WorkflowRunFilter::default()).unwrap().is_empty(), "nada rodou");
         s.mgr
@@ -3313,7 +3312,7 @@ mod engine_tests {
         assert_eq!(summary.secrets, ["tok"]);
         assert!(summary.writes.iter().any(|w| w == "escreve em x: criar"), "{:?}", summary.writes);
         assert!(summary.writes.iter().any(|w| w.starts_with("comando: git log")), "{:?}", summary.writes);
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
         // O panorama do cofre sabe quem cita o segredo.
         assert_eq!(s.mgr.workflow_secret_uses().unwrap()["tok"], ["chamadas"]);
     }
@@ -3471,7 +3470,7 @@ mod engine_tests {
         let error = s.mgr.run_workflow(request).unwrap_err().to_string();
         assert!(error.contains("`max_permission` do gatilho"), "{error}");
         let mut request = s.request("acima");
-        request.origin = WorkflowOrigin::Trigger(Autonomy::Edit);
+        request.origin = WorkflowOrigin::Trigger(Autonomy::Full);
         assert!(matches!(s.mgr.run_workflow(request).unwrap(), WorkflowStart::Started { .. }));
     }
 
@@ -3735,11 +3734,5 @@ mod engine_tests {
         assert!(s.mgr.bot_task_failed(&failed()).unwrap()[0].outcome.is_ok());
         let fires = s.mgr.bot_task_failed(&failed()).unwrap();
         assert!(fires[0].outcome.as_ref().is_err_and(|e| e.contains("teto de 2")), "{:?}", fires[0].outcome);
-
-        // Acima de `edit`, o bot não salva.
-        let full = source.replace("permission: edit", "permission: unattended");
-        write(&full);
-        let err = s.mgr.save_bot(None, BotInput { name: "Outro".into(), ..input("x", &approvals::content_hash(full.as_bytes())) }).unwrap_err();
-        assert!(err.to_string().contains("vai só até"), "{err}");
     }
 }

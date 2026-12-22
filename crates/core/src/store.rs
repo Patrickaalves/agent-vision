@@ -1697,8 +1697,28 @@ impl Store {
         )
     }
 
+    /// Se alguma revisão da tarefa (`TaskSpec::review_of`) ainda está na fila ou rodando, dentro da worktree dela.
+    pub fn has_open_review_of(&self, target: Uuid) -> anyhow::Result<bool> {
+        // O filtro pelo estado vem antes: poucas tarefas estão na fila ou rodando.
+        Ok(self.read().query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE status IN ('queued', 'running')
+                 AND json_extract(data, '$.review_of') = ?1)",
+            [target.to_string()],
+            |r| r.get::<_, bool>(0),
+        )?)
+    }
+
     pub fn tasks_with_status(&self, status: TaskStatus) -> anyhow::Result<Vec<Task>> {
         json_rows(&self.read(), "SELECT data FROM tasks WHERE status = ?1", [status.as_str()])
+    }
+
+    /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.
+    pub fn tasks_with_pending_cleanup(&self) -> anyhow::Result<Vec<Task>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM tasks WHERE json_extract(data, '$.worktree.cleanup_pending') = 1 ORDER BY created_at",
+            [],
+        )
     }
 
     /// Tarefas cuja worktree ainda existe, das mais antigas às mais novas.
@@ -1831,6 +1851,17 @@ impl Store {
         json_rows(
             &self.read(),
             "SELECT data FROM (SELECT seq, data FROM events WHERE task_id = ?1 ORDER BY seq DESC LIMIT ?2)
+             ORDER BY seq",
+            params![task_id.to_string(), n as i64],
+        )
+    }
+
+    /// Filtra antes do limite para que ferramentas longas não escondam as mensagens da conversa.
+    pub(crate) fn tail_messages(&self, task_id: Uuid, n: usize) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "SELECT data FROM (SELECT seq, data FROM events WHERE task_id = ?1
+             AND json_extract(data, '$.type') IN ('user_message', 'message') ORDER BY seq DESC LIMIT ?2)
              ORDER BY seq",
             params![task_id.to_string(), n as i64],
         )
