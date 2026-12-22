@@ -1498,10 +1498,10 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     assert!(!mgr.can_delegate(&done), "só lê e o preset não delega");
     assert!(Manager::uses_code_index(&done));
 
-    // O Oh My Pi não recebe: a extensão dele só tem as ferramentas de orquestração.
+    // O Oh My Pi também recebe, pela extensão, mesmo só lendo.
     let mut omp = done.clone();
     omp.spec.agent = AgentKind::Omp;
-    assert!(!Manager::uses_code_index(&omp));
+    assert!(Manager::uses_code_index(&omp));
 
     // Apagado, o assistente volta com o nome padrão.
     mgr.delete_preset(assistant.id).unwrap();
@@ -1553,10 +1553,10 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     assert!(!mgr.can_delegate(&done));
     assert!(Manager::uses_ai_memory(&done));
 
-    // O Oh My Pi não recebe, e sem o preset a tarefa não pede o MCP.
+    // O Oh My Pi também recebe, e sem o preset a tarefa não pede o MCP.
     let mut omp = done.clone();
     omp.spec.agent = AgentKind::Omp;
-    assert!(!Manager::uses_ai_memory(&omp));
+    assert!(Manager::uses_ai_memory(&omp));
     let plain = mgr.submit(spec()).unwrap();
     assert!(!plain.spec.ai_memory);
     let args = wait_terminal(&mgr, plain.id).await.summary.unwrap();
@@ -1652,9 +1652,9 @@ async fn plugins_com_ferramentas_sao_copiados_no_envio_e_nao_escolhidos_pelo_cli
     // Sem preset, o envio não escolhe plugins.
     let err = mgr.submit(TaskSpec { plugin_tools: vec!["fluxo".into()], ..spec() }).unwrap_err();
     assert!(err.to_string().contains("não pode escolher ferramentas de plugin"), "{err}");
-    // O Oh My Pi não recebe (a extensão dele só conhece a orquestração).
-    let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, ..task.spec.clone() }, ..task };
-    assert!(!Manager::uses_plugin_tools(&omp));
+    // O Oh My Pi também recebe, em qualquer autonomia (pela extensão).
+    let omp = av_core::Task { spec: TaskSpec { agent: AgentKind::Omp, autonomy: Autonomy::ReadOnly, ..task.spec.clone() }, ..task };
+    assert!(Manager::uses_plugin_tools(&omp));
 }
 
 #[test]
@@ -1900,6 +1900,55 @@ async fn delegar_preset_com_outro_agent_nao_herda_modelo_nem_esforco() {
     // Outro agent, não; o modelo pedido vale.
     assert_eq!(ask(Some(AgentKind::Codex), None), (AgentKind::Codex, None, None));
     assert_eq!(ask(Some(AgentKind::Codex), Some("gpt-x")), (AgentKind::Codex, Some("gpt-x".to_owned()), None));
+    mgr.cancel(parent.id).unwrap();
+    wait_terminal(&mgr, parent.id).await;
+    cleanup(dir);
+}
+
+/// `delegate` com `level`: a CLI, o modelo e o esforço saem da configuração do usuário, e o que o pedido escreve vale.
+#[tokio::test]
+async fn delegar_por_nivel_usa_quem_o_usuario_escolheu_para_ele() {
+    use av_core::orchestration::call;
+    use serde_json::{Value, json};
+
+    let dir = plain_dir();
+    let bin = fake_claude(ORCHESTRATED);
+    let bins = HashMap::from([(AgentKind::ClaudeCode, bin.clone()), (AgentKind::Codex, bin)]);
+    let mgr = Manager::with_binaries(Store::in_memory().unwrap(), bins).unwrap();
+    let mut levels = mgr.model_levels().unwrap();
+    levels.light = av_core::levels::LevelTarget { agent: AgentKind::Codex, model: Some("barato".into()), effort: Some("low".into()) };
+    mgr.save_model_levels(levels).unwrap();
+    let preset = mgr.create_preset(preset_input("Poeta")).unwrap();
+    let parent = mgr
+        .submit(TaskSpec { prompt: "espera".into(), cwd: dir.display().to_string(), autonomy: Autonomy::Full, ..spec() })
+        .unwrap();
+    running(&mgr, parent.id).await;
+
+    let listed: Value = serde_json::from_str(&call(&mgr, parent.id, "list_agents", &json!({})).await.unwrap()).unwrap();
+    assert_eq!((&listed["levels"][0]["level"], &listed["levels"][0]["model"]), (&json!("light"), &json!("barato")));
+    assert_eq!((&listed["levels"][2]["level"], &listed["levels"][2]["model"]), (&json!("strong"), &json!("opus")));
+
+    let ask = async |args: Value| {
+        let mut args = args;
+        args["prompt"] = json!("espera");
+        let created: Value = serde_json::from_str(&call(&mgr, parent.id, "delegate", &args).await?).unwrap();
+        let spec = mgr.get_task(created["id"].as_str().unwrap().parse().unwrap()).unwrap().spec;
+        Ok::<_, String>((spec.agent, spec.model, spec.effort))
+    };
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(ask(json!({ "level": "light" })).await.unwrap(), (AgentKind::Codex, some("barato"), some("low")));
+    // O modelo escrito vale, e o esforço do nível, escolhido para outro modelo, sai.
+    assert_eq!(ask(json!({ "level": "light", "model": "outro" })).await.unwrap(), (AgentKind::Codex, some("outro"), None));
+    assert_eq!(ask(json!({ "level": "strong" })).await.unwrap(), (AgentKind::ClaudeCode, some("opus"), None));
+    // O que não dá para atender é recusado, em vez de rodar noutro modelo.
+    for (args, why) in [
+        (json!({ "level": "leve" }), "nível inválido"),
+        (json!({ "level": "light", "agent": "claude" }), "tire a CLI ou o nível"),
+        (json!({ "level": "light", "preset": preset.name }), "não os dois"),
+    ] {
+        let error = ask(args).await.unwrap_err();
+        assert!(error.contains(why), "{error}");
+    }
     mgr.cancel(parent.id).unwrap();
     wait_terminal(&mgr, parent.id).await;
     cleanup(dir);
@@ -5421,4 +5470,46 @@ echo '{{"type":"result","subtype":"success","result":"ok"}}'"#)));
         assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::Notice { text } if text.contains("Retomando o plano"))).count(), retries);
         assert_eq!(events.iter().filter(|e| matches!(&e.kind, EventKind::UserMessage { .. })).count(), 2);
     }
+}
+
+/// Só uma CLI na máquina: tudo o que o usuário não escolheu nasce nela, seja qual for.
+#[tokio::test]
+async fn com_uma_cli_so_os_padroes_nascem_nela() {
+    // As outras existem no cadastro e não no disco, para o teste não depender do PATH de quem o roda.
+    let only = |agent: AgentKind| -> HashMap<AgentKind, std::path::PathBuf> {
+        let cli = fake_claude("true");
+        AgentKind::ALL.into_iter().map(|a| (a, if a == agent { cli.clone() } else { "/nao/existe/cli".into() })).collect()
+    };
+    for agent in AgentKind::ALL {
+        let mgr = Manager::with_binaries(Store::in_memory().unwrap(), only(agent)).unwrap();
+        assert_eq!(mgr.default_agent(), agent);
+        mgr.ensure_assistant_preset(None, None).unwrap();
+        let help = mgr.ensure_code_index_assistant().unwrap();
+        assert_eq!(help.model.as_deref(), (agent == AgentKind::ClaudeCode).then_some("sonnet"));
+        for preset in mgr.presets().unwrap() {
+            assert_eq!(preset.agent, agent, "{}", preset.name);
+        }
+        let levels = mgr.model_levels().unwrap();
+        for target in [&levels.light, &levels.standard, &levels.strong] {
+            assert_eq!((target.agent, target.model.is_some()), (agent, agent == AgentKind::ClaudeCode));
+        }
+    }
+
+    // A CLI sumiu entre duas subidas: o preset que o usuário não ajustou passa para a que sobrou.
+    let path = std::env::temp_dir().join(format!("av-rescue-{}.db", Uuid::new_v4()));
+    let open = |agent| Manager::with_binaries(Store::open(&path).unwrap(), only(agent)).unwrap();
+    let mgr = open(AgentKind::ClaudeCode);
+    mgr.ensure_assistant_preset(None, None).unwrap();
+    let reviewer = mgr.presets().unwrap().into_iter().find(|p| p.name == "Revisor").unwrap();
+    let mut tuned = preset_input("Revisor");
+    tuned.model = Some("opus".into());
+    mgr.update_preset(reviewer.id, tuned).unwrap();
+    drop(mgr);
+    let mgr = open(AgentKind::Agy);
+    for preset in mgr.presets().unwrap() {
+        let expected = if preset.id == reviewer.id { AgentKind::ClaudeCode } else { AgentKind::Agy };
+        assert_eq!(preset.agent, expected, "{}", preset.name);
+    }
+    drop(mgr);
+    std::fs::remove_file(&path).ok();
 }

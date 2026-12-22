@@ -1,10 +1,11 @@
 // A visão Trabalho do quadro: colunas, Entrada, faixas e painel da sprint.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { followDisabledIssues } from "@/lib/daemon/cache";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { toast } from "@ui-sdk/react/toast";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, type IntegrationInfo, type PlannedWorkItem, type Project, type Task, type ListedWorkItem } from "@/api";
+import { ApiError, api, type IntegrationInfo, type PlannedWorkItem, type Project, type Task, type ListedWorkItem } from "@/api";
 import { dropAction, inboxEntries, listId, workLanes, type InboxEntry } from "@/components/board/work/model";
 import { indexWork } from "@/lib/planned-work";
 import { createAppRouter } from "@/router";
@@ -85,7 +86,7 @@ afterEach(() => {
 });
 
 function renderApp(path = "/board?view=work") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client: QueryClient = new QueryClient({ queryCache: followDisabledIssues(() => client), defaultOptions: { queries: { retry: false } } });
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   return router;
@@ -238,6 +239,24 @@ test("uma fonte com erro vira uma linha e não derruba a outra; 50 itens avisam 
   await waitFor(() => expect(api.workItems).toHaveBeenCalledWith("p1", "github", "", undefined, { mine: true, refresh: true }));
 });
 
+test("repositório com issues desligadas sai das fontes, e o painel passa para o Azure DevOps", async () => {
+  const github: IntegrationInfo = { ...board, provider: "github", label: "acme/loja", binary: "gh", sprint: false };
+  let off = false;
+  vi.spyOn(api, "projectIntegrations").mockImplementation(async () => (off ? [board] : [github, board]));
+  const list = vi.mocked(api.workItems).getMockImplementation()!;
+  vi.spyOn(api, "workItems").mockImplementation(async (project, provider, ...rest) => {
+    if (provider !== "github") return list(project, provider, ...rest);
+    off = true;
+    throw new ApiError("as issues do repositório acme/loja estão desligadas no GitHub", 409, "issues_disabled");
+  });
+  renderApp("/board/p1?view=work");
+  fireEvent.click(await screen.findByRole("button", { name: "Painel da sprint", pressed: false }));
+  const panel = await column("Sprint do Azure DevOps");
+  expect(await panel.findByText("Pagar com Pix")).toBeTruthy();
+  expect(screen.queryByText(/estão desligadas no GitHub/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /com problema/ })).toBeNull();
+});
+
 test("sem fonte nenhuma, a Entrada convida a configurar", async () => {
   vi.spyOn(api, "projectIntegrations").mockResolvedValue([]);
   renderApp();
@@ -283,6 +302,19 @@ test("o painel da sprint mostra as colunas da fonte na ordem dela, com as vazias
   await waitFor(() => expect(router.state.location.search).toMatchObject({ item: "t2" }));
   fireEvent.click(panel.getByRole("button", { name: "Fechar o painel da sprint" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Sprint do Azure DevOps" })).toBeNull());
+});
+
+test("o painel segue o filtro Sprint atual: desligado, pede e mostra o board inteiro", async () => {
+  localStorage.setItem("av.workItems", JSON.stringify({ projectId: "p1", provider: null, mine: true, sprint: false }));
+  const list = vi.spyOn(api, "workItems");
+  list.mockClear();
+  renderApp("/board/p1?view=work");
+  fireEvent.click(await screen.findByRole("button", { name: "Painel da sprint", pressed: false }));
+  const panel = await column("Board do Azure DevOps");
+  await panel.findByText("Pagar com Pix");
+  expect(screen.queryByRole("region", { name: "Sprint do Azure DevOps" })).toBeNull();
+  expect(list.mock.calls.length).toBeGreaterThan(0);
+  expect(list.mock.calls.every(([, , , , filters]) => filters?.sprint === false)).toBe(true);
 });
 
 test("só os arrastos que o daemon atende são aceitos", () => {

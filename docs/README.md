@@ -36,6 +36,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Conexões e skills](guias/conexoes.md): servidores MCP e skills cadastrados uma vez no agent-vision, para
   as tarefas e para as sessões do terminal (`av mcp`).
 - [Orquestração entre agents](guias/orquestracao.md): uma tarefa delegando subtarefas por MCP.
+- [Níveis de modelo](guias/niveis-de-modelo.md): quem faz o trabalho leve, o médio e o difícil, para gastar menos.
 - [Arquivos da tarefa](guias/arquivos-da-tarefa.md)
 - [Serviços](guias/servicos.md): rodar e acompanhar os serviços dos projetos.
 - [Statusline do Claude Code](guias/statusline.md)
@@ -60,7 +61,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Plugins: manifesto e protocolo](referencia/plugins.md): o `plugin.toml`, o JSON-RPC, a ponte para a API,
   eventos, ferramentas e limites.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
-- [Autonomia](referencia/autonomia.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
+- [Autonomia](referencia/autonomia.md) · [Paridade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 
 ## Conceitos
 
@@ -84,7 +85,8 @@ está em [`diagramas/README.md`](diagramas/README.md).
 
 ## Contribuir
 
-- [Desenvolvimento](contribuir/desenvolvimento.md) · [Pull requests](contribuir/pull-requests.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md)
+- [Desenvolvimento](contribuir/desenvolvimento.md) · [Pull requests](contribuir/pull-requests.md) · [Testes](contribuir/testes.md) · [Release](contribuir/release.md) ·
+  [Consumo de CPU e memória](contribuir/consumo-de-recursos.md)
 - [Adicionar um agent](contribuir/adicionar-agent.md) ·
   [Adicionar um perfil de serviço](contribuir/adicionar-perfil-de-servico.md)
 - [Decisões de arquitetura (ADRs)](contribuir/decisoes/README.md)

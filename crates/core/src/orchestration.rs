@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::levels::ModelLevel;
 use crate::manager::hub::TerminalCaller;
 use crate::manager::{Delegation, Manager, ManagerError, Reader};
 use crate::model::{Task, WorktreeState};
@@ -16,6 +17,9 @@ use crate::store::off_runtime;
 pub const OMP_URL_ENV: &str = "AV_MCP_URL";
 /// Com `1`, a extensão do Oh My Pi registra as ferramentas de orquestração (a tarefa pode delegar).
 pub const OMP_DELEGATE_ENV: &str = "AV_MCP_DELEGATE";
+/// `1` na tarefa só leitura: ninguém aprova nada ali, e o daemon já entrega só o que ela pode usar. Sem isto, a CLI
+/// segura cada chamada esperando uma aprovação.
+pub const OMP_READ_ONLY_ENV: &str = "AV_MCP_READ_ONLY";
 
 /// Orientação que o servidor MCP entrega à CLI junto com as ferramentas.
 pub const INSTRUCTIONS: &str = "Ferramentas do agent-vision para dividir o trabalho com outros agents. \
@@ -24,7 +28,8 @@ uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, \
 `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de \
 uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os \
 mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não \
-tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; \
+tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; \
+sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); \
 cada subtarefa começa sem o seu contexto, então escreva um prompt completo.";
 
 /// O que a entrega e o `wait` dizem de uma subtarefa que terminou perguntando (`Task::question`, ADR 0026).
@@ -98,7 +103,15 @@ pub const TOOLS: &[Tool] = &[
                 "Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: \
                  ele já traz agent, modelo, autonomia e instruções.",
             ),
-            param("agent", ParamKind::Text, false, "claude, codex, omp ou agy. Obrigatório sem `preset`."),
+            param(
+                "level",
+                ParamKind::Text,
+                false,
+                "Nível do modelo, no lugar de `preset` ou de `agent` e `model`: `light` (texto, resumo, mudança pequena já \
+                 descrita), `standard` (implementar um plano, testes, revisão comum) ou `strong` (achar causa, planejar, \
+                 decidir). Use o menor que dá conta: é assim que o usuário economiza. `list_agents` mostra quem atende cada um.",
+            ),
+            param("agent", ParamKind::Text, false, "claude, codex, omp ou agy. Obrigatório sem `preset` nem `level`."),
             param("prompt", ParamKind::Text, true, "Instruções completas para a subtarefa."),
             param("role", ParamKind::Text, false, "Função do agent, quando não há preset (revisor, implementador...)."),
             param("model", ParamKind::Text, false, "Modelo. Vazio usa o padrão da CLI."),
@@ -254,6 +267,7 @@ pub fn omp_extension_source() -> String {
         .replace("__TOOLS__", &Value::from(tools).to_string())
         .replace("__URL_ENV__", OMP_URL_ENV)
         .replace("__DELEGATE_ENV__", OMP_DELEGATE_ENV)
+        .replace("__READ_ONLY_ENV__", OMP_READ_ONLY_ENV)
         .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
@@ -531,7 +545,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                     })
                 })
                 .collect();
-            json!({ "presets": presets, "agents": agents, "note": "Passe `agent` para ver os modelos de um deles. `models` nulo: catálogo ainda não consultado." }).to_string()
+            json!({ "presets": presets, "levels": levels_list(mgr)?, "agents": agents, "note": "Passe `agent` para ver os modelos de um deles. `models` nulo: catálogo ainda não consultado." }).to_string()
         }
         "list_agents" => {
             let agents: Vec<Value> = mgr
@@ -569,6 +583,7 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
                 .collect();
             pretty(&json!({
                 "presets": presets,
+                "levels": levels_list(mgr)?,
                 "agents": agents,
                 "note": "Sem `model`, a CLI usa o modelo padrão dela. Lista de modelos vazia só quer \
                          dizer que o catálogo ainda não foi consultado.",
@@ -578,13 +593,22 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
             fn parse<T: std::str::FromStr<Err = String>>(value: Option<&str>) -> Result<Option<T>, ManagerError> {
                 value.map(str::parse).transpose().map_err(ManagerError::Invalid)
             }
+            let (mut agent, mut model, mut effort) = (parse(text("agent"))?, text("model").map(str::to_owned), text("effort").map(str::to_owned));
+            if let Some(level) = parse::<ModelLevel>(text("level"))? {
+                // O preset já diz a CLI e o modelo: o nível os trocaria sem quem pediu perceber.
+                if text("preset").is_some_and(|p| !p.trim().is_empty()) {
+                    return Err(ManagerError::Invalid("use `preset` ou `level`, não os dois: o preset já tem CLI e modelo".into()));
+                }
+                let target = mgr.model_levels()?.resolve(level, agent, model, effort).map_err(ManagerError::Invalid)?;
+                (agent, model, effort) = (Some(target.agent), target.model, target.effort);
+            }
             let request = Delegation {
                 preset: text("preset").map(str::to_owned),
-                agent: parse(text("agent"))?,
+                agent,
                 prompt: required("prompt")?.to_owned(),
                 role: text("role").map(str::to_owned),
-                model: text("model").map(str::to_owned),
-                effort: text("effort").map(str::to_owned),
+                model,
+                effort,
                 autonomy: parse(text("autonomy"))?,
                 isolated: args["isolated"].as_bool(),
                 work_item: text("work_item").map(|id| id.parse()).transpose()
@@ -635,6 +659,24 @@ fn run_sync(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Value) -> Resu
         }
         other => unreachable!("{other} não é síncrona"),
     })
+}
+
+/// Os níveis de modelo em `list_agents`: quem atende cada um hoje e para que serve.
+fn levels_list(mgr: &Manager) -> Result<Value, ManagerError> {
+    let levels = mgr.model_levels()?;
+    Ok(ModelLevel::ALL
+        .iter()
+        .map(|&level| {
+            let target = levels.get(level);
+            json!({
+                "level": level.as_str(),
+                "use_for": level.use_for(),
+                "agent": target.agent.as_str(),
+                "model": target.model,
+                "installed": mgr.resolve_binary(target.agent).is_some(),
+            })
+        })
+        .collect())
 }
 
 /// A missão de um bot em `list_bots`, em caracteres.
@@ -947,7 +989,7 @@ mod tests {
              - E as das conexões e skills da tarefa (decisão 0013), com o nome `<conexão>__<ferramenta>` e \
              `skill_get`/`skill_file`; veja [Conexões e skills](../guias/conexoes.md).\n\
              - O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` \
-             (chama), menos na tarefa só leitura, que roda sem extensões.\n\n\
+             (chama).\n\n\
              Orientação que o servidor entrega à CLI junto com as ferramentas:\n\n",
         );
         out.push_str(&format!("> {INSTRUCTIONS}\n\n## Ferramentas\n\n"));
@@ -960,8 +1002,8 @@ mod tests {
         }
         out.push_str(
             "## Ferramenta da subtarefa\n\n\
-             Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (menos a do Oh My \
-             Pi só leitura, que roda sem extensões; no Oh My Pi ela sai por `av_call`). O prompt de sistema da \
+             Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (no Oh My \
+             Pi ela sai por `av_call`). O prompt de sistema da \
              subtarefa ensina a perguntar: terminar o turno com a pergunta, que quem delegou responde com `send`.\n\n",
         );
         out.push_str(&format!("> {PARENT_INSTRUCTIONS}\n\n"));
@@ -1122,6 +1164,7 @@ mod tests {
     fn extensao_do_omp_leva_todas_as_ferramentas() {
         let source = omp_extension_source();
         assert!(!source.contains("__TOOLS__") && !source.contains("__URL_ENV__") && !source.contains("__TOKEN_ENV__"));
+        assert!(!source.contains("__READ_ONLY_ENV__") && source.contains(OMP_READ_ONLY_ENV));
         assert!(!source.contains("__DELEGATE_ENV__") && source.contains(OMP_DELEGATE_ENV));
         assert!(source.contains("name: \"av_tools\"") && source.contains("name: \"av_call\""));
         assert!(source.contains(OMP_URL_ENV));

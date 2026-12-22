@@ -11,11 +11,11 @@ Ferramentas que o daemon entrega a cada tarefa para delegar a outros agents. Uma
 - Cada turno recebe um token só daquela tarefa, na variável `AV_MCP_TOKEN` (nunca no argv), que a CLI manda em `Authorization: Bearer`. O servidor recusa com `401` outro token, inclusive o mestre, e o de um turno que já acabou; ver [Segurança](../conceitos/seguranca.md).
 - O mesmo servidor MCP também pode expor as ferramentas do code-index, quando o preset liga o acesso e a integração está configurada. Elas vêm do servidor do code-index e não são listadas aqui; veja [code-index](../guias/integracoes/code-index.md).
 - E as das conexões e skills da tarefa (decisão 0013), com o nome `<conexão>__<ferramenta>` e `skill_get`/`skill_file`; veja [Conexões e skills](../guias/conexoes.md).
-- O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` (chama), menos na tarefa só leitura, que roda sem extensões.
+- O Oh My Pi alcança essas outras ferramentas pela extensão, com `av_tools` (lista) e `av_call` (chama).
 
 Orientação que o servidor entrega à CLI junto com as ferramentas:
 
-> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent ou com paralelismo; cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
+> Ferramentas do agent-vision para dividir o trabalho com outros agents. Use `list_agents` para ver os presets (agents já configurados para um papel), `delegate` para criar uma subtarefa (ela roda em paralelo e devolve um id), `wait` para esperar, `result` para ler a resposta e o diff, `send` para pedir ajustes e `merge` para trazer o trabalho de uma subtarefa isolada para a sua pasta. Os bots são agents que o usuário cadastrou com uma missão: `list_bots` os mostra e `ask_bot` pede a um deles, como uma subtarefa. O resultado de cada subtarefa chega a você assim que ela termina: se não tiver mais o que fazer, encerre o turno em vez de esperar, e o agent-vision abre outro com o resultado. Delegue só o que ganha com outro agent, com um modelo mais barato ou com paralelismo; sem preset para o papel, diga em `level` o menor nível de modelo que dá conta (texto e mudança já descrita são `light`); cada subtarefa começa sem o seu contexto, então escreva um prompt completo.
 
 ## Ferramentas
 
@@ -41,7 +41,8 @@ Cria uma subtarefa para outro agent e devolve o id na hora; ela roda em paralelo
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `preset` | string | não | Nome de um preset de `list_agents`. Prefira um preset quando houver um para o papel: ele já traz agent, modelo, autonomia e instruções. |
-| `agent` | string | não | claude, codex, omp ou agy. Obrigatório sem `preset`. |
+| `level` | string | não | Nível do modelo, no lugar de `preset` ou de `agent` e `model`: `light` (texto, resumo, mudança pequena já descrita), `standard` (implementar um plano, testes, revisão comum) ou `strong` (achar causa, planejar, decidir). Use o menor que dá conta: é assim que o usuário economiza. `list_agents` mostra quem atende cada um. |
+| `agent` | string | não | claude, codex, omp ou agy. Obrigatório sem `preset` nem `level`. |
 | `prompt` | string | sim | Instruções completas para a subtarefa. |
 | `role` | string | não | Função do agent, quando não há preset (revisor, implementador...). |
 | `model` | string | não | Modelo. Vazio usa o padrão da CLI. |
@@ -103,7 +104,7 @@ Joga fora a worktree e a branch de uma subtarefa isolada e parada.
 
 ## Ferramenta da subtarefa
 
-Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (menos a do Oh My Pi só leitura, que roda sem extensões; no Oh My Pi ela sai por `av_call`). O prompt de sistema da subtarefa ensina a perguntar: terminar o turno com a pergunta, que quem delegou responde com `send`.
+Toda tarefa delegada por outra recebe também a `notify_parent`, mesmo sem poder delegar (no Oh My Pi ela sai por `av_call`). O prompt de sistema da subtarefa ensina a perguntar: terminar o turno com a pergunta, que quem delegou responde com `send`.
 
 > Você é uma subtarefa: outra tarefa do agent-vision delegou este trabalho e recebe a sua resposta final. Use `notify_parent` para avisá-la de algo sem parar.
 

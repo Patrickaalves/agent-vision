@@ -130,6 +130,7 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
+| **Desenhar o terminal pela GPU** | Ligado, Desligado | Ligado | desenha o terminal por WebGL; desligue se o texto sumir ou piscar, e ele passa a usar o desenho do navegador |
 
 ## Serviços
 
@@ -196,6 +197,7 @@ ou digite um id. Os modelos bloqueados aparecem com um botão para desbloquear c
 | --- | --- | --- | --- |
 | **Agent padrão** | Claude Code, Codex, Oh My Pi | Claude Code | agent que o Delegar e o Delegar rápido usam |
 | **Modelo padrão por agent** | um campo por CLI (o id de `av models`) | vazio (padrão da CLI) | modelo que o Delegar escolhe ao selecionar o agent |
+| **Níveis de modelo** (daemon) | CLI, modelo e esforço do Leve, do Médio e do Forte | Claude Code com `haiku`, `sonnet` e `opus` | quem atende cada nível quando um agent delega ([Níveis de modelo](../guias/niveis-de-modelo.md)) |
 
 ### Autonomia e permissões
 
@@ -385,7 +387,7 @@ deles leva a **Configurar**.
     e a janela em que elas contam (`AV_TREE_TASKS_WINDOW_HOURS`), tarefas ao mesmo tempo por projeto, espera
     antes de uma tentativa automática, limpeza, retomar interrompidas, execuções de bot e mudanças do
     assistente por hora.
-  - **Sessões e permissões**: sessão viva do Claude Code (com ela desligada, os prazos dela somem), prazo
+  - **Sessões e permissões**: sessões vivas das CLIs (com elas desligada, os prazos dela somem), prazo
     da permissão, plano do Claude Code, saída das ferramentas, indexação e atualização das sessões, contas
     do Claude Code e pasta dos limites.
   - **Conexões e MCP**: validade da credencial vinda de comando (`0` é *Consultar a cada uso*) e o fim
@@ -427,7 +429,7 @@ aberta. "Atualizações perdidas" são as que clientes lentos perderam (ver [`re
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`,
-`av.live.*`, `av.services.list`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).
