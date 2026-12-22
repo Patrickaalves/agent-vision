@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { AGENT_LABEL, api, type PlanState } from "@/api";
 import { useScope } from "@/lib/workspaces";
 import { useTaskRuns } from "./automations/use-task-runs";
+import { PlanAutomationDialog, PlanAutomations } from "./PlanAutomations";
 import { RunRow as TaskRow } from "./bots/BotRuns";
 import { WorkflowRunStatusBadge } from "./workflows/WorkflowRunDetail";
 import { useWorkflowRuns } from "@/lib/daemon/workflows";
@@ -141,6 +142,7 @@ function PlanWorkspace({
   const { t } = useTranslation();
   const [selectedNode, setSelectedNode] = useState<string>(LEAD_NODE_ID);
   const [view, setView] = useState<ViewMode>("map");
+  const [automating, setAutomating] = useState(false);
   const command = usePlanCommand(planId);
 
   useEffect(() => {
@@ -186,6 +188,12 @@ function PlanWorkspace({
               >
                 {paused ? <PlayIcon aria-hidden className="size-3.5" /> : <PauseIcon aria-hidden className="size-3.5" />}
                 {t(paused ? "plan.resume" : "plan.pause")}
+              </Button>
+            )}
+            {!closed && !paused && (
+              <Button type="button" onClick={() => setAutomating(true)}>
+                <WorkflowIcon aria-hidden className="size-3.5" />
+                {t("plan.automations.run")}
               </Button>
             )}
             <Button
@@ -260,6 +268,13 @@ function PlanWorkspace({
         )}
         <PlanInspector planId={planId} plan={plan} selectedId={selectedNode} onSelect={setSelectedNode} />
       </div>
+      {/* As automações ligadas ao plano: os workflows dos itens e os que a coordenadora ou você dispararam. */}
+      {(plan.automations?.length ?? 0) > 0 && (
+        <div className="bg-surface border-line rounded-xl border p-3 text-sm">
+          <PlanAutomations plan={plan} />
+        </div>
+      )}
+      {automating && <PlanAutomationDialog id={planId} plan={plan} onClose={() => setAutomating(false)} />}
     </div>
   );
 }

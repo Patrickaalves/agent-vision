@@ -497,14 +497,13 @@ test("a central acompanha as automações e o plano dispara um bot como passo", 
   // A execução que espera você aparece com os planos e conta como atenção.
   const live = within(await screen.findByRole("list", { name: "Automações em andamento" }));
   expect(live.getByRole("link", { name: "deploy" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Pedem atenção" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Pedem atenção/ }));
   expect(await screen.findByRole("link", { name: "deploy" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Em aberto" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Em aberto/ }));
 
-  // O plano mostra o workflow ligado a ele e dispara um bot pela coordenadora.
-  fireEvent.click(await screen.findByRole("button", { name: "Acompanhar" }));
+  // O plano aberto mostra o workflow ligado a ele e dispara um bot pela coordenadora.
   expect(within(await screen.findByRole("list", { name: "Automações" })).getByRole("link", { name: "contraprova" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Rodar automação" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Rodar automação" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Rodar uma automação neste plano" }));
   fireEvent.click(dialog.getByRole("tab", { name: "Bot" }));
   fireEvent.click(await dialog.findByRole("combobox", { name: "Bot" }));
