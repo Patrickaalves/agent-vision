@@ -1,4 +1,4 @@
-//! O passo `dify` dos workflows (ADR 0051), do lado do daemon: roda o app com as entradas já montadas pelo core e
+//! O passo `dify` dos workflows (ADR 0056), do lado do daemon: roda o app com as entradas já montadas pelo core e
 //! devolve o fim como [`ExternalResult`]. Quem abre e cancela as chamadas é `crate::workflow_steps`.
 //!
 //! # Regras

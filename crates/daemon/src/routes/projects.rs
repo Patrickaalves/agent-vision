@@ -81,7 +81,7 @@ async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Re
     respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
 }
 
-/// Conversa no espaço (ADR 0059). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
+/// Conversa no espaço (ADR 0063). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do
 /// espaço, então só o token mestre a abre.
 async fn open_workspace_chat(
     State(s): State<AppState>,

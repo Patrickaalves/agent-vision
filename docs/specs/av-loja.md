@@ -2,7 +2,7 @@
 
 > Destino: frente/av-loja
 
-Desenho: seção 5.5 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0050 (`av-fundacao#FU-5`). Referência no agents-hub:
+Desenho: seção 5.5 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0055 (`av-fundacao#FU-5`). Referência no agents-hub:
 `docs/specs/loja-de-apps.md` (contrato `index.yaml` e `app.yaml`), `internal/platform/contract/`,
 `internal/apps/internal/{sources,fetch,install}` e as telas em `web/src/features/apps/store/`. No agent-vision, os modelos
 vizinhos são o catálogo de plugins (`crates/daemon/src/plugins/catalog.rs`, `digest.rs`) e o `crates/core/src/bundle.rs`.

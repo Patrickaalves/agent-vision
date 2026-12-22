@@ -1,4 +1,4 @@
-//! Rotas do ai-memory (ADR 0052): o estado da integração em `GET /api/ai-memory/status`, as
+//! Rotas do ai-memory (ADR 0057): o estado da integração em `GET /api/ai-memory/status`, as
 //! preferências em `GET`/`PUT /api/ai-memory/settings`, a ligação nas CLIs (`wiring`, `cli/preview` e
 //! `cli/apply`), o servidor em Docker (`docker`) e o marcador `.ai-memory.toml` do projeto (consultar se existe e
 //! criar). Só o token mestre (fora de `scopes::ROUTES`).

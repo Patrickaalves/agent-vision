@@ -1,4 +1,4 @@
-// A lista única das Automações (ADR 0058): bots, workflows e apps do Dify no mesmo lugar. Só apresentação: o que cada um
+// A lista única das Automações (ADR 0062): bots, workflows e apps do Dify no mesmo lugar. Só apresentação: o que cada um
 // é, quando roda e quem aprova continua sendo do daemon.
 import type { TFunction } from "i18next";
 import type { Bot, BotSummary, DifyAppSummary, Schedule, Task, WorkflowEntry, WorkflowRunItem, WorkflowRunStatus } from "@/api";

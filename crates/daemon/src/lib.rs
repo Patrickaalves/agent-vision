@@ -130,7 +130,7 @@ pub struct Config {
     /// padrão 24; 0 marca sempre como desatualizado).
     pub benchmarks_ttl_hours: u64,
     /// Endereço do listener dos gatilhos do Dify (`AV_DIFY_HOOKS_ADDR`, padrão `127.0.0.1:7318`): só loopback ou IP
-    /// privado, e só sobe com um gatilho ligado (ADR 0051, `dify/hooks.rs`).
+    /// privado, e só sobe com um gatilho ligado (ADR 0056, `dify/hooks.rs`).
     pub dify_hooks_addr: SocketAddr,
 }
 
@@ -295,9 +295,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Com `AV_ADDR` na porta 0 o sistema escolhe a porta; os agents precisam da verdadeira.
     manager.enable_orchestration(&format!("http://{}/mcp", listener.local_addr()?));
     webhook::spawn(manager.clone());
-    // Handoff do ai-memory no fim da tarefa (ADR 0052): assina o barramento antes de religar as tarefas.
+    // Handoff do ai-memory no fim da tarefa (ADR 0057): assina o barramento antes de religar as tarefas.
     let ai_memory_handoff = ai_memory_handoff::spawn(manager.clone(), ai_memory::bin());
-    // A memória dos chamados (ADR 0055): reescreve a página a cada resposta das conversas deles.
+    // A memória dos chamados (ADR 0059): reescreve a página a cada resposta das conversas deles.
     let case_memory = cases::spawn(manager.clone(), ai_memory::bin());
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
@@ -329,7 +329,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         0 => {}
         n => tracing::info!("{n} execução(ões) de workflow retomada(s)"),
     }
-    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0051).
+    // O listener dos gatilhos do Dify sobe só com um gatilho ligado (ADR 0056).
     let hooks = state.hooks.clone();
     hooks.sync().await;
     // O serviço que uma tarefa subiu para quando ela é encerrada ou apagada (ADR 0032).
@@ -343,7 +343,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs);
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
-    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0051), também a respondida com o daemon parado.
+    // A importação no Dify que a pessoa aprovou numa pendência (ADR 0056), também a respondida com o daemon parado.
     let dify_follow = dify::proposal::spawn_follow(state.dify.clone());
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -612,10 +612,10 @@ pub(crate) fn router_parts(
     // As propostas de importação do Dify ficam ao lado do banco; sem banco em arquivo (testes), sem pasta.
     let dify_dir = config.db_path.parent().filter(|_| !config.db_path.as_os_str().is_empty()).map(|dir| dir.join("dify"));
     let dify = std::sync::Arc::new(dify::Dify::new(manager.clone(), vault.clone(), dify_dir));
-    // Os passos `dify`, `http` e `command` dos workflows rodam aqui: o core não tem rede (ADR 0051), e os segredos
+    // Os passos `dify`, `http` e `command` dos workflows rodam aqui: o core não tem rede (ADR 0056), e os segredos
     // do cofre só existem no daemon (`workflow_steps.rs`).
     manager.set_workflow_steps(std::sync::Arc::new(workflow_steps::DaemonSteps::new(manager.clone(), dify.clone(), vault.clone())));
-    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0052).
+    // O resumo `{{ memory.brief }}` também: o core o pede pelo provedor do ai-memory (ADR 0057).
     manager.set_workflow_memory(std::sync::Arc::new(ai_memory::brief_provider(manager.clone(), ai_memory::bin())));
     let hooks = std::sync::Arc::new(dify::hooks::Hooks::new(manager.clone(), vault.clone(), config.dify_hooks_addr, config.addr));
     let memory = ai_memory::AiMemory::default();

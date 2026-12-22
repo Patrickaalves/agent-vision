@@ -1,4 +1,4 @@
-//! Sonda do estado do ai-memory (ADR 0052): procura o binário (`AV_AI_MEMORY_BIN` ou `PATH`), roda
+//! Sonda do estado do ai-memory (ADR 0057): procura o binário (`AV_AI_MEMORY_BIN` ou `PATH`), roda
 //! `--version` com prazo de 3 s e consulta `GET <url>/admin/status` com prazo de 2 s, só em loopback,
 //! sem proxy e sem seguir redirecionamento. Da resposta lê só a versão e as contagens; o token nunca
 //! é lido pelo daemon (a CLI o resolve).

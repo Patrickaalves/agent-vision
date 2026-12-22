@@ -139,7 +139,7 @@ formulário) e aparece em **Conversas** desse projeto.
   espaço já é a escolha. A autonomia vale em todas (só leitura só lê), e o ai-jail continua preso à própria pasta.
 - Como acima, o que mudar nas outras pastas vai direto para elas, fora da revisão.
 
-A decisão está na [ADR 0059](../../contribuir/decisoes/0059-conversa-no-espaco-de-trabalho.md).
+A decisão está na [ADR 0063](../../contribuir/decisoes/0063-conversa-no-espaco-de-trabalho.md).
 
 ## Lateral
 

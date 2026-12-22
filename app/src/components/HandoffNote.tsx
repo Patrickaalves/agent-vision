@@ -4,7 +4,7 @@ import { ArrowRightLeftIcon } from "lucide-react";
 import { AGENT_LABEL, type Task } from "@/api";
 import { handoffOrigin } from "@/lib/handoff";
 
-/** No topo de uma conversa que continua outra (ADR 0061): de qual CLI veio, com o link para a sessão de origem. */
+/** No topo de uma conversa que continua outra (ADR 0049): de qual CLI veio, com o link para a sessão de origem. */
 export function HandoffNote({ task }: { task: Pick<Task, "meta"> }) {
   const { t } = useTranslation();
   const origin = handoffOrigin(task.meta);

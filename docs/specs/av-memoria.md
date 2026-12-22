@@ -2,7 +2,7 @@
 
 > Destino: frente/av-memoria
 
-Desenho: seção 5.7 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0052 (`av-fundacao#FU-7`). O agent-vision já tem a
+Desenho: seção 5.7 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0057 (`av-fundacao#FU-7`). O agent-vision já tem a
 ponte de ferramentas em `crates/daemon/src/ai_memory.rs` (leia o `//!` dele). Referência no agents-hub:
 `internal/environment/internal/memory/` (`probe.go`, `install.go`, `wiring.go`, `handoff.go`, `docker.go`, `scope.go`) e a tela
 `web/src/features/environment/memory/MemoryPage.tsx`. Sem ai-memory instalado, nada falha.

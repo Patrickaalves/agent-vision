@@ -1020,7 +1020,7 @@ impl Store {
     }
 
     /// As tarefas que um bot ou um agendamento abriu, das mais novas às mais antigas: a parte das Execuções que não é
-    /// workflow (ADR 0058). Cada metade usa o próprio índice (`tasks_bot`, `tasks_schedule`).
+    /// workflow (ADR 0062). Cada metade usa o próprio índice (`tasks_bot`, `tasks_schedule`).
     pub fn automation_tasks(&self, limit: usize) -> anyhow::Result<Vec<Task>> {
         const BOT: &str = "json_extract(data, '$.meta.\"bot.id\"') IS NOT NULL";
         const SCHEDULE: &str = "json_extract(data, '$.meta.\"schedule.id\"') IS NOT NULL";

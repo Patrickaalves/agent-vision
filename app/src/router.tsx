@@ -674,7 +674,7 @@ const automationRunsRoute = createRoute({
   },
 });
 
-// As telas antigas viraram filtros das Automações (ADR 0051); os endereços continuam valendo.
+// As telas antigas viraram filtros das Automações (ADR 0056); os endereços continuam valendo.
 const botsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/bots",
@@ -767,7 +767,7 @@ const workflowEditRoute = createRoute({
     return <WorkflowEditor name={name} project={project ?? null} />;
   },
 });
-// Os chamados viraram uma visão do Quadro (ADR 0051).
+// Os chamados viraram uma visão do Quadro (ADR 0056).
 const casesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/cases",

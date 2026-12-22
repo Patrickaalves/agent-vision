@@ -1,4 +1,4 @@
-# 0062. Integrações nativas ligadas por plugins oficiais (pontes)
+# 0065. Integrações nativas ligadas por plugins oficiais (pontes)
 
 - **Estado:** aceita
 - **Data:** 2026-12-21

@@ -1,4 +1,4 @@
-//! Níveis de modelo (ADR 0057): **leve**, **médio** e **forte**, e em que CLI, modelo e esforço cada um roda. O
+//! Níveis de modelo (ADR 0061): **leve**, **médio** e **forte**, e em que CLI, modelo e esforço cada um roda. O
 //! workflow e quem delega dizem o nível que o trabalho pede; o usuário diz, num lugar só, quem o atende.
 //!
 //! - **Por que existir:** escrever um texto não precisa do modelo que acha a causa de um erro. Sem o nível, economizar

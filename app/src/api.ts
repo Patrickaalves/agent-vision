@@ -219,7 +219,7 @@ export type {
   PublishedState,
   PullRef,
 };
-// Chamados por etapas (ADR 0055).
+// Chamados por etapas (ADR 0059).
 import type { Builds, CaseService, Connector, DetectedEnvironments, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, PostmanFiles } from "@/bindings/core";
 export type { Builds, CaseService, Connector, Environment, EnvironmentSettings, EnvironmentVersions, LogPage, LogQuery, LogSource, PipelineRun, PostmanFiles, PostmanReport, RunningApp } from "@/bindings/core";
 import type { ImageSuggestions, RemoteBranches, RepoSuggestion } from "@/bindings/core";
@@ -229,7 +229,7 @@ export interface ConnectorStatus {
   connector: Connector;
   binary: string | null;
   path: string | null;
-  /** O plugin oficial que liga o conector (ponte, ADR 0062) e se ele está ligado; ausentes num daemon antigo. */
+  /** O plugin oficial que liga o conector (ponte, ADR 0065) e se ele está ligado; ausentes num daemon antigo. */
   plugin?: string;
   enabled?: boolean;
 }
@@ -332,7 +332,7 @@ type WorkflowInfo = {
   inputs: WorkflowInput[];
   steps: number;
   errors: WorkflowDiagnostic[];
-  /** Os programas que o workflow declara em `requires` (ADR 0060). */
+  /** Os programas que o workflow declara em `requires` (ADR 0064). */
   requires?: ProgramNeed[];
   /** As skills que os passos mandam carregar. */
   skills?: string[];
@@ -771,7 +771,7 @@ export interface SystemInfo {
   plugins_dir?: string | null;
   /** Sandbox dos plugins: a ferramenta e a versão, ou por que está indisponível (plugins bloqueados). */
   plugin_sandbox?: PluginSandbox;
-  /** Integrações nativas ligadas por plugin oficial (pontes, ADR 0062): no Windows, todas ligadas. */
+  /** Integrações nativas ligadas por plugin oficial (pontes, ADR 0065): no Windows, todas ligadas. */
   bridges?: BridgeState[];
   /** O bubblewrap pedido em `AV_BWRAP_BIN` (Linux); `null` usa o do PATH. */
   bwrap_bin?: string | null;
@@ -2036,7 +2036,7 @@ export const api = {
       body: JSON.stringify({ days, include_review: includeReview, dry_run: dryRun }),
     }),
   /** Continua uma sessão local da CLI como tarefa (ou chat do painel, com `chat`) do daemon, na pasta da sessão. */
-  /** Com `to` (outra CLI), a conversa segue nela com o histórico da sessão nas instruções, em vez de retomar (ADR 0061). */
+  /** Com `to` (outra CLI), a conversa segue nela com o histórico da sessão nas instruções, em vez de retomar (ADR 0049). */
   continueSession: (agent: AgentKind, sessionId: string, body: { prompt: string; autonomy: Autonomy; chat?: boolean; to?: AgentKind }) =>
     request<Task>(`/sessions/${agent}/${encodeURIComponent(sessionId)}/continue`, {
       method: "POST",
@@ -2112,7 +2112,7 @@ export const api = {
   disableDifyTrigger: (id: string) =>
     request<{ id: string; enabled: false }>(`/dify/triggers/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   skills:() => request<Skill[]>("/skills"),
-  /** Os programas de que skills e workflows precisam e se estão instalados (ADR 0060). Só procura no PATH. */
+  /** Os programas de que skills e workflows precisam e se estão instalados (ADR 0064). Só procura no PATH. */
   checkRequirements: (body: { skills?: string[]; workflows?: string[]; project?: string | null }) =>
     request<RequirementsReport>("/requirements/check", { method: "POST", body: JSON.stringify(body) }),
   skill: (name: string) => request<{ skill: Skill; content: string }>(`/skills/${encodeURIComponent(name)}`),
@@ -2727,7 +2727,7 @@ export const api = {
   caseContext: (id: string, stage: string) => request<string>(`/cases/${id}/context?stage=${encodeURIComponent(stage)}`),
   /** Liga ao chamado um workflow ou app do Dify que rodou para ele. */
   addCaseRun: (id: string, input: CaseRunInput) => request<CaseView>(`/cases/${id}/runs`, { method: "POST", body: JSON.stringify(input) }),
-  /** Quem atende cada nível de modelo (ADR 0057). */
+  /** Quem atende cada nível de modelo (ADR 0061). */
   modelLevels: () => request<ModelLevels>("/model-levels"),
   saveModelLevels: (levels: ModelLevels) => request<ModelLevels>("/model-levels", { method: "PUT", body: JSON.stringify(levels) }),
   /** "Pedir para a IA": abre o job que devolve o YAML conferido (`WorkflowProposal`) em `result`. */

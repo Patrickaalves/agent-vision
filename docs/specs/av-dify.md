@@ -2,7 +2,7 @@
 
 > Destino: frente/av-dify
 
-Desenho: seção 5.6 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0051 (`av-fundacao#FU-6`), com a decisão D7 (os dois
+Desenho: seção 5.6 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0056 (`av-fundacao#FU-6`), com a decisão D7 (os dois
 sentidos nesta rodada). Referência no agents-hub: `docs/specs/motor-workflow-dify-estudo.md`,
 `docs/specs/motor-workflow-dify-spike-s.md` (rotas reais do Dify), `internal/engine/internal/dify/` (cliente, DSL, chaves,
 ganchos em `hooks/`) e `internal/engine/internal/executor/steps/dify.go`. Tudo que fala com a rede fica no daemon.

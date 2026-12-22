@@ -1,6 +1,6 @@
 # 0005. O core não tem rede; integrações pelas CLIs `gh`/`az`, sem guardar tokens
 
-- **Estado:** aceita (revista em parte pela [0046](0046-cofre-no-chaveiro-do-sistema.md))
+- **Estado:** aceita (revista em parte pela [0051](0051-cofre-no-chaveiro-do-sistema.md))
 - **Data:** 2026-11-24 (commits `1c5b1a6`, integrações, e `1b42060`, webhook)
 
 ## Contexto

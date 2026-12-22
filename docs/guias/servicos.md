@@ -168,7 +168,7 @@ salvar nem rodar nada.
 ### Local Hub
 
 Opcional, em **Configurações → Serviços → Local Hub**; no Linux, só sugere com o plugin oficial `local-hub` aprovado
-([ADR 0062](../contribuir/decisoes/0062-integracoes-como-plugins.md)). É um proxy de desenvolvimento em Node, numa pasta sua, que sobe
+([ADR 0065](../contribuir/decisoes/0065-integracoes-como-plugins.md)). É um proxy de desenvolvimento em Node, numa pasta sua, que sobe
 vários fronts e os junta num endereço só. Ligado, cada front que ele conhece ganha uma sugestão, antes das outras:
 
 ```sh

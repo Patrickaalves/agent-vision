@@ -2,7 +2,7 @@
 
 > Destino: frente/av-jail
 
-Desenho: seção 5.8 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0052 (`av-fundacao#FU-7`). Referência no agents-hub:
+Desenho: seção 5.8 de `docs/contribuir/roteiro-agents-hub.md` e a ADR 0057 (`av-fundacao#FU-7`). Referência no agents-hub:
 `internal/trust/internal/jail/` (`probe.go`, `wrap.go`, `profile.go`, `catalog.go`, `risk.go`) e
 `web/src/features/trust/isolation/IsolationPage.tsx`. O ai-jail não roda no Windows nativo; lá o recurso só mostra que está
 indisponível. Código só de Linux leva `#[cfg(unix)]`, e o que falta no Windows fica marcado `PENDENTE` e listado em

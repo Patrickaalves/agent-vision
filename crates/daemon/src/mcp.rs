@@ -19,9 +19,9 @@
 //!
 //! - as dos serviços do projeto da pasta da tarefa (`service_tools.rs`, ADR 0032), também nas sessões do terminal.
 //!
-//! - as do Dify (`dify/tools.rs`, ADR 0051), só com o Dify configurado e o plugin oficial `dify` ligado
+//! - as do Dify (`dify/tools.rs`, ADR 0056), só com o Dify configurado e o plugin oficial `dify` ligado
 //!   (`plugins::bridges`), também nas sessões do terminal; `dify_run` fica de fora da tarefa só leitura;
-//! - as de Ambientes (`environments.rs`, ADR 0056), na conversa de um chamado, com ao menos um conector ligado.
+//! - as de Ambientes (`environments.rs`, ADR 0060), na conversa de um chamado, com ao menos um conector ligado.
 //!
 //! O Oh My Pi não recebe as quatro antes dos serviços: a extensão dele só conhece a tabela `TOOLS` (o resto do
 //! catálogo ele alcança por `av_call`).
@@ -125,11 +125,11 @@ struct TaskRead {
     connections: Result<Vec<Connection>, av_core::ManagerError>,
     /// O projeto da pasta da tarefa, dono dos serviços que ela alcança (ADR 0032).
     project: Option<Uuid>,
-    /// O projeto da memória, na conversa de um chamado (ADR 0055).
+    /// O projeto da memória, na conversa de um chamado (ADR 0059).
     memory_scope: Option<crate::ai_memory::MemoryScope>,
-    /// O chamado da conversa, quando ele tem serviços e há ambientes configurados (ADR 0056).
+    /// O chamado da conversa, quando ele tem serviços e há ambientes configurados (ADR 0060).
     environments: Option<Uuid>,
-    /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0051).
+    /// O Dify está configurado (ligado e com endereço): as ferramentas `dify_*` entram (ADR 0056).
     dify: bool,
 }
 

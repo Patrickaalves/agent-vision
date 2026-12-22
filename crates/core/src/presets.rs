@@ -13,7 +13,7 @@
 //!   mantém o que o usuário escolheu.
 //! - Os de trabalho (todos menos o Assistente code-index, que é a ajuda e só lê) vêm com Pode editar, qualquer
 //!   comando e, no Windows, as integrações nativas (code-index e ai-memory). No Linux o usuário escolhe os plugins
-//!   (pontes, ADR 0062): o acesso antigo de um preset vira a seleção do plugin oficial aprovado.
+//!   (pontes, ADR 0065): o acesso antigo de um preset vira a seleção do plugin oficial aprovado.
 //!   Um preset padrão apagado não volta.
 //! - A CLI de cada um é a primeira instalada na ordem de preferência ([`Definition::agents`]), conferida na
 //!   criação e a cada atualização.

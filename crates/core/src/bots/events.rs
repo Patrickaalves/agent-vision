@@ -358,7 +358,7 @@ pub fn expand_item(template: &str, change: &WorkItemChange, bot: &str) -> String
     format!("{ask}\n\n{}", item_data(change))
 }
 
-/// As variáveis que a entrada de um workflow aceita no evento (ADR 0058): só o que é curto e conferido. Título e erro são
+/// As variáveis que a entrada de um workflow aceita no evento (ADR 0062): só o que é curto e conferido. Título e erro são
 /// texto de terceiros e ficam de fora, porque uma entrada pode parar em qualquer passo: ele os lê na fonte.
 pub fn input_variables(event: TriggerEvent) -> &'static [&'static str] {
     match event {

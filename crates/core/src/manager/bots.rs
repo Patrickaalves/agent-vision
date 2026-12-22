@@ -36,7 +36,7 @@
 //!   A execução leva `meta`
 //!   `bot.task` ou `bot.item_provider`/`bot.item_id`/`bot.item_url`, e o título `"{bot}: tarefa que falhou {id}"` ou
 //!   `"{bot}: item novo {provedor} #{id}"`, sem o texto de terceiros; por evento, a autonomia nunca passa de `edit`.
-//! - **Ação `run_workflow`** (ADR 0058, `bot_event_workflow`): em vez da tarefa, o evento roda um workflow pelo portão de
+//! - **Ação `run_workflow`** (ADR 0062, `bot_event_workflow`): em vez da tarefa, o evento roda um workflow pelo portão de
 //!   sempre, com origem `Bot` (nenhum passo acima de `workflows::BOT_CEILING`). Ao salvar, `check_trigger_workflow`
 //!   confere o arquivo, o conteúdo confirmado e as entradas, que só aceitam dados curtos do evento
 //!   (`events::input_variables`). O `trigger_ref` da execução é o `client_ref` que a tarefa teria, e o teto conta as duas.
