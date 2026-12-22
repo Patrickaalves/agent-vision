@@ -444,6 +444,7 @@ mod tests {
             skills: Vec::new(),
             check: None,
             check_command: None,
+            origin: None,
         };
         let (call_log, uninstall_log) = (dir.join("call.json"), dir.join("uninstall.log"));
         let bin = fake_memory(&dir, "echo 'Nothing to remove. ai-memory wiring not found.'", &call_log, &uninstall_log);

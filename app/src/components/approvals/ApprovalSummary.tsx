@@ -30,7 +30,7 @@ export function ApprovalSummary({ summary }: { summary: Summary }) {
       <dt className="text-muted-fg">{t("approvals.summary.clis")}</dt>
       <dd>{list(summary.clis)}</dd>
       <dt className="text-muted-fg">{t("approvals.summary.maxAutonomy")}</dt>
-      <dd className={summary.max_autonomy === "full" || summary.max_autonomy === "ask" ? "text-cancelled font-medium" : undefined}>
+      <dd className={summary.max_autonomy === "full" ? "text-cancelled font-medium" : undefined}>
         {summary.max_autonomy ? t(`task.autonomy.${summary.max_autonomy}`) : none}
       </dd>
       <dt className="text-muted-fg">{t("approvals.summary.writes")}</dt>

@@ -9,8 +9,9 @@ Linux; o resto da documentação vale igual.
 
 1. Instale e faça o login das CLIs dos agents no Windows (`claude`, `codex`, `omp` e/ou `agy`; ver
    [CLIs dos agents](instalacao.md#clis-dos-agents)), e do `gh` e do `az`, se for usar as integrações.
-2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Ele
-   traz o daemon: ao abrir, usa um daemon que já responda em `127.0.0.1:7317` ou sobe o embutido, que termina
+2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Para instalar
+   só no seu perfil, escolha o `-setup.exe` (NSIS). Ele usa `%LOCALAPPDATA%\agent-vision` e registra
+   a desinstalação para seu usuário. O app traz o daemon: ao abrir, usa um daemon que já responda em `127.0.0.1:7317` ou sobe o embutido, que termina
    com o app ([Daemon embutido no app](daemon-e-app.md#daemon-embutido-no-app)).
 3. Para usar a CLI, rodar o daemon separado do app ou ligar as CLIs ao agent-vision
    ([Terminal](../guias/conexoes.md#terminal)), instale também o `av.exe`: extraia o
@@ -44,48 +45,46 @@ projeto no disco do Windows (`C:\...`).
 - **Token.** O arquivo `token` não tem o modo `0600` do Linux: fica protegido pelas permissões da pasta do
   perfil (`%APPDATA%`), que só o seu usuário e os administradores leem
   ([Token da API](../conceitos/seguranca.md#token-da-api)).
-- **CLIs instaladas pelo `npm`** são scripts `.cmd`, que o Windows roda pelo `cmd.exe`. O daemon recusa
-  argumentos que o `cmd.exe` interpretaria, com a explicação; o terminal de uma tarefa, que passa o MCP dela
-  em JSON, pede o executável (`.exe`) da CLI ([Terminais](../guias/app/terminais.md)).
+- **CLIs instaladas pelo npm.** O AV reconhece os atalhos padrão do npm para scripts Node e executáveis,
+  tanto globais quanto em `node_modules/.bin`. Abre o destino diretamente, inclusive nos terminais com MCP.
+  Se o atalho tiver outro formato, use o executável da CLI para argumentos complexos.
 - **Pastas sem diferença de maiúsculas.** `C:\Users\Eu\proj` e `c:\users\eu\proj` são a mesma pasta, e `\`
   e `/` valem iguais, ao casar sessões e tarefas com os projetos.
-- **Plugins ficam bloqueados.** O sandbox obrigatório é o bubblewrap, só do Linux, e a seção **Plugins**
-  mostra o motivo ([Sandbox dos plugins](../conceitos/seguranca.md#sandbox-dos-plugins)).
+- **Plugins de confiança.** Por padrão, o Windows bloqueia a execução. Em **Configurações → Plugins**,
+  abra **Ligar**, confira o código e marque a confirmação apenas se confiar nessa versão. Ela poderá
+  acessar seus arquivos, credenciais e rede. Veja [como funciona a aprovação](../guias/plugins.md#aprovação).
+
+Ao ler o histórico das CLIs, o AV também reconhece pastas do Git Bash (`/c/Meu projeto`) e URIs
+locais (`file:///C:/Meu%20projeto`).
+
+Se uma CLI não aparecer, reinicie o AV para que ele receba o PATH atualizado. Sem uma localização
+explícita em `AV_*_BIN`, o AV procura primeiro no PATH e depois em pastas do usuário, incluindo
+`.local/bin`, instalações do Codex, links do WinGet e `%APPDATA%\npm`. Confira o caminho com `av agents`.
+
+- Os [eventos de sessão](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal) do Codex e a
+  [linha de status do Claude Code](../guias/statusline.md) usam o Windows PowerShell.
+- [Memória e CPU](../referencia/consumo-de-recursos.md) incluem os descendentes ativos dos serviços.
+- No terminal de uma tarefa, o AV procura a nova sessão de Codex e Oh My Pi entre os arquivos recentes
+  e consulta o Restart Manager do Windows. A troca só acontece se a CLI ou um descendente mantiver o
+  arquivo aberto e a conversa tiver começado depois da abertura do terminal. Se não puder confirmar,
+  o AV mantém a sessão atual. O Claude Code informa a sessão pelo PID.
+
+## Conferir uma compilação local
+
+Na raiz do repositório, com Python 3 e Node.js 22.18 ou superior, rode `cargo build --locked -p av`
+e `python scripts/windows-e2e.py`. O teste usa um daemon e um perfil temporários. Ele executa uma
+cópia do Todo do repositório sem sandbox, verifica a aprovação da versão, edita e conclui uma tarefa
+e confere se ela continua concluída após reiniciar o plugin. Rode apenas em um checkout de confiança.
+
+Com `gh auth status` autenticado, acrescente `--github` ao comando Python para consultar o estado de
+`pedroluizmossi/agent-vision` pelo AV. A CI dispensa essa consulta. Para verificar se cancelar processos
+encerra também os descendentes, rode `cargo test --locked -p av-core --test process_tree`.
 
 ## Pendentes conhecidos
 
-- O **statusline** do Claude Code ([Statusline](../guias/statusline.md)) e os **hooks de sessão** do Codex
-  ([Estado das sessões do terminal](../guias/app/ao-vivo.md#estado-das-sessões-do-terminal)) não são
-  instalados: o comando deles é de shell POSIX. Os hooks do Oh My Pi e do Claude Code funcionam (o do Claude
-  Code abre o `av.exe` direto, pela forma `args`, sem shell; precisa de uma versão do Claude Code que a
-  conheça). Os limites do plano continuam vindo das tarefas.
-- **Memória e CPU** dos serviços e do daemon ([Consumo de memória e CPU](../referencia/consumo-de-recursos.md))
-  saem vazios.
-- No **terminal de uma tarefa** do Codex ou do Oh My Pi, uma sessão nova aberta dentro da CLI não é seguida:
-  a tarefa fica na sessão com que o terminal abriu. O Claude Code segue.
-- Sessões locais em que a CLI gravou a pasta como `/c/...` ou `file:///C:/...` podem não casar com o projeto.
 - O **Antigravity** (`agy`) não foi conferido no Windows: invocação, ponte do MCP (`av mcp task`), sessões
   locais e login seguem o que vale no Linux, sem teste ali. O terminal de uma tarefa dele também não segue uma
   conversa nova aberta dentro da CLI.
-- **Ligar as CLIs** e as integrações com o GitHub e o Azure DevOps podem abrir uma janela de console por um
-  instante.
 - **Isolar com ai-jail** não funciona: o ai-jail usa o bubblewrap, só do Linux. O campo do preset existe, mas
   uma tarefa isolada não começa e diz que o isolamento está indisponível; para isolar, rode o agent-vision
   dentro do WSL. A seção **Isolamento** das Configurações mostra o estado.
-
-## Quem usava o modo WSL
-
-O app não conversa mais com um daemon dentro do WSL, e não há migração do banco: o do WSL guarda caminhos do
-Linux. No Windows nativo começa um banco novo, em `%APPDATA%\agent-vision`.
-
-1. Pare o daemon do WSL (`av daemon stop` na distro, e desligue o serviço do systemd, se houver). Com ele
-   respondendo em `127.0.0.1:7317`, o app nativo se conectaria a ele com o token do Windows, e o daemon
-   recusaria os pedidos.
-2. Instale e faça o login das CLIs dos agents, do `gh` e do `az` no Windows (passo 1 acima).
-3. Cadastre de novo os projetos, com um clone no disco do Windows: as CLIs e o git passam a rodar no Windows,
-   e uma pasta `\\wsl.localhost\...` atravessa a rede do WSL a cada acesso.
-4. Presets, modelos de tarefa, conexões e skills podem vir pela exportação de configuração: `av config export`
-   na distro e `av config import` no Windows ([Exportar e importar](../guias/presets-e-modelos.md#exportar-e-importar)).
-   Revise as conexões stdio e os comandos de credencial, escritos para o shell do Linux.
-
-`AV_WSL_DISTRO` e `AV_WSL_AV` não existem mais.

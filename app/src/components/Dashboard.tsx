@@ -8,7 +8,6 @@ import { Onboarding } from "./Onboarding";
 import { NewChatForm } from "./NewChatForm";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/react/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import {
@@ -25,6 +24,7 @@ import {
   SendIcon,
   SlidersHorizontalIcon,
   CircleStopIcon,
+  XIcon,
 } from "lucide-react";
 import { AGENT_LABEL, type Project, type Task, type TaskSummary } from "@/api";
 import { Ago, TaskDuration } from "./LiveTime";
@@ -52,7 +52,16 @@ import { upcomingSchedules } from "@/lib/bots-home";
 import { nextRunOf } from "@/lib/schedules";
 import { projectOf } from "@/lib/projects";
 import { useUserSettings } from "@/lib/settings-context";
-import { homeTasks, homeTitle } from "@/lib/home-tasks";
+import {
+  attentionTaskKey,
+  attentionTaskStamp,
+  attentionWorkKey,
+  attentionWorkStamp,
+  homeTasks,
+  homeTitle,
+  isAttentionDismissed,
+  type DismissedAttention,
+} from "@/lib/home-tasks";
 import { RowNow } from "./board/executions/RowNow";
 import { waitsForYou } from "./WaitReason";
 import { HomeOverview } from "./HomeOverview";
@@ -77,14 +86,40 @@ export function Dashboard() {
   const widgetKeys = widgets.map((item) => item.key);
   const [layout, setLayout] = useHomeLayout(widgetKeys);
   const [editing, setEditing] = useState(false);
+  const [dismissed, setDismissed] = usePersistentState<DismissedAttention>("av.attention.dismissed", {});
   const list = dashboard.data ?? tasks.data;
 
   const costMode = useCostDisplay();
   const { active, attention, recent } = useMemo(() => homeTasks(list ?? []), [list]);
+  const visibleAttention = useMemo(
+    () => attention.filter((task) => !isAttentionDismissed(dismissed, attentionTaskKey(task.id), attentionTaskStamp(task))),
+    [attention, dismissed],
+  );
+  const visiblePlanned = useMemo(
+    () => planned.filter((item) => !isAttentionDismissed(dismissed, attentionWorkKey(item.id), attentionWorkStamp(item))),
+    [planned, dismissed],
+  );
+  const dismissedCount = (attention.length - visibleAttention.length) + (planned.length - visiblePlanned.length);
+  const dismissTask = (task: TaskSummary) =>
+    setDismissed({ ...dismissed, [attentionTaskKey(task.id)]: attentionTaskStamp(task) });
+  const dismissWork = (item: (typeof planned)[number]) =>
+    setDismissed({ ...dismissed, [attentionWorkKey(item.id)]: attentionWorkStamp(item) });
+  const dismissAllAttention = () => {
+    const next: DismissedAttention = { ...dismissed };
+    for (const task of attention) next[attentionTaskKey(task.id)] = attentionTaskStamp(task);
+    for (const item of planned) next[attentionWorkKey(item.id)] = attentionWorkStamp(item);
+    setDismissed(next);
+  };
+  const restoreDismissed = () => {
+    const next: DismissedAttention = { ...dismissed };
+    for (const task of attention) delete next[attentionTaskKey(task.id)];
+    for (const item of planned) delete next[attentionWorkKey(item.id)];
+    setDismissed(next);
+  };
   // Tarefa cuja revisão está aberta; a versão do cache vale enquanto o diálogo fica aberto.
   // Cada bloco da visão geral; o layout salvo decide onde e se aparece.
   const content: Record<HomeBlock, ReactNode> = {
-    overview: <HomeOverview attention={attention.length + planned.length} />,
+    overview: <HomeOverview attention={visibleAttention.length + visiblePlanned.length} />,
     chat: <HomeComposer projects={projects} offline={projectsQuery.isError} />,
     agentStats: <AgentPerformance />,
     limits: <UsageLimitsPanel alertsOnly />,
@@ -93,12 +128,48 @@ export function Dashboard() {
     bots: <HomeSchedules tasks={tasks.data ?? []} />,
     now: (
       <section aria-label={t("home.now")} className="flex flex-col gap-6">
-        <Panel title={t("home.attention")}>
+        <Panel
+          title={t("home.attention")}
+          headerAction={(
+            <div className="flex items-center gap-3">
+              {dismissedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={restoreDismissed}
+                  className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
+                >
+                  {t("home.restoreDismissed", { count: dismissedCount })}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={dismissAllAttention}
+                className="text-muted-fg hover:text-fg cursor-pointer text-xs hover:underline"
+              >
+                {t("home.dismissAll")}
+              </button>
+            </div>
+          )}
+        >
           {[
-            ...attention.map((task) => {
+            ...visibleAttention.map((task) => {
               const title = homeTitle(task);
               const failed = task.status === "failed";
               const review = task.status === "review" && !task.asking && task.worktree;
+              const primaryAction = review ? (
+                <ActionButton id="task.review" target={{ kind: "task", task, summary: true }} aria-label={t("home.review", { title })}>
+                  <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
+                </ActionButton>
+              ) : failed ? (
+                <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
+                  <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
+                </ActionButton>
+              ) : (
+                <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
+                  {t(waitsForYou(task) ? "home.permission" : task.asking ? "home.reply" : "home.inspect")}
+                  <ArrowRightIcon aria-hidden />
+                </Button>
+              );
               return (
                 <TaskRow
                   key={task.id}
@@ -108,26 +179,45 @@ export function Dashboard() {
                   reason={review ? <span className="text-primary">{t("home.attentionReason.review")}</span>
                     : failed ? <span className="text-failed">{t("home.attentionReason.failed")}</span>
                     : waitsForYou(task) || task.asking ? false : undefined}
-                  action={review ? (
-                    <ActionButton id="task.review" target={{ kind: "task", task, summary: true }} aria-label={t("home.review", { title })}>
-                      <GitBranchIcon aria-hidden /> <span>{t("home.inspect")}</span>
-                    </ActionButton>
-                  ) : failed ? (
-                    <ActionButton id="task.retry" target={{ kind: "task", task, summary: true }} aria-label={t("home.retry", { title })}>
-                      <RotateCcwIcon aria-hidden /> <span>{t("home.retryAction")}</span>
-                    </ActionButton>
-                  ) : (
-                    <Button render={<Link to="/tasks/$taskId" params={{ taskId: task.id }} search={(s) => s} />} className="no-underline">
-                      {t(waitsForYou(task) ? "home.permission" : task.asking ? "home.reply" : "home.inspect")}
-                      <ArrowRightIcon aria-hidden />
-                    </Button>
+                  action={(
+                    <>
+                      {primaryAction}
+                      <Button
+                        type="button"
+                        onClick={() => dismissTask(task)}
+                        aria-label={t("home.dismissItem", { title })}
+                        title={t("home.dismiss")}
+                        className="text-muted-fg hover:text-fg border-transparent bg-transparent px-1.5 shadow-none"
+                      >
+                        <XIcon aria-hidden className="size-3.5" />
+                      </Button>
+                    </>
                   )}
                 />
               );
             }),
-            ...planned.map((item) => <PlannedWorkRow key={`work-${item.id}`} item={item} projects={projects} />),
+            ...visiblePlanned.map((item) => (
+              <PlannedWorkRow
+                key={`work-${item.id}`}
+                item={item}
+                projects={projects}
+                onDismiss={() => dismissWork(item)}
+              />
+            )),
           ]}
         </Panel>
+        {!visibleAttention.length && !visiblePlanned.length && dismissedCount > 0 && (
+          <div className="text-muted-fg flex items-center justify-between gap-2 text-xs">
+            <span>{t("home.attention")}</span>
+            <button
+              type="button"
+              onClick={restoreDismissed}
+              className="hover:text-fg cursor-pointer hover:underline"
+            >
+              {t("home.restoreDismissed", { count: dismissedCount })}
+            </button>
+          </div>
+        )}
         <Panel title={t("home.active")} live>
           {active.map((task) => (
             <TaskRow
@@ -145,7 +235,7 @@ export function Dashboard() {
           ))}
         </Panel>
         {dashboard.isError && <p role="alert" className="text-failed text-sm">{t("home.partial")}</p>}
-        {!active.length && !attention.length && !planned.length && dashboard.isSuccess && (
+        {!active.length && !visibleAttention.length && !visiblePlanned.length && dashboard.isSuccess && (
           <p className="text-muted-fg flex items-center gap-2 text-sm">
             <CircleCheckIcon aria-hidden className="text-completed size-4" />{t("home.nothingPending")}
           </p>
@@ -436,9 +526,6 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
   const [chosen, setChosen] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
-  // Autonomia total vale só para o próximo envio: nunca fica ligada sem querer (como no Delegar).
-  const [full, setFull] = useState(false);
-  const autonomy = full ? "full" : settings.autonomy;
   const known = (id: string | null) => (id && projects.some((p) => p.id === id) ? id : null);
   const projectId = known(chosen) ?? known(lastProject) ?? projects[0]?.id ?? null;
   const project = projects.find((p) => p.id === projectId);
@@ -454,11 +541,10 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
         agent: settings.agent,
         prompt,
         cwd: project.path,
-        autonomy,
+        autonomy: settings.autonomy,
       });
       setLastProject(project.id);
       setPrompt("");
-      setFull(false);
       toast.success(t("delegate.submitted"), { description: task.prompt.slice(0, 80) });
       void navigate({ to: "/tasks/$taskId", params: { taskId: task.id }, search: (s) => s });
     } catch (e) {
@@ -467,7 +553,6 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
   };
 
   // O texto e o projeto seguem para o Delegar completo (e saem daqui, para não ficarem em dois lugares).
-  // A autonomia total não vai junto: ela vale só para o envio rápido.
   const moreOptions = () => {
     const prefill: DelegatePrefill = { kind: "prefill", prompt: prompt.trim() ? prompt : "", cwd: project?.path ?? "" };
     runAction("tasks.delegate", prefill);
@@ -480,9 +565,7 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
       ? t("delegate.noProject")
       : missing
         ? t("home.quick.missing", { agent: AGENT_LABEL[settings.agent] })
-        : full
-          ? t("delegate.autonomyHint.full")
-          : t("home.quick.hint");
+        : t("home.quick.hint");
 
   return (
     <form
@@ -534,20 +617,12 @@ function QuickDelegate({ projects, offline, prompt, setPrompt, expanded }: {
         <span className="text-muted-fg flex items-center gap-1.5 text-xs">
           <AgentFace agent={settings.agent} size="xs" />
           <AgentChip agent={settings.agent} />
-          <span className={cx(full && "text-failed font-medium")}>{t(`delegate.autonomy.${autonomy}`)}</span>
+          <span>{t(`delegate.autonomy.${settings.autonomy}`)}</span>
         </span>
         {expanded && (
-          <>
-            <label className="text-muted-fg flex items-center gap-1.5 text-xs">
-              <Switch checked={full} disabled={disabled} onCheckedChange={setFull} aria-label={t("home.quick.full")}>
-                <SwitchThumb />
-              </Switch>
-              {t("delegate.autonomy.full")}
-            </label>
-            <Button type="button" onClick={moreOptions} disabled={disabled}>
-              <SlidersHorizontalIcon aria-hidden /> {t("delegate.title")}
-            </Button>
-          </>
+          <Button type="button" onClick={moreOptions} disabled={disabled}>
+            <SlidersHorizontalIcon aria-hidden /> {t("delegate.title")}
+          </Button>
         )}
         <div className="ml-auto">
           <Button type="submit" disabled={!canSubmit} className="bg-primary text-primary-fg border-primary">
@@ -662,10 +737,12 @@ function PerfFigure({ label, value }: { label: string; value: string }) {
 function Panel({
   title,
   live,
+  headerAction,
   children,
 }: {
   title: string;
   live?: boolean;
+  headerAction?: ReactNode;
   children: ReactNode[];
 }) {
   const { t } = useTranslation();
@@ -677,7 +754,7 @@ function Panel({
           {title}
           <span className="bg-muted text-muted-fg rounded-pill px-2 text-xs tabular-nums">{count(children.length)}</span>
         </h2>
-        {live && <Link to="/live" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.live")}</Link>}
+        {headerAction ?? (live && <Link to="/live" search={(s) => s} className="text-muted-fg text-xs no-underline hover:underline">{t("home.live")}</Link>)}
       </div>
       <FlipList>{children}</FlipList>
     </section>
@@ -740,7 +817,7 @@ function TaskRow({
           <span className="ml-auto shrink-0 tabular-nums">{time}</span>
         </p>
       </div>
-      {action && <div className="relative z-1 ms-auto flex shrink-0 items-center">{action}</div>}</TaskByIdMenu>
+      {action && <div className="relative z-1 ms-auto flex shrink-0 items-center gap-1.5">{action}</div>}</TaskByIdMenu>
     </li>
   );
 }

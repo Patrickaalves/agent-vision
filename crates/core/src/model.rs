@@ -59,37 +59,21 @@ impl std::str::FromStr for AgentKind {
     }
 }
 
-/// Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
-/// A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
-/// `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
-/// [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
+/// Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
+/// é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+///
+/// `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura (bancos, bundles, manifestos e clientes
+/// antigos) como `full`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 #[serde(rename_all = "snake_case")]
 pub enum Autonomy {
-    /// Só lê e planeja; não altera arquivos.
+    /// Só lê e planeja; não altera arquivos nem roda comandos.
     ReadOnly,
-    /// Pode editar arquivos dentro do diretório de trabalho.
+    /// Edita, roda comandos e usa a rede, sem sandbox nem aprovações.
     #[default]
-    Edit,
-    /// Pergunta ao usuário antes de cada ferramenta que a CLI não libera sozinha (ADR 0028). Só no Claude Code, com
-    /// a sessão viva, e só em tarefa do usuário sem pai: subtarefas, revisões, agendadas e repetições não recebem.
-    Ask,
-    /// Sem sandbox nem aprovações. Use com cuidado.
+    #[serde(alias = "edit", alias = "ask")]
     Full,
-}
-
-impl Autonomy {
-    /// O nível sem ninguém para aprovar: `ask` vira `edit`. É o que vale na comparação com o pai (a subtarefa de
-    /// uma tarefa `ask` vai até `edit`) e o que uma subtarefa recebe no lugar de `ask` (ADR 0028).
-    pub fn unattended(self) -> Self {
-        if self == Autonomy::Ask { Autonomy::Edit } else { self }
-    }
-
-    /// O alcance com tudo aprovado: `ask` conta como `full`. É o que vale no teto por projeto (ADR 0020).
-    pub fn reach(self) -> Self {
-        if self == Autonomy::Ask { Autonomy::Full } else { self }
-    }
 }
 
 impl std::str::FromStr for Autonomy {
@@ -98,10 +82,8 @@ impl std::str::FromStr for Autonomy {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().replace('-', "_").as_str() {
             "read_only" | "readonly" | "ro" => Ok(Autonomy::ReadOnly),
-            "edit" => Ok(Autonomy::Edit),
-            "ask" => Ok(Autonomy::Ask),
-            "full" => Ok(Autonomy::Full),
-            other => Err(format!("autonomia desconhecida: {other} (use read-only, edit, ask ou full)")),
+            "full" | "edit" | "ask" => Ok(Autonomy::Full),
+            other => Err(format!("autonomia desconhecida: {other} (use read-only ou full)")),
         }
     }
 }
@@ -191,10 +173,10 @@ pub struct TaskSpec {
     /// Quantas vezes ainda reenviar sozinha se falhar (até 3); cada reenvio leva um a menos.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub auto_retry: u8,
-    /// Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+    /// Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_with: Option<Uuid>,
-    /// Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+    /// Revisa a worktree desta tarefa: roda na pasta dela e recebe a ferramenta `changes`,
     /// que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_of: Option<Uuid>,
@@ -228,12 +210,6 @@ pub struct TaskSpec {
     /// preset ([`Preset::plugin_tools`]): sem preset, a lista precisa vir vazia.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
-    /// Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
-    /// do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
-    /// em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[ts(optional, as = "Option<Vec<String>>")]
-    pub commands: Vec<String>,
     /// Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
     /// ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
     /// preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
@@ -336,10 +312,6 @@ pub struct Preset {
     /// Plugins (ids) que oferecem ferramentas às tarefas do preset (ver [`TaskSpec::plugin_tools`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
-    /// Comandos de terminal liberados às tarefas do preset (ver [`TaskSpec::commands`]). Com algum, a
-    /// autonomia do preset é pelo menos `edit` (o daemon sobe ao salvar).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub commands: Vec<String>,
     /// Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
@@ -389,8 +361,6 @@ pub struct PresetInput {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub commands: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
@@ -426,39 +396,6 @@ pub fn validate_plugin_tools(ids: &[String]) -> Result<Vec<String>, String> {
         }
         if !out.contains(&id) {
             out.push(id);
-        }
-    }
-    Ok(out)
-}
-
-/// Quantos comandos um preset pode liberar em `commands`.
-pub const MAX_COMMANDS: usize = 32;
-
-/// `*`: qualquer comando.
-pub const ANY_COMMAND: &str = "*";
-
-/// Confere a lista de comandos liberados: cada um é o nome de um programa (`[A-Za-z0-9._+-]`, até 64
-/// caracteres, sem caminho nem argumentos) ou `*`. Tira repetidos e espaços; com `*`, a lista vira só ele.
-pub fn validate_commands(commands: &[String]) -> Result<Vec<String>, String> {
-    if commands.len() > MAX_COMMANDS {
-        return Err(format!("um preset libera até {MAX_COMMANDS} comandos"));
-    }
-    let mut out: Vec<String> = Vec::with_capacity(commands.len());
-    for command in commands {
-        let command = command.trim();
-        if command == ANY_COMMAND {
-            return Ok(vec![ANY_COMMAND.to_owned()]);
-        }
-        let ok = (1..=64).contains(&command.len())
-            && !command.starts_with(['-', '.'])
-            && command.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'));
-        if !ok {
-            return Err(format!(
-                "comando inválido: {command:?} (use só o nome do programa, como gh ou cargo, ou * para qualquer um)"
-            ));
-        }
-        if !out.iter().any(|c| c == command) {
-            out.push(command.to_owned());
         }
     }
     Ok(out)
@@ -737,7 +674,14 @@ pub struct TaskWorktree {
     /// Commit com o trabalho da tarefa, gravado ao mesclar.
     #[serde(default)]
     pub commit: Option<String>,
+    /// Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_base_tree: Option<String>,
     pub state: WorktreeState,
+    /// A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
+    /// está na pasta). O daemon tenta de novo até conseguir.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleanup_pending: bool,
 }
 
 /// O pull request de uma tarefa isolada: o trabalho da worktree publicado no GitHub (ADR 0038).
@@ -1323,7 +1267,7 @@ pub enum EventKind {
     Notice {
         text: String,
     },
-    /// A CLI pediu permissão para rodar uma ferramenta (tarefa `ask`, ADR 0028). A tarefa fica `running` com
+    /// A CLI espera o usuário: uma pergunta do agent (ADR 0030) ou, em logs de antes da ADR 0050, a aprovação de uma ferramenta. A tarefa fica `running` com
     /// `waiting = permission` até o [`EventKind::PermissionDecision`] do mesmo `request_id`, que sempre vem.
     PermissionRequest {
         /// O id do pedido: é o que `POST /api/tasks/{id}/permissions/{request_id}` responde.
@@ -1667,6 +1611,11 @@ pub struct ToolImage {
     #[serde(skip)]
     #[ts(skip)]
     pub data: Option<String>,
+    /// O arquivo que a ferramenta leu, quando a CLI só diz o caminho (Antigravity), também só até a gravação. É texto
+    /// do agent: quem lê confere a pasta (`Manager::read_local_images`).
+    #[serde(skip)]
+    #[ts(skip)]
+    pub source_path: Option<String>,
 }
 
 /// Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -1796,6 +1745,22 @@ pub struct Project {
     /// O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_command: Option<String>,
+    /// De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ProjectOrigin>,
+}
+
+/// O clone que criou a pasta de um projeto.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ProjectOrigin {
+    /// Endereço do repositório, sem credencial.
+    pub url: String,
+    /// Só o histórico recente foi baixado.
+    #[serde(default)]
+    pub recent: bool,
+    /// Última busca no remoto que deu certo.
+    pub fetched_at: DateTime<Utc>,
 }
 
 /// Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
@@ -2286,7 +2251,7 @@ pub enum WaitReason {
     /// Rodando: o turno da CLI acabou, mas um comando em segundo plano que ela abriu continua vivo, e o
     /// trabalho só assenta quando ele acabar (sessão viva do Claude Code, ADR 0028).
     Background,
-    /// Rodando: a CLI espera o usuário aprovar ou negar uma ferramenta (tarefa `ask`, ADR 0028). O tempo máximo do
+    /// Rodando: a CLI espera a resposta do usuário a uma pergunta (ADR 0030). O tempo máximo do
     /// turno (`timeout_secs`) não corre enquanto isso.
     Permission,
 }
@@ -2496,13 +2461,38 @@ impl BlockedModels {
     }
 }
 
+/// De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
+/// nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum BinarySource {
+    /// A variável de ambiente pediu um caminho ou nome.
+    Env,
+    /// O nome padrão, procurado no PATH do daemon.
+    #[default]
+    Path,
+    /// Instalação do usuário detectada fora do PATH no Windows.
+    UserInstall,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct AgentInfo {
     pub kind: AgentKind,
     pub label: String,
     pub binary: String,
-    /// Caminho resolvido no PATH, se encontrado.
+    /// O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
+    /// mesmo quando nada é encontrado, para mostrar o caminho configurado que falhou. O daemon sempre
+    /// manda os três; `None` só de um daemon antigo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<BinarySource>,
+    /// A variável que troca o executável (`AV_CLAUDE_BIN`...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_var: Option<String>,
+    /// Caminho resolvido (de `requested`), se encontrado.
     pub path: Option<String>,
     pub available: bool,
     /// Contas do Claude Code que o daemon conhece (nomes das pastas de configuração), a principal

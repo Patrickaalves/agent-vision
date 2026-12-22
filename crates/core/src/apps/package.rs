@@ -112,8 +112,6 @@ fn agent_word(agent: AgentKind) -> &'static str {
 fn autonomy_word(autonomy: Autonomy) -> &'static str {
     match autonomy {
         Autonomy::ReadOnly => "read-only",
-        Autonomy::Edit => "edit",
-        Autonomy::Ask => "ask",
         Autonomy::Full => "full",
     }
 }
@@ -121,8 +119,7 @@ fn autonomy_word(autonomy: Autonomy) -> &'static str {
 fn reach(autonomy: Autonomy) -> u8 {
     match autonomy {
         Autonomy::ReadOnly => 0,
-        Autonomy::Edit => 1,
-        Autonomy::Ask | Autonomy::Full => 2,
+        Autonomy::Full => 1,
     }
 }
 
@@ -324,14 +321,14 @@ mod tests {
     fn empacota_skill_preset_e_workflow_e_o_manifesto_passa_na_leitura() {
         let parts = PackageParts {
             skills: vec![("v2.lint".into(), vec![("SKILL.md".into(), b"---\nname: v2.lint\n---\n".to_vec())])],
-            presets: vec![preset("Revisor: o \"bom\"", Autonomy::Edit), preset("Revisor: o \"bom\"", Autonomy::ReadOnly)],
+            presets: vec![preset("Revisor: o \"bom\"", Autonomy::Full), preset("Revisor: o \"bom\"", Autonomy::ReadOnly)],
             templates: Vec::new(),
             workflows: vec![("relatorio".into(), "version: 1\nname: relatorio\nsteps: []\n".into())],
         };
         let built = build_package(&input(), &parts).unwrap();
         let (m, _) = parse_manifest(&built.manifest).unwrap();
         assert_eq!(m.summary, "Um: resumo # com marcas");
-        assert_eq!(m.ceiling(), Autonomy::Edit, "o teto é o maior dos presets");
+        assert_eq!(m.ceiling(), Autonomy::Full, "o teto é o maior dos presets");
         let ids: Vec<&str> = m.items.iter().map(AppItem::id).collect();
         assert_eq!(ids, ["v2-lint", "revisor-o-bom", "revisor-o-bom-2", "relatorio"]);
         assert!(built.files.iter().any(|(p, _)| p == "skills/v2-lint/SKILL.md"));

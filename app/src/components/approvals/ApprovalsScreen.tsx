@@ -430,7 +430,7 @@ function BatchDialog({ items, onConfirm, onClose }: { items: readonly Approval[]
           {items.map((a) => (
             <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="font-medium">{nameOf(a)}</span>
-              <span className={a.summary.max_autonomy === "full" || a.summary.max_autonomy === "ask" ? "text-cancelled text-xs font-medium" : "text-muted-fg text-xs"}>
+              <span className={a.summary.max_autonomy === "full" ? "text-cancelled text-xs font-medium" : "text-muted-fg text-xs"}>
                 {a.summary.max_autonomy ? t(`task.autonomy.${a.summary.max_autonomy}`) : t("approvals.summary.none")}
               </span>
             </li>

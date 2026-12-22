@@ -846,7 +846,6 @@ fn create(
         ai_memory: false,
         mcp_servers: Vec::new(),
         plugin_tools: Vec::new(),
-        commands: Vec::new(),
         connections: Vec::new(),
         skills: Vec::new(),
         avatar: None,
@@ -1437,21 +1436,21 @@ secrets:
         assert_eq!((plan.typed_id.as_str(), plan.version.as_str()), ("kit", "1.0.0"));
         assert!(plan.plan_hash.starts_with("sha256:"));
         let app = &plan.apps[0];
-        assert_eq!(app.ceiling, Autonomy::Edit);
+        assert_eq!(app.ceiling, Autonomy::Full, "`edit` vale `full` (ADR 0050)");
         assert_eq!(app.secrets[0].vault, "loja/kit/kit_token", "o segredo só pelo nome");
         let states: Vec<(&str, &str)> = app.items.iter().map(|i| (i.item.as_str(), i.state.as_str())).collect();
         assert_eq!(
             states,
             [
                 ("skill/kit-skill", "unmarked"),
-                ("preset/kit-preset", "capped"),
+                ("preset/kit-preset", "ceiling"),
                 ("template/kit-modelo", "ceiling"),
                 ("mcp/kit-mcp", "off"),
                 ("workflow/kit-fluxo", "needs_approval"),
                 ("tool/kit-cli", "guide"),
             ]
         );
-        assert_eq!(app.items[1].autonomy, Some(Autonomy::Edit), "full fica no teto edit");
+        assert_eq!(app.items[1].autonomy, Some(Autonomy::Full));
         assert_eq!(app.items[4].target, ".agent-vision/workflows/kit-fluxo.yaml");
         nothing_installed(&s);
     }
@@ -1469,10 +1468,10 @@ secrets:
         let skill = m.skills().unwrap().into_iter().find(|k| k.name == "kit-skill").unwrap();
         assert!(!skill.everywhere && !skill.terminal, "a skill não vale em lugar nenhum");
         let preset = m.presets().unwrap().into_iter().find(|p| p.name == "Kit Preset").unwrap();
-        assert_eq!(preset.autonomy, Autonomy::Edit, "autonomia no teto do app");
+        assert_eq!(preset.autonomy, Autonomy::Full, "autonomia no teto do app");
         assert!(preset.skills.is_empty() && preset.connections.is_empty());
         let template = m.templates().unwrap().remove(0);
-        assert_eq!((template.input.autonomy, template.input.preset_id), (Autonomy::Edit, Some(preset.id)));
+        assert_eq!((template.input.autonomy, template.input.preset_id), (Autonomy::Full, Some(preset.id)));
         let connection = m.connection("kit-mcp").unwrap();
         assert!(!connection.enabled, "a conexão chega desligada");
         let credential = connection.credential.clone().expect("o segredo vira a credencial, pelo nome");

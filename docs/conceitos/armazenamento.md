@@ -266,6 +266,10 @@ chaves com o prefixo `av.`:
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
+| `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central e quais estão fixadas. |
+| `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
+| `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
+| `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`). |
 
 Essas chaves valem só naquele navegador ou naquela instalação do app.
@@ -284,6 +288,9 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   lê o que há ali, menos `<plugin>/data`, que ele cria com modo `0700` ao ligar o plugin (a única pasta em
   que o plugin grava) e nunca apaga ([Plugins](../guias/plugins.md)). O log de cada plugin fica fora dessa
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
+- **Projetos clonados** ([Clonar do Git](../guias/app/projeto.md#clonar-do-git)): pasta `projects` ao lado do banco, ou
+  `AV_PROJECTS`. O espelho com que o daemon fala com o remoto fica em `git/<id do projeto>.git`, ao lado do banco, e some
+  quando o projeto sai da lista.
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa, com as
   arquivos anexados à conversa (imagens, PDF e texto; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). As da primeira mensagem esperam o envio em
   `attachments/pending` (as que ninguém usa somem em 24 horas), e a lista

@@ -486,6 +486,22 @@ pub fn deliveries(project: &av_core::Project, groups: &[av_core::model::Delivery
     out
 }
 
+/// O que a busca no remoto fez no projeto (`av fetch`).
+pub fn pull_text(report: &av_core::git::PullReport) -> String {
+    use av_core::git::PullKept;
+    let branch = report.branch.as_deref().unwrap_or("HEAD");
+    let news = if report.behind == 1 { "1 commit novo".into() } else { format!("{} commits novos", report.behind) };
+    match report.kept {
+        None if report.updated => format!("{branch} atualizada"),
+        None if report.ahead > 0 => format!("nada novo em {branch} ({} por enviar)", report.ahead),
+        None => format!("{branch} já estava em dia"),
+        Some(PullKept::LocalChanges) => format!("{news} em origin/{branch}; {branch} não mudou porque há mudanças locais"),
+        Some(PullKept::Diverged) => format!("{news} em origin/{branch}; {branch} não mudou porque tem commits por enviar"),
+        Some(PullKept::Busy) => format!("{news} em origin/{branch}; {branch} não mudou porque uma tarefa trabalha na pasta"),
+        Some(PullKept::NoUpstream) => format!("branches do remoto atualizadas; {branch} não tem par nele"),
+    }
+}
+
 /// `model_name`: nome amigável do modelo, se o catálogo já for conhecido.
 /// Uma linha por projeto: nome, pasta e o que muda o envio (pausa).
 pub fn project_line(p: &av_core::Project, color: bool) -> String {
@@ -521,8 +537,6 @@ pub fn api_token_line(t: &av_core::store::ApiToken, color: bool) -> String {
 pub fn preset(p: &av_core::Preset) {
     let autonomy = match p.autonomy {
         av_core::Autonomy::ReadOnly => "read-only",
-        av_core::Autonomy::Edit => "edit",
-        av_core::Autonomy::Ask => "ask",
         av_core::Autonomy::Full => "full",
     };
     let mut config = vec![p.agent.label().to_string(), autonomy.to_string()];
@@ -582,7 +596,8 @@ pub fn task_detail(t: &Task, model_name: Option<&str>, asks: &[String]) {
             av_core::WorktreeState::Merged => "mesclada",
             av_core::WorktreeState::Discarded => "descartada",
         };
-        row("worktree", format!("{} ({state}) em {}", w.branch, w.path));
+        let pending = if w.cleanup_pending { ", falta remover a pasta" } else { "" };
+        row("worktree", format!("{} ({state}{pending}) em {}", w.branch, w.path));
     }
     row("autonomia", format!("{:?}", t.spec.autonomy).to_lowercase());
     if let Some(m) = &t.spec.model {
@@ -1242,7 +1257,9 @@ mod tests {
             branch: "av/00000000".into(),
             base: "abc".into(),
             commit: Some("0123456789abcdef".into()),
+            turn_base_tree: None,
             state: WorktreeState::Merged,
+            cleanup_pending: false,
         });
         let m = strip(&merged(&t));
         assert!(m.contains("(commit 01234567)") && m.contains("branch av/00000000 removidas"), "{m}");
@@ -1300,7 +1317,9 @@ mod tests {
             branch: "av/00000005".into(),
             base: "abc".into(),
             commit: None,
+            turn_base_tree: None,
             state: WorktreeState::Active,
+            cleanup_pending: false,
         });
         assert!(default_comment(&t).ends_with("(o agent não deixou mensagem final)\n\nBranch: av/00000005"));
     }
@@ -2159,6 +2178,7 @@ mod bot_tests {
             connections: Vec::new(),
             skills: Vec::new(),
             check: None, check_command: None,
+            origin: None,
         }];
         let mut report = schedule(
             1,
@@ -2215,7 +2235,7 @@ mod cli_tests {
     }
 
     fn project(n: u128, name: &str, path: &str) -> Project {
-        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), check: None, check_command: None }
+        Project { id: Uuid::from_u128(n), name: name.into(), path: path.into(), created_at: Utc::now(), instructions: String::new(), defaults: Default::default(), paused: false, connections: Vec::new(), skills: Vec::new(), check: None, check_command: None, origin: None }
     }
 
     fn row(agent: AgentKind, model: Option<&str>, cwd: &str, tasks: u64, failed: u64, cost: f64, secs: f64) -> UsageRow {
@@ -2485,9 +2505,8 @@ fn plugin_runtime_text(runtime: &str) -> &str {
 fn plugin_autonomy_text(autonomy: &str) -> &str {
     match autonomy {
         "read_only" => "só leitura",
-        "edit" => "pode editar",
-        "ask" => "pergunta antes de cada ferramenta",
-        "full" => "total (sem sandbox nem aprovações)",
+        // `edit` e `ask`: nomes de antes da ADR 0050, num manifesto antigo.
+        "full" | "edit" | "ask" => "total (sem sandbox nem aprovações)",
         other => other,
     }
 }
@@ -2531,6 +2550,10 @@ pub fn plugins_text(list: &[crate::plugin::PluginEntry], color: bool) -> String 
 /// aviso de que pode executar código), o comando e o que oferece. `changes`: o que mudou desde a última
 /// aprovação.
 pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], scopes: &[(&str, &str)]) -> String {
+    plugin_permissions_for_host(m, changes, scopes, false)
+}
+
+pub fn plugin_permissions_for_host(m: &crate::plugin::ManifestView, changes: &[String], scopes: &[(&str, &str)], windows: bool) -> String {
     let mut out = format!("{} ({}) {}\n", m.name, m.id, m.version);
     if let Some(description) = &m.description {
         for line in description.lines() {
@@ -2541,7 +2564,11 @@ pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], s
         out.push_str(&format!("Mudou desde a última aprovação: {}\n", changes.join(", ")));
     }
     let p = &m.permissions;
-    out.push_str(&format!("Rede: {}\n", if p.network { "ligada (a internet, a rede local e os serviços desta máquina)" } else { "desligada" }));
+    if windows {
+        out.push_str("Rede: sem restrição pelo AV\n");
+    } else {
+        out.push_str(&format!("Rede: {}\n", if p.network { "ligada (a internet, a rede local e os serviços desta máquina)" } else { "desligada" }));
+    }
     if p.scopes.is_empty() {
         out.push_str("Escopos da API: nenhum\n");
     } else {
@@ -2572,7 +2599,8 @@ pub fn plugin_permissions(m: &crate::plugin::ManifestView, changes: &[String], s
         offers.push(format!("fonte de work items ({})", w.label));
     }
     out.push_str(&format!("Oferece: {}\n", if offers.is_empty() { "nada além de rodar".to_owned() } else { offers.join("; ") }));
-    out.push_str(&format!("Comando (no sandbox): {}\n", m.command.join(" ")));
+    let mode = if windows { "sem sandbox" } else { "no sandbox" };
+    out.push_str(&format!("Comando ({mode}): {}\n", m.command.join(" ")));
     out
 }
 
@@ -2755,7 +2783,7 @@ mod plugin_tests {
         assert!(text.contains("Mudou desde a última aprovação: scopes\n"));
         assert!(text.contains("Rede: desligada\n"));
         assert!(text.contains("  tasks:read: Ler tarefas\n  tasks:write: Criar tarefas\n"));
-        assert!(text.contains("Autonomia máxima das tarefas que ele cria: pode editar\n"));
+        assert!(text.contains("Autonomia máxima das tarefas que ele cria: total (sem sandbox nem aprovações)\n"));
         assert!(text.contains("pode executar código"));
         assert!(text.contains("Oferece: recebe as mudanças das tarefas; ferramentas para os agents; fonte de work items (Jira)\n"));
         assert!(text.ends_with("Comando (no sandbox): bin/plugin --stdio\n"));

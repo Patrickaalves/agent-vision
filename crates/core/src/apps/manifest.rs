@@ -119,14 +119,15 @@ const AGENTS: &[(&str, AgentKind)] = &[
     ("agy", AgentKind::Agy),
     ("omp", AgentKind::Omp),
 ];
-/// O teto em `permissions.agents` (`unattended` é o `full` daqui).
+/// O teto em `permissions.agents` (`unattended` é o `full` daqui; `edit`, nome antigo, também vale `full`, ADR 0050).
 const CEILINGS: &[(&str, Autonomy)] =
-    &[("read-only", Autonomy::ReadOnly), ("edit", Autonomy::Edit), ("unattended", Autonomy::Full)];
+    &[("read-only", Autonomy::ReadOnly), ("edit", Autonomy::Full), ("unattended", Autonomy::Full)];
 /// A autonomia de um preset ou modelo (a daqui, mais `unattended` como apelido do `full`).
 const AUTONOMIES: &[(&str, Autonomy)] = &[
     ("read-only", Autonomy::ReadOnly),
-    ("edit", Autonomy::Edit),
-    ("ask", Autonomy::Ask),
+    // Nomes antigos (ADR 0050): valem `full`.
+    ("edit", Autonomy::Full),
+    ("ask", Autonomy::Full),
     ("full", Autonomy::Full),
     ("unattended", Autonomy::Full),
 ];
@@ -755,12 +756,11 @@ impl AppManifest {
     }
 }
 
-/// A ordem dos níveis de autonomia, com `ask` como `full` (o alcance com tudo aprovado).
+/// A ordem dos níveis de autonomia.
 fn level(autonomy: Autonomy) -> u8 {
-    match autonomy.reach() {
+    match autonomy {
         Autonomy::ReadOnly => 0,
-        Autonomy::Edit => 1,
-        Autonomy::Ask | Autonomy::Full => 2,
+        Autonomy::Full => 1,
     }
 }
 
@@ -1612,12 +1612,11 @@ config:
         let AppItem::Mcp(mcp) = &m.items[6] else { panic!() };
         assert_eq!(mcp.env["GITHUB_PERSONAL_ACCESS_TOKEN"], McpEnv::Secret("github_token".into()));
         assert_eq!(mcp.env["GH_HOST"], McpEnv::Text("github.com".into()));
-        assert_eq!(m.ceiling(), Autonomy::Edit);
-        // O preset pede `full`, o teto do app é `edit`.
+        // `edit`, nome antigo, vale `full` (ADR 0050).
+        assert_eq!(m.ceiling(), Autonomy::Full);
         let AppItem::Preset(preset) = &m.items[4] else { panic!() };
-        assert_eq!(m.capped(preset.autonomy), Autonomy::Edit);
+        assert_eq!(m.capped(preset.autonomy), Autonomy::Full);
         assert_eq!(m.capped(Some(Autonomy::ReadOnly)), Autonomy::ReadOnly);
-        assert_eq!(m.capped(Some(Autonomy::Ask)), Autonomy::Edit, "ask conta como full");
         assert_eq!(m.permissions.agents["codex"], Autonomy::ReadOnly);
         assert!(m.supports_os("windows") && !m.supports_os("darwin"));
     }

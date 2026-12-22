@@ -142,7 +142,7 @@ impl ApprovalSummary {
             })
             .collect();
         let clis = unique(steps.iter().filter_map(|s| s.cli.clone()));
-        let max_autonomy = steps.iter().filter_map(|s| s.autonomy).max_by_key(|a| a.reach());
+        let max_autonomy = steps.iter().filter_map(|s| s.autonomy).max();
         Self {
             title: clean(&self.title),
             steps,
@@ -356,8 +356,8 @@ mod tests {
             title: "  Revisar\n PR ".into(),
             steps: vec![
                 ApprovalStep { name: "ler".into(), cli: Some("claude".into()), autonomy: Some(Autonomy::ReadOnly) },
-                ApprovalStep { name: "editar".into(), cli: Some("codex".into()), autonomy: Some(Autonomy::Ask) },
-                ApprovalStep { name: "fim".into(), cli: Some("claude".into()), autonomy: Some(Autonomy::Edit) },
+                ApprovalStep { name: "editar".into(), cli: Some("codex".into()), autonomy: Some(Autonomy::Full) },
+                ApprovalStep { name: "fim".into(), cli: Some("claude".into()), autonomy: Some(Autonomy::ReadOnly) },
             ],
             clis: vec!["inventada".into()],
             max_autonomy: Some(Autonomy::ReadOnly),
@@ -367,7 +367,7 @@ mod tests {
         .normalized();
         assert_eq!(summary.title, "Revisar PR");
         assert_eq!(summary.clis, ["claude", "codex"]);
-        assert_eq!(summary.max_autonomy, Some(Autonomy::Ask), "ask conta como full");
+        assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
         assert_eq!(summary.writes, ["src/"]);
         assert_eq!(summary.secrets, ["GITHUB_TOKEN"]);
     }

@@ -153,6 +153,9 @@ mod linux {
     }
 
     /// Roda o comando com prazo: um systemd travado não pode segurar a subida do daemon.
+    ///
+    /// Fora do [`crate::process::spawn`] de propósito: é síncrono e curto, não é da árvore de nenhuma tarefa, e o
+    /// `spawn` chamaria [`confine`], pondo o `systemctl` no grupo que ele está configurando.
     fn run(mut command: Command) -> Result<String, String> {
         let program = command.get_program().to_string_lossy().into_owned();
         let failed = |e: std::io::Error| format!("não deu para rodar o {program}: {e}");

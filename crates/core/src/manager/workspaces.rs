@@ -3,7 +3,7 @@
 //! A conversa no espaço (ADR 0063) roda na pasta de um projeto dele e recebe as dos outros e o mapa do espaço, tudo
 //! tirado do cadastro: o pedido só escolhe qual das pastas do espaço é a da conversa.
 use super::{CaseExtra, Manager, ManagerError, Result, SubmitOptions};
-use crate::{Autonomy, BusMessage, Project, Task, TaskSpec, Workspace, WorkspaceChatInput, connections, paths, skills};
+use crate::{BusMessage, Project, Task, TaskSpec, Workspace, WorkspaceChatInput, connections, paths, skills};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -54,7 +54,6 @@ impl Manager {
         if w.name.is_empty()
             || w.name.chars().count() > 100
             || w.instructions.chars().count() > 20000
-            || w.defaults.autonomy == Some(Autonomy::Full)
         {
             return Err(ManagerError::Invalid(
                 "configuração de espaço inválida".into(),

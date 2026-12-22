@@ -3,19 +3,34 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::Utc;
 use uuid::Uuid;
 
 use crate::git::{self, TaskReview};
 use crate::integrations::{self, Integrations, Remote};
-use crate::model::{Autonomy, BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
+use crate::model::{BusMessage, OpenWorktree, Project, Task, TaskWorktree, WorktreeCheck, WorktreeReport, WorktreeState};
 
 use super::{Manager, ManagerError, ProjectRepoStatus, Result, blocking, blocking_op};
 use crate::paths::expand_home;
 
 /// Quantas worktrees [`Manager::worktree_checks`] confere por vez: cada uma lê a pasta inteira.
 const MAX_CHECKS: usize = 50;
+
+/// Espera antes de tentar de novo a limpeza de uma worktree encerrada; dobra a cada falha.
+const CLEANUP_FIRST_WAIT: Duration = Duration::from_secs(2);
+const CLEANUP_MAX_WAIT: Duration = Duration::from_secs(600);
+
+/// Remove a worktree que acabou de ser mesclada ou descartada. O trabalho já está onde devia: a pasta ou a branch que
+/// não sair vira uma pendência ([`TaskWorktree::cleanup_pending`]), não uma falha do merge.
+fn cleaned(mut wt: TaskWorktree) -> TaskWorktree {
+    if let Err(e) = git::remove_worktree(&wt) {
+        tracing::warn!(worktree = %wt.path, "a worktree foi encerrada, mas ainda não saiu; o daemon tenta de novo: {e}");
+        wt.cleanup_pending = true;
+    }
+    wt
+}
 
 /// Enquanto vive, a tarefa está ocupada com a worktree.
 pub(super) struct Merging<'a> {
@@ -87,10 +102,12 @@ impl Manager {
     /// Worktrees abertas (com tamanho) e pastas órfãs na pasta de worktrees do daemon.
     pub async fn worktree_report(&self) -> Result<WorktreeReport> {
         let tasks = crate::store::off_runtime(|| self.inner.store.tasks_with_open_worktree())?;
+        // A pasta encerrada que ainda não saiu é do daemon, que tenta de novo: não é órfã.
+        let leaving = crate::store::off_runtime(|| self.inner.store.tasks_with_pending_cleanup())?;
         let root = self.inner.worktrees.clone();
         let report = tokio::task::spawn_blocking(move || {
             let used: std::collections::HashSet<PathBuf> =
-                tasks.iter().filter_map(|t| t.worktree.as_ref()).map(|w| PathBuf::from(&w.path)).collect();
+                tasks.iter().chain(&leaving).filter_map(|t| t.worktree.as_ref()).map(|w| PathBuf::from(&w.path)).collect();
             let open = tasks
                 .into_iter()
                 .map(|task| {
@@ -145,10 +162,20 @@ impl Manager {
         .await
     }
 
-    /// O que a tarefa mudou na worktree dela.
+    /// O que a tarefa mudou na worktree dela (tudo desde a base, ou só o último turno com `last_turn`).
     pub async fn task_review(&self, id: Uuid) -> Result<TaskReview> {
+        self.task_review_scope(id, false).await
+    }
+
+    pub async fn task_review_scope(&self, id: Uuid, last_turn: bool) -> Result<TaskReview> {
         let wt = self.worktree_of(&self.get_task(id)?)?;
-        blocking(move || git::review(&wt)).await
+        blocking(move || {
+            if last_turn && wt.state == WorktreeState::Active && let Some(tree) = wt.turn_base_tree.as_deref() {
+                return git::review_since(&wt, tree);
+            }
+            git::review(&wt)
+        })
+        .await
     }
 
     /// O diff inteiro da worktree da tarefa, pronto para `git apply`.
@@ -180,8 +207,7 @@ impl Manager {
             let commit = git::merge_checked(&wt, &summary, expected.as_deref())?;
             wt.commit = Some(commit.to_string());
             wt.state = WorktreeState::Merged;
-            git::remove_worktree(&wt)?;
-            Ok(wt)
+            Ok(cleaned(wt))
         })
         .await
     }
@@ -189,9 +215,8 @@ impl Manager {
     /// Joga fora a worktree e a branch da tarefa.
     pub async fn discard_worktree(&self, id: Uuid) -> Result<Task> {
         self.with_worktree(id, |_, mut wt| {
-            git::remove_worktree(&wt)?;
             wt.state = WorktreeState::Discarded;
-            Ok(wt)
+            Ok(cleaned(wt))
         })
         .await
     }
@@ -225,11 +250,21 @@ impl Manager {
             .ok_or_else(|| ManagerError::Invalid("a tarefa não rodou numa worktree".into()))
     }
 
-    /// Tarefa que já terminou, com a worktree ainda de pé.
+    /// Tarefa que já terminou, com a worktree ainda de pé, para quem a remove (mesclar, descartar).
     pub(super) fn claim_worktree(&self, id: Uuid) -> Result<(Task, TaskWorktree, Merging<'_>)> {
         let claimed = self.hold_worktree(id)?;
-        // A worktree vai embora: o processo vivo que roda nela (ADR 0028) fecha antes.
+        // A revisão (`TaskSpec::review_of`: a automática ou a pedida por `review`) roda dentro desta worktree e não
+        // abre entrega nela, então a tarefa revisada assenta com o revisor ainda trabalhando. Conferido com o
+        // `Merging` já de pé, sem trava na mão: a pasta não sai debaixo da CLI dele.
+        if self.inner.store.has_open_review_of(id)? {
+            return Err(ManagerError::Invalid(
+                "um revisor ainda roda nesta worktree; espere ele terminar ou cancele-o antes de mesclar ou descartar".into(),
+            ));
+        }
+        // A worktree vai embora: os processos vivos que rodam nela (ADR 0028) fecham antes, o da tarefa e os de quem a
+        // revisou.
         self.close_live(id, super::live::Close::Worktree);
+        self.close_live_within(&claimed.1.path);
         Ok(claimed)
     }
 
@@ -271,7 +306,51 @@ impl Manager {
             tracing::warn!(task = %task.id, "merge concluído, aceite pendente: {e}");
         }
         self.publish(BusMessage::TaskUpdated(task.clone()));
+        if task.worktree.as_ref().is_some_and(|w| w.cleanup_pending) {
+            self.schedule_cleanup(task.id);
+        }
         Ok(task)
+    }
+
+    /// Volta a tentar as limpezas de worktree que ficaram pendentes. Chamado na subida do daemon.
+    pub fn resume_cleanups(&self) -> Result<()> {
+        for task in self.inner.store.tasks_with_pending_cleanup()? {
+            self.schedule_cleanup(task.id);
+        }
+        Ok(())
+    }
+
+    /// Tenta de novo remover a worktree encerrada da tarefa, com esperas cada vez maiores, até ela sair.
+    fn schedule_cleanup(&self, id: Uuid) {
+        let inner = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            let mut wait = CLEANUP_FIRST_WAIT;
+            loop {
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(CLEANUP_MAX_WAIT);
+                let Some(manager) = inner.upgrade().map(|inner| Manager { inner }) else { return };
+                if manager.stopping() {
+                    return;
+                }
+                match blocking_op(move || manager.clean_worktree(id)).await {
+                    Ok(()) | Err(ManagerError::NotFound(_)) => return,
+                    Err(e) => tracing::debug!(task = %id, "a worktree encerrada ainda não saiu: {e}"),
+                }
+            }
+        });
+    }
+
+    /// Remove o que sobrou da worktree encerrada da tarefa.
+    fn clean_worktree(&self, id: Uuid) -> Result<()> {
+        let _claim = self.inner.claims.lock(id);
+        let mut task = self.get_task(id)?;
+        let Some(wt) = task.worktree.as_mut().filter(|w| w.cleanup_pending) else { return Ok(()) };
+        self.close_live_within(&wt.path);
+        git::remove_worktree(wt)?;
+        wt.cleanup_pending = false;
+        self.inner.store.save_task_state(&mut task)?;
+        self.publish(BusMessage::TaskUpdated(task));
+        Ok(())
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
@@ -363,10 +442,6 @@ impl Manager {
             {
                 return Err(ManagerError::PresetNotFound(id));
             }
-            // Autonomia total não vira padrão: tem de ser escolhida a cada envio.
-            if defaults.autonomy == Some(Autonomy::Full) {
-                return Err(ManagerError::Invalid("autonomia total não pode ser padrão do projeto".into()));
-            }
             project.defaults = defaults;
         }
         self.inner.store.update_project(&project)?;
@@ -412,14 +487,25 @@ impl Manager {
         if path.is_empty() || !dir.is_dir() {
             return Err(ManagerError::Invalid(format!("diretório não existe: {}", dir.display())));
         }
-        let dir = crate::paths::canonicalize(&dir).map_err(anyhow::Error::from)?;
+        self.insert_project(Uuid::new_v4(), &dir, name, None)
+    }
+
+    /// Grava o projeto de uma pasta que existe, com o id já escolhido.
+    pub(super) fn insert_project(
+        &self,
+        id: Uuid,
+        dir: &Path,
+        name: Option<String>,
+        origin: Option<crate::model::ProjectOrigin>,
+    ) -> Result<Project> {
+        let dir = crate::paths::canonicalize(dir).map_err(anyhow::Error::from)?;
         let name = name
             .map(|n| n.trim().to_owned())
             .filter(|n| !n.is_empty())
             .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| dir.display().to_string());
         let project = Project {
-            id: Uuid::new_v4(),
+            id,
             name,
             path: dir.display().to_string(),
             created_at: Utc::now(),
@@ -430,6 +516,7 @@ impl Manager {
             skills: Vec::new(),
             check: None,
             check_command: None,
+            origin,
         };
         if !self.inner.store.insert_project(&project)? {
             return Err(ManagerError::Conflict(format!(
@@ -449,6 +536,7 @@ impl Manager {
         if !self.inner.store.delete_project(id)? {
             return Err(ManagerError::ProjectNotFound(id));
         }
+        self.drop_mirror(id);
         self.inner.github.clear();
         self.drop_from_bots(None, Some(id));
         self.drop_from_schedules(super::schedules::DeletedTarget::Project(id));
