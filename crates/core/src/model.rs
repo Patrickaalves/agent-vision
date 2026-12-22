@@ -106,7 +106,7 @@ impl std::str::FromStr for Autonomy {
     }
 }
 
-/// Isolamento da CLI da tarefa no sistema (ADR 0052). Desligado por padrão; com
+/// Isolamento da CLI da tarefa no sistema (ADR 0057). Desligado por padrão; com
 /// [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
 /// começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
@@ -252,7 +252,7 @@ pub struct TaskSpec {
     #[serde(default, skip_serializing_if = "Isolation::is_none")]
     pub isolation: Isolation,
     /// Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
-    /// 0053): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+    /// 0058): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
     /// descartado.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
@@ -2843,14 +2843,14 @@ pub struct Workspace {
     pub connections: Vec<String>,
     pub skills: Vec<String>,
     pub paused: bool,
-    /// As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0053).
+    /// As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0058).
     pub shared_folders: bool,
     pub projects: Vec<Uuid>,
     pub primary_for: Vec<Uuid>,
     pub revision: u32,
 }
 
-/// Pedido de uma conversa no espaço de trabalho (ADR 0059). As outras pastas e o mapa do espaço saem do cadastro,
+/// Pedido de uma conversa no espaço de trabalho (ADR 0063). As outras pastas e o mapa do espaço saem do cadastro,
 /// nunca daqui.
 #[derive(Debug, Clone, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]

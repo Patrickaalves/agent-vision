@@ -1,4 +1,4 @@
-//! Execução dos workflows no `Manager` (ADR 0049; tipos e regras puras em `crate::workflows`, gravação em
+//! Execução dos workflows no `Manager` (ADR 0054; tipos e regras puras em `crate::workflows`, gravação em
 //! `store/workflows.rs`).
 //!
 //! - **Onde ficam os arquivos:** `<projeto>/.agent-vision/workflows/<nome>.yaml` (lido por `nofollow`, conteúdo não
@@ -33,7 +33,7 @@
 //!   transitória ou o prazo vencido (`Task.failure`). O `for_each` abre uma linha por item (`passo[i]`, a mesma chave
 //!   em `workflow.step`) até o `parallel` e dentro do `max_parallel`; a lista acima de `max_items` falha antes de
 //!   abrir tarefa; o resultado é a lista `outputs.result`. O `reduce` roda no avanço, sem tarefa.
-//! - **Passo `dify`** (ADR 0051): o core não tem rede, então o passo roda pela porta [`WorkflowSteps`], que o daemon
+//! - **Passo `dify`** (ADR 0056): o core não tem rede, então o passo roda pela porta [`WorkflowSteps`], que o daemon
 //!   entrega ao `Manager` ([`Manager::set_workflow_steps`]). Pronto, o passo monta as entradas, fica `running` sem
 //!   tarefa e pede ao daemon ([`WorkflowSteps::start`], que não bloqueia); o fim volta por
 //!   [`Manager::workflow_step_finished`], com a trava da execução, e só vale para a linha que ainda espera (mesma
@@ -44,7 +44,7 @@
 //! - **Passos `http` e `command`** (regras em `workflows/calls.rs`): pela mesma porta [`WorkflowSteps`], como o
 //!   `dify`; o core monta o pedido (`workflows::call`) e o daemon executa, com os segredos do cofre só lá. Ocupam
 //!   vaga do `max_parallel`. A subida roda de novo a chamada interrompida que só lê e falha a que pode ter escrito.
-//! - **`{{ memory.brief }}`** (ADR 0052): o core não abre a CLI do ai-memory, então o resumo vem do provedor
+//! - **`{{ memory.brief }}`** (ADR 0057): o core não abre a CLI do ai-memory, então o resumo vem do provedor
 //!   [`WorkflowMemory`], que o daemon entrega ao `Manager` ([`Manager::set_workflow_memory`]) e chama
 //!   `memory_briefing` com a pasta do projeto, uma vez por execução. Sem provedor ou sem ai-memory, a referência
 //!   vira texto vazio e a execução ganha um aviso no `error` (que a tela mostra como aviso quando ela não falhou);
@@ -300,7 +300,7 @@ pub struct WorkflowInfo {
     pub steps: usize,
     /// Os erros que impedem o workflow de rodar; vazio quando ele roda.
     pub errors: Vec<Diagnostic>,
-    /// Os programas que o workflow declara em `requires` (ADR 0060). Os das skills dos passos saem da conferência.
+    /// Os programas que o workflow declara em `requires` (ADR 0064). Os das skills dos passos saem da conferência.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<crate::requirements::ProgramNeed>,
     /// As skills que os passos mandam carregar, sem repetir.
@@ -320,12 +320,12 @@ pub enum WorkflowOrigin {
     Plan(Uuid),
     /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
     Terminal(Autonomy),
-    /// Um gatilho de entrada `on: dify` (ADR 0051), com o teto `max_permission` dele: passo acima recusa o disparo.
+    /// Um gatilho de entrada `on: dify` (ADR 0056), com o teto `max_permission` dele: passo acima recusa o disparo.
     Trigger(Autonomy),
     /// Um agendamento do app (ADR 0034), que a pessoa configurou com o conteúdo confirmado: sem teto além do
     /// `permission` de cada passo, como o pedido dela.
     Schedule(Uuid),
-    /// O gatilho de um bot (ADR 0058), que a pessoa configurou com o conteúdo confirmado. Sem ninguém olhando e com um
+    /// O gatilho de um bot (ADR 0062), que a pessoa configurou com o conteúdo confirmado. Sem ninguém olhando e com um
     /// evento de fora no começo, nenhum passo passa de [`BOT_CEILING`].
     Bot(Uuid),
 }
@@ -3661,7 +3661,7 @@ mod engine_tests {
         assert!(history.iter().filter(|e| e.kind == K::RunStarted).all(|e| e.origin == Some(workflows::WorkflowRunOrigin::Schedule)));
     }
 
-    /// O gatilho de um bot que roda um workflow (ADR 0058): as entradas só aceitam dados curtos do evento, o mesmo evento
+    /// O gatilho de um bot que roda um workflow (ADR 0062): as entradas só aceitam dados curtos do evento, o mesmo evento
     /// abre uma execução só, o arquivo do projeto que mudou não roda, o teto por hora vale, e a tarefa de um workflow que
     /// o bot abriu não dispara outro.
     #[tokio::test(flavor = "multi_thread")]

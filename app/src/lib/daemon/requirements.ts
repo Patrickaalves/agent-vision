@@ -1,4 +1,4 @@
-// Pré-requisitos de skills e workflows (ADR 0060): o daemon procura cada programa no PATH; nada é executado.
+// Pré-requisitos de skills e workflows (ADR 0064): o daemon procura cada programa no PATH; nada é executado.
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 

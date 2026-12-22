@@ -180,7 +180,7 @@ impl Manager {
         if settings.enabled { limits::apply(&settings).map_err(ManagerError::Invalid) } else { Ok(()) }
     }
 
-    /// Em que CLI e modelo cada nível roda (ADR 0057).
+    /// Em que CLI e modelo cada nível roda (ADR 0061).
     pub fn model_levels(&self) -> Result<crate::levels::ModelLevels> {
         self.load_setting(crate::levels::SETTINGS_KEY)
     }

@@ -17,7 +17,7 @@ const SCREENS = [
   ["/apps", "automations.nav.store", StoreIcon],
 ] as const;
 
-/** A navegação comum das telas de Automações (ADR 0058): a mesma em todas, para ninguém procurar no menu. */
+/** A navegação comum das telas de Automações (ADR 0062): a mesma em todas, para ninguém procurar no menu. */
 export function AutomationNav() {
   const { t } = useTranslation();
   return (

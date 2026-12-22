@@ -1,4 +1,4 @@
-//! Rotas dos chamados (ADR 0055). As regras ficam no core (`av_core::cases`, `manager/cases.rs`).
+//! Rotas dos chamados (ADR 0059). As regras ficam no core (`av_core::cases`, `manager/cases.rs`).
 //!
 //! - **Só o token mestre** (sem linha em `scopes.rs`): elas leem nomes de arquivos do disco e criam pastas.
 //! - Avançar com passo em aberto é `409` `case_incomplete`, com um passo por linha; `confirm: true` segue assim mesmo.

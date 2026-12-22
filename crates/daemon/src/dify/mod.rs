@@ -1,4 +1,4 @@
-//! O Dify no daemon (ADR 0051): o agent-vision chama os apps do Dify (Service API) e, com o login do console no
+//! O Dify no daemon (ADR 0056): o agent-vision chama os apps do Dify (Service API) e, com o login do console no
 //! cofre, lista os apps, cria a chave de um app e importa um DSL. O core não tem rede: tudo o que fala com o Dify
 //! fica aqui.
 //!

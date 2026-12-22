@@ -1,4 +1,4 @@
-//! Plano, instalação e remoção de apps (ADR 0050).
+//! Plano, instalação e remoção de apps (ADR 0055).
 //!
 //! - **Plano** ([`plan`]): resolve o app e os `requires` (e os membros de um pacote), recusando ciclo; baixa e confere
 //!   tudo pelo [`super::fetch::Fetcher`]; confere os arquivos de cada item, os workflows (pela leitura dos workflows)
@@ -1119,7 +1119,7 @@ fn parse_id(text: &str) -> std::result::Result<Uuid, String> {
 // ------------------------------------------------------------------------------------------------- remoção
 
 /// Remove o app: apaga só o que ainda tem o hash original, desliga as conexões que ficam, revoga as aprovações e
-/// tira o registro. Rápido e local: não é job (ADR 0050).
+/// tira o registro. Rápido e local: não é job (ADR 0055).
 pub(crate) fn remove(manager: &Manager, id: Uuid) -> Result<RemoveReport> {
     let record = manager.installed_app(id)?;
     let mut report = RemoveReport { source: record.source.clone(), app: record.app.clone(), ..RemoveReport::default() };

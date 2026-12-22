@@ -1,4 +1,4 @@
-//! A biblioteca dos workflows para as telas e as rotas (ADR 0049; a execução fica em `manager/workflows.rs`).
+//! A biblioteca dos workflows para as telas e as rotas (ADR 0054; a execução fica em `manager/workflows.rs`).
 //!
 //! - **Estado de aprovação** ([`Manager::workflow_library`], [`Manager::workflow_approval`]): só lê. O workflow
 //!   global é confiável; o do projeto segue a política do projeto e a aprovação daquele conteúdo, como o portão de
@@ -232,7 +232,7 @@ impl Manager {
             .collect()
     }
 
-    /// Os workflows de todo lugar, para a lista única (ADR 0058): os globais uma vez e os de cada projeto. A pasta de um
+    /// Os workflows de todo lugar, para a lista única (ADR 0062): os globais uma vez e os de cada projeto. A pasta de um
     /// projeto que não abre fica de fora, sem esconder o resto.
     pub fn workflow_library_all(&self) -> Result<Vec<WorkflowEntry>> {
         let mut out = self.workflow_library(None)?;

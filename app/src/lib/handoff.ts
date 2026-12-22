@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { AgentKind } from "@/api";
 
 /**
- * Pedido de "Continuar com outro agent" (ADR 0061): a sessão de uma CLI segue numa outra. Quem pede (o menu da
+ * Pedido de "Continuar com outro agent" (ADR 0049): a sessão de uma CLI segue numa outra. Quem pede (o menu da
  * sessão, o da tarefa, o aviso de falha) só chama `openHandoff`; o `SessionActionHost` mostra o diálogo.
  */
 export type HandoffRequest = { agent: AgentKind; sessionId: string; cwd: string };

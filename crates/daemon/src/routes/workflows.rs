@@ -1,4 +1,4 @@
-//! Rotas dos workflows (ADR 0049): a biblioteca, as execuções e os rascunhos. As regras ficam no core
+//! Rotas dos workflows (ADR 0054): a biblioteca, as execuções e os rascunhos. As regras ficam no core
 //! (`manager/workflows.rs` executa, `manager/workflow_library.rs` lê, grava e adota).
 //!
 //! - **Escopos** (`scopes.rs`): `workflows:read` lê a lista, as execuções e os rascunhos e valida um texto;

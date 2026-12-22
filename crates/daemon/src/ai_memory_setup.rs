@@ -1,4 +1,4 @@
-//! Ligação do ai-memory nas CLIs a pedido (ADR 0052): prévia e aplicação pelos comandos oficiais
+//! Ligação do ai-memory nas CLIs a pedido (ADR 0057): prévia e aplicação pelos comandos oficiais
 //! (`install-hooks`/`install-mcp`), detecção pelo `uninstall --only hooks|mcp` sem `--apply`,
 //! servidor em Docker e marcador `.ai-memory.toml` do projeto.
 //!

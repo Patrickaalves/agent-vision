@@ -1,4 +1,4 @@
-// ai-memory (ADR 0052): Configurações → Memória, o estado, o servidor em Docker, a ligação das CLIs e o handoff.
+// ai-memory (ADR 0057): Configurações → Memória, o estado, o servidor em Docker, a ligação das CLIs e o handoff.
 export const en = {
   "settings.tab.memory": "Memory",
   "jobs.kind.ai_memory.cli": "ai-memory CLI link",

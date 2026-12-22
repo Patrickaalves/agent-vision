@@ -87,7 +87,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `approvals` | `id`, `kind`, `repo_key`, `subject`, `sha256`, `approved_at`, `revoked_at`, `data`; único por (`kind`, `repo_key`, `subject`, `sha256`) | A aprovação por conteúdo de workflows, apps e fontes (`Approval` em JSON, com o resumo mostrado). Uma linha por conteúdo; sem `approved_at` é um pedido pendente, e o pedido de outro hash do mesmo assunto substitui o pendente anterior. `repo_key` é a pasta no repositório principal, para a aprovação valer nas worktrees. A política de cada projeto fica em `settings` (`approval_policy:<projeto>`). |
 | `vault_names` | `name`, `created_at` | Os nomes do cofre de segredos (o valor fica no chaveiro do sistema, nunca aqui). |
 | `vault_events` | `id`, `name`, `action`, `at` | O histórico de cada nome do cofre: `created`, `changed` ou `deleted` e a hora, até 100 por nome. Nunca o valor. |
-| `installed_apps` | `id`, `source`, `app`, `installed_at`, `data`; único por (`source`, `app`) | Os apps instalados pela loja (`InstalledApp` em JSON, ADR 0050): versão, hash do manifesto, origem, o hash original de cada arquivo e o que a instalação criou (skill, preset, modelo, conexão, workflow), cada um com o hash de quando foi criado. A remoção só apaga o que ainda tem esse hash. |
+| `installed_apps` | `id`, `source`, `app`, `installed_at`, `data`; único por (`source`, `app`) | Os apps instalados pela loja (`InstalledApp` em JSON, ADR 0055): versão, hash do manifesto, origem, o hash original de cada arquivo e o que a instalação criou (skill, preset, modelo, conexão, workflow), cada um com o hash de quando foi criado. A remoção só apaga o que ainda tem esse hash. |
 | `bots`, `links` | `id`, `data` | Os [bots](../guias/app/bots.md) e os vínculos entre projetos, cadastro próprio que vários bots usam. O bot guarda só `link_ids`; os vínculos vêm resolvidos na leitura. O histórico dos gatilhos fica em `bot_events`. |
 | `bot_seen` | `bot_id`, `trigger_id`, `home`, `number`, `head_sha`, `state`, `at` | Os PRs que cada gatilho de PR já viu, para não disparar de novo depois de reiniciar; a linha de `number` 0 marca a primeira volta (que só registra). Desligar o gatilho ou pausar o bot apaga as linhas dele ao salvar, e o repositório que sai dos vínculos é apagado na volta seguinte da vigia. |
 | `bot_item_seen` | `bot_id`, `trigger_id`, `board`, `item`, `at` | Os work items que cada gatilho de item novo já viu em cada board; a primeira leitura só registra, e só dispara o item criado depois dela que o gatilho nunca viu. Esquecido como o `bot_seen` (gatilho desligado, bot pausado ou apagado). |
@@ -297,7 +297,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   e os hashes já vistos (`index/<fonte>.yaml` e `.json`) e os arquivos baixados pelo SHA-256
   (`sha256/<2 letras>/<hash>`), gravados só depois de conferidos; em `apps/staging`, a área temporária de uma
   instalação, apagada ao terminar. Os workflows instalados para todos os projetos vão para a pasta `workflows`
-  ao lado do banco (ADR 0050).
+  ao lado do banco (ADR 0055).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees
   quando o daemon sobe.
 

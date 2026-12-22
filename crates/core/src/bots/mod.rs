@@ -347,7 +347,7 @@ impl TriggerEvent {
 pub enum TriggerAction {
     /// Abre uma tarefa do bot com o pedido (`Manager::bot_run`).
     Run,
-    /// Roda um workflow ([`TriggerWorkflow`], ADR 0058): o bot diz quando, o workflow diz como.
+    /// Roda um workflow ([`TriggerWorkflow`], ADR 0062): o bot diz quando, o workflow diz como.
     RunWorkflow,
 }
 

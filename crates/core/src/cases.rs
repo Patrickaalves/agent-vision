@@ -1,4 +1,4 @@
-//! Chamados (ADR 0055): um pedido acompanhado por etapas, da análise ao deploy.
+//! Chamados (ADR 0059): um pedido acompanhado por etapas, da análise ao deploy.
 //!
 //! # Regras
 //!
@@ -526,7 +526,7 @@ pub struct Case {
     /// A última gravação no ai-memory.
     #[serde(default)]
     pub memory: Option<CaseMemory>,
-    /// Os serviços que o chamado mexe, para o deploy e os logs (ADR 0056).
+    /// Os serviços que o chamado mexe, para o deploy e os logs (ADR 0060).
     #[serde(default)]
     pub services: Vec<CaseService>,
     pub created_at: DateTime<Utc>,

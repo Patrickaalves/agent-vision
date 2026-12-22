@@ -1,4 +1,4 @@
-# 0050. Loja de apps declarativos
+# 0055. Loja de apps declarativos
 
 - **Data:** 2026-12-14
 - **Estado:** aceita
@@ -42,7 +42,7 @@ Campo desconhecido ou item de tipo não suportado é recusado com o motivo.
 | `role` | preset | mesmo destino e mesmo teto |
 | `mcp` | conexão ([0013](0013-conexoes-e-skills-no-daemon.md)) | entra **desligada**, com o segredo só como `vault:<nome>` |
 | `template` | modelo de tarefa | |
-| `workflow` | workflow ([0049](0049-workflows-nativos.md)) | passa pela aprovação por conteúdo ([0048](0048-aprovacao-por-conteudo.md)) |
+| `workflow` | workflow ([0054](0054-workflows-nativos.md)) | passa pela aprovação por conteúdo ([0053](0053-aprovacao-por-conteudo.md)) |
 | `tool` | guia de instalação + `detect` (sonda fechada de versão) | nunca baixa nem executa instalador |
 | `bundle` | resolve os membros no plano | cada membro segue a própria linha da tabela |
 | `plugin` | caminho atual de plugins ([0011](0011-plugins-fora-do-processo-e-identidades.md)) | só Linux, aprovação própria; não é instalado pela loja |
@@ -54,7 +54,7 @@ Campo desconhecido ou item de tipo não suportado é recusado com o motivo.
   compilação e a lista não usa rede.
 - **Fonte remota** é uma URL `https` ou uma pasta local ou de rede, com um `index.yaml` (contrato 1, apps e
   versões, manifesto, tamanho e SHA-256 de cada arquivo). A autenticação é um nome do cofre
-  ([0046](0046-cofre-no-chaveiro-do-sistema.md)); o cabeçalho de autorização é retirado quando um
+  ([0051](0051-cofre-no-chaveiro-do-sistema.md)); o cabeçalho de autorização é retirado quando um
   redirecionamento muda de host.
 - **Níveis de confiança:** `community`, `trusted` e `official`, mostrados no app e definidos por fonte. Fonte
   nova entra como `community`. Só o token mestre cadastra, remove ou muda o nível de uma fonte.
@@ -93,7 +93,7 @@ Origem; o diálogo do plano pede o id digitado e mostra o progresso pelo job. O 
 ### Segurança
 
 - Nada vindo de fora age sozinho: skill não vale em lugar nenhum até marcar, conexão entra desligada, preset
-  nasce com a autonomia limitada ao teto do app e workflow passa pela aprovação ([0048](0048-aprovacao-por-conteudo.md)).
+  nasce com a autonomia limitada ao teto do app e workflow passa pela aprovação ([0053](0053-aprovacao-por-conteudo.md)).
 - Segredo nunca entra no manifesto, no plano, no banco nem na resposta: só o nome no cofre.
 - Escrever na loja (fontes, plano, instalar, remover, confiar) é só do token mestre. Leitura pode entrar na
   tabela de escopos para tokens com escopo.
@@ -116,9 +116,9 @@ Origem; o diálogo do plano pede o id digitado e mostra o progresso pelo job. O 
 ## Consequências
 
 - A loja funciona no Linux e no Windows e não precisa de sandbox nem de permissão nova de processo.
-- Depende do cofre ([0046](0046-cofre-no-chaveiro-do-sistema.md)) para a autenticação das fontes, da
-  aprovação ([0048](0048-aprovacao-por-conteudo.md)) para o item `workflow` e dos workflows
-  ([0049](0049-workflows-nativos.md)) para esse mesmo item.
+- Depende do cofre ([0051](0051-cofre-no-chaveiro-do-sistema.md)) para a autenticação das fontes, da
+  aprovação ([0053](0053-aprovacao-por-conteudo.md)) para o item `workflow` e dos workflows
+  ([0054](0054-workflows-nativos.md)) para esse mesmo item.
 - A remoção é parcial de propósito: o que a pessoa editou continua no lugar e aparece no resultado. O
   registro saiu; reinstalar não apaga a edição sem passar por outro plano.
 - O hash confere que o arquivo é o que o índice diz, não quem o fez: a confiança vem do nível da fonte e do
