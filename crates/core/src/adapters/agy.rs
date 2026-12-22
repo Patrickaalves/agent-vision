@@ -13,11 +13,12 @@
 //!   negadas sem regra, e as do agent-vision vão sempre liberadas (`mcp(agent_vision/*)`).
 //! - O `usage` do `result` é o **acumulado da conversa** (`Result.cumulative`); o de cada `step_update` é do passo.
 //!
-//! PENDENTE (Antigravity): o login de assinatura não informa o plano no stream (o custo sai como estimativa pelos
-//! tokens), a cota de `agy usage --json` não é lida, e nada foi conferido no Windows.
+//! PENDENTE (Antigravity): o login de assinatura não informa o nome do plano no stream nem no
+//! `agy usage --json` (mas ter limites registrados já marca o custo como equivalente em API), e nada
+//! foi conferido no Windows.
 
 use super::*;
-use crate::model::{Autonomy, Cumulative, StopReason};
+use crate::model::{Autonomy, Cumulative, LimitStatus, StopReason};
 
 pub(super) struct Agy;
 
@@ -92,6 +93,71 @@ impl Adapter for Agy {
         };
         Some((LoginState::LoggedIn, Some(method)))
     }
+
+    fn usage_limits_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["usage", "--json"])
+    }
+
+    fn parse_usage_limits(&self, success: bool, output: &str) -> Option<(Vec<UsageLimit>, Option<String>)> {
+        if !success {
+            return None;
+        }
+        let v = parse_json_payload(output)?;
+        if v["status"].as_str().is_some_and(|s| s != "SUCCESS") {
+            return None;
+        }
+        let groups = v["command"]["data"]["groups"].as_array()?;
+        let multi_group = groups.len() > 1;
+        let mut limits = Vec::new();
+        for group in groups {
+            let group_name = group["name"].as_str().map(str::trim).unwrap_or_default();
+            let mut buckets: Vec<&Value> = group["buckets"].as_array().into_iter().flatten().collect();
+            // Mantém a mesma ordem das outras CLIs: 5 horas antes de semanal.
+            buckets.sort_by_key(|b| match b["window"].as_str() {
+                Some("5h" | "five_hour") => 0u8,
+                Some("weekly") => 1,
+                _ => 2,
+            });
+            for bucket in buckets {
+                let Some(remaining) = bucket["remaining_fraction"].as_f64() else { continue };
+                let used_percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
+                let resets_at = bucket["reset_time"]
+                    .as_str()
+                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                    .map(|t| t.with_timezone(&chrono::Utc));
+                let base_window = match bucket["window"].as_str() {
+                    Some("5h" | "five_hour") => "five_hour",
+                    Some("weekly") => "weekly",
+                    Some(other) if !other.is_empty() => other,
+                    _ => bucket["id"].as_str().filter(|s| !s.is_empty()).unwrap_or("limit"),
+                };
+                let window = if multi_group && !group_name.is_empty() {
+                    format!("{group_name} · {base_window}")
+                } else {
+                    base_window.to_owned()
+                };
+                limits.push(UsageLimit {
+                    window,
+                    used_percent: Some(used_percent),
+                    resets_at,
+                    status: if used_percent >= 100.0 { LimitStatus::Rejected } else { LimitStatus::Allowed },
+                });
+            }
+        }
+        (!limits.is_empty()).then_some((limits, None))
+    }
+}
+
+/// Extrai o JSON da saída de um comando do `agy`, tolerando linhas de log antes ou depois.
+fn parse_json_payload(output: &str) -> Option<Value> {
+    let trimmed = output.trim();
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+        return Some(v);
+    }
+    output.lines().rev().find_map(|line| {
+        let line = line.trim();
+        line.starts_with('{').then(|| serde_json::from_str::<Value>(line).ok()).flatten()
+    })
 }
 
 const ERROR_PREFIX: &str = "AGY_ERROR:";
@@ -131,18 +197,6 @@ fn settings(mut allow: Vec<String>, deny: Vec<String>, mcp: bool) -> String {
     json!({ "permissions": permissions }).to_string()
 }
 
-/// Os comandos do preset como regras `command(<nome>)`; `*` libera todos (`command(*)`). Valem de `edit` a `ask`
-/// e na revisão (`super::runs_commands`).
-fn allowed_commands(spec: &TaskSpec) -> Vec<String> {
-    if !super::runs_commands(spec) {
-        return Vec::new();
-    }
-    if spec.commands.iter().any(|c| c == crate::model::ANY_COMMAND) {
-        return vec!["command(*)".into()];
-    }
-    spec.commands.iter().map(|c| format!("command({c})")).collect()
-}
-
 fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     // `--disable-slash-commands`: um prompt que começa com `/` é para o modelo, não um comando da CLI.
     let mut args: Vec<String> = ["--output-format", "stream-json", "--input-format", "stream-json", "--disable-slash-commands"]
@@ -165,29 +219,11 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
     let (mcp, env) = turn.orchestration.as_ref().and_then(mcp_args).unwrap_or_default();
     let has_mcp = !mcp.is_empty();
     args.extend(mcp);
-    let commands = allowed_commands(spec);
     match spec.autonomy {
-        // O `--mode plan` não bloqueia escrita sem terminal (conferido na 1.5.30): o só leitura vai por `deny`. A
-        // revisão com comandos ganha os do preset e continua sem gravar.
-        Autonomy::ReadOnly if super::review_shell(spec) => {
-            args.extend(["--settings".into(), settings(commands, vec!["write_file(*)".into()], has_mcp)]);
-        }
+        // O `--mode plan` não bloqueia escrita sem terminal (conferido na 1.5.30): o só leitura vai por `deny`,
+        // que volta ao agent como erro da ferramenta sem encerrar o turno.
         Autonomy::ReadOnly => {
             args.extend(["--settings".into(), settings(Vec::new(), vec!["write_file(*)".into(), "command(*)".into()], has_mcp)]);
-        }
-        // `ask` é só do Claude Code e é recusado no envio (ADR 0028); se chegar, não passa de `edit`.
-        //
-        // Comando sem regra é negado sem terminal e a negação (`denied_actions`) encerra o turno; negado por regra
-        // `deny`, ele volta ao agent como erro da ferramenta e o turno segue (conferido na 1.5.30), como no Claude
-        // Code e no Codex. Sem lista no preset, então, todo comando vai negado por regra (`command(*)`).
-        //
-        // PENDENTE (Antigravity): não foi conferido se um `allow` mais específico (`command(gh)`) vence o
-        // `deny` de `command(*)`. Para não bloquear os comandos do preset, com lista vai só o `allow`, e um comando
-        // fora dela cai na negação sem regra: o turno acaba ali, mas não conta como falha (ver `parse_agy`).
-        Autonomy::Edit | Autonomy::Ask => {
-            args.extend(["--mode".into(), "accept-edits".into()]);
-            let deny = if commands.is_empty() { vec!["command(*)".to_owned()] } else { Vec::new() };
-            args.extend(["--settings".into(), settings(commands, deny, has_mcp)]);
         }
         Autonomy::Full => {
             args.push("--dangerously-skip-permissions".into());
@@ -196,13 +232,63 @@ fn agy_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation 
             }
         }
     }
+    let stdin = format!("{}\n", live_turn_message(spec, turn));
+    Invocation { program, args, stdin, env }
+}
+
+/// Sessão viva do Antigravity: mesma invocação do modo por turno, com o stdin aberto (a CLI lê uma mensagem
+/// NDJSON por linha e executa um turno para cada).
+pub(crate) fn live_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
+    let mut inv = agy_invocation(spec, program, turn);
+    inv.stdin.clear();
+    inv
+}
+
+/// A mensagem de um turno no stdin da sessão viva do Antigravity (uma linha NDJSON, sem `\n`).
+pub(crate) fn live_turn_message(spec: &TaskSpec, turn: &Turn) -> String {
     let prompt = turn.prompt_with_paths(false);
     let prompt = match (persona(spec, turn), &turn.resume) {
         (Some(persona), None) => format!("{persona}\n\n{prompt}"),
         _ => prompt,
     };
-    let stdin = format!("{}\n", json!({ "event": "user", "message": { "content": prompt } }));
-    Invocation { program, args, stdin, env }
+    json!({ "event": "user", "message": { "content": prompt } }).to_string()
+}
+
+/// O processo vivo serve para o próximo turno se a invocação não mudou (ignorando `--conversation`, que o processo
+/// já tem em memória depois do primeiro turno).
+pub(crate) fn live_reconcile(current: &Invocation, next: &Invocation) -> claude::session::Reconcile {
+    if strip_flag(&current.args, "--conversation") == strip_flag(&next.args, "--conversation")
+        && current.env == next.env
+        && current.program == next.program
+    {
+        claude::session::Reconcile::Keep(Vec::new())
+    } else {
+        claude::session::Reconcile::Reopen
+    }
+}
+
+fn strip_flag<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            i += 2;
+        } else {
+            out.push(args[i].as_str());
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Uma linha do stdout da sessão viva do Antigravity: reutiliza o parser normal e fecha o turno no `Result`.
+pub(crate) fn read_live_line(text: &str, state: &mut ParseState) -> claude::session::Line {
+    let events = parse_line(AgentKind::Agy, text, state);
+    let ended = events.iter().any(|e| matches!(e, EventKind::Result { .. }));
+    claude::session::Line {
+        events,
+        frame: ended.then(|| claude::session::Frame::TurnEnded(claude::session::TurnEnd::default())),
+    }
 }
 
 /// Variáveis de ambiente a mais para a CLI.
@@ -244,6 +330,23 @@ fn tool_call(info: &Value, name: &str, id: Option<String>) -> EventKind {
         return EventKind::ToolCall { id, name: format!("{server}.{tool}"), input: params["Arguments"].clone(), parent: None };
     }
     EventKind::ToolCall { id, name: name.to_owned(), input: params.clone(), parent: None }
+}
+
+/// A imagem que o `read_file` leu. O stream não traz os bytes (conferido só com texto, que volta como um resumo; numa
+/// imagem a saída vem vazia): vai o caminho dos parâmetros, para o `Manager` ler o arquivo se ele estiver numa pasta
+/// da tarefa.
+fn image_read(name: &str, params: &Value) -> Option<crate::model::ToolImage> {
+    if !matches!(name, "read_file" | "view_file") {
+        return None;
+    }
+    let path = params["Path"].as_str().or_else(|| params["AbsolutePath"].as_str())?;
+    let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "svg").then(|| crate::model::ToolImage {
+        name: String::new(),
+        mime: String::new(),
+        data: None,
+        source_path: Some(path.to_owned()),
+    })
 }
 
 /// As ações que a CLI negou sem regra (`denied_actions` do `result`), como texto.
@@ -313,7 +416,12 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                             _ if failed => info["error"].clone(),
                             _ => info["output"].clone(),
                         };
-                        out.push(tool_result_of(id, &payload, failed, None));
+                        let mut result = tool_result_of(id, &payload, failed, None);
+                        // A leitura de uma imagem só traz o caminho: quem grava o evento busca o arquivo.
+                        if let EventKind::ToolResult { images, .. } = &mut result && images.is_empty() && !failed {
+                            images.extend(image_read(name, &info["parameters"]));
+                        }
+                        out.push(result);
                     }
                 }
                 _ => return None,
@@ -337,7 +445,9 @@ fn parse_agy(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                 text: response.or_else(|| error.filter(|_| is_error)).or_else(|| state.last_message.take()),
                 is_error,
                 cost_usd: None,
-                duration_ms: result["duration_seconds"].as_f64().map(|s| (s * 1000.0).round() as u64),
+                // O `duration_seconds` do Antigravity é o tempo de relógio desde o 1º turno da conversa (inclui o
+                // tempo ocioso entre turnos), não a duração deste turno; o `Runner` mede o tempo real do turno.
+                duration_ms: None,
                 tokens: agy_tokens(&result["usage"]),
                 model: None,
                 stop: match status {

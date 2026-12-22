@@ -93,7 +93,8 @@ function IntegrationsPanel() {
   );
 }
 
-export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
+/** O bloco de cada configuração `panel`; `target` é o campo que a busca pediu dentro dele (`system:<id>`). */
+export const SETTINGS_PANELS: Record<string, (props: { target?: string }) => ReactNode> = {
   webhook: () => <WebhookSettings />,
   labelRules: () => <LabelRulesSettings />,
   modelLevels: () => <ModelLevelsPanel />,
@@ -115,7 +116,7 @@ export const SETTINGS_PANELS: Record<string, () => ReactNode> = {
   resourceLimits: () => <ResourceLimitsPanel />,
   isolation: () => <IsolationPanel />,
   maintenance: () => <MaintenancePanel />,
-  system: () => <SystemPanel active />,
+  system: ({ target }) => <SystemPanel active target={target} />,
   setupWizard: () => <SetupWizardPanel />,
 };
 

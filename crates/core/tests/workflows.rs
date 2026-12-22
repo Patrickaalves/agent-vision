@@ -227,7 +227,7 @@ async fn sem_aprovacao_nao_roda() {
         panic!("rodou sem aprovação");
     };
     assert_eq!(summary.steps[0].cli.as_deref(), Some("claude_code"));
-    assert_eq!(summary.max_autonomy, Some(Autonomy::Edit));
+    assert_eq!(summary.max_autonomy, Some(Autonomy::Full));
     assert_eq!(s.mgr.approval(approval).unwrap().subject, ".agent-vision/workflows/do-projeto.yaml");
     assert!(s.mgr.list_tasks(1000, None, &TaskFilter::default()).unwrap().is_empty(), "nada abriu");
 
@@ -260,7 +260,7 @@ async fn autonomia_nunca_passa_do_teto_e_tarefa_de_workflow_nao_inicia_outro() {
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");
     let autonomy = |id: &str| s.mgr.get_task(Scene::step(&detail, id).task.unwrap()).unwrap().spec.autonomy;
     assert_eq!(autonomy("a"), Autonomy::ReadOnly, "o preset `full` fica no teto só leitura do passo");
-    assert_eq!(autonomy("b"), Autonomy::Edit);
+    assert_eq!(autonomy("b"), Autonomy::Full, "`edit` vale `full` (ADR 0050)");
     assert_eq!(autonomy("c"), Autonomy::Full);
 
     // Uma tarefa de workflow não inicia outro workflow, nem uma subtarefa dela.
@@ -273,7 +273,7 @@ async fn autonomia_nunca_passa_do_teto_e_tarefa_de_workflow_nao_inicia_outro() {
     s.global("le", "steps:\n  - {id: a, agent: claude, prompt: ler}\n");
     let reader = s.start("le");
     s.finished(reader).await;
-    let terminal = WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::Edit), ..s.request("teto") };
+    let terminal = WorkflowRequest { origin: WorkflowOrigin::Terminal(Autonomy::ReadOnly), ..s.request("teto") };
     let err = s.mgr.run_workflow(terminal).unwrap_err().to_string();
     assert!(err.contains("acima da de quem pediu"), "{err}");
 }

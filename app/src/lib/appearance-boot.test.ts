@@ -87,3 +87,14 @@ test("todas as famílias são aceitas nos cinco usos e têm uma definição visu
     }
   }
 });
+
+test("as janelas seguem o tema por padrão: só o vidro separa sem o usuário pedir", () => {
+  expect(DEFAULT_SETTINGS.panes).toBe("theme");
+  expect(DEFAULT_SETTINGS.paneGap).toBe("theme");
+  expect(parseUserSettings({ panes: "separated", paneGap: "12" })).toMatchObject({ panes: "separated", paneGap: "12" });
+  expect(parseUserSettings({ panes: "grudadas", paneGap: "5" })).toMatchObject({ panes: "theme", paneGap: "theme" });
+  // Fora do vidro, a moldura e o espaço só entram com "Separadas"; no vidro, com qualquer escolha menos "Coladas".
+  const css = readFileSync("src/index.css", "utf8");
+  expect(css).toContain(':root[data-av-panes="separated"]:not([data-av-preset^="glass"]),\n:root:not([data-av-panes="joined"])[data-av-preset="glass"] {');
+  expect(css).not.toContain(':root:not([data-av-panes="joined"]):not([data-av-preset^="glass"])');
+});

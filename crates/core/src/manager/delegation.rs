@@ -111,10 +111,10 @@ impl Manager {
             if previous.is_none() && request.work_item.is_some()
                 && let Some(next) = self.fallback(&parent, agent)?
             {
-                let cap = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or(parent.spec.autonomy).unattended();
+                let cap = request.autonomy.or(preset.map(|p| p.autonomy)).unwrap_or(parent.spec.autonomy);
                 return self.delegate_locked(parent, Delegation {
                     preset: Some(next.id.to_string()), agent: None, model: None, effort: None,
-                    autonomy: Some(cap.min(next.autonomy.unattended())),
+                    autonomy: Some(cap.min(next.autonomy)),
                     isolated: if next.isolated { Some(true) } else { request.isolated.or(preset.map(|p| p.isolated)) },
                     ..request
                 }, None);
@@ -128,25 +128,24 @@ impl Manager {
         if request.review.is_some() && request.work_item.is_some() {
             return Err(ManagerError::Invalid("uma revisão não responde por um item planejado: use `review` ou `work_item`".into()));
         }
-        // A subtarefa não tem quem responda: `ask` (pedido, do preset ou herdado do pai) vira `edit`, e na comparação
-        // com o pai `ask` conta como `edit` (ADR 0028).
+        // Nunca acima da de quem delega. Vale também para a revisão, que roda na worktree da subtarefa revisada
+        // (`submit_inner_with` confere e aplica) com a autonomia do preset dela.
         let autonomy = request
             .autonomy
             .or(preset.map(|p| p.autonomy))
             .unwrap_or(parent.spec.autonomy)
-            .unattended()
-            .min(parent.spec.autonomy.unattended());
-        // Revisão: só leitura, na worktree da subtarefa revisada (`submit_inner_with` confere e aplica).
-        let autonomy = if request.review.is_some() { Autonomy::ReadOnly } else { autonomy };
+            .min(parent.spec.autonomy);
+        // Modelo e esforço do preset são do agent dele: com outro `agent` no pedido, ficam de fora (como no terminal).
+        let same = preset.is_none_or(|p| p.agent == agent);
+        let preset_value = |value: fn(&Preset) -> Option<String>| preset.filter(|_| same).and_then(value);
         let spec = |isolated| TaskSpec {
             agent,
             prompt: request.prompt.clone(),
             // A subtarefa vê o que o pai vê, inclusive quando ele próprio está numa worktree.
             cwd: parent.run_dir().to_owned(),
             role: request.role.clone(),
-            // O modelo do preset só existe na CLI dele.
-            model: request.model.clone().or_else(|| preset.filter(|p| p.agent == agent).and_then(|p| p.model.clone())),
-            effort: request.effort.clone().or_else(|| preset.filter(|p| p.agent == agent).and_then(|p| p.effort.clone())),
+            model: request.model.clone().or_else(|| preset_value(|p| p.model.clone())),
+            effort: request.effort.clone().or_else(|| preset_value(|p| p.effort.clone())),
             autonomy,
             isolated,
             // A subtarefa trabalha no mesmo item que o pai.
@@ -171,7 +170,6 @@ impl Manager {
             ai_memory: false,
             mcp_servers: Vec::new(),
             plugin_tools: Vec::new(),
-            commands: Vec::new(),
             connections: None,
             skills: None,
             // Subtarefa do Claude Code de um pai do Claude Code: na mesma conta.
@@ -216,7 +214,7 @@ impl Manager {
                 limits.max_depth
             )));
         }
-        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()).count(), "na árvore")?;
+        self.check_tree_tasks(tree.iter().filter(|t| t.parent_id.is_some()), "na árvore")?;
         Ok(())
     }
 
@@ -239,11 +237,25 @@ impl Manager {
         self.inner.subtask_slots.pause(Self::slot_key(&task), id)
     }
 
-    pub(super) fn check_tree_tasks(&self, created: usize, place: &str) -> Result<()> {
-        let max = self.inner.limits.max_tree_tasks;
+    /// `AV_MAX_TREE_TASKS` sobre as tarefas já criadas em `place`: contam só as da janela
+    /// (`AV_TREE_TASKS_WINDOW_HOURS`, pelo `created_at`), então o limite volta a liberar com o tempo. O limite
+    /// segura um laço de delegação; uma conversa ou sessão longa não fica sem delegar para sempre.
+    pub(super) fn check_tree_tasks<'a>(&self, created: impl IntoIterator<Item = &'a Task>, place: &str) -> Result<()> {
+        let limits = self.inner.limits;
+        let created = count_in_window(created, limits.tree_tasks_window_hours, chrono::Utc::now());
+        let max = limits.max_tree_tasks;
         if created >= max {
+            let (within, frees) = match limits.tree_tasks_window_hours {
+                0 => (String::new(), String::new()),
+                hours => (
+                    format!(" nas últimas {hours} h"),
+                    format!(
+                        ", ou delegue mais tarde: as criadas há mais de {hours} h deixam de contar (`AV_TREE_TASKS_WINDOW_HOURS`)"
+                    ),
+                ),
+            };
             return Err(ManagerError::Invalid(format!(
-                "já foram criadas {created} subtarefas {place} (limite {max}, `AV_MAX_TREE_TASKS`); faça o resto você mesmo"
+                "já foram criadas {created} subtarefas {place}{within} (limite {max}, `AV_MAX_TREE_TASKS`); faça o resto você mesmo{frees}"
             )));
         }
         Ok(())
@@ -273,9 +285,10 @@ impl Manager {
         })
     }
 
-    /// Quem só lê não delega (a subtarefa também só leria), nem quem já está no último nível.
+    /// Quem só lê não delega (a subtarefa também só leria), nem a revisão (só devolve o parecer), nem quem já está no
+    /// último nível.
     pub fn can_delegate(&self, task: &Task) -> bool {
-        if task.spec.autonomy == Autonomy::ReadOnly {
+        if task.spec.autonomy == Autonomy::ReadOnly || task.spec.review_of.is_some() {
             return false;
         }
         // Preset sem ninguém para quem delegar.
@@ -433,4 +446,38 @@ pub(super) fn descendants_in(tree: &[Task], top: Uuid) -> Vec<Task> {
     }
     found.reverse();
     found
+}
+
+/// Quantas de `tasks` foram criadas nas últimas `hours` horas antes de `now`; com `0`, todas
+/// (`AV_TREE_TASKS_WINDOW_HOURS`).
+fn count_in_window<'a>(tasks: impl IntoIterator<Item = &'a Task>, hours: u32, now: chrono::DateTime<chrono::Utc>) -> usize {
+    let since = (hours > 0).then(|| now - chrono::Duration::hours(i64::from(hours)));
+    tasks.into_iter().filter(|t| since.is_none_or(|since| t.created_at > since)).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::count_in_window;
+    use crate::model::Task;
+
+    fn created(hours_ago: i64, now: chrono::DateTime<chrono::Utc>) -> Task {
+        let mut task: Task = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::new_v4(), "agent": "codex", "prompt": "p", "cwd": std::env::temp_dir(), "status": "completed",
+            "created_at": now, "started_at": null, "finished_at": null, "exit_code": null,
+            "session_id": "s", "cost_usd": null, "summary": null, "retry_of": null,
+        }))
+        .unwrap();
+        task.created_at = now - chrono::Duration::hours(hours_ago);
+        task
+    }
+
+    #[test]
+    fn so_conta_as_subtarefas_criadas_dentro_da_janela() {
+        let now = chrono::Utc::now();
+        let tasks = [created(1, now), created(23, now), created(25, now), created(24 * 9, now)];
+        assert_eq!(count_in_window(&tasks, 24, now), 2);
+        assert_eq!(count_in_window(&tasks, 48, now), 3);
+        // Janela 0: todas contam, como antes.
+        assert_eq!(count_in_window(&tasks, 0, now), 4);
+    }
 }

@@ -1459,7 +1459,7 @@ steps:
 
         let revisar = w.steps[1].agent().unwrap();
         assert_eq!(revisar.agent, Some(AgentKind::Agy), "antigravity é o agy");
-        assert_eq!(revisar.permission.autonomy(), crate::model::Autonomy::Edit);
+        assert_eq!(revisar.permission.autonomy(), crate::model::Autonomy::Full, "edit vale full (ADR 0050)");
         assert!(revisar.worktree);
         assert_eq!(w.steps[1].needs.as_deref(), Some(&["ler".to_owned()][..]));
 

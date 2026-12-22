@@ -26,6 +26,8 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_DB` | `~/.local/share/agent-vision/agent-vision.db` (`dirs::data_dir()/agent-vision/agent-vision.db`) | Caminho do banco SQLite. | sim |
 | `AV_TOKEN` | vazio (lê o arquivo `token` ao lado do banco) | Token mestre que a CLI `av` manda ao daemon. Sem a variável, a CLI lê o arquivo `token` da pasta de `AV_DB` (ou da padrão), que o daemon cria na primeira subida com modo `0600`. O daemon não lê a variável: o token dele é sempre o do arquivo (ver [Segurança](../conceitos/seguranca.md#token-da-api)). | não (o token nunca aparece) |
 | `AV_ALLOWED_ORIGINS` | vazio | Origens extras aceitas no cabeçalho `Origin`, separadas por vírgula. Somam-se às padrão (Vite dev em `http://localhost:1420` e `http://127.0.0.1:1420`, e as do Tauri). | não |
+| `AV_PROJECTS` | pasta `projects` ao lado do banco | Onde nascem os [projetos clonados](../guias/app/projeto.md#clonar-do-git) (`projects_dir` de `GET /api/system`). | sim |
+| `AV_CLONE_HOSTS` | vazio | Servidores de onde tokens com escopo e plugins podem clonar, separados por vírgula (ex.: `github.com,git.empresa.com`). O nome tem de ser igual, sem a porta. Vazio: só o app e a `av` clonam (`clone_hosts` de `GET /api/system`). | sim |
 | `AV_WORKTREES` | pasta `worktrees` ao lado do banco | Onde ficam as worktrees das tarefas isoladas. | sim |
 | `AV_PLUGINS_DIR` | `plugins` ao lado do banco | Pasta dos plugins, uma subpasta por plugin (ver [Plugins](../guias/plugins.md)). | sim |
 | `AV_SKILLS_DIR` | `skills` ao lado do banco | Biblioteca de [skills](../guias/conexoes.md#skills), uma subpasta por skill com o `SKILL.md` (`skills_dir` de `GET /api/system`). | sim |
@@ -38,7 +40,8 @@ ausente, salvo quando a tabela diz outra coisa.
 | -------- | ------ | --------- | -------------- |
 | `AV_MAX_DEPTH` | `2` | Níveis de subtarefas abaixo da tarefa do usuário. | sim |
 | `AV_MAX_SUBTASKS` | `4` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim |
-| `AV_MAX_TREE_TASKS` | `50` | Total de subtarefas criadas por árvore (nas tarefas dos terminais, por sessão). Acima, o `delegate` é recusado. | sim |
+| `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. | sim |
+| `AV_TREE_TASKS_WINDOW_HOURS` | `24` | Horas para trás em que uma subtarefa criada conta em `AV_MAX_TREE_TASKS`, pela data de criação. `0` conta todas, desde o começo da árvore ou da sessão. | sim |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
 | `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
@@ -62,7 +65,7 @@ O processo do Claude Code que fica aberto entre os turnos de uma tarefa (ver
 | `AV_LIVE_SESSIONS` | `4` | Processos vivos do Claude Code abertos ao mesmo tempo. Cheio, o processo ocioso mais antigo fecha; com todos ocupados, o turno novo abre um processo só para ele, como no modo por turno. `0` desliga a sessão viva: cada turno abre um processo. | sim |
 | `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
 | `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
-| `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que um pedido de permissão de uma tarefa [`ask`](autonomia.md#ask-perguntar) espera você responder. Passado o prazo, a ferramenta é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
+| `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que uma [pergunta do agent](../guias/app/tarefa.md#perguntas-do-agent) espera você responder. Passado o prazo, ela é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
 | `AV_BOT_RUNS_PER_HOUR` | `10` | Execuções que um [bot](../guias/app/bots.md#eventos) abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas por bot. Acima disso o disparo não abre nada e fica no histórico do bot (o PR é tentado de novo na volta seguinte). Pedido direto e agendamento não contam. `0` desliga o teto. | sim É também o teto do [trabalho contínuo](../guias/app/backlog.md#trabalho-contínuo) de cada projeto (com `0`, até 60 por hora). |
 | `AV_ASSISTANT_ACTIONS_PER_HOUR` | `30` | Mudanças que o [assistente](../guias/app/assistente.md#níveis) executa por hora sem a aprovação do usuário, contadas por conversa. Acima disso a ferramenta recusa com o motivo; o que o usuário aprova não conta. `0`: sem teto. |
 
@@ -185,10 +188,15 @@ Cada disparo fica registrado (gatilho, IP, hora, código e a execução ou o mot
 
 ## O que aparece na aba Sistema
 
-Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS` e `AV_AI_JAIL_BIN` (que
-sai em `GET /api/ai-jail/status`), e as que não configuram o daemon (`AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`,
-`AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`). As CLIs de agents aparecem pelo
-caminho achado (`GET /api/agents`), `gh` e `az` em **Ferramentas das integrações**
-(`GET /api/system/tools`) e o resto pelos campos de `GET /api/system`. Uma variável nova do daemon
-ganha um campo ali, em `SystemInfo` (`app/src/api.ts`) e no `SystemPanel` (ver
+Toda variável `AV_*` do daemon aparece na aba **Sistema**, menos `AV_ALLOWED_ORIGINS`, `AV_AI_JAIL_BIN` (que
+sai em `GET /api/ai-jail/status`) (e `AV_MCP_URL`, `AV_MCP_DELEGATE`, `AV_PLUGIN_ID`, `AV_PLUGIN_API`, `AV_REAL_PROJECT` e `AV_REQUIRE_SANDBOX`, que não configuram o daemon). As CLIs de agents aparecem pelo
+caminho pedido (o valor de `AV_*_BIN` ou o nome padrão), a origem e o caminho achado (`requested`,
+`source`, `env_var` e `path` de `GET /api/agents`); `gh`, `az`, o editor e o ai-memory pelo
+`GET /api/system/tools`, com os mesmos campos; e o resto pelos campos de `GET /api/system`. Cada linha diz
+se o valor é o padrão ou veio do ambiente pelo `env_set` de `GET /api/system`: só os **nomes** das
+variáveis da aba que estão definidas (lista fechada em `PANEL_ENV`, `crates/daemon/src/routes/system.rs`,
+sem `AV_TOKEN` nem a chave dos benchmarks), nunca os valores. Uma variável nova do daemon ganha um campo
+ali, em `SystemInfo` (`app/src/api.ts`, que o teste `system_info_e_health_batem_com_os_tipos_do_app`
+compara com a resposta), uma linha em `SYSTEM_FIELDS` (`app/src/lib/system-fields.ts`, de onde saem o
+grupo, a ajuda e a busca), o nome em `PANEL_ENV` e o valor no `SystemPanel` (ver
 [Desenvolvimento](../contribuir/desenvolvimento.md#configurações-junto-com-a-funcionalidade)).

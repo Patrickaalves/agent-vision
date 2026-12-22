@@ -33,11 +33,11 @@ test("a versão aprovada de antes é a mais recente do mesmo assunto", () => {
 
 test("o que mudou no resumo: passos, autonomia, CLIs, escritas e segredos", () => {
   const before = summary({
-    steps: [{ name: "ler", cli: "claude", autonomy: "read_only" }, { name: "velho", cli: "codex", autonomy: "edit" }],
-    clis: ["claude", "codex"], max_autonomy: "edit", writes: ["src/"], secrets: ["GITHUB_TOKEN"],
+    steps: [{ name: "ler", cli: "claude", autonomy: "read_only" }, { name: "velho", cli: "codex", autonomy: "read_only" }],
+    clis: ["claude", "codex"], max_autonomy: "read_only", writes: ["src/"], secrets: ["GITHUB_TOKEN"],
   });
   const after = summary({
-    steps: [{ name: "ler", cli: "claude", autonomy: "edit" }, { name: "novo", cli: "claude", autonomy: "full" }],
+    steps: [{ name: "ler", cli: "claude", autonomy: "full" }, { name: "novo", cli: "claude", autonomy: "full" }],
     clis: ["claude"], max_autonomy: "full", writes: ["src/", "docs/"], secrets: [],
   });
   const lines = summaryDiff(before, after);
@@ -45,14 +45,13 @@ test("o que mudou no resumo: passos, autonomia, CLIs, escritas e segredos", () =
     { sign: "~", what: "step", step: after.steps[0], before: before.steps[0] },
     { sign: "+", what: "step", step: after.steps[1] },
     { sign: "-", what: "step", step: before.steps[1] },
-    { sign: "~", what: "autonomy", before: "edit", after: "full" },
+    { sign: "~", what: "autonomy", before: "read_only", after: "full" },
     { sign: "-", what: "cli", value: "codex" },
     { sign: "+", what: "write", value: "docs/" },
     { sign: "-", what: "secret", value: "GITHUB_TOKEN" },
   ]);
   expect(lines.filter(autonomyRaised)).toHaveLength(1);
-  expect(autonomyRaised({ sign: "~", what: "autonomy", before: "full", after: "edit" })).toBe(false);
-  expect(autonomyRaised({ sign: "~", what: "autonomy", before: "full", after: "ask" })).toBe(false);
+  expect(autonomyRaised({ sign: "~", what: "autonomy", before: "full", after: "read_only" })).toBe(false);
   // Sem nada declarado de diferente (mudou só o texto de um prompt, por exemplo), a lista vem vazia.
   expect(summaryDiff(before, before)).toEqual([]);
 });

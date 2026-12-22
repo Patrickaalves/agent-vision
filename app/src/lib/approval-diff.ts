@@ -25,8 +25,8 @@ export type DiffLine =
   | { sign: "+" | "-"; what: "cli" | "write" | "secret"; value: string }
   | { sign: "~"; what: "autonomy"; before: Autonomy | null; after: Autonomy | null };
 
-/** A ordem de alcance da autonomia (`ask` conta como `full`, como no resumo do daemon). */
-const REACH: Record<Autonomy, number> = { read_only: 0, edit: 1, full: 2, ask: 2 };
+/** A ordem de alcance da autonomia. */
+const REACH: Record<Autonomy, number> = { read_only: 0, full: 1 };
 
 /** Se a autonomia máxima subiu (o pedido pode fazer mais do que o aprovado). */
 export function autonomyRaised(line: DiffLine): boolean {
