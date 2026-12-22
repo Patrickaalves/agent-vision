@@ -14,7 +14,7 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::claude;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{Autonomy, BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -168,7 +168,7 @@ struct LiveTurn {
     bg_deadline: Option<tokio::time::Instant>,
     /// O processo saiu no meio, com o motivo.
     exited: Option<String>,
-    /// Os pedidos de permissão abertos (tarefa `ask`): a tarefa espera o usuário, e o tempo máximo não corre.
+    /// As perguntas abertas do agent: a tarefa espera o usuário, e o tempo máximo não corre.
     asking: Vec<String>,
     /// Desde quando a tarefa espera uma aprovação.
     asked_at: Option<tokio::time::Instant>,
@@ -799,15 +799,6 @@ impl Runner {
                     }
                 }
             }
-        }
-        // Uma tarefa `ask` no modo por turno não tem quem responda: a CLI nega o que não está liberado, sem travar.
-        if spec.autonomy == Autonomy::Ask {
-            let why = notice.take().unwrap_or_else(|| {
-                "a sessão viva do Claude Code não estava disponível (todas ocupadas ou desligada); este turno rodou no modo por turno".into()
-            });
-            notice = Some(format!(
-                "{why}. Sem ela ninguém aprova ferramentas: o que o Claude Code não libera sozinho fica negado neste turno"
-            ));
         }
         if let Some(text) = notice {
             tracing::warn!(task = %self.task.id, "{text}");
@@ -1462,7 +1453,10 @@ impl Runner {
         self.settle(&mut kind);
         // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
         if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {
-            off_runtime(|| self.mgr.keep_tool_images(self.task.id, images));
+            off_runtime(|| {
+                self.mgr.read_local_images(&self.task, images);
+                self.mgr.keep_tool_images(self.task.id, images);
+            });
         }
         if let EventKind::RateLimit { limits } = kind {
             off_runtime(|| self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None));

@@ -54,7 +54,10 @@ Configurações → Conversa):
   imagem) alterna com caber na tela, com rolagem para andar pela imagem, e as setas ou os botões passam para as
   outras imagens da mesma chamada. **Imagens das ferramentas** (Configurações → Conversa) as põe só dentro da
   ferramenta aberta. Valem as imagens em PNG, JPEG, GIF, WebP, AVIF e SVG de até 10 MB (SVG até 5 MB), até 8 por
-  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP) e no Oh My Pi. A imagem que o Codex gera
+  chamada (a sobra vira uma nota na saída), no Claude Code, no Codex (ferramentas de MCP), no Oh My Pi e no Antigravity. O Antigravity só
+  informa o caminho do arquivo que leu: o daemon copia a imagem na hora, se ela estiver na pasta da tarefa ou na pasta
+  da conversa dele (`~/.gemini/antigravity-cli/brain/<conversa>`); de outro lugar, não aparece. Um GIF aparece animado.
+  A imagem que o Codex gera
   (`image_gen`) não vem no stream: no fim do turno, o daemon lê as de `~/.codex/generated_images/<sessão>/` gravadas
   durante o turno e as mostra como uma ferramenta `image_gen`, depois da resposta. Uma imagem que o agent cita na
   resposta (`![...](caminho)`) por caminho absoluto dentro da pasta da tarefa também aparece em miniatura. Na
@@ -65,6 +68,8 @@ Configurações → Conversa):
   ser AVIF, nunca SVG (ver [Segurança](../../conceitos/seguranca.md#conteúdo-não-confiável)).
   Uma edição ou um arquivo novo aparece como diff abaixo da ferramenta, também com o bloco fechado (ver
   [Chat](chat.md#no-campo-da-conversa); **Edições do agent** em Configurações → Conversa o põe só dentro dela).
+  Um arquivo que o agent cita como link na resposta (`[mod.rs](file:///C:/projeto/src/mod.rs#L42)`, `src/mod.rs:42`) abre
+  no editor da tarefa, na linha citada, se estiver na pasta dela; de fora, fica só o nome, com o caminho na dica.
   As respostas aparecem no fluxo da conversa. Ao encerrar a tarefa, o app mostra o cartão **Resultado**.
   O fim de cada turno diz quanto ele durou e custou e, se ele mudou arquivos, um único **Mudou N arquivos**
   com as linhas a mais e a menos, que abre a lista com os caminhos relativos à worktree ou à pasta da tarefa (ver
@@ -123,10 +128,8 @@ Configurações → Conversa):
 - No Claude Code, começar a digitar numa tarefa parada já abre a [sessão viva](../../conceitos/ciclo-da-tarefa.md#sessão-viva-do-claude-code)
   dela, para a resposta não esperar a CLI subir. Não chama o modelo nem muda a tarefa, e uma falha não aparece.
 - Embaixo do campo ficam o agent, a pasta, a **autonomia** e o **contexto** ocupado, com a porcentagem quando
-  a CLI informa o tamanho da janela. Com o agent parado, a autonomia é um menu que vale da próxima mensagem em
-  diante; a **total** aparece em destaque, com o aviso. Numa subtarefa, ela não passa da de quem a delegou.
-  **Perguntar** fica entre **Pode editar** e **Total** e só vale numa tarefa sua do Claude Code, com a sessão viva
-  ligada; nas outras ela aparece desabilitada, com o motivo (ver [Aprovar ferramentas](#aprovar-ferramentas)). O
+  a CLI informa o tamanho da janela. Com o agent parado, a autonomia (**Somente leitura** ou **Total**) é um menu
+  que vale da próxima mensagem em diante. Numa subtarefa, ela não passa da de quem a delegou. O
   modelo que respondeu só aparece quando não é o escolhido. No Codex ele é lido ao fim de cada turno.
 - O que um subagente faz aparece dentro do bloco que o abriu. Uma saída cortada (`AV_TOOL_OUTPUT_CHARS`) diz o
   tamanho que tinha, e um turno que parou antes de acabar diz por quê.
@@ -138,41 +141,15 @@ Configurações → Conversa):
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
-## Aprovar ferramentas
-
-Com a autonomia **Perguntar** ([`ask`](../../referencia/autonomia.md#ask-perguntar)), o Claude Code para antes de
-cada comando ou escrita que não libera sozinho e espera você. O cabeçalho da tarefa, o painel inferior e os
-cartões do quadro e do Ao vivo dizem **esperando você aprovar uma ferramenta**, e o app
-[avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela.
-
-O pedido aberto vira um cartão **no lugar do campo da conversa**, que é para onde o olho vai; o foco vai para ele.
-Na conversa, no lugar da chamada da ferramenta, fica só a linha **Esperando você responder aqui embaixo**. O cartão
-mostra o que o agent quer fazer: o comando, para o Bash; o arquivo e o começo do conteúdo, para uma escrita; as
-linhas trocadas, para uma edição; a entrada da ferramenta, para o resto. Com mais de um pedido aberto, vem o mais
-antigo, e o próximo aparece quando este for respondido. As respostas:
-
-- **Permitir uma vez**: só esta chamada.
-- As sugestões da CLI, quando vêm: **Permitir sempre `npm test` nesta sessão**, **Permitir e aceitar edições nesta
-  sessão**, **Permitir e liberar a pasta X nesta sessão**. "Nesta sessão" é a do processo do Claude Code: quando ele
-  fecha (por ociosidade, ou ao reabrir), a liberação vai junto e o agent volta a perguntar. Nada é gravado nas
-  configurações do projeto.
-- **Negar** (ou **Esc** com o foco no cartão), ou **Negar com uma mensagem…** para dizer ao agent o que fazer no
-  lugar (até 2000 caracteres).
-
-O cartão diz até que horas espera; sem resposta, a ferramenta é negada sozinha (`AV_PERMISSION_TIMEOUT_SECS`,
-padrão 30 min). Respondido, o campo volta, e o pedido vira uma linha do histórico na conversa com o resultado e quem decidiu (**Você permitiu**,
-**Você negou** com a sua mensagem, **o prazo para responder acabou**, **cancelado pela CLI** ou **a sessão do agent
-fechou**), e a chamada da ferramenta segue embaixo, com a saída. Se outra janela respondeu antes, o cartão só avisa
-isso. O que acontece no daemon está em [Ciclo da tarefa](../../conceitos/ciclo-da-tarefa.md#esperando-uma-aprovação).
-
 ## Perguntas do agent
 
 O Claude Code pode parar e perguntar com opções (a ferramenta `AskUserQuestion`), em qualquer autonomia, numa
 tarefa sua (sem pai, sem revisão, sem agenda ou repetição) com a sessão viva. As perguntas aparecem num cartão no
-lugar do campo da conversa, como uma aprovação: cada uma com as opções (uma só, ou várias quando ela aceita) e
+lugar do campo da conversa: cada uma com as opções (uma só, ou várias quando ela aceita) e
 **Outra resposta**, para escrever a sua. **Enviar respostas** só vale com todas respondidas; **Pular** (ou **Esc**)
-avisa o agent que você preferiu não responder, e ele segue sem. O prazo é o mesmo das aprovações
-(`AV_PERMISSION_TIMEOUT_SECS`). Depois, a conversa mostra cada pergunta com a resposta dada.
+avisa o agent que você preferiu não responder, e ele segue sem. O cartão diz até que horas espera
+(`AV_PERMISSION_TIMEOUT_SECS`, padrão 30 min). Enquanto isso, o cabeçalho da tarefa e os cartões do quadro e do Ao vivo
+dizem **esperando a sua resposta**, e o app [avisa](notificacoes.md#fim-de-tarefa) se você estiver em outra tela. Depois, a conversa mostra cada pergunta com a resposta dada.
 
 Nas outras tarefas (subtarefas, revisões, agendadas, repetições, Codex, Oh My Pi e o modo por turno) não há quem
 responda: a pergunta é negada na hora e o agent segue, como antes. Uma subtarefa pergunta a quem a delegou pelo fim do
