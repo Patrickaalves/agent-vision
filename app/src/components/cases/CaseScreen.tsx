@@ -1,18 +1,21 @@
-// Um chamado: as etapas, o trabalho da etapa escolhida (conversa, automação e ambientes) e, ao lado, passos e dados.
-// Os arquivos abertos pelo Explorador ficam em abas à direita de tudo isso.
+// Um chamado: o trabalho da etapa escolhida (conversa, automação e ambientes) com quase toda a tela e, numa linha só acima
+// dele, as abas e a barra das etapas. A barra abre o painel do chamado (dados, etapas, ações, passos, espera, itens,
+// memória e histórico), que fica fechado até o usuário pedir. Os arquivos abertos pelo Explorador ficam em abas à direita.
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftIcon, CheckIcon, FilesIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, EllipsisIcon, FilesIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { toast } from "@ui-sdk/react/toast";
 import type { CaseSettings, CaseView, CaseWaiting } from "@/api";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { ExternalNumber } from "@/components/board/work/WorkCard";
+import { usePersistentState } from "@/hooks/use-persistent-state";
 import { DONE, editOf, nextStage } from "@/lib/cases";
 import { showCaseFiles } from "@/lib/files-panel";
 import { cx } from "@/lib/cx";
@@ -52,6 +55,8 @@ function CaseDetail({ item, settings }: { item: CaseView; settings: CaseSettings
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState("chat");
   const [picked, setPicked] = useState<string | null>(null);
+  // Aberto ou fechado vale para todos os chamados: quem usa o painel costuma querê-lo sempre.
+  const [panel, setPanel] = usePersistentState("av.case-panel", false);
   const rootRef = useRef<HTMLElement>(null);
   const current = item.stage === DONE ? item.stages.length : item.stages.findIndex((s) => s.id === item.stage);
   const shown = item.stages.find((s) => s.id === picked) ?? item.stages[Math.min(current, item.stages.length - 1)]!;
@@ -90,55 +95,75 @@ function CaseDetail({ item, settings }: { item: CaseView; settings: CaseSettings
   return (
     <CaseFilesSplit item={item}>
     <section ref={rootRef} className="@container flex h-full min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 py-2 md:px-8">
-      <header className="flex flex-wrap items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            <Link to="/board" search={(s) => ({ ...validateRootSearch(s), view: "cases" })} className="text-muted-fg flex shrink-0 items-center gap-1 text-xs">
-              <ArrowLeftIcon aria-hidden className="size-3.5" /> {t("cases.back")}
-            </Link>
-            <h1 className="text-xl font-semibold">{item.title}</h1>
-          </div>
-          {item.goal && <p className="text-muted-fg text-sm whitespace-pre-wrap">{item.goal}</p>}
-          {item.details.length > 0 && (
-            <dl className="grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-              {item.details.map(({ id, name, text }) => (
-                <Fragment key={id}><dt className="font-medium">{name}</dt><dd className="text-muted-fg min-w-0 whitespace-pre-wrap">{text}</dd></Fragment>
-              ))}
-            </dl>
-          )}
-        </div>
-        <Button onClick={showCaseFiles} title={t("filesPanel.openCase")}><FilesIcon aria-hidden className="size-4" /> {t("cases.files")}</Button>
-        <Button onClick={() => setEditing(true)}><PencilIcon aria-hidden className="size-4" /> {t("cases.edit")}</Button>
-        <Button className="text-danger" onClick={() => setRemoving(true)}><Trash2Icon aria-hidden className="size-4" /> {t("cases.delete")}</Button>
-        {next && <Button className={PRIMARY} disabled={moving.pending} onClick={() => void go(next)}>{t("cases.advance", { stage: stageName(next) })}</Button>}
-      </header>
+      {!panel && <h1 className="sr-only">{item.title}</h1>}
       {item.folder_missing && <p role="alert" className="text-failed text-sm">{t("cases.folderMissing")}</p>}
-      <nav aria-label={t("cases.stages")} className="border-line flex shrink-0 overflow-x-auto rounded-lg border">
-        {item.stages.map((stage, i) => (
-          <button key={stage.id} type="button" aria-pressed={stage.id === shown.id} aria-current={i === current ? "step" : undefined} onClick={() => setPicked(stage.id)}
-            className="border-line hover:bg-muted aria-pressed:bg-muted flex min-w-36 flex-1 flex-col border-e px-3 py-1 text-left last:border-e-0">
-            <span className="text-sm font-medium">{i + 1}. {stage.name}</span>
-            <span className={cx("text-xs leading-tight", i === current ? "text-running" : i < current && stage.steps.every((s) => s.done) ? "text-completed" : "text-muted-fg")}>
-              {t(`cases.stage.${i < current ? "done" : i === current ? "current" : "next"}`)} · {stage.steps.filter((s) => s.done).length}/{stage.steps.length}
-            </span>
-          </button>
-        ))}
-      </nav>
-      {/* Como no VS Code, o trabalho ocupa a altura que sobra (o painel de baixo a encolhe) e a conversa estica até o fim
-          dela, com o campo de mensagem à vista; com o chamado estreito, as colunas se empilham e a tela rola. Mede-se a
-          largura do chamado, não a da janela: as abas de arquivos e as janelas laterais também tomam espaço. */}
-      <div className="grid gap-2 @4xl:min-h-0 @4xl:flex-1 @4xl:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+      {/* O trabalho ocupa a altura que sobra (o painel de baixo a encolhe) e a conversa estica até o fim dela, com o campo
+          de mensagem à vista; com o chamado estreito, o painel vai para baixo e a tela rola. Mede-se a largura do chamado,
+          não a da janela: as abas de arquivos e as janelas laterais também tomam espaço. */}
+      <div className={cx("grid gap-2 @4xl:min-h-0 @4xl:flex-1", panel && "@4xl:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]")}>
         <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="flex min-h-0 min-w-0 flex-col gap-1.5">
-          <TabsList aria-label={t("cases.work", { stage: shown.name })}>
-            <TabsTab value="chat">{t("cases.tab.chat")}</TabsTab>
-            <TabsTab value="automation">{t("cases.tab.automation")}</TabsTab>
-            <TabsTab value="environments">{t("cases.tab.environments")}</TabsTab>
-          </TabsList>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/board" search={(s) => ({ ...validateRootSearch(s), view: "cases" })} aria-label={t("cases.back")} title={t("cases.back")}
+              className="text-muted-fg hover:text-fg flex size-7 shrink-0 items-center justify-center rounded-md">
+              <ArrowLeftIcon aria-hidden className="size-4" />
+            </Link>
+            <TabsList aria-label={t("cases.work", { stage: shown.name })}>
+              <TabsTab value="chat">{t("cases.tab.chat")}</TabsTab>
+              <TabsTab value="automation">{t("cases.tab.automation")}</TabsTab>
+              <TabsTab value="environments">{t("cases.tab.environments")}</TabsTab>
+            </TabsList>
+            <StageBar item={item} current={current} open={panel} onToggle={() => setPanel(!panel)} />
+          </div>
           <TabsPanel value="chat" className={cx(tab === "chat" && "flex min-h-0 flex-1 flex-col")}>{tab === "chat" && <CaseChats key={shown.id} item={item} stage={shown} settings={settings} />}</TabsPanel>
           <TabsPanel value="automation">{tab === "automation" && <CaseAutomation key={shown.id} item={item} stage={shown} settings={settings} />}</TabsPanel>
           <TabsPanel value="environments">{tab === "environments" && <CaseEnvironments item={item} stage={shown.id} />}</TabsPanel>
         </Tabs>
-        <div className="flex min-w-0 flex-col gap-3 @4xl:min-h-0 @4xl:overflow-y-auto">
+        {panel && (
+        <aside id="case-panel" aria-label={t("cases.panel")} className="flex min-w-0 flex-col gap-3 @4xl:min-h-0 @4xl:overflow-y-auto">
+          <section className={BLOCK}>
+            <div className="flex items-start justify-between gap-2">
+              <h1 className="min-w-0 text-base font-semibold break-words">{item.title}</h1>
+              <Button aria-label={t("cases.panel.close")} title={t("cases.panel.close")} className="size-7 shrink-0 p-0" onClick={() => setPanel(false)}>
+                <XIcon aria-hidden className="size-4" />
+              </Button>
+            </div>
+            {item.goal && <p className="text-muted-fg text-sm whitespace-pre-wrap">{item.goal}</p>}
+            {item.details.length > 0 && (
+              <dl className="grid gap-x-3 gap-y-1 text-sm">
+                {item.details.map(({ id, name, text }) => (
+                  <Fragment key={id}><dt className="font-medium">{name}</dt><dd className="text-muted-fg min-w-0 whitespace-pre-wrap">{text}</dd></Fragment>
+                ))}
+              </dl>
+            )}
+            <nav aria-label={t("cases.stages")}>
+              <ol className="flex flex-col gap-1">
+                {item.stages.map((stage, i) => (
+                  <li key={stage.id}>
+                    <button type="button" aria-pressed={stage.id === shown.id} aria-current={i === current ? "step" : undefined} onClick={() => setPicked(stage.id)}
+                      className="border-line hover:bg-muted aria-pressed:bg-muted flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-left text-sm">
+                      <span className="min-w-0 truncate font-medium">{i + 1}. {stage.name}</span>
+                      <span className={cx("shrink-0 text-xs", i === current ? "text-running" : i < current && stage.steps.every((s) => s.done) ? "text-completed" : "text-muted-fg")}>
+                        {t(`cases.stage.${i < current ? "done" : i === current ? "current" : "next"}`)} · {stage.steps.filter((s) => s.done).length}/{stage.steps.length}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+            <div className="flex flex-wrap gap-2">
+              {next && <Button className={cx(PRIMARY, "flex-1")} disabled={moving.pending} onClick={() => void go(next)}>{t("cases.advance", { stage: stageName(next) })}</Button>}
+              <Button onClick={showCaseFiles} title={t("filesPanel.openCase")}><FilesIcon aria-hidden className="size-4" /> {t("cases.files")}</Button>
+              <Menu>
+                <MenuTrigger aria-label={t("cases.more")} title={t("cases.more")} className="border-line hover:bg-muted flex size-8 items-center justify-center rounded-md border">
+                  <EllipsisIcon aria-hidden className="size-4" />
+                </MenuTrigger>
+                <MenuContent>
+                  <MenuItem onSelect={() => setEditing(true)}><PencilIcon aria-hidden /> {t("cases.edit")}</MenuItem>
+                  <MenuItem className="text-danger" onSelect={() => setRemoving(true)}><Trash2Icon aria-hidden /> {t("cases.delete")}</MenuItem>
+                </MenuContent>
+              </Menu>
+            </div>
+          </section>
           <section aria-label={t("cases.steps")} className={BLOCK}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">{shown.name}</h2>
@@ -183,7 +208,8 @@ function CaseDetail({ item, settings }: { item: CaseView; settings: CaseSettings
               ))}
             </ol>
           </section>
-        </div>
+        </aside>
+        )}
       </div>
       {moving.dialog}
       {editing && <EditCaseDialog item={item} settings={settings} onClose={() => setEditing(false)} />}
@@ -203,6 +229,28 @@ function CaseDetail({ item, settings }: { item: CaseView; settings: CaseSettings
       </Dialog>
     </section>
     </CaseFilesSplit>
+  );
+}
+
+/** As etapas numa linha: o número do chamado, um segmento por etapa e a atual. Abre e fecha o painel do chamado. */
+function StageBar({ item, current, open, onToggle }: { item: CaseView; current: number; open: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const stage = item.stages[Math.min(current, item.stages.length - 1)];
+  const done = stage?.steps.filter((s) => s.done).length ?? 0;
+  const label = item.stage === DONE ? t("cases.panel.finished") : `${stage?.name ?? ""} · ${done}/${stage?.steps.length ?? 0}`;
+  return (
+    <button type="button" aria-expanded={open} aria-controls="case-panel" onClick={onToggle}
+      aria-label={t("cases.panel.toggle", { title: item.title, stage: label, n: Math.min(current + 1, item.stages.length), total: item.stages.length })}
+      className={cx("border-line hover:bg-muted ms-auto flex h-8 min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm", open && "bg-muted")}>
+      <span className="max-w-48 truncate font-semibold">{item.title}</span>
+      <span aria-hidden className="flex shrink-0 gap-0.5">
+        {item.stages.map((s, i) => (
+          <span key={s.id} className={cx("h-1.5 w-4 rounded-pill", i < current ? "bg-completed" : i === current ? "bg-running" : "bg-line")} />
+        ))}
+      </span>
+      <span className="text-muted-fg truncate">{label}</span>
+      <ChevronDownIcon aria-hidden className={cx("text-muted-fg size-4 shrink-0 transition-transform", open && "rotate-180")} />
+    </button>
   );
 }
 

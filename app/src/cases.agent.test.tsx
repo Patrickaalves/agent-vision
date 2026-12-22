@@ -102,9 +102,16 @@ test("importar deixa desmarcada a pasta que não foi reconhecida", async () => {
   await waitFor(() => expect(run).toHaveBeenCalledWith([{ folder: "77", stage: "analysis", kind: "case" }]));
 });
 
+/** O painel do chamado (dados, etapas, ações, passos) começa fechado; a barra das etapas o abre. */
+async function openPanel() {
+  const bar = await screen.findByRole("button", { name: /Mostrar ou ocultar o painel do chamado/ });
+  if (bar.getAttribute("aria-expanded") !== "true") fireEvent.click(bar);
+}
+
 test("avançar com passo em aberto mostra o que falta e só segue confirmado", async () => {
   const move = vi.spyOn(api, "moveCase").mockRejectedValueOnce(new ApiError("Análise: Ler o chamado", 409, "case_incomplete")).mockResolvedValue({ ...item, stage: "deploy" });
   open("/cases/c1");
+  await openPanel();
   fireEvent.click(await screen.findByRole("button", { name: "Ir para Deploy" }));
   expect(await screen.findByText("Análise: Ler o chamado")).toBeTruthy();
   expect(move).toHaveBeenLastCalledWith("c1", "deploy", false);
@@ -115,6 +122,7 @@ test("avançar com passo em aberto mostra o que falta e só segue confirmado", a
 test("passo à mão pode ser marcado; o cumprido por arquivo não", async () => {
   const check = vi.spyOn(api, "checkCaseStep").mockResolvedValue(item);
   open("/cases/c1");
+  await openPanel();
   const [manual, byFile] = within(await screen.findByRole("region", { name: "Passos" })).getAllByRole("checkbox");
   expect(byFile!.getAttribute("aria-disabled") === "true" || (byFile as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(manual!);
@@ -160,8 +168,10 @@ test("editar guarda a resposta de um campo que a configuração não tem mais", 
   vi.spyOn(api, "cases").mockResolvedValue({ settings, cases: [{ ...item, kind: "adr", details: [old] }] });
   const edit = vi.spyOn(api, "editCase").mockResolvedValue(item);
   open("/cases/c1");
+  await openPanel();
   expect(await screen.findByText("Sexta")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mais ações do chamado" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Editar" }));
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.input(dialog.getByLabelText("Opções"), { target: { value: "Redis" } });
   fireEvent.click(dialog.getByRole("button", { name: "Salvar" }));
@@ -308,4 +318,19 @@ test("os chamados são uma visão do Quadro: a busca dele filtra e o Quadro fica
   expect(await screen.findByText("Nenhum chamado casa com a busca.")).toBeTruthy();
   fireEvent.input(search, { target: { value: "#123" } });
   expect(await screen.findByRole("link", { name: "Erro ao salvar" })).toBeTruthy();
+});
+
+test("a conversa fica com a tela e a barra das etapas abre e fecha o painel do chamado", async () => {
+  localStorage.removeItem("av.case-panel");
+  open("/cases/c1");
+  const bar = await screen.findByRole("button", { name: /Mostrar ou ocultar o painel do chamado/ });
+  expect(bar.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("complementary", { name: "Painel do chamado" })).toBeNull();
+  fireEvent.click(bar);
+  const panel = within(await screen.findByRole("complementary", { name: "Painel do chamado" }));
+  expect(panel.getByRole("navigation", { name: "Etapas do chamado" })).toBeTruthy();
+  expect(panel.getByRole("region", { name: "Passos" })).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("av.case-panel") ?? "false")).toBe(true);
+  fireEvent.click(panel.getByRole("button", { name: "Ocultar o painel do chamado" }));
+  await waitFor(() => expect(screen.queryByRole("complementary", { name: "Painel do chamado" })).toBeNull());
 });

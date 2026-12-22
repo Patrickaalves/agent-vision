@@ -53,10 +53,18 @@ desmarcado. Nenhum arquivo é alterado.
 
 ## O chamado
 
-A tela mostra o trabalho da etapa escolhida em abas e, ao lado, os passos, a espera, os itens, a memória e o
-histórico. **Editar** muda título, objetivo, itens e projeto.
+O trabalho da etapa escolhida (abas **Conversa**, **Automação** e **Ambientes**) ocupa quase toda a tela. Na mesma linha
+das abas, a **barra das etapas** mostra o chamado, um segmento por etapa (as que passaram, a atual e as que faltam) e os
+passos feitos da atual. Clicar nela abre o **painel do chamado**, à direita:
 
-O botão **Arquivos** do cabeçalho abre o [Explorador](README.md) (`Alt+8`) na pasta do chamado, em árvore, com
+- título, objetivo e campos do chamado;
+- as etapas, clicáveis para ver o trabalho de outra, e **Ir para** a próxima;
+- **Arquivos** e o menu **⋯**, com **Editar** (título, objetivo, itens e projeto) e **Tirar do quadro**;
+- os passos da etapa, os comentários, a espera, os itens da fonte, a memória e o histórico.
+
+O painel começa fechado e fica como você deixou, em todos os chamados; o `X` dele, ou a barra de novo, o fecha.
+
+O botão **Arquivos** do painel abre o [Explorador](README.md) (`Alt+8`) na pasta do chamado, em árvore, com
 a pasta da etapa atual aberta na primeira vez e um campo de busca; os arquivos fora da etapa aparecem apagados.
 Clicar num arquivo (ou Enter) o abre numa **aba** à direita da tela do chamado, como no VS Code: cada arquivo é uma aba,
 abrir um já aberto só a ativa, o `X` (ou o clique do meio) fecha, e a divisa entre o chamado e os arquivos se arrasta. As
@@ -77,7 +85,7 @@ Cada etapa tem as suas conversas. A nova já vem com o pedido sugerido e roda na
 **O que vai junto** mostra o texto que o agent recebe: os dados do chamado, os passos em aberto, os arquivos, o que as
 conversas, os workflows e os apps anteriores concluíram e os trabalhos parecidos achados na memória.
 Com a tela larga, a conversa aberta ocupa a altura que sobra e o campo de mensagem fica sempre à vista: abrir o painel
-de baixo (chats e terminais) encolhe o chamado, como no VS Code, e a coluna dos passos ganha rolagem própria.
+de baixo (chats e terminais) encolhe o chamado, como no VS Code, e o painel do chamado ganha rolagem própria.
 
 ### Automação
 
