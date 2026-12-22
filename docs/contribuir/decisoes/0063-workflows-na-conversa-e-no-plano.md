@@ -63,6 +63,13 @@ com `run_workflow` e `work_item` (o `delegate` recusa o item), com as dependênc
 do plano valem sobre as que a coordenadora passa. O fim da execução fecha o item (aceito ou em revisão; falha volta a
 aberto com o motivo) antes de entregar o fim à coordenadora.
 
+**"Perguntar" no passo do Claude Code.** `permission: ask` abre o passo com a sessão viva no nível `ask`: o que `edit`
+não cobre (Bash fora da lista, MCP pessoal, escrita externa) vira pedido de permissão, mostrado no cartão da execução
+(também o da conversa que pediu) e na tarefa do passo. Valem as regras da sessão viva (ADR 0028): todo pedido tem fim, e
+nenhuma resposta grava configuração na pasta. Só o Claude Code tem esse protocolo: em outra CLI o arquivo não valida
+(`ask_needs_claude`), e sem a sessão viva o passo falha com o motivo. Na execução de gatilho, agenda ou bot, sem ninguém
+para responder, `ask` vira `edit`. Para a conversa, `ask` conta acima de `edit` (pede o clique) e abaixo de `unattended`.
+
 ## Consequências
 
 - O fluxo "analisa com o Claude, implementa com o Oh My Pi" roda a partir da conversa do chamado sem dar autonomia

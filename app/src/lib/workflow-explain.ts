@@ -72,7 +72,7 @@ export function explainStep(step: WorkflowStepDoc, steps: readonly WorkflowStepD
   return out;
 }
 
-const PERMISSIONS = ["read-only", "edit", "unattended"];
+const PERMISSIONS = ["read-only", "edit", "ask", "unattended"];
 
 function permissionSentence(permission: string | undefined): Sentence {
   const value = permission ?? "read-only";

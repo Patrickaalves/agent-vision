@@ -145,7 +145,8 @@ pub fn prompt(req: &Request, catalog: &Catalog) -> String {
          - Cada passo começa sem o contexto dos outros: o prompt diz o que fazer, em que arquivos, o formato da resposta e o que \
          não fazer, e recebe a saída anterior por referência.\n\
          - **Só rodar um comando (testes, build, git) é um passo `run`**, que não gasta modelo: leia no projeto qual é o comando. Um \
-         agent com `edit` edita arquivos, mas não roda comandos; para isso ele precisa de `unattended`. Se a saída precisa ser \
+         agent com `edit` edita arquivos, mas não roda comandos; para isso ele precisa de `unattended` (ou, no Claude Code, de `ask`, \
+         que pergunta ao usuário antes de cada comando). Se a saída precisa ser \
          explicada, um passo `light` a lê depois (com `on_error: continue` no comando, para a falha também chegar).\n\
          - A menor `permission` que dá conta. Antes de um passo que escreve a partir de uma decisão, um `confirm` com `reviews`.\n\
          - Passos que editam a mesma pasta não rodam em paralelo. Nada de commit, push ou publicação sem o pedido dizer.\n\

@@ -22,6 +22,8 @@ const UNSET = "__unset__";
 const AGENTS = ["claude", "codex", "antigravity", "omp"];
 const LEVELS = ["light", "standard", "strong"];
 const PERMISSIONS = ["read-only", "edit", "unattended"];
+/** `ask` só existe no passo de agent (e só no Claude Code: a validação avisa). */
+const AGENT_PERMISSIONS = ["read-only", "edit", "ask", "unattended"];
 const ON_ERROR = ["fail", "continue", "default"];
 const REDUCE_OPS = ["concat", "merge", "collect", "count", "pick", "template", "filter"];
 const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
@@ -102,7 +104,7 @@ export function WorkflowInspector({ step, steps, onEdit, onReveal }: {
           {!step.fields.level && text("model")}
           {text("effort")}
           <SkillsField step={step} onChange={(items) => onEdit((source) => setStepField(source, index, "skills", items.length ? items : null))} onReveal={onReveal} />
-          {choice("permission", PERMISSIONS, t("workflows.editor.defaultPermission"))}
+          {choice("permission", AGENT_PERMISSIONS, t("workflows.editor.defaultPermission"))}
           {text("timeout")}
           {text("prompt", true)}
         </>

@@ -103,7 +103,7 @@ Campos de um tipo de passo usados em outro dão `wrong_step_field`, dizendo de q
 | `model` | texto | não | o do preset ou o padrão da CLI | Modelo. |
 | `effort` | texto | não | o do preset | Esforço de raciocínio. Até 32 caracteres entre letras, dígitos, `-` e `_` (como `low`, `medium`, `high`); fora disso, `invalid_effort`. |
 | `skills` | lista de textos | não | — | Skills da [biblioteca](../guias/conexoes.md#skills) que o agent carrega antes de começar, além das que a tarefa já teria. Uma que falta recusa a execução antes do primeiro passo. |
-| `permission` | texto: `read-only`, `edit` ou `unattended` | não | `read-only` | Teto de autonomia do passo. A tarefa recebe a autonomia do preset (com `ask` trocado por `edit`) limitada a esse teto; sem preset, a autonomia é a do teto. `unattended` vale como `full`. |
+| `permission` | texto: `read-only`, `edit`, `ask` ou `unattended` | não | `read-only` | Teto de autonomia do passo. A tarefa recebe a autonomia do preset (com `ask` trocado por `edit`) limitada a esse teto; sem preset, a autonomia é a do teto. `unattended` vale como `full`. `ask` (só Claude Code, com a sessão viva) pergunta antes do que `edit` não cobre, como Bash fora da lista e MCP pessoal: o pedido aparece no cartão da execução e na tarefa do passo, e todo pedido tem fim (resposta, prazo, cancelamento ou queda, que contam como negado). Numa execução de gatilho, agenda ou bot, sem ninguém para responder, `ask` vira `edit`. Sem a sessão viva, o passo falha com o motivo. |
 | `prompt` | texto | sim | — | O pedido, com referências `{{ ... }}`. Num passo refeito a pedido da pessoa, o comentário dela entra no fim como dado. |
 | `timeout` | duração | não | sem prazo do passo | Tempo máximo da tarefa do passo; limitado a 24 h. |
 | `worktree` | booleano | não | `false` | Roda o passo numa worktree própria (`isolated`). |
@@ -473,6 +473,7 @@ impedem o workflow de rodar; avisos e dicas aparecem na validação, no app e no
 | `effects_undeclared` | erro | O host da URL do `http` não está em `effects.network`. |
 | `effects_invalid` | erro | `files` num `http`, ou serviço de `external_writes` sem ações. |
 | `write_needs_edit` | erro | Passo com escrita em `effects` e `permission: read-only`. |
+| `ask_needs_claude` | erro | `permission: ask` num passo de outra CLI ou num `http`/`command`. |
 | `call_invalid` | erro | URL sem esquema ou host literal, `http://` sem `allow_private`, cabeçalho do daemon ou com nome inválido, programa com referência ou vazio, variável com nome inválido, `worktree` que não é passo `agent` anterior com `worktree: true`. |
 | `call_limit` | erro | `timeout`, `max_response` ou `max_output` acima do teto. |
 | `secret_not_allowed` | erro | `{{ secrets.<nome> }}` fora dos cabeçalhos do `http` e do `env` do `command`. |

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { ApiError, api, type CaseBoard, type CaseView, type Pending, type Task } from "@/api";
+import { ApiError, api, type CaseBoard, type CaseView, type Pending, type Task, type TaskEvent } from "@/api";
 import { createAppRouter } from "@/router";
 import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
@@ -300,6 +300,36 @@ test("a execução que a conversa pediu aparece acima dela, aberta enquanto roda
   expect(await region.findByRole("list", { name: /Linha do tempo|Passos/ })).toBeTruthy();
   expect(region.getAllByText("codigo").length).toBeGreaterThan(0);
   expect(runs).toHaveBeenCalledWith({ task: "t1", limit: 3 });
+});
+
+test("o pedido de permissão do passo `ask` aparece no cartão da execução", async () => {
+  const base = { ...taskDefaults, agent: "claude_code", cwd: "/casos/123", created_at: now, started_at: now, finished_at: null, exit_code: null,
+    session_id: "s", cost_usd: null, summary: null, retry_of: null, turns: 1 };
+  const chat = { ...base, id: "t1", prompt: "Veja", autonomy: "edit", status: "completed" } as Task;
+  const step = { ...base, id: "s2", prompt: "faça", autonomy: "ask", status: "running", waiting: "permission" } as Task;
+  vi.spyOn(api, "cases").mockResolvedValue({ settings, cases: [{ ...item, project_id: "p1", runs: [{ kind: "chat", stage: "analysis", target: "t1", title: "Conversa", at: now, output: null }] }] });
+  vi.spyOn(api, "task").mockImplementation(async (id) => (id === "s2" ? step : chat));
+  vi.spyOn(api, "events").mockImplementation(async (id) => (id === "s2" ? [
+    { type: "user_message", text: "faça" },
+    { type: "tool_call", id: "c1", name: "Bash", input: { command: "gh pr create" } },
+    { type: "permission_request", request_id: "r1", tool: "Bash", input: { command: "gh pr create" }, tool_use_id: "c1", suggestions: [] },
+  ].map((e, i) => ({ ...e, task_id: "s2", seq: i + 1, ts: now }) as TaskEvent) : []));
+  vi.spyOn(api, "pendingList").mockResolvedValue([]);
+  const run = { id: "r1", workflow: "corrigir", hash: "h", project: "p1", inputs: {}, status: "running", started_at: now, finished_at: null,
+    error: null, waited_secs: 0, waiting_since: null, resumed_from: null, task: "t1" };
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([{ ...run, progress: { total: 1, done: 0, failed: 0, running: 1 } }] as never);
+  vi.spyOn(api, "workflowRun").mockResolvedValue({ run, steps: [
+    { run: "r1", step: "codigo", status: "running", task: "s2", output: null, output_json: null, output_hash: null, truncated: false,
+      started_at: now, finished_at: null, error: null, attempt: 0, outputs: null, round: 0, feedback: null, pending: null, resumed_from: null },
+  ] } as never);
+  const answer = vi.spyOn(api, "answerPermission").mockResolvedValue(undefined);
+  open("/cases/c1");
+  fireEvent.click(await screen.findByRole("tab", { name: "Conversa" }));
+  const region = within(await screen.findByRole("region", { name: "Workflows que esta conversa rodou" }));
+  const card = within(await region.findByRole("region", { name: "O agent quer usar Bash" }));
+  fireEvent.click(card.getByRole("button", { name: "Permitir uma vez" }));
+  await waitFor(() => expect(answer).toHaveBeenCalled());
+  expect(answer.mock.calls[0]![0]).toBe("s2");
 });
 
 test("a saída de um app do Dify fica guardada no chamado", async () => {

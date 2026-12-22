@@ -108,6 +108,10 @@ const TRIGGER_INVALID: Rule = Rule::error(
     "trigger_invalid",
     "Dê ao gatilho um id único (minúsculas, dígitos e hífen), `wait` até 5m e mapeie só entradas declaradas com `{{ event.campo }}`.",
 );
+const ASK_NEEDS_CLAUDE: Rule = Rule::error(
+    "ask_needs_claude",
+    "Use `permission: ask` só num passo `agent` do Claude Code; nos outros, escolha `edit` ou `unattended`.",
+);
 const TRIGGER_PERMISSION: Rule =
     Rule::warning("trigger_permission", "Suba o `max_permission` do gatilho ou baixe o `permission` do passo.");
 const TRIGGER_MISSING_INPUT: Rule =
@@ -363,6 +367,10 @@ impl Validator<'_> {
             self.needs(step, &path);
             match &step.kind {
                 StepKind::Agent(agent) => {
+                    if agent.permission == Permission::Ask && agent.agent.is_some_and(|a| a != crate::model::AgentKind::ClaudeCode) {
+                        let message = format!("o passo `{}` pede `ask`, que só o Claude Code tem", step.id);
+                        self.push(ASK_NEEDS_CLAUDE, &format!("{path}.permission"), message);
+                    }
                     if agent.agent.is_none() && agent.preset.is_none() && agent.level.is_none() {
                         self.push(MISSING_AGENT, &path, format!("o passo `{}` não diz o nível, a CLI nem o preset", step.id));
                     }
@@ -701,6 +709,9 @@ impl Validator<'_> {
 
     /// Os `effects` de um `http`/`command`: obrigatórios, e quem escreve precisa de `permission: edit` ou maior.
     fn effects<'s>(&mut self, path: &str, step: &'s Step, permission: Permission) -> Option<&'s Effects> {
+        if permission == Permission::Ask {
+            self.push(ASK_NEEDS_CLAUDE, &format!("{path}.permission"), format!("o passo `{}` não é de agent: `ask` não vale", step.id));
+        }
         let Some(effects) = step.effects() else {
             let message = format!("o passo `{}` não declara `effects` (o que ele toca fora do motor)", step.id);
             self.push(EFFECTS_MISSING, path, message);

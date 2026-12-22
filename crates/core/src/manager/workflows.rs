@@ -1911,7 +1911,7 @@ impl Manager {
             Ok(level) => level,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e)),
         };
-        let spec = match self.step_spec(active, step, agent, level, prompt, run.isolated) {
+        let spec = match self.step_spec(active, step, agent, level, prompt, run) {
             Ok(spec) => spec,
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
         };
@@ -2033,7 +2033,7 @@ impl Manager {
     }
 
     /// A tarefa de um passo `agent` (veja o `//!`).
-    /// `isolated`: a execução veio de uma tarefa isolada, e o passo nasce isolado mesmo que o preset não peça.
+    /// `run.isolated`: a execução veio de uma tarefa isolada, e o passo nasce isolado mesmo que o preset não peça.
     fn step_spec(
         &self,
         active: &Active,
@@ -2041,8 +2041,14 @@ impl Manager {
         agent: &workflows::AgentStep,
         level: Option<ModelLevel>,
         prompt: String,
-        isolated: bool,
+        run: &WorkflowRun,
     ) -> Result<TaskSpec> {
+        let isolated = run.isolated;
+        // `ask` precisa de alguém para responder: a execução de gatilho, agenda ou bot roda sem ninguém.
+        let attended = !matches!(
+            run.origin,
+            Some(workflows::WorkflowRunOrigin::Trigger | workflows::WorkflowRunOrigin::Schedule | workflows::WorkflowRunOrigin::Bot)
+        );
         let preset = match &agent.preset {
             Some(name) => Some(
                 self.presets()?
@@ -2065,8 +2071,18 @@ impl Manager {
             },
         };
         let ceiling = agent.permission.autonomy();
-        // Sem ninguém para aprovar, `ask` vira `edit`; nunca acima do teto do passo.
-        let autonomy = preset.as_ref().map_or(ceiling, |p| p.autonomy.unattended()).min(ceiling);
+        let autonomy = if ceiling == Autonomy::Ask && attended {
+            // `permission: ask` (ADR 0063): pergunta antes do que `edit` não cobre. Só no Claude Code com a sessão viva;
+            // o preset mais baixo (só leitura, editar) continua valendo.
+            if target.agent != crate::model::AgentKind::ClaudeCode {
+                return Err(invalid(format!("o passo `{}` pede `ask`, que só o Claude Code tem", step.id)));
+            }
+            self.ask_available(target.agent)?;
+            preset.as_ref().map_or(Autonomy::Ask, |p| if p.autonomy < Autonomy::Ask { p.autonomy } else { Autonomy::Ask })
+        } else {
+            // Sem ninguém para aprovar, `ask` vira `edit`; nunca acima do teto do passo.
+            preset.as_ref().map_or(ceiling, |p| p.autonomy.unattended()).min(ceiling.unattended())
+        };
         let instructions = match agent.output.format {
             OutputFormat::Json => Some(json_instructions(agent.output.schema.as_ref())),
             OutputFormat::Text => None,
@@ -4062,5 +4078,26 @@ mod engine_tests {
         // Rodada pela Automação (a pessoa, sem conversa), nada volta.
         let other = s.start("leve");
         assert!(!s.mgr.workflow_run(other).unwrap().run.deliver);
+    }
+
+    /// `permission: ask` (ADR 0063): o passo do Claude Code abre perguntando, com a sessão viva; sem ela, o passo falha
+    /// com o motivo; noutra CLI, o arquivo nem valida.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn passo_ask_pergunta_so_no_claude_com_a_sessao_viva() {
+        let source = "steps:\n  - {id: a, agent: claude, prompt: oi, permission: ask}\n";
+        let live = Scene::with(crate::Limits { live_sessions: 2, ..crate::Limits::from_env() });
+        live.global("pergunta", source);
+        let run = live.start("pergunta");
+        assert_eq!(live.task(run, "a").spec.autonomy, Autonomy::Ask);
+
+        let off = Scene::new();
+        off.global("pergunta", source);
+        let run = off.start("pergunta");
+        let row = off.row(run, "a");
+        assert_eq!(row.status, WorkflowStepStatus::Failed);
+        assert!(row.error.as_deref().unwrap_or_default().contains("sessão viva"), "{:?}", row.error);
+
+        let problems = workflows::check("version: 3\nname: x\nsteps:\n  - {id: a, agent: codex, prompt: oi, permission: ask}\n");
+        assert!(problems.iter().any(|d| d.code == "ask_needs_claude"), "{problems:?}");
     }
 }
