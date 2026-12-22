@@ -1,15 +1,15 @@
-# 0063. Workflows pedidos pela conversa do chamado e pelo plano
+# 0066. Workflows pedidos pela conversa do chamado e pelo plano
 
 - **Estado:** aceita
 - **Data:** 2026-12-22
-- **Relacionadas:** [0049](0049-workflows-nativos.md) (workflows nativos), [0055](0055-chamados-por-etapas.md)
-  (chamados por etapas), [0058](0058-automacoes-e-quadro-num-lugar-so.md) (automações e quadro num lugar só) e
+- **Relacionadas:** [0054](0054-workflows-nativos.md) (workflows nativos), [0059](0059-chamados-por-etapas.md)
+  (chamados por etapas), [0062](0062-automacoes-e-quadro-num-lugar-so.md) (automações e quadro num lugar só) e
   [0022](0022-entrega-de-subtarefas.md) (entrega ao pai).
 
 ## Contexto
 
 Um fluxo comum é "o Claude analisa, outro agent implementa": por exemplo, o Claude Code lê o chamado e escreve o plano,
-e o Oh My Pi com o OpenCode faz o código. O workflow (ADR 0049) já descreve isso, com um passo por CLI e a autonomia de
+e o Oh My Pi com o OpenCode faz o código. O workflow (ADR 0054) já descreve isso, com um passo por CLI e a autonomia de
 cada passo. Faltavam três coisas:
 
 - **A conversa do chamado não via os workflows da etapa.** O agent só os achava se alguém citasse o nome, e o
@@ -32,7 +32,7 @@ acima da conversa ou em Decisões; **Rodar** executa a ação no daemon e a resp
   teto, isolamento da conversa, execução ligada a ela). Nada abre essa origem sem a resposta à pendência, e a resposta é
   rota só do token mestre. Tarefa que não é conversa (subtarefa, passo de workflow) continua recusada como antes.
 - **O conteúdo confirmado é o que roda.** O pedido guarda o hash do arquivo; se o workflow mudou entre o pedido e o
-  clique, nada roda e o motivo volta ao agent. A aprovação de conteúdo (ADR 0048) continua valendo por cima.
+  clique, nada roda e o motivo volta ao agent. A aprovação de conteúdo (ADR 0053) continua valendo por cima.
 - **Todo pedido tem um fim só.** A ação roda uma vez, com o resultado gravado na pendência; corrigir a resposta depois
   que começou é recusado. A queda do daemon entre a resposta e a execução é retomada na reconciliação, só para quem
   escolheu **Rodar**.

@@ -1,5 +1,5 @@
 //! Os tipos de um workflow, no subconjunto aceito hoje: `version` 2 ou 3, `name`, `title`, `description`, `inputs`,
-//! `limits`, os gatilhos de entrada `on: dify`, os passos `agent`, `confirm`, `reduce`, `dify` (ADR 0051), `http` e
+//! `limits`, os gatilhos de entrada `on: dify`, os passos `agent`, `confirm`, `reduce`, `dify` (ADR 0056), `http` e
 //! `command` e o controle de fluxo da etapa 4b, comum a todo passo (`when`, `retry`, `on_error` com `defaults`,
 //! `outputs` tipadas e `for_each`).
 //!
@@ -88,7 +88,7 @@ pub struct Workflow {
     pub description: Option<String>,
     pub inputs: Vec<Input>,
     pub limits: Limits,
-    /// Os programas de que o workflow precisa na máquina (ADR 0060). Só conferidos e mostrados, nunca instalados.
+    /// Os programas de que o workflow precisa na máquina (ADR 0064). Só conferidos e mostrados, nunca instalados.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<crate::requirements::ProgramNeed>,
     /// Os gatilhos de entrada (`on: dify`).
@@ -138,7 +138,7 @@ impl Workflow {
     }
 }
 
-/// Um gatilho de entrada `on: dify` (ADR 0051): o Dify chama `POST /hooks/v1/<id>` no listener do daemon com um
+/// Um gatilho de entrada `on: dify` (ADR 0056): o Dify chama `POST /hooks/v1/<id>` no listener do daemon com um
 /// evento JSON, que vira as `inputs` pelo mapa.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DifyTrigger {

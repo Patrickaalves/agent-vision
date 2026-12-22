@@ -1,4 +1,4 @@
-// Regras puras da aba Ambientes (ADR 0056).
+// Regras puras da aba Ambientes (ADR 0060).
 import type { Builds, CaseService, Environment, EnvironmentSettings, LogPage, LogSource, PipelineRun } from "@/api";
 
 export const LOG_SOURCES: LogSource[] = ["argocd", "opensearch", "aws"];

@@ -1,4 +1,4 @@
-//! Os gatilhos de entrada do Dify (`on: dify`, ADR 0051): o Dify chama `POST /hooks/v1/<id>` e o daemon inicia a
+//! Os gatilhos de entrada do Dify (`on: dify`, ADR 0056): o Dify chama `POST /hooks/v1/<id>` e o daemon inicia a
 //! execução do workflow que declara o gatilho.
 //!
 //! # Regras (não afrouxe: este é o único lugar em que o daemon ouve fora do loopback)

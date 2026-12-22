@@ -1,4 +1,4 @@
-// O pedido de workflow de uma conversa (ADR 0063): a pendência com a ação `workflow_run`, que o daemon executa quando a
+// O pedido de workflow de uma conversa (ADR 0066): a pendência com a ação `workflow_run`, que o daemon executa quando a
 // pessoa escolhe «Rodar». Aqui só a leitura; a regra (teto, hash, anexos) é do daemon.
 import type { Pending, WorkflowRequestRef } from "@/api";
 

@@ -79,7 +79,7 @@ pub struct WorkflowRun {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
     pub attachments: Vec<String>,
-    /// Entregar o fim à tarefa `task` (ADR 0063): a conversa que pediu ou a coordenadora do plano. Decidido no começo;
+    /// Entregar o fim à tarefa `task` (ADR 0066): a conversa que pediu ou a coordenadora do plano. Decidido no começo;
     /// execução antiga, sem o campo, nunca é entregue.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deliver: bool,

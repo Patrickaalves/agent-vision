@@ -21,7 +21,7 @@ struct Draft {
     review_required: bool,
     #[serde(default)]
     integration_required: bool,
-    /// Uma tarefa que é um workflow (ADR 0063): nome e entradas.
+    /// Uma tarefa que é um workflow (ADR 0066): nome e entradas.
     #[serde(default)]
     workflow: Option<crate::work::PlannedWorkflow>,
 }

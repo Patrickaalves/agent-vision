@@ -29,7 +29,7 @@ import { validateRootSearch } from "@/router-search";
 const ALL = "all";
 
 /**
- * `#/automations` (ADR 0058): bots, workflows e apps do Dify numa lista só, com a mesma busca, e o «Nova automação». O
+ * `#/automations` (ADR 0062): bots, workflows e apps do Dify numa lista só, com a mesma busca, e o «Nova automação». O
  * tipo e o projeto ficam na URL. Cada cartão diz o que é, o que faz, quando age e o que dá para fazer agora.
  */
 export function AutomationsScreen({ type, project, onNavigate, onOpenRun }: {

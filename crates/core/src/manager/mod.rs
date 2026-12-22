@@ -4,7 +4,7 @@
 //! Um `impl Manager` por assunto: `runner` (o `Runner`: esperas, execução da CLI, eventos e fim do
 //! turno), `live` (o processo vivo do Claude Code, ADR 0028), `tasks` (ciclo de vida),`task_data` (consulta e manutenção), `delegation`, `projects` (e
 //! worktrees), `presets` (e modelos de tarefa), `services` (configurações da janela Serviços), `accounts`, `sessions` (indexação e comms), `limits`,
-//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `workflows` (execução dos workflows, ADR 0049, `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
+//! `login` (login das CLIs, a pedido do assistente), `approvals` (aprovação por conteúdo), `workflows` (execução dos workflows, ADR 0054, `pending` (as decisões pedidas à pessoa), `settings` e `stats`. Método usado por outro arquivo fica `pub(super)`, não mais aberto que isso.
 //!
 //! # Regras das tarefas
 //!
@@ -632,7 +632,7 @@ pub struct SubmitOptions {
     pub invoked: bool,
     /// Conversa de um chamado (`manager/cases.rs`): entra depois do preset, que senão apagaria as instruções.
     pub case: Option<CaseExtra>,
-    /// Conversa no espaço de trabalho (`manager/workspaces.rs`, ADR 0059): o mapa do espaço e as pastas dos outros
+    /// Conversa no espaço de trabalho (`manager/workspaces.rs`, ADR 0063): o mapa do espaço e as pastas dos outros
     /// projetos, tirados do cadastro. Entra como a do chamado, depois do preset.
     pub workspace: Option<CaseExtra>,
     /// Skills da biblioteca que o agent precisa carregar antes de começar (passo de workflow, etapa de chamado).
@@ -881,7 +881,7 @@ impl Manager {
         let _ = self.inner.default_plugins.set(select);
     }
 
-    /// Registra quem liga as integrações nativas que viraram plugin (pontes, ADR 0062). Uma vez só.
+    /// Registra quem liga as integrações nativas que viraram plugin (pontes, ADR 0065). Uma vez só.
     pub fn set_bridge_gate(&self, gate: Arc<BridgeGate>) {
         let _ = self.inner.bridges.set(gate);
     }

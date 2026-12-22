@@ -1,8 +1,8 @@
-# 0058. Automações e quadro num lugar só
+# 0062. Automações e quadro num lugar só
 
 - **Estado:** aceita
 - **Data:** 2026-12-17
-- **Complementa:** [0024](0024-quadro-plano-trabalho-e-execucoes.md), [0034](0034-bots-genericos-vinculos-e-agendamentos.md) e [0055](0055-chamados-por-etapas.md)
+- **Complementa:** [0024](0024-quadro-plano-trabalho-e-execucoes.md), [0034](0034-bots-genericos-vinculos-e-agendamentos.md) e [0059](0059-chamados-por-etapas.md)
 
 ## Contexto
 

@@ -95,7 +95,7 @@ no menu `…` da sessão, no menu da tarefa ou do chat parado e no aviso de falh
 **Continuar com** escolhe a CLI: a mesma retoma a sessão; outra começa uma conversa nova que recebe, como contexto, o
 pedido original, os arquivos que a sessão tocou e as últimas mensagens (até 20 mil caracteres). A outra CLI não abre a
 sessão anterior: ela deve conferir os arquivos antes de supor o que foi feito. A conversa nova mostra no topo de qual
-sessão veio, com o link. O porquê está na [ADR 0061](../../contribuir/decisoes/0061-continuar-com-outro-agent.md).
+sessão veio, com o link. O porquê está na [ADR 0049](../../contribuir/decisoes/0049-continuar-com-outro-agent.md).
 
 ## Abrir no terminal
 

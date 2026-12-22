@@ -1,15 +1,15 @@
-# 0059. Conversa no espaço de trabalho
+# 0063. Conversa no espaço de trabalho
 
 - **Estado:** aceita
 - **Data:** 2026-12-18
-- Complementa a [0053](0053-espaco-divide-pastas.md): é a mesma exceção à [0025](0025-workspaces-agrupam-projetos.md),
+- Complementa a [0058](0058-espaco-divide-pastas.md): é a mesma exceção à [0025](0025-workspaces-agrupam-projetos.md),
   escolhida numa conversa em vez de no cadastro do espaço.
 
 ## Contexto
 
 O usuário abre uma conversa a partir de um projeto e o agent só conhece aquela pasta. Para perguntar algo sobre o
 espaço inteiro ("onde o front chama esta rota do back?"), ele precisa saber quais projetos existem, onde estão, em
-que branch cada um está, e conseguir ler as pastas. A 0053 resolve o acesso para todas as tarefas do espaço, mas
+que branch cada um está, e conseguir ler as pastas. A 0058 resolve o acesso para todas as tarefas do espaço, mas
 vem desligada e é uma escolha que vale para sempre.
 
 ## Decisão
@@ -19,7 +19,7 @@ A lateral ganha um **+** no cabeçalho do espaço ativo, que abre uma conversa n
 
 - A conversa roda na pasta de um projeto do espaço: o pedido só escolhe qual (o app sugere o que herda do
   espaço, senão o primeiro por nome). Pasta fora do espaço é recusada.
-- As pastas dos outros projetos entram em `TaskSpec.shared_dirs`, **tiradas do cadastro pelo daemon**, como na 0053.
+- As pastas dos outros projetos entram em `TaskSpec.shared_dirs`, **tiradas do cadastro pelo daemon**, como na 0058.
   Entram **mesmo com `shared_folders` desligado**: abrir a conversa no espaço é a escolha explícita do usuário,
   só para aquela conversa. A autonomia escolhida vale em todas as pastas (só leitura lê), e o ai-jail continua
   prendendo a tarefa à própria pasta (a lista sai vazia).
@@ -33,7 +33,7 @@ A lateral ganha um **+** no cabeçalho do espaço ativo, que abre uma conversa n
 
 ## Consequências
 
-- Como na 0053, o que o agent mudar nas outras pastas vai direto para elas, fora da revisão da tarefa. O formulário
+- Como na 0058, o que o agent mudar nas outras pastas vai direto para elas, fora da revisão da tarefa. O formulário
   avisa ao lado do campo.
 - A lista de pastas e o mapa são os do envio. Projeto que entrar no espaço depois só vale para conversas novas.
 

@@ -1,4 +1,4 @@
-//! O workflow pedido por uma conversa (ADR 0063): `run_workflow` vindo de uma tarefa pelo MCP.
+//! O workflow pedido por uma conversa (ADR 0066): `run_workflow` vindo de uma tarefa pelo MCP.
 //!
 //! - **Dentro da autonomia de quem pede, roda na hora** (`WorkflowOrigin::Task`): o teto é a autonomia da tarefa, como
 //!   sempre foi ([`Manager::run_workflow`]).

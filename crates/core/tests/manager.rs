@@ -295,7 +295,7 @@ async fn diagnostico_recusa_arquivo_alterado_e_so_o_usuario_libera() {
     assert!(!released.diagnosis_held && released.diagnosis.is_some());
 }
 
-/// O workflow como item do plano (ADR 0063): só a coordenadora roda, sem o teto dela (aprovar o plano aprovou), o
+/// O workflow como item do plano (ADR 0066): só a coordenadora roda, sem o teto dela (aprovar o plano aprovou), o
 /// `delegate` recusa o item e o fim da execução aceita o item.
 #[tokio::test]
 async fn coordenadora_roda_o_item_de_workflow_e_o_fim_aceita_o_item() {
@@ -1436,7 +1436,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\n' 
     let presets = mgr.presets().unwrap();
     assert_eq!(presets.len(), 5, "o assistente e os quatro de trabalho");
     for preset in presets {
-        // No Linux o acesso dos presets de trabalho depende da escolha do plugin (ponte, ADR 0062).
+        // No Linux o acesso dos presets de trabalho depende da escolha do plugin (ponte, ADR 0065).
         assert_eq!(preset.code_index, preset.id == assistant.id || cfg!(windows), "preset {}", preset.name);
     }
 
@@ -5123,7 +5123,7 @@ async fn conversa_no_espaco_leva_as_outras_pastas_e_o_mapa_do_cadastro() {
         m.add_project(path.to_str().unwrap(), None).unwrap()
     };
     let (front, back, fora) = (add("front"), add("back"), add("fora"));
-    // `shared_folders` desligado: a conversa no espaço é a escolha explícita (ADR 0059).
+    // `shared_folders` desligado: a conversa no espaço é a escolha explícita (ADR 0063).
     let space = m.save_workspace(None, av_core::Workspace {
         name: "Loja".into(), projects: vec![front.id, back.id], instructions: "Contrato em docs/api.md".into(),
         ..Default::default()

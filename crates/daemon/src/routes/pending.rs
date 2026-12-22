@@ -8,7 +8,7 @@
 //! - A imagem sai da cópia que o daemon guardou, pelo id e pela posição, nunca por um caminho do cliente, com
 //!   `nosniff` e `no-store`.
 //! - `{id}` aceita o id ou o número (`12`).
-//! - **Rodar um pedido de workflow** (`/run-workflow`, ADR 0063): a pendência que a conversa criou ao pedir um workflow
+//! - **Rodar um pedido de workflow** (`/run-workflow`, ADR 0066): a pendência que a conversa criou ao pedir um workflow
 //!   acima da autonomia dela, com as entradas e os anexos ajustados pela pessoa. É a opção «Rodar» com outros valores;
 //!   como responder, só o token mestre.
 

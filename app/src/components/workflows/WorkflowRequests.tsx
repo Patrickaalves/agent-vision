@@ -1,4 +1,4 @@
-// Os pedidos de workflow de uma conversa (ADR 0063): quando o agent pede um workflow acima da autonomia da conversa, o
+// Os pedidos de workflow de uma conversa (ADR 0066): quando o agent pede um workflow acima da autonomia da conversa, o
 // daemon guarda o pedido como pendência e nada roda até a pessoa escolher aqui (ou em Decisões). «Rodar» usa as entradas
 // do pedido; «Ajustar entradas» abre o formulário com elas, com anexos (colar, arrastar ou o clipe); «Não rodar» avisa o
 // agent. A regra (teto, conteúdo que mudou, anexos) é do daemon: a tela só mostra e pede.

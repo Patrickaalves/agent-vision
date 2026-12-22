@@ -546,7 +546,7 @@ Pede a um bot: abre uma execução dele (uma tarefa com a missão, o preset e os
 
 ## Dify
 
-Os apps do Dify do usuário (decisão 0051). **Só aparecem com o Dify configurado** (ligado e com o endereço, na tela Dify do app); desligado, ficam fora do catálogo. Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) recebem `dify_apps` e `dify_run`; `dify_propose_import` é só das tarefas, porque abre uma pendência.
+Os apps do Dify do usuário (decisão 0056). **Só aparecem com o Dify configurado** (ligado e com o endereço, na tela Dify do app); desligado, ficam fora do catálogo. Claude Code e Codex as recebem pelo MCP do daemon; o Oh My Pi as alcança por `av_call`. As sessões do terminal (`av mcp`) recebem `dify_apps` e `dify_run`; `dify_propose_import` é só das tarefas, porque abre uma pendência.
 
 - Quem fala com o Dify é o daemon. A chave da Service API de cada app fica no cofre e nunca aparece numa resposta.
 - `dify_run` roda o app em streaming até ele terminar, com prazo padrão de 50 s e máximo de 300 s. As saídas passam pelo filtro de segredos e têm teto de tamanho. Tarefa só leitura não recebe `dify_run`.
@@ -584,7 +584,7 @@ Propõe ao usuário importar um app no Dify a partir do DSL (o YAML que o Dify e
 
 ## Deploy e ambientes
 
-As conversas de um [chamado](../guias/app/chamados.md#ambientes) com serviços cadastrados recebem estas ferramentas quando o ArgoCD, o OpenSearch ou a AWS está ligado (decisão 0056). Todas só leem; a linha de log passa pelo filtro de segredos. Gerar snapshot, enviar e rodar uma coleção do Postman ficam de fora.
+As conversas de um [chamado](../guias/app/chamados.md#ambientes) com serviços cadastrados recebem estas ferramentas quando o ArgoCD, o OpenSearch ou a AWS está ligado (decisão 0060). Todas só leem; a linha de log passa pelo filtro de segredos. Gerar snapshot, enviar e rodar uma coleção do Postman ficam de fora.
 
 > Este chamado tem serviços com ambientes configurados: `environment_versions` diz o que está no ar, `environment_builds` o que a esteira fez e `environment_logs` traz os logs. Você só consulta: gerar snapshot e enviar a um ambiente são do usuário, na aba Ambientes do chamado.
 

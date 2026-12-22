@@ -106,7 +106,7 @@ impl Store {
     }
 
     /// As execuções do filtro, das mais recentes para as mais antigas.
-    /// As execuções acabadas com o fim ainda por entregar à tarefa que pediu (ADR 0063).
+    /// As execuções acabadas com o fim ainda por entregar à tarefa que pediu (ADR 0066).
     pub fn workflow_runs_to_deliver(&self) -> anyhow::Result<Vec<WorkflowRun>> {
         let conn = self.read();
         let mut stmt = conn.prepare(

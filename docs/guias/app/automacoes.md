@@ -12,7 +12,7 @@ keywords: [bots, workflows, dify, execuções, automations, runs]
 
 `#/automations` reúne tudo o que trabalha por você: os [bots](bots.md), os [workflows](../workflows.md) e os apps do
 [Dify](../integracoes/dify.md). O porquê do desenho está na
-[ADR 0058](../../contribuir/decisoes/0058-automacoes-e-quadro-num-lugar-so.md).
+[ADR 0062](../../contribuir/decisoes/0062-automacoes-e-quadro-num-lugar-so.md).
 
 ## O que é cada peça
 

@@ -86,21 +86,21 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0043](0043-verificacao-do-plano.md) | Verificação e controle do plano | 2026-12-18 |
 | [0044](0044-verificacao-por-execucao-e-desfechos.md) | Verificação por execução, diagnóstico antes do conserto e desfecho das entregas | 2026-12-18 |
 | [0045](0045-trabalho-continuo-por-projeto.md) | Trabalho contínuo por projeto | 2026-12-18 |
-| [0046](0046-cofre-no-chaveiro-do-sistema.md) | Cofre de segredos no chaveiro do sistema | 2026-12-14 |
-| [0047](0047-pendencias.md) | Pendências: decisões duráveis pedidas pelos agents | 2026-12-14 |
-| [0048](0048-aprovacao-por-conteudo.md) | Aprovação por conteúdo para workflows e apps | 2026-12-14 |
-| [0049](0049-workflows-nativos.md) | Workflows nativos | 2026-12-14 |
-| [0050](0050-loja-de-apps.md) | Loja de apps declarativos | 2026-12-14 |
-| [0051](0051-dify.md) | Dify nos dois sentidos | 2026-12-14 |
-| [0052](0052-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
-| [0053](0053-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
-| [0054](0054-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
-| [0055](0055-chamados-por-etapas.md) | Chamados por etapas | 2026-12-17 |
-| [0056](0056-deploy-e-ambientes.md) | Deploy e ambientes pelos chamados | 2026-12-17 |
-| [0057](0057-niveis-de-modelo-e-workflow-pela-ia.md) | Níveis de modelo e workflow escrito pela IA | 2026-12-17 |
-| [0058](0058-automacoes-e-quadro-num-lugar-so.md) | Automações e quadro num lugar só | 2026-12-17 |
-| [0059](0059-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-18 |
-| [0060](0060-pre-requisitos-de-skills-e-workflows.md) | Pré-requisitos de skills e workflows | 2026-12-18 |
-| [0061](0061-continuar-com-outro-agent.md) | Continuar uma conversa com outro agent | 2026-12-18 |
-| [0062](0062-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |
-| [0063](0063-workflows-na-conversa-e-no-plano.md) | Workflows pedidos pela conversa do chamado e pelo plano | 2026-12-22 |
+| [0051](0051-cofre-no-chaveiro-do-sistema.md) | Cofre de segredos no chaveiro do sistema | 2026-12-14 |
+| [0052](0052-pendencias.md) | Pendências: decisões duráveis pedidas pelos agents | 2026-12-14 |
+| [0053](0053-aprovacao-por-conteudo.md) | Aprovação por conteúdo para workflows e apps | 2026-12-14 |
+| [0054](0054-workflows-nativos.md) | Workflows nativos | 2026-12-14 |
+| [0055](0055-loja-de-apps.md) | Loja de apps declarativos | 2026-12-14 |
+| [0056](0056-dify.md) | Dify nos dois sentidos | 2026-12-14 |
+| [0057](0057-ai-memory-e-ai-jail.md) | ai-memory e ai-jail opcionais | 2026-12-14 |
+| [0058](0058-espaco-divide-pastas.md) | O espaço de trabalho pode dividir as pastas dos projetos | 2026-12-17 |
+| [0048](0048-limite-de-cpu-e-memoria.md) | Limite opcional de CPU e memória para o que o daemon abre | 2026-12-17 |
+| [0059](0059-chamados-por-etapas.md) | Chamados por etapas | 2026-12-17 |
+| [0060](0060-deploy-e-ambientes.md) | Deploy e ambientes pelos chamados | 2026-12-17 |
+| [0061](0061-niveis-de-modelo-e-workflow-pela-ia.md) | Níveis de modelo e workflow escrito pela IA | 2026-12-17 |
+| [0062](0062-automacoes-e-quadro-num-lugar-so.md) | Automações e quadro num lugar só | 2026-12-17 |
+| [0063](0063-conversa-no-espaco-de-trabalho.md) | Conversa no espaço de trabalho | 2026-12-18 |
+| [0064](0064-pre-requisitos-de-skills-e-workflows.md) | Pré-requisitos de skills e workflows | 2026-12-18 |
+| [0049](0049-continuar-com-outro-agent.md) | Continuar uma conversa com outro agent | 2026-12-18 |
+| [0065](0065-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |
+| [0066](0066-workflows-na-conversa-e-no-plano.md) | Workflows pedidos pela conversa do chamado e pelo plano | 2026-12-22 |

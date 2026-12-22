@@ -1,4 +1,4 @@
-# 0054. Limite opcional de CPU e memória para o que o daemon abre
+# 0048. Limite opcional de CPU e memória para o que o daemon abre
 
 - **Estado:** aceita
 - **Data:** 2026-12-17

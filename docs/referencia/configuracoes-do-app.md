@@ -393,7 +393,7 @@ modelos e configurações, worktrees abertas). Ver [Manutenção](../guias/app/m
 
 **Limite de CPU e memória** (daemon), desligado por padrão e só no Linux com systemd: um teto para a soma de tarefas,
 serviços e terminais, para um build pesado não travar o app e o resto do computador
-([decisão](../contribuir/decisoes/0054-limite-de-cpu-e-memoria.md)).
+([decisão](../contribuir/decisoes/0048-limite-de-cpu-e-memoria.md)).
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |

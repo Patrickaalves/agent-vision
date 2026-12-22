@@ -30,7 +30,7 @@ que as dependências forem aceitas. As entradas do plano valem; as que ela passa
 de um item anterior. A confirmação de um passo `confirm` aparece em Decisões e conta em **Pedem atenção**. Quando a
 execução acaba, o item fecha sozinho (aceito, ou em revisão se o item pede; volta a aberto com o motivo se falhou), e o
 resultado chega à coordenadora como mensagem, para ela seguir o plano. O detalhe do item mostra o workflow e o link da
-execução. A decisão está na [ADR 0063](../contribuir/decisoes/0063-workflows-na-conversa-e-no-plano.md).
+execução. A decisão está na [ADR 0066](../contribuir/decisoes/0066-workflows-na-conversa-e-no-plano.md).
 
 ## Quem recebe as ferramentas
 

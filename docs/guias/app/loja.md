@@ -12,7 +12,7 @@ keywords: [apps, loja, catálogo, telas, store, catalog, screens]
 
 A tela **Apps** (`#/apps`) instala apps declarativos: pacotes que trazem skills, presets, modelos de tarefa,
 conexões, workflows, guias de ferramenta e telas. Um app não executa código: cada item vira algo que o
-agent-vision já tem, e nada liga sozinho. As regras estão na [ADR 0050](../../contribuir/decisoes/0050-loja-de-apps.md)
+agent-vision já tem, e nada liga sozinho. As regras estão na [ADR 0055](../../contribuir/decisoes/0055-loja-de-apps.md)
 e as rotas em [API REST](../../referencia/api-rest.md).
 
 ## Descobrir

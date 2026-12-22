@@ -1,4 +1,4 @@
-// O item do plano que é um workflow (ADR 0063): o nome, os passos com a CLI e a autonomia e, se algum passo vai além de
+// O item do plano que é um workflow (ADR 0066): o nome, os passos com a CLI e a autonomia e, se algum passo vai além de
 // editar, o aviso de que aprovar o plano aprova essa autonomia. Com a execução, o link para ela.
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";

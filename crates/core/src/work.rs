@@ -41,7 +41,7 @@ pub struct WorkFields {
     /// ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub diagnose_first: bool,
-    /// O item é um workflow (ADR 0063): a coordenadora o roda com `run_workflow` e `work_item`, nunca com `delegate`.
+    /// O item é um workflow (ADR 0066): a coordenadora o roda com `run_workflow` e `work_item`, nunca com `delegate`.
     /// Aprovar o plano aprova a autonomia dele. Só vale em tarefa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

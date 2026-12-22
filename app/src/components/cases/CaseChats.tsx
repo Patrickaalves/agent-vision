@@ -43,7 +43,7 @@ function OpenChat({ id }: { id: string }) {
   if (task.data) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
-        {/* Workflow pedido acima da autonomia da conversa: nada roda até a pessoa escolher (ADR 0063). */}
+        {/* Workflow pedido acima da autonomia da conversa: nada roda até a pessoa escolher (ADR 0066). */}
         <WorkflowRequests task={task.data.id} />
         {/* As execuções que a conversa pediu: andamento, confirmação no lugar e o fim (que também volta como mensagem). */}
         <ConversationRuns task={task.data.id} />

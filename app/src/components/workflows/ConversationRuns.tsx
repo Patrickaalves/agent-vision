@@ -1,4 +1,4 @@
-// As execuções que uma conversa pediu (ADR 0063), acima dela: a que está rodando ou esperando você aparece aberta, com
+// As execuções que uma conversa pediu (ADR 0066), acima dela: a que está rodando ou esperando você aparece aberta, com
 // os passos, a confirmação no lugar (Aprovar, Pedir ajuste com imagem, Rejeitar) e Parar; as que acabaram ficam numa
 // linha, que abre o detalhe. O fim também volta à conversa como mensagem (o daemon entrega). A tarefa de cada passo
 // abre pelo link do passo, com as ações da worktree (diff, publicar PR, trazer, descartar), sempre pelo seu clique.

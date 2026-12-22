@@ -1,4 +1,4 @@
-//! Execução dos workflows com uma CLI falsa (ADR 0049): passos em sequência e em grafo, falha, cancelamento,
+//! Execução dos workflows com uma CLI falsa (ADR 0054): passos em sequência e em grafo, falha, cancelamento,
 //! aprovação, confirmação humana, teto de autonomia, trava contra laço e a subida do daemon no meio de uma execução.
 //!
 //! A CLI falsa responde `eco: <o que recebeu>`; com `ESPERE` no pedido, espera o arquivo `liberar` da pasta do teste;

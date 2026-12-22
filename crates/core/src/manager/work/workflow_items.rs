@@ -1,4 +1,4 @@
-//! O workflow como item do plano (ADR 0063).
+//! O workflow como item do plano (ADR 0066).
 //!
 //! - **Quem roda é a coordenadora**, com `run_workflow` e `work_item`, e só um item abaixo do que ela coordena. A
 //!   tarefa comum não roda (`delegate` recusa o item, em `bindable`).

@@ -130,7 +130,7 @@ pub enum ScheduleTarget {
         preset_id: Option<Uuid>,
         prompt: String,
     },
-    /// Um workflow (ADR 0049) num projeto, com as entradas fixas. `approved_hash` é o conteúdo (`sha256:<hex>`) que a
+    /// Um workflow (ADR 0054) num projeto, com as entradas fixas. `approved_hash` é o conteúdo (`sha256:<hex>`) que a
     /// pessoa confirmou ao salvar ou reconfirmar: o arquivo do projeto que mudou não roda até ela reconfirmar.
     Workflow {
         project_id: Uuid,
