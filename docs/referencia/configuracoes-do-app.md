@@ -173,6 +173,7 @@ Aplicar um layout restaura a ordem e a expansão iniciais das seções. Depois, 
 | **Densidade da lateral** | Compacta, Confortável | Compacta | ajusta o espaço entre linhas. No modo compacto, quando há espaço, a data do chat fica ao lado do título |
 | **Linhas do título** | Uma linha, Duas linhas | Duas linhas | limita a altura dos títulos das conversas, tarefas e sessões |
 | **Datas na lateral** | Relativas, Completas, Ocultas | Relativas | mostra o tempo decorrido ou a data local. A duração das tarefas em andamento continua visível |
+| **Agrupar projetos por pasta** | Ligado, Desligado | Ligado | mostra os projetos dentro das pastas em que estão no disco; desligado, uma lista só |
 | **Mostrar informações Git nos projetos** | Ligado, Desligado | Ligado | mostra a branch e as alterações abaixo do nome do projeto |
 | **Sempre mostrar filtros adicionais** | Ligado, Desligado | Desligado | deixa os filtros de fixadas e etiquetas visíveis abaixo dos estados |
 | **Atividade ao lado dos projetos** | Número com cor, Apenas indicador | Número com cor | como a lateral mostra as tarefas ativas (na fila ou rodando) de cada projeto |
@@ -383,8 +384,9 @@ deles leva a **Configurar**.
   - **CLIs e ferramentas**: cada CLI de agent (`GET /api/agents`) com o estado, a origem (`AV_*_BIN` ou o
     nome padrão no PATH), o caminho pedido, o caminho encontrado e a versão, com **Verificar ... novamente**
     também quando a CLI não foi encontrada e o link **Como instalar**; `gh`, `az`, o editor e o ai-memory
-    (opcional) pelo `GET /api/system/tools`, com a mesma origem e os caminhos, a versão e o login; e o MCP e
-    a skill do agent-vision em cada CLI.
+    (opcional) pelo `GET /api/system/tools`, com origem e caminhos. Para o ai-memory, **Verificar conexão**
+    consulta [versão e servidor](../guias/integracoes/ai-memory.md#verificar-a-conexão) a pedido.
+    O grupo também mostra o MCP e a skill do agent-vision em cada CLI.
   - **Daemon e armazenamento**: endereço, processo, ciclo de vida (no app desktop), início, banco e
     tamanho, worktrees, skills, clientes conectados e atualizações perdidas.
   - **Orquestração e fila**: servidor MCP, níveis, subtarefas simultâneas, a supervisão do plano
