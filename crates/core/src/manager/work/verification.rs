@@ -33,7 +33,7 @@ pub(super) fn control(conn: &Connection, id: Uuid) -> anyhow::Result<Value> {
         Some(v) => {
             let mut policy: Value = serde_json::from_str(&v)?;
             if let Some(fields) = policy.as_object_mut() {
-                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check"));
+                fields.retain(|key, _| matches!(key.as_str(), "version" | "paused" | "cancelled" | "check" | "profile" | "finish_runs"));
             }
             policy
         }
@@ -52,15 +52,18 @@ pub(super) fn log(conn: &Connection, id: Uuid, entry: Value) -> anyhow::Result<(
     Ok(())
 }
 
-pub(super) fn required(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+/// O plano coordena entregas em worktree isolada (exige integração das worktrees filhas).
+pub(super) fn isolated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind != WorkKind::Task) else {
         return Ok(false);
     };
-    // Sem a coordenadora não há o que verificar: o item volta à política de antes da coordenação.
     let Some(lead) = find(conn, id)? else { return Ok(false) };
-    Ok(item.fields.integration_required
-        || lead.spec.isolated
-        || control(conn, id)?["check"].is_string())
+    Ok(item.fields.integration_required || lead.spec.isolated)
+}
+
+/// Planos não exigem mais autorização manual de suíte de testes no orquestrador para entrega/aceite.
+pub(super) fn required(_conn: &Connection, _item: &WorkItem) -> anyhow::Result<bool> {
+    Ok(false)
 }
 
 pub(super) fn save(
@@ -110,6 +113,21 @@ fn inspection(t: &Task, item: &WorkItem) -> bool {
         && t.spec.review_with.is_none()
 }
 
+/// A tarefa exige integração, e o daemon já mesclou a worktree da execução responsável por ela.
+pub(super) fn integrated(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task && item.fields.integration_required) else {
+        return Ok(false);
+    };
+    Ok(find(conn, id)?.and_then(|t| t.worktree).is_some_and(|wt| wt.state == WorktreeState::Merged))
+}
+
+/// A execução `child` declarou a entrega do item para `parent`, que coordena o plano. O plano isolado guarda a prova
+/// do conteúdo declarado; nos outros, sobram as evidências que o fim do turno gravou.
+pub(super) fn declared(conn: &Connection, parent: Uuid, child: Uuid, item: &WorkItem) -> anyhow::Result<bool> {
+    let Some(lead) = super::coordinated(conn, parent)? else { return Ok(false) };
+    Ok(if isolated(conn, &lead)? { proof(conn, child, "delivery")?.is_some() } else { !item.evidence.is_empty() })
+}
+
 pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Result<bool> {
     let Some(id) = item.execution_id.filter(|_| item.kind == WorkKind::Task) else {
         return Ok(false);
@@ -123,7 +141,7 @@ pub(super) fn pending_merge(conn: &Connection, item: &WorkItem) -> anyhow::Resul
     let Some(lead) = super::coordinated(conn, parent)? else {
         return Ok(false);
     };
-    Ok(required(conn, &lead)?
+    Ok(isolated(conn, &lead)?
         && !inspection(&child, item)
         && !child
             .worktree
@@ -137,7 +155,7 @@ pub(super) fn declare(conn: &Connection, item: &WorkItem, t: &Task) -> Result<()
     if item.kind == WorkKind::Task
         && let Some(parent) = t.parent_id
         && let Some(lead) = super::coordinated(conn, parent)?
-        && required(conn, &lead)?
+        && isolated(conn, &lead)?
     {
         let key = stamp(t)?;
         if inspection(t, item) && key != stamp(&task(conn, parent)?)? {
@@ -314,7 +332,9 @@ impl Manager {
                 let Some(lead) = super::coordinated(c, parent)? else {
                     return Ok(None);
                 };
-                if !required(c, &lead)? {
+                // `isolated`, e não `required`: a suíte do plano deixou de ser obrigatória (ADR 0046), mas a declaração
+                // e a revisão de cada entrega continuam valendo na integração.
+                if !isolated(c, &lead)? {
                     return Ok(None);
                 }
                 if control(c, parent)?["paused"] == true || self.stopping() {
@@ -334,7 +354,7 @@ impl Manager {
                 let review = proof(c, t.id, "review")?;
                 if item.fields.review_required || review.is_some() {
                     let (snapshot, record) = review
-                        .ok_or_else(|| conflict("delegue uma revisão somente leitura com delegate(review) antes de integrar"))?;
+                        .ok_or_else(|| conflict("delegue uma revisão com delegate(review) antes de integrar"))?;
                     let reviewer = task(
                         c,
                         serde_json::from_value(record["reviewer"].clone()).map_err(anyhow::Error::from)?,
@@ -354,21 +374,20 @@ impl Manager {
     }
 }
 
-/// As suítes fixas, na ordem em que as telas as oferecem. Cada nome tem o comando em [`suite`].
-const SUITES: [&str; 4] = ["python", "cargo", "go", "node"];
+/// O Rust não tem perfil de serviço; as outras suítes vêm dos perfis ([`crate::service_profiles::PROFILES`]), e o
+/// nome é o `id` do perfil.
+const CARGO: (&str, &str, &[&str]) = ("cargo", "cargo", &["test", "--locked"]);
+
+/// As suítes fixas, na ordem em que as telas as oferecem: a do Rust e as dos perfis de serviço.
+fn suites() -> impl Iterator<Item = (&'static str, &'static str, &'static [&'static str])> {
+    std::iter::once(CARGO).chain(
+        crate::service_profiles::PROFILES.iter().filter_map(|p| p.test_suite().map(|(program, args)| (p.id(), program, args))),
+    )
+}
 
 // O nome é o identificador autorizado pelo usuário, nunca um comando vindo do modelo.
 pub(super) fn suite(name: &str) -> Option<(&'static str, &'static [&'static str])> {
-    match name {
-        "cargo" => Some(("cargo", &["test", "--locked"])),
-        "python" => Some((
-            if cfg!(windows) { "python" } else { "python3" },
-            &["-I", "-B", "-m", "unittest", "discover"],
-        )),
-        "go" => Some(("go", &["test", "./..."])),
-        "node" => Some(("node", &["--test"])),
-        _ => None,
-    }
+    suites().find(|(id, ..)| *id == name).map(|(_, program, args)| (program, args))
 }
 
 // Drena as duas saídas sem crescer com o log. Só o retorno da ferramenta leva o diagnóstico.
@@ -387,7 +406,7 @@ async fn tail(mut pipe: impl tokio::io::AsyncRead + Unpin) -> String {
 /// escreveu ([`crate::Project::check_command`]). Nunca vem do modelo.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ProjectCheck {
-    /// `cargo`, `python`, `go`, `node` ou `custom`.
+    /// `cargo`, o `id` de um perfil de serviço com suíte (`python`, `go`, `node`, `java`) ou `custom`.
     pub name: String,
     /// O comando por extenso: o que aparece nas telas e o que identifica a prova.
     pub command: String,
@@ -510,10 +529,7 @@ impl Manager {
     /// As suítes fixas que o daemon sabe rodar: o nome e o comando por extenso. O app mostra esta lista em vez
     /// de repeti-la.
     pub fn check_suites(&self) -> Vec<(String, String)> {
-        SUITES.iter().filter_map(|name| {
-            let (program, args) = suite(name)?;
-            Some(((*name).to_owned(), format!("{program} {}", args.join(" "))))
-        }).collect()
+        suites().map(|(name, program, args)| (name.to_owned(), format!("{program} {}", args.join(" ")))).collect()
     }
 
     /// Escolhe a suíte do projeto (`None` desliga). `custom` leva o comando do usuário, que roda pelo shell
@@ -694,17 +710,8 @@ impl Manager {
             ),
             None => (None, "verificação interrompida ou prazo esgotado".into()),
         };
-        let empty = match suite.name.as_str() {
-            "python" => diagnostics.contains("Ran 0 tests in "),
-            "node" => diagnostics
-                .lines()
-                .any(|l| matches!(l.trim(), "# tests 0" | "ℹ tests 0")),
-            "go" => {
-                diagnostics.contains("[no test files]")
-                    && !diagnostics.lines().any(|l| l.starts_with("ok\t"))
-            }
-            _ => false,
-        };
+        // Quem sabe ler "nenhum teste" é o perfil da suíte; `cargo` e `custom` não têm essa leitura.
+        let empty = crate::service_profiles::profile(&suite.name).is_some_and(|p| p.no_tests(&diagnostics));
         Ok(SuiteRun { passed: !empty && status.is_some_and(|s| s.success()), code: status.and_then(|s| s.code()), diagnostics })
     }
 
@@ -783,5 +790,44 @@ impl Manager {
             }
             Ok(response)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_suites_fixas_vem_dos_perfis_e_mantem_os_nomes_gravados() {
+        let names: Vec<&str> = suites().map(|(name, ..)| name).collect();
+        // Os nomes que os projetos já guardam continuam valendo, com os mesmos comandos.
+        for (name, command) in [
+            ("cargo", "cargo test --locked"),
+            ("go", "go test ./..."),
+            ("node", "node --test"),
+            ("java", "mvn -B test"),
+        ] {
+            let (program, args) = suite(name).unwrap_or_else(|| panic!("{name} sumiu: {names:?}"));
+            assert_eq!(format!("{program} {}", args.join(" ")), command);
+        }
+        assert!(suite("python").is_some_and(|(_, args)| args == ["-I", "-B", "-m", "unittest", "discover"]));
+        // Todo nome além do `cargo` é o `id` de um perfil, sem repetir; perfil sem suíte (Spring) fica de fora.
+        assert!(names.iter().filter(|n| **n != "cargo").all(|n| crate::service_profiles::profile(n).is_some()));
+        assert_eq!(names.len(), names.iter().collect::<std::collections::HashSet<_>>().len());
+        assert!(suite(CUSTOM).is_none() && suite("java-spring").is_none());
+    }
+
+    #[test]
+    fn nenhum_teste_rodado_nao_vale_como_prova() {
+        let empty = |name: &str, out: &str| crate::service_profiles::profile(name).is_some_and(|p| p.no_tests(out));
+        assert!(empty("python", "\n----\nRan 0 tests in 0.000s\n\nOK"));
+        assert!(!empty("python", "Ran 3 tests in 0.010s\n\nOK"));
+        assert!(empty("node", "# tests 0\n# pass 0"));
+        assert!(empty("go", "?   \texemplo\t[no test files]"));
+        assert!(!empty("go", "?   \ta\t[no test files]\nok  \tb\t0.01s"));
+        assert!(empty("java", "[INFO] No tests to run."));
+        assert!(empty("java", "[INFO] Tests run: 0, Failures: 0, Errors: 0, Skipped: 0"));
+        assert!(!empty("java", "[INFO] Tests run: 0, Failures: 0\n[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0"));
+        assert!(!empty("cargo", "running 0 tests"));
     }
 }

@@ -1,6 +1,6 @@
 //! Estado do git de um projeto, lido com libgit2.
 //!
-//! Não usamos o binário `git`: o `git status` executa comandos da configuração do repositório
+//! Não usamos o binário `git` (a exceção é o espelho do clone, em [`crate::git_remote`]): o `git status` executa comandos da configuração do repositório
 //! (`core.fsmonitor`, filtros, hooks), e os agents editam essas pastas. A libgit2 só lê os dados.
 //!
 //! Também cuida das worktrees das tarefas isoladas (`TaskSpec.isolated`; o agent roda em `Task::run_dir()`,
@@ -347,7 +347,9 @@ pub fn create_worktree(cwd: &Path, dest: &Path, id: &str) -> Result<TaskWorktree
         branch: branch_name,
         base: head.id().to_string(),
         commit: None,
+        turn_base_tree: None,
         state: WorktreeState::Active,
+        cleanup_pending: false,
     })
 }
 
@@ -413,6 +415,45 @@ pub fn review(wt: &TaskWorktree) -> Result<TaskReview, GitError> {
     let source = Repository::open(&wt.repo)?;
     let target_branch = branch_name(&source);
     task_diff(wt, Some(&source), |diff| summarize(diff, target_branch))
+}
+
+/// Fotografa o estado atual da worktree (incluindo edições sem commit e arquivos novos) numa árvore anônima no
+/// ODB do git, sem mexer no índice nem no HEAD. Serve como base para o diff do próximo turno.
+pub fn snapshot_tree(wt: &TaskWorktree) -> Result<String, GitError> {
+    let repo = Repository::open(&wt.path)?;
+    let base_tree = repo.find_commit(Oid::from_str(&wt.base)?)?.tree()?;
+    let mut options = untracked_options();
+    let diff = repo.diff_tree_to_workdir_with_index(Some(&base_tree), Some(&mut options))?;
+    let mut builder = git2::build::TreeUpdateBuilder::new();
+    let root = Path::new(&wt.path);
+    for delta in diff.deltas() {
+        let Some(rel) = delta.new_file().path().or_else(|| delta.old_file().path()) else { continue };
+        match delta.status() {
+            Delta::Deleted => {
+                builder.remove(rel);
+            }
+            _ => {
+                let full = root.join(rel);
+                if full.is_file() {
+                    let oid = repo.blob_path(&full)?;
+                    builder.upsert(rel, oid, git2::FileMode::Blob);
+                }
+            }
+        }
+    }
+    let oid = builder.create_updated(&repo, &base_tree)?;
+    Ok(oid.to_string())
+}
+
+/// Diff entre a árvore fotografada no início do último turno e o estado atual da worktree.
+pub fn review_since(wt: &TaskWorktree, tree_oid: &str) -> Result<TaskReview, GitError> {
+    let source = Repository::open(&wt.repo)?;
+    let target_branch = branch_name(&source);
+    let repo = Repository::open(&wt.path)?;
+    let tree = repo.find_tree(Oid::from_str(tree_oid)?)?;
+    let mut options = untracked_options();
+    let diff = repo.diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))?;
+    summarize(diff, target_branch)
 }
 
 /// O diff inteiro da tarefa em formato unificado (`git apply`), sem cortes: para baixar ou aplicar
@@ -747,9 +788,21 @@ pub fn merge_check(wt: &TaskWorktree) -> Result<MergeCheck, GitError> {
 }
 
 /// Apaga a worktree e a branch da tarefa. O que não foi mesclado se perde.
+///
+/// A pasta sai antes do registro dela no repositório (o `prune` da libgit2 faz o contrário): se ela estiver presa (no
+/// Windows, basta um processo com ela como pasta atual), o registro fica e a chamada pode ser repetida.
 pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
-    if let Ok(repo) = Repository::open(&wt.repo) {
-        if let Ok(tree) = repo.find_worktree(&wt.name) {
+    let repo = Repository::open(&wt.repo).ok();
+    let tree = repo.as_ref().and_then(|repo| repo.find_worktree(&wt.name).ok());
+    let dir = Path::new(&wt.path);
+    // Só apaga a pasta se ela for mesmo uma worktree ligada: o `.git` é um arquivo ou, se uma tentativa anterior já o
+    // levou, o repositório ainda a registra neste caminho.
+    let registered = tree.as_ref().is_some_and(|tree| crate::paths::same(&tree.path().display().to_string(), &wt.path));
+    if dir.is_dir() && (dir.join(".git").is_file() || registered) {
+        std::fs::remove_dir_all(dir)?;
+    }
+    if let Some(repo) = &repo {
+        if let Some(tree) = tree {
             let mut options = WorktreePruneOptions::new();
             options.valid(true).locked(true).working_tree(true);
             tree.prune(Some(&mut options))?;
@@ -757,11 +810,6 @@ pub fn remove_worktree(wt: &TaskWorktree) -> Result<(), GitError> {
         if let Ok(mut branch) = repo.find_branch(&wt.branch, BranchType::Local) {
             branch.delete()?;
         }
-    }
-    // Só apaga a pasta se ela for mesmo uma worktree ligada (`.git` é um arquivo).
-    let dir = Path::new(&wt.path);
-    if dir.join(".git").is_file() {
-        std::fs::remove_dir_all(dir)?;
     }
     Ok(())
 }
@@ -918,6 +966,167 @@ pub fn distance_to(path: &Path, commit: &str) -> anyhow::Result<Option<CommitDis
     let head = head.as_object().short_id().ok().and_then(|b| b.as_str().ok().map(str::to_owned))
         .unwrap_or_else(|| head.id().to_string()[..7].to_owned());
     Ok(Some(CommitDistance { head, ahead, behind }))
+}
+
+/// O que a atualização de um projeto clonado pelo agent-vision fez ([`pull_from_mirror`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PullReport {
+    /// Branch atual do projeto; `None` com HEAD destacado.
+    pub branch: Option<String>,
+    /// A branch atual andou até a do remoto.
+    pub updated: bool,
+    /// Por que a branch atual ficou onde estava, com novidades à espera.
+    pub kept: Option<PullKept>,
+    /// Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
+    pub ahead: usize,
+    pub behind: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+#[serde(rename_all = "snake_case")]
+pub enum PullKept {
+    /// Há mudanças locais não commitadas.
+    LocalChanges,
+    /// A branch tem commits que o remoto não tem.
+    Diverged,
+    /// HEAD destacado ou branch sem par no remoto.
+    NoUpstream,
+    /// Uma tarefa trabalha na pasta do projeto.
+    Busy,
+}
+
+/// Troca o `origin` da pasta recém-clonada, do espelho para o endereço de verdade.
+pub(crate) fn set_origin(path: &Path, url: &str) -> anyhow::Result<()> {
+    Repository::open(path)?.remote_set_url("origin", url)?;
+    Ok(())
+}
+
+/// Leva as novidades do espelho para o projeto: atualiza `origin/*` e as tags e, se der para avançar sem
+/// perder nada, a branch atual e os arquivos. Mudança local, commit local e worktree de tarefa ficam como
+/// estão. `busy`: há uma tarefa na pasta, e os arquivos não são tocados.
+pub(crate) fn pull_from_mirror(path: &Path, mirror: &Path, busy: bool) -> anyhow::Result<PullReport> {
+    let repo = Repository::open(path)?;
+    let mut options = git2::FetchOptions::new();
+    options.prune(git2::FetchPrune::On).download_tags(git2::AutotagOption::All).update_fetchhead(false);
+    let fetched = repo
+        .remote_anonymous(&mirror.to_string_lossy())?
+        .fetch(&["+refs/heads/*:refs/remotes/origin/*"], Some(&mut options), None);
+    // Mesmo com erro no meio: a libgit2 pode já ter apagado o limite do histórico.
+    keep_shallow(&repo, mirror)?;
+    fetched?;
+    drop(repo);
+
+    // Reaberto: o repositório lê o limite do histórico ao abrir.
+    let repo = Repository::open(path)?;
+    let mut report = PullReport { branch: None, updated: false, kept: None, ahead: 0, behind: 0 };
+    let head = match repo.head() {
+        Ok(head) => head,
+        Err(e) if matches!(e.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => {
+            report.kept = Some(PullKept::NoUpstream);
+            return Ok(report);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    report.branch = head.is_branch().then(|| head.shorthand().ok().map(str::to_owned)).flatten();
+    let local = head.peel_to_commit()?.id();
+    let remote = report.branch.as_ref().and_then(|name| repo.refname_to_id(&format!("refs/remotes/origin/{name}")).ok());
+    let Some(remote) = remote else {
+        report.kept = Some(PullKept::NoUpstream);
+        return Ok(report);
+    };
+    (report.ahead, report.behind) = repo.graph_ahead_behind(local, remote)?;
+    if report.behind == 0 {
+        return Ok(report);
+    }
+    let mut status = StatusOptions::new();
+    status.include_untracked(false).include_ignored(false).exclude_submodules(true);
+    report.kept = if busy {
+        Some(PullKept::Busy)
+    } else if report.ahead > 0 {
+        Some(PullKept::Diverged)
+    } else if !repo.statuses(Some(&mut status))?.is_empty() {
+        Some(PullKept::LocalChanges)
+    } else {
+        None
+    };
+    if report.kept.is_some() {
+        return Ok(report);
+    }
+    // `safe`: um arquivo não rastreado no lugar de um que chega é conflito, e nada é gravado.
+    match repo.checkout_tree(&repo.find_object(remote, None)?, Some(CheckoutBuilder::new().safe())) {
+        Ok(()) => {}
+        Err(e) if e.code() == ErrorCode::Conflict => {
+            report.kept = Some(PullKept::LocalChanges);
+            return Ok(report);
+        }
+        Err(e) => return Err(e.into()),
+    }
+    let mut head = head;
+    head.set_target(remote, "agent-vision: atualização do remoto")?;
+    report.updated = true;
+    report.behind = 0;
+    Ok(report)
+}
+
+/// Regrava o limite do histórico parcial (`.git/shallow`), que a libgit2 apaga ao buscar de um repositório
+/// local: sem ele, o projeto aponta para commits que não tem. Só entram os do espelho que continuam sem os pais aqui.
+fn keep_shallow(repo: &Repository, mirror: &Path) -> anyhow::Result<()> {
+    let limits = match std::fs::read_to_string(mirror.join("shallow")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let odb = repo.odb()?;
+    let mut lines = String::new();
+    for id in limits.lines().filter_map(|line| Oid::from_str(line.trim()).ok()) {
+        // Direto do objeto: `find_commit().parents()` já esconderia os pais que faltam.
+        let Ok(object) = odb.read(id) else { continue };
+        let text = String::from_utf8_lossy(object.data());
+        let missing = text
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.strip_prefix("parent "))
+            .filter_map(|parent| Oid::from_str(parent).ok())
+            .any(|parent| !odb.exists(parent));
+        if missing {
+            lines.push_str(&format!("{id}\n"));
+        }
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let temporary = repo.commondir().join(format!("shallow.av-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&temporary, lines)?;
+    std::fs::rename(&temporary, repo.commondir().join("shallow"))?;
+    Ok(())
+}
+
+/// O que se perderia ao apagar a pasta: mudanças não commitadas (e arquivos novos), stash ou commits que
+/// nenhuma branch do remoto tem. `None`: nada.
+pub(crate) fn unsaved_work(path: &Path) -> anyhow::Result<Option<&'static str>> {
+    let mut repo = Repository::open(path)?;
+    let mut status = StatusOptions::new();
+    status.include_untracked(true).include_ignored(false);
+    if !repo.statuses(Some(&mut status))?.is_empty() {
+        return Ok(Some("há mudanças não commitadas"));
+    }
+    let mut stashed = false;
+    repo.stash_foreach(|_, _, _| {
+        stashed = true;
+        false
+    })?;
+    if stashed {
+        return Ok(Some("há mudanças guardadas no stash"));
+    }
+    let mut walk = repo.revwalk()?;
+    walk.push_glob("refs/heads/*")?;
+    if repo.head().is_ok() {
+        walk.push_head()?;
+    }
+    walk.hide_glob("refs/remotes/*")?;
+    Ok(walk.next().is_some().then_some("há commits que não foram enviados"))
 }
 
 #[cfg(test)]
@@ -1136,6 +1345,24 @@ mod tests {
         wt.commit = Some(commit_id.to_string());
         let after = review(&wt).unwrap();
         assert_eq!(after.files.len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn remover_a_worktree_de_novo_leva_o_que_a_falha_deixou() {
+        let (dir, repo) = repo_with_commit("wt-limpeza");
+        let wt = worktree(&dir, "ab12cd34");
+        // A falha no meio leva o conteúdo, com o `.git`, e deixa a pasta presa.
+        fs::remove_dir_all(&wt.path).unwrap();
+        fs::create_dir_all(Path::new(&wt.path).join("sobra")).unwrap();
+        remove_worktree(&wt).unwrap();
+        assert!(!Path::new(&wt.path).exists());
+        assert!(repo.find_worktree(&wt.name).is_err() && repo.find_branch(&wt.branch, BranchType::Local).is_err());
+        // Sem registro no repositório, uma pasta qualquer naquele caminho não é nossa.
+        fs::create_dir_all(&wt.path).unwrap();
+        remove_worktree(&wt).unwrap();
+        assert!(Path::new(&wt.path).exists());
+        fs::remove_dir_all(&wt.path).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

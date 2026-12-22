@@ -24,7 +24,8 @@ a execução precisa declarar a entrega pronta, com uma evidência por critério
 
 Numa tarefa de trabalho, **Delegar execução** abre o Delegar com o título, a descrição e os critérios. Quando
 o agent declara a entrega e o turno termina bem, a tarefa é aceita, ou vai para **em revisão** se exigir
-revisão ou integração. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve com
+revisão ou integração. Quando é o agent-vision que mescla a worktree da execução, a integração exigida já está
+feita, e o detalhe não pede para você confirmar. Em revisão, **Aceitar item de trabalho** fecha a tarefa e **Pedir ajustes** a devolve com
 uma mensagem para a execução. Em espera, **Responder** manda a resposta à execução.
 Uma tarefa que depende de outra só pode ser delegada depois que a outra for aceita.
 
@@ -81,6 +82,12 @@ tarefas que dependiam da aceita. Cada subtarefa fica ligada à sua tarefa no bac
 - Se a coordenadora encerrou o turno com uma pergunta e, depois, o seu aceite liberou tarefas, ela é
   retomada mesmo assim: a pergunta costuma ser sobre o próprio aceite. O aviso manda seguir se era isso e
   repetir a pergunta no fim do turno se era outra coisa.
+- Reabrir uma tarefa do plano também retoma a coordenadora que encerrou o turno com uma pergunta: ela costuma
+  pedir a reabertura, porque um agent não devolve o que você aceitou. Sem pergunta em aberto, reabrir não abre
+  turno. Se a tarefa reaberta é dependência de outra que espera o seu aceite, aceite a outra antes: o aceite
+  exige as dependências aceitas.
+- Na Orquestração e no painel do plano, a pergunta da coordenadora aparece em **Precisa de você** com o começo
+  do texto, um campo para responder ali mesmo e, quando há tarefas aceitas, **Reabrir a tarefa aceita**.
 - Se você editar a tarefa dependente, ela sai da retomada automática. Editar a feature ou o épico coordenado
   invalida as retomadas daquela coordenação. Use **Executar de novo** para trabalhar com o novo plano ou
   quando a execução anterior falhou ou teve a worktree encerrada.
@@ -107,8 +114,8 @@ Para permitir redistribuição, configure `AV_WORK_FALLBACK_PRESET` com o UUID d
 
 Sem suíte, a evidência de cada critério é o que o próprio agent escreveu. Para ter uma conferência que não
 depende da palavra dele, escolha a **suíte que confere cada entrega** em
-[Entregas planejadas](projeto.md#entregas-planejadas): `cargo test --locked`, `python -I -B -m unittest discover`,
-`go test ./...`, `node --test` ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
+[Entregas planejadas](projeto.md#entregas-planejadas): uma das suítes fixas da tabela de
+[verificação integrada](#verificação-integrada) ou **Outro comando**, que você escreve (`pnpm test`, `pytest -q`) e que roda pelo
 shell do daemon, como um [serviço](../servicos.md). Só você escolhe a suíte; o agent não passa comando nem
 argumento.
 
@@ -133,9 +140,9 @@ continua sendo o que pega isso. A decisão está na
 
 ## Verificação integrada
 
-Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. A verificação é obrigatória quando a coordenação é isolada ou o objetivo exige integração. Sem uma worktree ativa, o plano que exige integração fica bloqueado.
+Para verificar uma feature ou um épico, inicie a coordenação em uma worktree isolada. Use isolamento também nas tarefas. Num plano isolado, cada entrega precisa ser declarada, revisada (quando a tarefa exige) e integrada na worktree da coordenadora. A suíte do conjunto é opcional ([ADR 0046](../../contribuir/decisoes/0046-perfis-e-etapas-de-orquestracao.md)): sem ela, ou com ela falhando, o plano ainda pode ir para a sua revisão.
 
-Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios em modo somente leitura. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item dispensa aceite humano, o merge conclui a entrega automaticamente.
+Cada executora declara evidências por critério com `finish_work_item`. Quando a tarefa exige revisão, a coordenadora pede `delegate(review)` sobre a entrega parada. O revisor recebe o diff e os critérios e pode rodar os testes. Só a última linha `AV_APPROVED` em um turno bem-sucedido e sem pergunta libera essa revisão. A coordenadora consulta o resultado, devolve achados por `send` e integra por `merge` na própria worktree. O quadro só libera o aceite depois da integração. Quando o item não exige a sua revisão, o merge conclui a entrega automaticamente, inclusive com **Exigir integração antes do aceite** ligado: o merge é essa integração. As tarefas que dependiam dela ficam liberadas.
 
 Para uma revisão final que só entrega um relatório, a coordenadora delega uma tarefa do plano com `work_item`, `autonomy: read_only` e `isolated: true` depois de integrar as implementações. Essa tarefa não deve exigir outra revisão nem integração própria. A executora declara as evidências na versão integrada, sem criar um commit. O daemon compara o HEAD e a árvore de arquivos com os da coordenadora. Se o conjunto mudar, a verificação exige uma nova revisão.
 
@@ -143,12 +150,16 @@ No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela exec
 
 | Opção | Comando |
 | --- | --- |
-| `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
 | `cargo` | `cargo test --locked` |
+| `java` | `mvn -B test` (o Maven do `PATH`; o `mvnw` do projeto não roda) |
 | `node` | `node --test` |
+| `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
 | `go` | `go test ./...` |
 
-Com as entregas aceitas e integradas, a coordenadora chama `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O resultado positivo ainda exige declaração por critério e aceite explícito do objetivo antes da integração no projeto.
+Fora o `cargo`, cada suíte vem do [perfil de serviço](../servicos.md) da linguagem, que também diz quando a saída
+mostra que nenhum teste rodou: essa rodada não vale como prova, mesmo com código 0.
+
+Com uma suíte autorizada e as entregas aceitas e integradas, a coordenadora pode chamar `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O aceite do objetivo continua sendo seu.
 
 ## Trabalho contínuo
 
@@ -162,7 +173,7 @@ projeto. Começa desligado. São três modos:
 A política diz o que está autorizado:
 
 - **Quem executa.** Um preset, ou os padrões do projeto. A execução roda sem ninguém olhando: a autonomia é a
-  do preset sem pedir aprovação, nunca acima de `edit` nem do teto de delegação do projeto.
+  do preset (sem um, Total), e nunca passa da que o projeto permite aos terminais.
 - **Fontes.** **Criadas aqui** são os itens feitos no agent-vision. Cada provedor de um item trazido de fora
   aparece na lista quando há um item dele no plano, e vem desmarcado.
 - **Dias e horário.** Na hora do computador. Início e fim iguais valem o dia inteiro, e a janela pode virar a

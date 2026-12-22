@@ -25,10 +25,10 @@ const pending: Approval = {
     title: "Revisar PR",
     steps: [
       { name: "ler", cli: "claude", autonomy: "read_only" },
-      { name: "corrigir", cli: "codex", autonomy: "edit" },
+      { name: "corrigir", cli: "codex", autonomy: "full" },
     ],
     clis: ["claude", "codex"],
-    max_autonomy: "edit",
+    max_autonomy: "full",
     writes: ["src/"],
     secrets: ["GITHUB_TOKEN"],
   },
@@ -101,7 +101,7 @@ test("pendentes mostram o resumo e o plugin esperando aprovação; aprovar pede 
   expect(row.getByText("· api")).toBeTruthy();
   expect(row.getByText("claude, codex")).toBeTruthy();
   // A autonomia de cada passo e a máxima (a do passo "corrigir").
-  expect(row.getAllByText("Pode editar")).toHaveLength(2);
+  expect(row.getAllByText("Total")).toHaveLength(2);
   expect(row.getByText("Somente leitura")).toBeTruthy();
   expect(row.getByText("src/")).toBeTruthy();
   expect(row.getByText("GITHUB_TOKEN")).toBeTruthy();
@@ -180,8 +180,8 @@ test("pedido que mudou mostra o que mudou desde a versão aprovada", async () =>
   expect(row.getByText("mudou")).toBeTruthy();
   expect(row.getByText(/Conteúdo sha256:cdcdcdcdcdcd → sha256:abababababab/)).toBeTruthy();
   const diff = within(row.getByRole("list", { name: "O que mudou" }));
-  expect(diff.getByText(/Passo novo corrigir \(codex · Pode editar\)/)).toBeTruthy();
-  expect(diff.getByText("Autonomia máxima: Somente leitura → Pode editar")).toBeTruthy();
+  expect(diff.getByText(/Passo novo corrigir \(codex · Total\)/)).toBeTruthy();
+  expect(diff.getByText("Autonomia máxima: Somente leitura → Total")).toBeTruthy();
   expect(diff.getByText("Passa a usar a CLI codex")).toBeTruthy();
   expect(diff.getByText("Pede o segredo GITHUB_TOKEN")).toBeTruthy();
   expect(row.getByText("Vale em: Repositório e as worktrees dele")).toBeTruthy();

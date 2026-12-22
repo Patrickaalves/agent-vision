@@ -71,14 +71,15 @@ fn unknown(account: Option<String>, error: String) -> AccountLogin {
     AccountLogin { account, state: LoginState::Unknown, method: None, error: Some(error) }
 }
 
-/// Roda o comando de status e devolve se saiu com 0 e a saída (stdout e depois stderr), cortada.
-async fn run_status(
+/// Roda um comando curto de consulta da CLI (status de login, cota de uso) e devolve se saiu com 0
+/// e a saída (stdout e depois stderr), cortada.
+pub(super) async fn run_status(
     program: &std::path::Path,
     args: &[&str],
     env: &[(&'static str, Option<PathBuf>)],
 ) -> std::result::Result<(bool, String), String> {
     let command_text = || format!("{} {}", program.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), args.join(" "));
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::from(crate::process::agent_command(program));
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

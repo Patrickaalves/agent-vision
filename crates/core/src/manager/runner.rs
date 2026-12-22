@@ -14,7 +14,7 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::claude;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{Autonomy, BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
+use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, Task, TaskEvent, TaskSpec, TaskStatus, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
@@ -176,7 +176,7 @@ struct LiveTurn {
     bg_deadline: Option<tokio::time::Instant>,
     /// O processo saiu no meio, com o motivo.
     exited: Option<String>,
-    /// Os pedidos de permissão abertos (tarefa `ask`): a tarefa espera o usuário, e o tempo máximo não corre.
+    /// As perguntas abertas do agent: a tarefa espera o usuário, e o tempo máximo não corre.
     asking: Vec<String>,
     /// Desde quando a tarefa espera uma aprovação.
     asked_at: Option<tokio::time::Instant>,
@@ -280,7 +280,7 @@ impl Manager {
                 cmd
             }
             None => {
-                let mut cmd = Command::new(&inv.program);
+                let mut cmd = Command::from(crate::process::agent_command(&inv.program));
                 cmd.args(&inv.args);
                 cmd
             }
@@ -693,6 +693,13 @@ impl Runner {
         let mut measurements = std::mem::take(&mut self.turn_usage);
         let mut plan = None;
         let mut session_model = None;
+        if !self.mgr.stopping() && adapters::of(agent).usage_limits_args().is_some() {
+            // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
+            let mgr = self.mgr.clone();
+            tokio::spawn(async move {
+                mgr.refresh_cli_limits(agent).await;
+            });
+        }
         if !self.mgr.stopping() && let Some(probe) = self.mgr.session_probe(&self.task) {
             let extras = tokio::task::spawn_blocking(move || adapters::of(agent).after_turn(&probe)).await.ok().flatten().unwrap_or_default();
             if let Some(limits) = extras.limits {
@@ -807,6 +814,13 @@ impl Runner {
         cancel: &mut oneshot::Receiver<()>,
     ) -> anyhow::Result<(TaskStatus, Option<i32>, Option<String>)> {
         // Os adapters leem o diretório de `spec.cwd`; numa worktree ele é outro.
+        if let Some(wt) = self.task.worktree.clone().filter(|w| w.state == crate::model::WorktreeState::Active)
+            && let Some(tree) = off_runtime(|| crate::git::snapshot_tree(&wt).ok())
+            && let Some(slot) = self.task.worktree.as_mut()
+        {
+            slot.turn_base_tree = Some(tree);
+            self.save();
+        }
         let mut spec = self.task.spec.clone();
         spec.cwd = self.task.run_dir().to_owned();
         self.cache_ttl = off_runtime(|| self.mgr.cache_ttl_for(&spec));
@@ -857,15 +871,6 @@ impl Runner {
                     }
                 }
             }
-        }
-        // Uma tarefa `ask` no modo por turno não tem quem responda: a CLI nega o que não está liberado, sem travar.
-        if spec.autonomy == Autonomy::Ask {
-            let why = notice.take().unwrap_or_else(|| {
-                "a sessão viva do Claude Code não estava disponível (todas ocupadas ou desligada); este turno rodou no modo por turno".into()
-            });
-            notice = Some(format!(
-                "{why}. Sem ela ninguém aprova ferramentas: o que o Claude Code não libera sozinho fica negado neste turno"
-            ));
         }
         if let Some(text) = notice {
             tracing::warn!(task = %self.task.id, "{text}");
@@ -1044,9 +1049,9 @@ impl Runner {
     async fn live_session(&mut self, spec: &TaskSpec, program: &Path) -> std::result::Result<(LiveHandle, mpsc::UnboundedReceiver<Out>, u64), Option<String>> {
         let id = self.task.id;
         if let Some((handle, claim)) = self.mgr.live_claim(id) {
-            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
+            let next = adapters::live::invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
             // Contra o que o processo tem agora, com os controles aceitos nos turnos anteriores.
-            if let Reconcile::Keep(controls) = session::reconcile(&handle.current(), &next)
+            if let Reconcile::Keep(controls) = adapters::live::reconcile(spec.agent, &handle.current(), &next)
                 && let Some(rx) = handle.attach().await
             {
                 let mut kept = true;
@@ -1085,7 +1090,7 @@ impl Runner {
         if let Some(o) = &mut self.turn.orchestration {
             o.token = self.mgr.issue_task_token(id);
         }
-        let inv = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &self.turn), self.cache_ttl);
+        let inv = adapters::live::invocation(spec, program.to_path_buf(), &self.turn, self.cache_ttl);
         let cmd = match self.mgr.agent_command(spec, &inv, self.jail.as_ref()) {
             Ok(cmd) => cmd,
             Err(why) => {
@@ -1093,8 +1098,8 @@ impl Runner {
                 return Err(Some(why));
             }
         };
-        self.mgr.live_open(id, cmd, inv).await.map_err(|reason| {
-            Some(format!("a sessão viva do Claude Code não abriu ({reason}); este turno rodou no modo por turno"))
+        self.mgr.live_open(id, spec.agent, cmd, inv, spec, &self.turn).await.map_err(|reason| {
+            Some(format!("a sessão viva do {} não abriu ({reason}); este turno rodou no modo por turno", spec.agent.label()))
         })
     }
 
@@ -1123,7 +1128,8 @@ impl Runner {
         if !self.cli_turn {
             let uuid = Uuid::new_v4().to_string();
             // A mensagem lê as imagens anexadas do disco.
-            let line = off_runtime(|| session::turn_message(&self.turn, &uuid));
+            let thread_id = handle.thread_id();
+            let line = off_runtime(|| adapters::live::turn_message(spec.agent, spec, &self.turn, &uuid, thread_id.as_deref()));
             if !handle.write(line) {
                 return Ok((TaskStatus::Failed, None, Some("a sessão viva fechou antes de receber a mensagem".into())));
             }
@@ -1286,6 +1292,7 @@ impl Runner {
         }
         for ev in events {
             if let EventKind::Result { is_error, stop, .. } = &ev {
+                self.confirm_deliveries();
                 lt.last = Some((*is_error, *stop));
                 if lt.ending.is_some() {
                     lt.after_end = lt.last;
@@ -1374,6 +1381,14 @@ impl Runner {
     fn end_live(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, why: Ending) -> bool {
         let busy = lt.busy();
         if busy && why != Ending::Background {
+            if handle.agent() == crate::model::AgentKind::Agy {
+                // O Antigravity não tem controle de interrupção pelo stdin: encerra o processo na hora.
+                self.mgr.live_retire(self.task.id, Some(handle.serial()));
+                handle.kill();
+                lt.ending = Some((why, tokio::time::Instant::now()));
+                lt.after_end = None;
+                return true;
+            }
             handle.send_control(Control::Interrupt);
         }
         for task in &lt.background {
@@ -1417,7 +1432,7 @@ impl Runner {
     /// lê-la, ela abre o seguinte, e o trabalho só assenta depois dele. Com um pedido de aprovação aberto ela espera
     /// a decisão (a interrupção o cancelaria); a que pede outra invocação sai no fim do turno, a primeira da fila.
     fn pull_now(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
-        if lt.ending.is_some() || !lt.asking.is_empty() {
+        if !adapters::live::supports_send_now(spec.agent) || lt.ending.is_some() || !lt.asking.is_empty() {
             return;
         }
         let Some(wanted) = self.mgr.wants_send_now(self.task.id) else { return };
@@ -1433,15 +1448,16 @@ impl Runner {
         let base = self.turn.clone();
         let ttl = self.cache_ttl;
         let turn_of = |item: &QueuedMessage| Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), ..base.clone() };
+        let thread_id = handle.thread_id();
         let fits = |item: &QueuedMessage| {
             if only.is_some_and(|only| only != item.id) {
                 return false;
             }
-            let next = claude::with_cache_ttl(session::invocation(spec, program.to_path_buf(), &turn_of(item)), ttl);
-            matches!(session::reconcile(&current, &next), Reconcile::Keep(c) if c.is_empty())
+            let next = adapters::live::invocation(spec, program.to_path_buf(), &turn_of(item), ttl);
+            matches!(adapters::live::reconcile(spec.agent, &current, &next), Reconcile::Keep(c) if c.is_empty())
         };
         let uuid = Uuid::new_v4().to_string();
-        let send = |item: &QueuedMessage| handle.write(session::turn_message(&turn_of(item), &uuid));
+        let send = |item: &QueuedMessage| handle.write(adapters::live::turn_message(spec.agent, spec, &turn_of(item), &uuid, thread_id.as_deref()));
         let item = off_runtime(|| self.mgr.send_first_queued(self.task.id, fits, send))?;
         self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments });
         lt.mine = Some(uuid.clone());
@@ -1475,9 +1491,13 @@ impl Runner {
         }
     }
 
-    /// Troca o que a CLI informou como total da sessão pelo valor deste turno.
+    /// Troca o que a CLI informou como total da sessão pelo valor deste turno, e mede o tempo real do turno quando
+    /// a CLI não informa uma duração por turno.
     fn settle(&mut self, kind: &mut EventKind) {
-        let EventKind::Result { cost_usd, tokens, cumulative, .. } = kind else { return };
+        let EventKind::Result { cost_usd, tokens, duration_ms, cumulative, .. } = kind else { return };
+        if duration_ms.is_none() {
+            *duration_ms = self.task.started_at.map(|s| (Utc::now() - s).num_milliseconds().max(0) as u64);
+        }
         let cumulative = std::mem::take(cumulative);
         if !cumulative.cost && !cumulative.tokens {
             // Medido por turno: a marca do acumulado ficou para trás.
@@ -1519,7 +1539,10 @@ impl Runner {
         self.settle(&mut kind);
         // Imagem de ferramenta vai para a pasta de anexos; o evento segue só com o nome.
         if let EventKind::ToolResult { images, .. } = &mut kind && !images.is_empty() {
-            off_runtime(|| self.mgr.keep_tool_images(self.task.id, images));
+            off_runtime(|| {
+                self.mgr.read_local_images(&self.task, images);
+                self.mgr.keep_tool_images(self.task.id, images);
+            });
         }
         if let EventKind::RateLimit { limits } = kind {
             off_runtime(|| self.mgr.record_limits(self.task.spec.agent, self.task.spec.account.clone(), limits, None));

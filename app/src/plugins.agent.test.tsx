@@ -45,7 +45,7 @@ const workflow: PluginManifest = {
   description: "Move as tarefas pelo quadro.",
   command: ["bin/plugin", "--stdio"],
   contributes: { events: true, tools: true, settings: "settings.schema.json" },
-  permissions: { network: false, scopes: ["events:read", "tasks:read", "tasks:write"], max_autonomy: "edit" },
+  permissions: { network: false, scopes: ["events:read", "tasks:read", "tasks:write"], max_autonomy: "full" },
 };
 
 const base = { dir: "/dados/plugins/workflow", has_settings: true, enabled: false, changes: [], runtime: "not_started" } satisfies Partial<PluginInfo>;
@@ -76,6 +76,25 @@ async function openPlugins() {
   return dialog;
 }
 
+test("Windows exige confiança explícita antes de executar a versão mostrada", async () => {
+  setupDaemon();
+  vi.spyOn(api, "system").mockResolvedValue({ windows_plugin_trust: true } as Awaited<ReturnType<typeof api.system>>);
+  vi.spyOn(api, "plugins").mockResolvedValue([disabled]);
+  const enable = vi.spyOn(api, "enablePlugin").mockResolvedValue(enabled);
+  const dialog = await openPlugins();
+  const card = await within(dialog).findByRole("listitem", { name: "Gerenciador de workflow" });
+  fireEvent.click(within(card).getByRole("button", { name: /Ligar/ }));
+  const view = within(await screen.findByRole("dialog", { name: "Ligar Gerenciador de workflow?" }));
+  const checkbox = await view.findByRole("checkbox", { name: /Confio em workflow/ });
+  expect(view.getByText("Sem restrição pelo AV")).toBeTruthy();
+  const button = view.getByRole("button", { name: "Aprovar e ligar" });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(enable).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
+  fireEvent.click(button);
+  await waitFor(() => expect(enable).toHaveBeenCalledWith("workflow", expect.objectContaining({ digest, windows_trusted: true })));
+});
+
 test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", async () => {
   setupDaemon();
   const list = vi.spyOn(api, "plugins").mockResolvedValue([invalid, disabled]);
@@ -99,7 +118,7 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
   expect(view.getByText("Criar tarefas, mandar mensagens, cancelar e reenviar")).toBeTruthy();
   expect(view.getByText("Seguir o feed de mudanças das tarefas")).toBeTruthy();
   expect(view.getByText("Este plugin pode executar código")).toBeTruthy();
-  expect(view.getByRole("note").textContent).toContain("Pode editar");
+  expect(view.getByRole("note").textContent).toContain("Total");
   expect(view.getByText("bin/plugin --stdio")).toBeTruthy();
   expect(view.getByText("Plugins rodam em sandbox e não abrem sem ele.")).toBeTruthy();
   // A origem: o resumo do conteúdo da pasta, que vai junto com a aprovação.
@@ -115,7 +134,7 @@ test("lista os plugins, mostra o inválido com o erro e aprova antes de ligar", 
     digest,
     network: false,
     scopes: ["events:read", "tasks:read", "tasks:write"],
-    max_autonomy: "edit",
+    max_autonomy: "full",
     command: ["bin/plugin", "--stdio"],
   });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ligar Gerenciador de workflow?" })).toBeNull());

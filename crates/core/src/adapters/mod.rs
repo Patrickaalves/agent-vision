@@ -15,9 +15,10 @@
 //!   chama direto, e a leitura dos eventos continua sendo a deste trait.
 
 pub mod claude;
+pub(crate) mod live;
 pub(crate) mod agy;
 pub(crate) mod codex;
-mod omp;
+pub(crate) mod omp;
 
 pub(crate) use claude::claude_limits;
 pub(crate) use codex::codex_tokens;
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::model::{AgentKind, Attachment, Autonomy, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
+use crate::model::{AgentKind, Attachment, ContextUse, EventKind, LoginMethod, LoginState, TaskSpec, TokenUsage, ToolImage, UsageLimit};
 
 /// Limite de caracteres guardado por saída de ferramenta, para não inflar o banco (`AV_TOOL_OUTPUT_CHARS`).
 pub fn tool_output_chars() -> usize {
@@ -60,18 +61,6 @@ pub const MCP_SERVER: &str = "agent_vision";
 
 /// Ferramentas do Claude Code que uma tarefa só leitura com MCP mantém (`--tools`).
 const READ_TOOLS: &str = "Read,Grep,Glob";
-
-/// A revisão (`TaskSpec::review_of`) roda só leitura, mas com os comandos do preset: confere rodando os testes,
-/// sem as ferramentas de edição. As CLIs dão o shell a ela sem dar o resto do `edit`.
-fn review_shell(spec: &TaskSpec) -> bool {
-    spec.autonomy == Autonomy::ReadOnly && spec.review_of.is_some() && !spec.commands.is_empty()
-}
-
-/// Os comandos liberados do preset valem nesta tarefa: de `edit` a `ask`, e na revisão ([`review_shell`]). Só
-/// leitura comum não tem shell, e `full` já roda tudo.
-fn runs_commands(spec: &TaskSpec) -> bool {
-    !spec.commands.is_empty() && (matches!(spec.autonomy, Autonomy::Edit | Autonomy::Ask) || review_shell(spec))
-}
 
 /// Como a CLI alcança as ferramentas de orquestração (delegar, esperar, mesclar) desta tarefa.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,6 +255,18 @@ pub trait Adapter: Sync {
     fn parse_login_status(&self, _success: bool, _output: &str) -> Option<(LoginState, Option<LoginMethod>)> {
         None
     }
+
+    /// Argumentos de um comando que informa os limites do plano da CLI (como `agy usage --json`); `None`
+    /// quando a CLI informa limites pelo stream ou pelos arquivos de sessão.
+    fn usage_limits_args(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Lê os limites do plano da saída do comando [`Adapter::usage_limits_args`]. Devolve `None` quando
+    /// a CLI falhou, não está logada ou devolveu um formato desconhecido.
+    fn parse_usage_limits(&self, _success: bool, _output: &str) -> Option<(Vec<UsageLimit>, Option<String>)> {
+        None
+    }
 }
 
 /// O adapter de um agent: o único lugar que liga o tipo à implementação.
@@ -358,7 +359,7 @@ fn shared_guide(spec: &TaskSpec) -> Option<String> {
         return None;
     }
     let dirs: Vec<String> = spec.shared_dirs.iter().map(|d| format!("- {d}")).collect();
-    let access = if spec.autonomy == Autonomy::ReadOnly {
+    let access = if spec.autonomy == crate::model::Autonomy::ReadOnly {
         "Você pode ler estas pastas"
     } else {
         "Você pode ler e editar estas pastas quando a tarefa pedir mudanças nos dois lados, cada uma com as próprias \
@@ -483,7 +484,7 @@ pub(crate) fn tool_image(block: &Value) -> Option<ToolImage> {
         _ => return None,
     };
     let data = data.as_str().filter(|d| !d.is_empty())?;
-    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()) })
+    Some(ToolImage { name: String::new(), mime: mime.as_str().unwrap_or_default().to_owned(), data: Some(data.to_owned()), source_path: None })
 }
 
 /// A saída que fica guardada e, se foi cortada, quantos caracteres ela tinha.

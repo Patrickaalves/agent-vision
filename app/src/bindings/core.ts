@@ -90,7 +90,17 @@ export type AgendaEntry = { schedule_id: string, at: string, };
 
 export type AgentInfo = { kind: AgentKind, label: string, binary: string, 
 /**
- * Caminho resolvido no PATH, se encontrado.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). Fica
+ * mesmo quando nada é encontrado, para mostrar o caminho configurado que falhou. O daemon sempre
+ * manda os três; `None` só de um daemon antigo.
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_CLAUDE_BIN`...).
+ */
+env_var?: string | null, 
+/**
+ * Caminho resolvido (de `requested`), se encontrado.
  */
 path: string | null, available: boolean, 
 /**
@@ -375,12 +385,13 @@ path: string,
 mime: string, };
 
 /**
- * Quanto o agent pode agir sozinho. Cada adapter traduz para as flags da sua CLI.
- * A ordem das variantes é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou. `Ask` fica entre
- * `Edit` e `Full`: com a aprovação do usuário roda qualquer coisa, mas nada sem ela. Onde a regra é outra, use
- * [`Autonomy::unattended`] (comparação com o pai) ou [`Autonomy::reach`] (teto por projeto).
+ * Quanto o agent pode agir sozinho (ADR 0050). Cada adapter traduz para as flags da sua CLI. A ordem das variantes
+ * é a do poder: uma subtarefa nunca passa da autonomia de quem a delegou.
+ *
+ * `edit` e `ask` existiram até a ADR 0050 e seguem aceitos na leitura (bancos, bundles, manifestos e clientes
+ * antigos) como `full`.
  */
-export type Autonomy = "read_only" | "edit" | "ask" | "full";
+export type Autonomy = "read_only" | "full";
 
 /**
  * Rosto de um preset ou de um bot. Sem avatar, o app sorteia uma arte pelo nome (sempre a mesma).
@@ -446,6 +457,12 @@ reset_at?: string | null, };
  * Plano/endpoint consultado na API v2 do Artificial Analysis.
  */
 export type BenchmarkTier = "free" | "pro";
+
+/**
+ * De onde vem o executável que o daemon procura: a variável `AV_*_BIN` (ou um caminho dos testes) ou o
+ * nome padrão no PATH. A aba Sistema mostra junto com o que foi pedido e o que foi achado.
+ */
+export type BinarySource = "env" | "path" | "user_install";
 
 /**
  * Modelos que nenhuma tarefa nova pode pedir, por CLI (ids do catálogo, como vão em `--model`). Gravado na
@@ -532,7 +549,8 @@ role: string,
  */
 read: Array<string>, edit: LinkEdit, 
 /**
- * Teto de autonomia da tarefa de edição (nunca `full`).
+ * Teto de autonomia das execuções sem ninguém olhando. O app não oferece mais a escolha: sem valor, `full`; o
+ * `read_only` gravado antes continua valendo.
  */
 ceiling: Autonomy, 
 /**
@@ -707,7 +725,7 @@ runs: Array<CaseRun>,
  */
 memory: CaseMemory | null, 
 /**
- * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0056).
+ * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0060).
  */
 services: Array<CaseService>, created_at: string, updated_at: string, };
 
@@ -947,7 +965,7 @@ runs: Array<CaseRun>,
  */
 memory: CaseMemory | null, 
 /**
- * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0056).
+ * Os serviços que o chamado mexe, para o deploy e os logs (ADR 0060).
  */
 services: Array<CaseService>, created_at: string, updated_at: string, };
 
@@ -1816,7 +1834,7 @@ export type IntegrationProvider = string;
 export type IntegrationSettings = { github: GithubSettings, azure_devops: AzureSettings, };
 
 /**
- * Isolamento da CLI da tarefa no sistema (ADR 0052). Desligado por padrão; com
+ * Isolamento da CLI da tarefa no sistema (ADR 0057). Desligado por padrão; com
  * [`Isolation::AiJail`], a CLI abre dentro do ai-jail (só Linux) e, se ele não estiver disponível, a tarefa não
  * começa (falha fechada). As regras do embrulho estão no `//!` de `process.rs`.
  */
@@ -2218,6 +2236,21 @@ size_bytes: number | null,
 size_partial: boolean, };
 
 /**
+ * Um perfil de orquestração (embutido ou criado pelo usuário).
+ */
+export type OrchestrationProfile = { id: string, name: string, description: string, builtin: boolean, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Entrada da API para criar ou atualizar um perfil customizado.
+ */
+export type OrchestrationProfileInput = { id: string | null, name: string, description: string, isolated: boolean, max_parallel: number, retries: number, corrections: number, per_task: Array<OrchestrationStage>, on_finish: Array<OrchestrationStage>, };
+
+/**
+ * Uma etapa na pipeline `per_task` ou `on_finish` de um perfil de orquestração.
+ */
+export type OrchestrationStage = { id: string, label: string, kind: StageKind, gate: StageGate, on_failure: StageFailure, };
+
+/**
  * O que a pessoa pede para empacotar.
  */
 export type PackageInput = { id: string, version: string, name: string, summary: string, description?: string, 
@@ -2478,6 +2511,16 @@ tag: string | null, };
  */
 export type PlanItem = { text: string, status: PlanStatus, };
 
+/**
+ * Registro da execução de uma etapa `on_finish` dentro de um plano.
+ */
+export type PlanStageRun = { stage_id: string, label: string, status: PlanStageStatus, task_id?: string | null, error?: string | null, };
+
+/**
+ * Estado de execução de uma etapa `on_finish` num plano.
+ */
+export type PlanStageStatus = "pending" | "waiting_approval" | "running" | "done" | "failed" | "skipped";
+
 export type PlanStatus = "pending" | "in_progress" | "completed";
 
 /**
@@ -2528,6 +2571,11 @@ export type PlannedSecret = { id: string, label: string,
  */
 vault: string, required: boolean, };
 
+/**
+ * Quem deu o aceite de um item. A coordenadora só desfaz o automático (ADR 0018).
+ */
+export type PlannedWorkAcceptor = "user" | "auto";
+
 export type PlannedWorkAction = "accept" | "reopen" | "request_changes";
 
 /**
@@ -2577,7 +2625,11 @@ diagnosis?: string | null,
  * O diagnóstico foi registrado e espera a resposta do usuário. Enquanto vale, a entrega não pode ser
  * declarada e a coordenadora não responde por ele.
  */
-diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, revision: number, 
+diagnosis_held?: boolean, evidence: Array<string>, accepted_at: string | null, 
+/**
+ * Quem deu o aceite. Ausente sem aceite e nos aceites de antes deste campo.
+ */
+accepted_by?: PlannedWorkAcceptor, revision: number, 
 /**
  * A última vez que o daemon rodou a suíte do projeto na entrega da execução responsável. Calculado na
  * leitura; nunca é gravado no item.
@@ -2587,7 +2639,12 @@ check?: PlannedWorkCheck,
  * Por que o item não pode receber uma execução agora; ausente quando pode. Calculado na leitura
  * (`manager/work.rs`); nunca é gravado.
  */
-blocked?: PlannedWorkBlock, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
+blocked?: PlannedWorkBlock, 
+/**
+ * O daemon já mesclou a worktree da execução responsável: `integration_required` está cumprido e
+ * ninguém precisa confirmar. Calculado na leitura; nunca é gravado.
+ */
+integrated?: boolean, title: string, description: string, parent_id: string | null, criteria: Array<string>, dependencies: Array<string>, review_required: boolean, integration_required: boolean, 
 /**
  * Diagnóstico antes do conserto: a execução responsável investiga, registra o diagnóstico
  * ([`WorkItem::diagnosis`]) e espera a liberação antes de mexer no código. Só vale em tarefa.
@@ -2685,11 +2742,6 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
- * Comandos de terminal liberados às tarefas do preset (ver [`TaskSpec::commands`]). Com algum, a
- * autonomia do preset é pelo menos `edit` (o daemon sobe ao salvar).
- */
-commands?: Array<string>, 
-/**
  * Conexões das tarefas do preset, pelo nome (ver [`TaskSpec::connections`]).
  */
 connections?: Array<string>, 
@@ -2714,7 +2766,7 @@ isolation?: Isolation, created_at: string, updated_at: string, };
 /**
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
-export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, commands?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, isolation?: Isolation, };
+export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, code_index: boolean, ai_memory?: boolean, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, isolation?: Isolation, };
 
 /**
  * Um preset próprio do agent-vision.
@@ -2837,7 +2889,11 @@ check?: string | null,
 /**
  * O comando da suíte quando `check` é `custom`: roda pelo shell do daemon, na pasta da execução.
  */
-check_command?: string | null, };
+check_command?: string | null, 
+/**
+ * De onde o agent-vision clonou a pasta (ADR 0047); `None` numa pasta que já existia. Só o daemon grava.
+ */
+origin?: ProjectOrigin | null, };
 
 /**
  * Commit da branch do projeto e, se veio do merge de uma tarefa, qual (`GET /api/projects/{id}/commits`).
@@ -2848,6 +2904,23 @@ export type ProjectCommit = { task: Task | null, id: string, short_id: string, s
  * Padrões de delegação de um projeto. Vazios: valem as preferências do usuário.
  */
 export type ProjectDefaults = { agent?: AgentKind | null, preset_id?: string | null, autonomy?: Autonomy | null, isolated?: boolean | null, };
+
+/**
+ * O clone que criou a pasta de um projeto.
+ */
+export type ProjectOrigin = { 
+/**
+ * Endereço do repositório, sem credencial.
+ */
+url: string, 
+/**
+ * Só o histórico recente foi baixado.
+ */
+recent: boolean, 
+/**
+ * Última busca no remoto que deu certo.
+ */
+fetched_at: string, };
 
 /**
  * Estado local e remoto de um projeto cadastrado com remote do GitHub.
@@ -2910,10 +2983,33 @@ export type PullChecks = { passed: number, failed: number, pending: number,
  */
 failing: Array<PullCheck>, };
 
+export type PullKept = "local_changes" | "diverged" | "no_upstream" | "busy";
+
 /**
  * Um PR do GitHub, pelo endereço.
  */
 export type PullRef = { owner: string, repo: string, number: number, };
+
+/**
+ * O que a atualização de um projeto clonado pelo agent-vision fez ([`pull_from_mirror`]).
+ */
+export type PullReport = { 
+/**
+ * Branch atual do projeto; `None` com HEAD destacado.
+ */
+branch: string | null, 
+/**
+ * A branch atual andou até a do remoto.
+ */
+updated: boolean, 
+/**
+ * Por que a branch atual ficou onde estava, com novidades à espera.
+ */
+kept: PullKept | null, 
+/**
+ * Commits locais que o remoto não tem e do remoto que faltam aqui, depois da atualização.
+ */
+ahead: number, behind: number, };
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -3430,7 +3526,7 @@ presets?: Array<string>,
  */
 projects?: Array<string>, 
 /**
- * Os programas de que a skill precisa (`requires.yaml`, ADR 0060). Arquivo inválido conta como vazio aqui;
+ * Os programas de que a skill precisa (`requires.yaml`, ADR 0064). Arquivo inválido conta como vazio aqui;
  * o problema aparece na conferência ([`SkillLibrary::requires`]).
  */
 requires?: Array<ProgramNeed>, };
@@ -3537,6 +3633,21 @@ export type StackFramePattern = { pattern: string,
  * delas ficam mais apagados que os do projeto.
  */
 library: Array<string>, };
+
+/**
+ * O que fazer quando uma etapa falha.
+ */
+export type StageFailure = "block" | "retry" | "skip";
+
+/**
+ * Como a etapa inicia quando chega a vez dela.
+ */
+export type StageGate = "auto" | "ask";
+
+/**
+ * O tipo de uma etapa na pipeline de orquestração.
+ */
+export type StageKind = { "type": "implement" } | { "type": "review" } | { "type": "human_review" } | { "type": "integrate" } | { "type": "bot", bot_id: string, prompt?: string | null, } | { "type": "preset", preset_id: string, prompt: string, };
 
 /**
  * Situação do statusline de uma conta.
@@ -3752,11 +3863,11 @@ repeat_daily?: boolean,
  */
 auto_retry?: number, 
 /**
- * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+ * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree).
  */
 review_with?: string | null, 
 /**
- * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * Revisa a worktree desta tarefa: roda na pasta dela e recebe a ferramenta `changes`,
  * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
  */
 review_of?: string | null, 
@@ -3799,12 +3910,6 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
- * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
- * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
- * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
- */
-commands?: Array<string>, 
-/**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
  * preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
@@ -3827,7 +3932,7 @@ account?: string | null,
 isolation?: Isolation, 
 /**
  * Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
- * 0053): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+ * 0058): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
  * descartado.
  */
 shared_dirs?: Array<string>, };
@@ -4094,11 +4199,11 @@ repeat_daily?: boolean,
  */
 auto_retry?: number, 
 /**
- * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa só leitura).
+ * Preset que revisa o diff da worktree quando a tarefa conclui (vira uma subtarefa na mesma worktree).
  */
 review_with?: string | null, 
 /**
- * Revisa a worktree desta tarefa: roda só leitura na pasta dela e recebe a ferramenta `changes`,
+ * Revisa a worktree desta tarefa: roda na pasta dela e recebe a ferramenta `changes`,
  * que devolve o diff. Só vale para a própria tarefa mãe ou uma irmã (`Manager::submit_inner_with`).
  */
 review_of?: string | null, 
@@ -4141,12 +4246,6 @@ mcp_servers?: Array<McpServerRef>,
  */
 plugin_tools?: Array<string>, 
 /**
- * Comandos de terminal que a tarefa roda sem pedir aprovação (`gh`, `az`, `cargo`; `*` é qualquer um). Vem só
- * do preset ([`Preset::commands`]): sem preset, a lista precisa vir vazia. Só valem de `edit` para cima;
- * em `full` a CLI já roda tudo. Como cada CLI aplica a lista está em `docs/referencia/autonomia.md`.
- */
-commands?: Array<string>, 
-/**
  * Conexões (servidores MCP do usuário) cujas ferramentas o daemon repassa à tarefa, pelo nome
  * ([`crate::connections`]). No envio, `None` vira a lista resolvida das camadas (toda tarefa, projeto,
  * preset); uma lista vinda no envio vale como está (o Delegar liga e desliga). A definição de cada
@@ -4169,7 +4268,7 @@ account?: string | null,
 isolation?: Isolation, 
 /**
  * Pastas dos outros projetos do espaço de trabalho que divide as pastas ([`Workspace::shared_folders`], ADR
- * 0053): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
+ * 0058): a CLI lê e, com autonomia para isso, edita nelas. O daemon calcula no envio; o que vier no pedido é
  * descartado.
  */
 shared_dirs?: Array<string>, };
@@ -4222,7 +4321,16 @@ base: string,
 /**
  * Commit com o trabalho da tarefa, gravado ao mesclar.
  */
-commit: string | null, state: WorktreeState, };
+commit: string | null, 
+/**
+ * Árvore da worktree no início do turno mais recente, para alternar entre diff acumulado e diff do último turno.
+ */
+turn_base_tree?: string | null, state: WorktreeState, 
+/**
+ * A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
+ * está na pasta). O daemon tenta de novo até conseguir.
+ */
+cleanup_pending?: boolean, };
 
 /**
  * O que o usuário edita num modelo de tarefa.
@@ -4278,7 +4386,16 @@ export type Tone = "info" | "ok" | "warn" | "error";
  */
 export type ToolCheck = { provider: BuiltinProvider, binary: string, 
 /**
- * Caminho encontrado; `None`: não está instalada.
+ * O que o daemon procura: o valor de `env_var`, quando definida, ou o nome padrão (`binary`). O
+ * daemon sempre manda os três (opcionais no app só por daemons antigos).
+ */
+requested?: string | null, source?: BinarySource | null, 
+/**
+ * A variável que troca o executável (`AV_GH_BIN`, `AV_AZ_BIN`).
+ */
+env_var?: string | null, 
+/**
+ * Caminho encontrado; `None`: não está instalada (ou `requested` não existe).
  */
 path: string | null, version: string | null, 
 /**
@@ -4958,12 +5075,12 @@ export type WorkflowStepStatus = "pending" | "running" | "succeeded" | "failed" 
  */
 export type Workspace = { id: string, name: string, instructions: string, defaults: ProjectDefaults, connections: Array<string>, skills: Array<string>, paused: boolean, 
 /**
- * As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0053).
+ * As tarefas de um projeto alcançam as pastas dos outros projetos do espaço (ADR 0058).
  */
 shared_folders: boolean, projects: Array<string>, primary_for: Array<string>, revision: number, };
 
 /**
- * Pedido de uma conversa no espaço de trabalho (ADR 0059). As outras pastas e o mapa do espaço saem do cadastro,
+ * Pedido de uma conversa no espaço de trabalho (ADR 0063). As outras pastas e o mapa do espaço saem do cadastro,
  * nunca daqui.
  */
 export type WorkspaceChatInput = { prompt: string, agent: AgentKind, model?: string, effort?: string, autonomy: Autonomy, 

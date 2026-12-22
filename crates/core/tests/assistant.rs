@@ -137,7 +137,7 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     let dir = folder();
     let project = mgr.add_project(dir.to_str().unwrap(), Some("App".into())).unwrap();
 
-    // Delegar: subtarefa da conversa, com a origem marcada e autonomia completa (em `edit` não roda comando).
+    // Delegar: subtarefa da conversa, com a origem marcada e autonomia `full`.
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "app", "prompt": "Corrija o login" })).await.unwrap();
     let created: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
     let task = settled(&mgr, created).await;
@@ -159,19 +159,19 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     assert!(delivered.is_ok(), "a entrega da tarefa delegada não chegou à conversa: {}", log());
     settled(&mgr, chat.id).await;
     // E a lista de tarefas do assistente mostra a que ele delegou, com quem a criou.
-    let listed = parsed(&mgr.assistant_call(chat.id, "tasks", &json!({})).await.unwrap());
+    let listed = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({"type":"task"})).await.unwrap());
     let row = listed.as_array().unwrap().iter().find(|t| t["id"] == json!(created)).expect("a tarefa delegada fora da lista");
     assert_eq!(row["parent"], json!(chat.id));
 
     // O teto que o usuário gravou no projeto vale: pedir acima dele recusa com o caminho; sem pedido, baixa.
-    mgr.set_terminal_delegation(project.id, Some(Autonomy::Edit)).unwrap();
+    mgr.set_terminal_delegation(project.id, Some(Autonomy::ReadOnly)).unwrap();
     let full = json!({ "project": project.id, "prompt": "Rode tudo", "autonomy": "full" });
     let refused = mgr.assistant_call(chat.id, "task_delegate", &full).await.unwrap_err();
-    assert!(refused.to_string().contains("tem o teto de autonomia edit"), "{refused}");
+    assert!(refused.to_string().contains("tem o teto de autonomia read"), "{refused}");
     assert_eq!(mgr.assistant_actions(chat.id).unwrap().len(), 1, "argumento recusado não vira pedido");
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project.id, "prompt": "Rode tudo" })).await.unwrap();
     let created: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
-    assert_eq!(settled(&mgr, created).await.spec.autonomy, Autonomy::Edit);
+    assert_eq!(settled(&mgr, created).await.spec.autonomy, Autonomy::ReadOnly);
     mgr.set_terminal_delegation(project.id, Some(Autonomy::Full)).unwrap();
 
     // O teto por hora conta o que executou sem clique.
@@ -189,9 +189,9 @@ async fn no_nivel_total_delegar_executa_e_fica_registrado_e_a_pasta_fora_da_regr
     assert_eq!(mgr.projects().unwrap().len(), 2);
 
     // As leituras mostram o que existe, sem o próprio assistente entre os agents.
-    let tasks = parsed(&mgr.assistant_call(chat.id, "tasks", &json!({ "project": "App" })).await.unwrap());
+    let tasks = parsed(&mgr.assistant_call(chat.id, "conversations", &json!({ "type":"task", "project": "App" })).await.unwrap());
     assert_eq!(tasks.as_array().unwrap().len(), 2, "{tasks}");
-    let one = parsed(&mgr.assistant_call(chat.id, "task", &json!({ "id": &created.to_string()[..8] })).await.unwrap());
+    let one = parsed(&mgr.assistant_call(chat.id, "conversation", &json!({ "id": &created.to_string()[..8] })).await.unwrap());
     assert_eq!((one["id"].as_str(), one["project"].as_str()), (Some(created.to_string().as_str()), Some("App")));
     let waited = parsed(&mgr.assistant_call(chat.id, "task_wait", &json!({ "ids": [created], "timeout_secs": 5 })).await.unwrap());
     assert_eq!(waited[0]["result"], "Certo.");
@@ -322,8 +322,8 @@ async fn mensagem_e_cancelamento_sem_clique_so_nas_tarefas_da_conversa_e_o_resto
     mgr.assistant_call(chat.id, "preset_create", &agent).await.unwrap();
     let preset = mgr.presets().unwrap().into_iter().find(|p| p.name == "Tradutor").unwrap();
     assert_eq!((preset.agent, preset.autonomy, preset.isolated), (AgentKind::ClaudeCode, Autonomy::ReadOnly, false));
-    let ask = json!({ "name": "Livre", "description": "x", "instructions": "x", "autonomy": "ask" });
-    assert!(mgr.assistant_call(chat.id, "preset_create", &ask).await.unwrap_err().to_string().contains("só pelo app"));
+    let odd = json!({ "name": "Livre", "description": "x", "instructions": "x", "autonomy": "root" });
+    assert!(mgr.assistant_call(chat.id, "preset_create", &odd).await.unwrap_err().to_string().contains("autonomia desconhecida"));
     // E dá para delegar ao agent recém-criado, pelo nome.
     let reply = mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": "App", "prompt": "Traduza o README", "preset": "tradutor" })).await.unwrap();
     assert_eq!(parsed(&reply)["agent"], "Claude Code", "{reply}");
@@ -396,10 +396,10 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     assert!(mgr.assistant_ask(root.id, "x").unwrap_err().to_string().contains("já é uma conversa do assistente"));
     assert!(mgr.assistant_ask(chat.id, "  ").is_err());
 
-    // A conversa do assistente nasce como subtarefa de quem chamou, com a autonomia de quem chamou (aqui, `edit`:
-    // o nível total não a sobe) e com o projeto no alcance.
+    // A conversa do assistente nasce como subtarefa de quem chamou, com a autonomia de quem chamou
+    // e com o projeto no alcance.
     let asked = mgr.assistant_ask(chat.id, "Delegue a correção do login").unwrap();
-    assert_eq!((asked.parent_id, asked.spec.autonomy, asked.spec.cwd.as_str()), (Some(chat.id), Autonomy::Edit, app.path.as_str()));
+    assert_eq!((asked.parent_id, asked.spec.autonomy, asked.spec.cwd.as_str()), (Some(chat.id), Autonomy::Full, app.path.as_str()));
     assert!(asked.spec.chat && asked.title.as_deref() == Some("Assistente: Delegue a correção do login"), "{:?}", asked.title);
     assert!(Manager::uses_assistant_tools(&asked));
     let helper = settled(&mgr, asked.id).await;
@@ -413,7 +413,7 @@ async fn chamado_de_outra_conversa_o_assistente_so_muda_o_projeto_dela() {
     let mine: Uuid = parsed(&reply)["id"].as_str().unwrap().parse().unwrap();
     let mine = settled(&mgr, mine).await;
     // E o que ele delega dali também não passa da autonomia de quem chamou.
-    assert_eq!((mine.spec.cwd.as_str(), mine.spec.autonomy), (app.path.as_str(), Autonomy::Edit));
+    assert_eq!((mine.spec.cwd.as_str(), mine.spec.autonomy), (app.path.as_str(), Autonomy::Full));
     assert_eq!(parsed(&mgr.assistant_call(helper.id, "projects", &json!({})).await.unwrap()).as_array().unwrap().len(), 2);
 
     // Fora do alcance pede o clique em qualquer nível: outro projeto, e o que vale para todos.
@@ -506,7 +506,7 @@ async fn a_conversa_do_assistente_roda_com_a_autonomia_do_nivel() {
     let app = mgr.add_project(folder().to_str().unwrap(), Some("App".into())).unwrap();
     let caller = settled(&mgr, mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "oi", "cwd": app.path, "autonomy": "edit", "chat": true })).unwrap()).unwrap().id).await;
     let scoped = settled(&mgr, mgr.assistant_ask(caller.id, "veja as tarefas").unwrap().id).await;
-    assert_eq!(scoped.spec.autonomy, Autonomy::Edit);
+    assert_eq!(scoped.spec.autonomy, Autonomy::Full);
 }
 
 #[tokio::test]
@@ -568,6 +568,42 @@ async fn coordenadora_que_parou_perguntando_e_retomada_pelo_aceite() {
     mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(settled(&mgr, lead).await.turns, 2);
+}
+
+#[tokio::test]
+async fn reabrir_um_item_retoma_a_coordenadora_que_parou_perguntando() {
+    use av_core::work::{WorkAction, WorkFields, WorkKind};
+    for asks in [true, false] {
+        let mgr = if asks { answering(Limits::default(), "Pergunta: pode reabrir a API?") } else { manager(Limits::default()) };
+        let chat = conversation(&mgr, None).await;
+        let project = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+        let create = |kind, title: &str, parent_id, dependencies| mgr.create_work_item(project, kind, WorkFields {
+            title: title.into(), parent_id, dependencies, ..Default::default()
+        }).unwrap().id;
+        let feature = create(WorkKind::Feature, "Login", None, vec![]);
+        let a = create(WorkKind::Task, "API", Some(feature), vec![]);
+        let _b = create(WorkKind::Task, "Tela", Some(feature), vec![a]);
+        mgr.assistant_call(chat.id, "task_delegate", &json!({ "project": project, "prompt": "Coordene", "work_id": feature })).await.unwrap();
+        let action = mgr.assistant_actions(chat.id).unwrap().remove(0);
+        mgr.assistant_decide(chat.id, action.id, true).await.unwrap();
+        let lead = mgr.work_item(project, feature).unwrap().execution_id.unwrap();
+        settled(&mgr, lead).await;
+        // O aceite libera a dependente e retoma a coordenação (turno 2).
+        mgr.transition_work_item(project, a, WorkAction::Accept, false).unwrap();
+        assert_eq!(settled(&mgr, lead).await.turns, 2);
+        mgr.transition_work_item(project, a, WorkAction::Reopen, false).unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let after = settled(&mgr, lead).await;
+        let events = serde_json::to_string(&mgr.events(lead, None).unwrap()).unwrap();
+        if asks {
+            assert_eq!(after.turns, 3, "reabrir responde a pergunta e retoma a coordenação");
+            assert!(events.contains("O usuário reabriu a tarefa") && events.contains(&a.to_string()), "{events}");
+        } else {
+            // Sem pergunta aberta, reabrir não gasta um turno.
+            assert_eq!(after.turns, 2);
+            assert!(!events.contains("O usuário reabriu a tarefa"), "{events}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -665,4 +701,304 @@ async fn plano_do_chat_recusa_ciclos_duplicatas_hierarquia_invalida_e_outro_proj
     }
     assert!(mgr.assistant_actions(chat.id).unwrap().is_empty());
     assert!(mgr.work_items(p).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn editar_um_item_da_proposta_nao_mexe_nos_outros_e_vale_na_aprovacao() {
+    use av_core::assistant::PlanEdit;
+    use av_core::work::{WorkFields, WorkKind};
+    let mgr = manager(Limits::default());
+    let chat = conversation(&mgr, None).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let outside = mgr.create_work_item(p, WorkKind::Task, WorkFields { title: "Banco".into(), ..Default::default() }).unwrap();
+    mgr.assistant_call(chat.id, "task_delegate", &pedido_de_plano(p)).await.unwrap();
+    let first = mgr.assistant_actions(chat.id).unwrap().remove(0);
+    let id = |n: usize| -> Uuid { first.arguments["plan"][n]["id"].as_str().unwrap().parse().unwrap() };
+    let edit = |version, title: &str, dependencies: Vec<Uuid>| PlanEdit {
+        version, title: title.into(), description: "Com captcha".into(), criteria: vec!["Bloqueia robôs".into()],
+        dependencies, review_required: true, integration_required: false,
+    };
+
+    // O que não passa na conferência não muda nada: título repetido, sem critério, ciclo e item de fora.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, " api ", vec![])).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), PlanEdit { criteria: vec![], ..edit(0, "Tela", vec![]) }).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, "Tela", vec![id(3)])).is_err());
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, Uuid::new_v4(), edit(0, "Outra", vec![])).is_err());
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0], first);
+
+    let changed = mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(0, "Tela com captcha", vec![outside.id])).unwrap();
+    for n in [0, 1, 3] {
+        assert_eq!(changed.arguments["plan"][n], first.arguments["plan"][n], "o item {n} fica idêntico");
+    }
+    let item = &changed.arguments["plan"][2];
+    assert_eq!((item["title"].as_str(), &item["parent_id"]), (Some("Tela com captcha"), &json!(id(0))));
+    assert_eq!(changed.arguments["edited"][id(2).to_string()]["title"], "Tela", "o antes fica guardado");
+    assert_eq!(changed.arguments["refs"], json!([[outside.id, outside.revision]]));
+    for field in ["prompt", "agent", "autonomy", "isolated", "supervision"] {
+        assert_eq!(changed.arguments[field], first.arguments[field], "{field}");
+    }
+
+    // Quem ficou com a versão antiga na tela não edita nem aprova, e o pedido segue pendente.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(0, "API", vec![])).is_err());
+    assert!(mgr.assistant_decide_version(chat.id, first.id, true, Some(0)).await.is_err());
+    assert_eq!(mgr.assistant_actions(chat.id).unwrap()[0].state, ActionState::Pending);
+
+    // Voltar ao original tira a marca, sem deixar referência sobrando.
+    let restored = PlanEdit { version: 1, title: "Tela".into(), description: String::new(), criteria: vec!["Mostra erros".into()],
+        dependencies: vec![], review_required: false, integration_required: false };
+    let restored = mgr.assistant_edit_plan(chat.id, first.id, id(2), restored).unwrap();
+    assert_eq!((&restored.arguments["plan"], &restored.arguments["edited"], &restored.arguments["refs"]),
+        (&first.arguments["plan"], &json!({}), &json!([])));
+
+    // O título do objetivo muda também no resumo, e é o plano editado que vai para o backlog.
+    let root = mgr.assistant_edit_plan(chat.id, first.id, id(0), edit(2, "Login seguro", vec![])).unwrap();
+    assert!(root.summary.contains("Login seguro"), "{}", root.summary);
+    mgr.assistant_edit_plan(chat.id, first.id, id(2), edit(3, "Tela com captcha", vec![])).unwrap();
+    let done = mgr.assistant_decide_version(chat.id, first.id, true, Some(4)).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    let items = mgr.work_items(p).unwrap();
+    let saved = |id: Uuid| items.iter().find(|i| i.id == id).unwrap();
+    assert_eq!((saved(id(0)).fields.title.as_str(), saved(id(2)).fields.title.as_str()), ("Login seguro", "Tela com captcha"));
+    assert_eq!(saved(id(2)).fields.criteria, ["Bloqueia robôs"]);
+    let lead = mgr.get_task(saved(id(0)).execution_id.unwrap()).unwrap();
+    assert!(lead.spec.prompt.contains("Itens alterados ou novos: Login seguro; Tela com captcha."), "{}", lead.spec.prompt);
+    // A mensagem entra na conversa depois da resposta: com a máquina cheia, um instante mais tarde.
+    let mut events = String::new();
+    for _ in 0..200 {
+        events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+        if events.contains("Vale o texto dele") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(events.contains("Vale o texto dele") && events.contains("Com captcha"), "o assistente fica sabendo: {events}");
+    // Respondida, a proposta não muda mais.
+    assert!(mgr.assistant_edit_plan(chat.id, first.id, id(1), edit(4, "API", vec![])).is_err());
+}
+
+/// O fim de um pedido chega mesmo com a conversa no meio de um turno: espera na fila e sai quando o turno acaba.
+/// Sem isso, a entrega de uma tarefa delegada que chega antes ocupa a conversa e o aviso se perde.
+#[tokio::test]
+async fn o_fim_do_pedido_espera_na_fila_quando_a_conversa_esta_ocupada() {
+    let dir = folder();
+    let slow = dir.join("lento");
+    // Com o arquivo `lento` na pasta, a CLI falsa segura o turno aberto.
+    let claude = av_fake_cli::sh(
+        &dir.join("claude"),
+        &format!(
+            r#"echo '{{"type":"system","subtype":"init","session_id":"sessao","model":"fake"}}'
+while [ -f '{}' ]; do sleep 0.1; done
+echo '{{"type":"result","subtype":"success","result":"Certo."}}'"#,
+            av_fake_cli::sh_path(&slow)
+        ),
+    );
+    let mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::ClaudeCode, claude)]), Limits::default()).unwrap();
+    mgr.set_assistant_level(AssistantLevel::Ask).unwrap();
+    let chat = conversation(&mgr, None).await;
+    mgr.assistant_call(chat.id, "project_add", &json!({ "path": folder() })).await.unwrap();
+    let action = mgr.assistant_actions(chat.id).unwrap()[0].id;
+
+    std::fs::write(&slow, "").unwrap();
+    mgr.send_message_with(chat.id, "espere um pouco".into(), av_core::MessageOptions::default()).unwrap();
+    assert!(!mgr.get_task(chat.id).unwrap().status.is_idle(), "o turno está aberto");
+    let denied = mgr.assistant_decide(chat.id, action, false).await.unwrap();
+    assert_eq!(denied.state, ActionState::Denied);
+    let waiting = mgr.get_task(chat.id).unwrap();
+    assert_eq!(waiting.queue.len(), 1, "o aviso espera a vez: {:?}", waiting.queue);
+    assert!(waiting.queue[0].text.contains("O usuário recusou"), "{}", waiting.queue[0].text);
+
+    std::fs::remove_file(&slow).unwrap();
+    let mut events = String::new();
+    for _ in 0..400 {
+        events = serde_json::to_string(&mgr.events(chat.id, None).unwrap()).unwrap();
+        if events.contains("O usuário recusou") && mgr.get_task(chat.id).unwrap().status.is_settled() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(events.contains("O usuário recusou"), "o assistente fica sabendo: {events}");
+    let told = mgr.get_task(chat.id).unwrap();
+    assert!(told.queue.is_empty(), "a fila esvazia: {:?}", told.queue);
+    assert_eq!(told.turns, 3, "o aviso abre um turno próprio, depois do que estava aberto");
+}
+
+#[tokio::test]
+async fn o_assistente_revisa_so_o_que_o_usuario_nao_aceitou() {
+    use av_core::assistant::PlanEdit;
+    let mgr = manager(Limits::default());
+    // Rever a proposta vale também no nível perguntar: o pedido segue esperando o clique.
+    let chat = conversation(&mgr, Some("ask")).await;
+    let p = mgr.add_project(folder().to_str().unwrap(), None).unwrap().id;
+    let revise = |changes: Value| {
+        let (mgr, chat) = (mgr.clone(), chat.id);
+        async move { mgr.assistant_call(chat, "plan_revise", &json!({ "changes": changes.to_string() })).await }
+    };
+    assert!(revise(json!({ "remove": ["API"] })).await.is_err(), "sem proposta não há o que rever");
+    mgr.assistant_call(chat.id, "task_delegate", &pedido_de_plano(p)).await.unwrap();
+    let proposal = || mgr.assistant_actions(chat.id).unwrap().remove(0);
+    let first = proposal();
+    let id = |n: usize| -> Uuid { first.arguments["plan"][n]["id"].as_str().unwrap().parse().unwrap() };
+    let (api, tela, integrar) = (id(1), id(2), id(3));
+
+    // Aceitar não executa nem sobe a versão; a versão que não é a da tela é recusada.
+    assert!(mgr.assistant_accept_item(chat.id, first.id, api, 9, true).is_err());
+    assert!(mgr.assistant_accept_item(chat.id, first.id, Uuid::new_v4(), 0, true).is_err());
+    let accepted = mgr.assistant_accept_item(chat.id, first.id, api, 0, true).unwrap();
+    assert_eq!((&accepted.arguments["accepted"], &accepted.arguments["plan"]), (&json!([api]), &first.arguments["plan"]));
+    assert_eq!(accepted.state, ActionState::Pending);
+    let seen = parsed(&mgr.assistant_call(chat.id, "plan_proposal", &json!({})).await.unwrap());
+    let flags: Vec<bool> = seen[0]["items"].as_array().unwrap().iter().map(|i| i["accepted"].as_bool().unwrap()).collect();
+    assert_eq!(flags, [false, true, false, false]);
+
+    // O aceito não muda, não sai e não perde aquilo de que depende; nada fica pela metade.
+    let before = proposal();
+    for wrong in [
+        json!({ "update": [{ "item": "API", "title": "Outra" }] }),
+        json!({ "update": [{ "item": "Tela", "title": "Tela nova" }, { "item": api, "criteria": ["Outro"] }] }),
+        json!({ "remove": ["api"] }),
+        json!({ "remove": ["Login"] }),
+        json!({ "remove": ["Tela"] }),
+        json!({ "update": [{ "item": "Tela", "dependencies": ["Integrar"] }] }),
+        json!({ "update": [{ "item": "Tela", "criteria": [] }] }),
+        json!({ "update": [{ "item": "Tela", "status": "accepted" }] }),
+        json!({ "update": [{ "item": "Tela", "title": "Tela" }] }),
+    ] {
+        assert!(revise(wrong.clone()).await.is_err(), "{wrong}");
+        assert_eq!(proposal(), before, "{wrong}");
+    }
+
+    // Muda o que não foi aceito, tira um item e acrescenta outro; o aceito fica idêntico.
+    let result = parsed(&revise(json!({
+        "update": [{ "item": "Integrar", "title": "Integrar tudo", "dependencies": ["API", "Captcha"] }],
+        "remove": ["Tela"],
+        "add": [{ "item": { "kind": "task", "title": "Captcha", "criteria": ["Bloqueia robôs"], "dependencies": ["API"] } }],
+    })).await.unwrap());
+    assert_eq!((&result["changed"], &result["removed"]), (&json!(["Integrar tudo", "Captcha"]), &json!(["Tela"])));
+    let revised = proposal();
+    let plan = revised.arguments["plan"].as_array().unwrap();
+    assert_eq!((&plan[0], &plan[1]), (&first.arguments["plan"][0], &first.arguments["plan"][1]));
+    let captcha = &plan[3]["id"];
+    assert_eq!((plan.len(), &plan[2]["dependencies"], &plan[3]["parent_id"]), (4, &json!([api, captcha]), &json!(id(0))));
+    assert_eq!(revised.arguments["revised"][integrar.to_string()]["title"], "Integrar", "o antes fica guardado");
+    assert!(revised.arguments["revised"][captcha.as_str().unwrap()].is_null() && revised.arguments["revised"].get(tela.to_string()).is_none());
+    assert_eq!((revised.id, revised.state, &revised.arguments["version"]), (first.id, ActionState::Pending, &json!(1)));
+
+    // O que o usuário escreve conta como aceito, e desfazer o aceite devolve o item ao assistente.
+    let edit = PlanEdit { version: 1, title: "Integrar com cuidado".into(), description: String::new(), criteria: vec!["Login completo".into()],
+        dependencies: vec![api], review_required: false, integration_required: false };
+    mgr.assistant_edit_plan(chat.id, first.id, integrar, edit).unwrap();
+    assert!(revise(json!({ "update": [{ "item": integrar, "title": "Integrar" }] })).await.is_err());
+    mgr.assistant_accept_item(chat.id, first.id, integrar, 2, false).unwrap();
+    revise(json!({ "update": [{ "item": integrar, "title": "Integrar" }] })).await.unwrap();
+    assert_eq!(proposal().arguments["edited"], json!({}), "o texto já não é do usuário");
+
+    // Quem viu a proposta antes da revisão não a aprova, nem quem não diz o que viu.
+    assert!(mgr.assistant_decide(chat.id, first.id, true).await.is_err());
+    assert!(mgr.assistant_decide_version(chat.id, first.id, true, Some(1)).await.is_err());
+    let done = mgr.assistant_decide_version(chat.id, first.id, true, Some(3)).await.unwrap();
+    assert_eq!(done.state, ActionState::Done, "{done:?}");
+    let items = mgr.work_items(p).unwrap();
+    let mut titles: Vec<&str> = items.iter().map(|i| i.fields.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["API", "Captcha", "Integrar", "Login"]);
+    let lead = mgr.get_task(items.iter().find(|i| i.id == id(0)).unwrap().execution_id.unwrap()).unwrap();
+    assert!(lead.spec.prompt.contains("Itens alterados ou novos: Integrar; Captcha. Itens retirados: Tela."), "{}", lead.spec.prompt);
+    assert!(revise(json!({ "remove": ["Captcha"] })).await.is_err(), "respondida, a proposta não muda");
+}
+
+#[tokio::test]
+async fn conversas_unificam_chats_e_sessoes_sem_vazar_outro_projeto() {
+    use av_core::assistant::{META_SCOPE, ROLE_SCOPED};
+    let store = Store::in_memory().unwrap();
+    let app = folder();
+    let nested = app.join("site");
+    std::fs::create_dir(&nested).unwrap();
+    let project = Uuid::new_v4();
+    let task = |cwd: &PathBuf, prompt: &str| -> Task {
+        serde_json::from_value(json!({
+            "id": Uuid::new_v4(), "agent": "claude_code", "prompt": prompt, "cwd": cwd,
+            "chat": true, "status": "completed", "created_at": "2026-12-14T10:00:00Z"
+        })).unwrap()
+    };
+    let mut caller = task(&app, "assistente");
+    caller.meta.insert(META_ROLE.into(), ROLE_CONVERSATION.into());
+    let mut chat = task(&app, "abacaxi chat");
+    chat.session_id = Some("sessao".into());
+    let other = task(&nested, "privado");
+    let mut scoped = task(&app, "listar");
+    scoped.parent_id = Some(chat.id);
+    scoped.meta.insert(META_ROLE.into(), ROLE_SCOPED.into());
+    scoped.meta.insert(META_SCOPE.into(), project.to_string());
+    for t in [&caller, &chat, &other, &scoped] {
+        store.save_task(t).unwrap();
+    }
+    store.append_event(&serde_json::from_value(json!({
+        "task_id":chat.id, "seq":1, "ts":chat.created_at, "type":"user_message", "text":chat.spec.prompt
+    })).unwrap()).unwrap();
+    store.insert_project(&serde_json::from_value(json!({
+        "id":project, "name":"App", "path":app, "created_at":chat.created_at
+    })).unwrap()).unwrap();
+    let mgr = Manager::with_binaries(store, HashMap::new()).unwrap();
+    let home = folder();
+    mgr.set_session_homes(av_core::sessions::Homes {
+        claude: vec![home.join("claude")], codex: home.join("codex"), omp: home.join("omp"), agy: home.join("agy"),
+    });
+    mgr.add_project(nested.to_str().unwrap(), Some("Site".into())).unwrap();
+    for (cwd, sid) in [(&app, "local"), (&app, "sessao"), (&nested, "secreta")] {
+        let encoded: String = cwd.to_str().unwrap().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let dir = home.join("claude").join("projects").join(encoded);
+        std::fs::create_dir_all(&dir).unwrap();
+        let user = json!({"type":"user","sessionId":sid,"cwd":cwd,"message":{"role":"user","content":"abacaxi local"}});
+        let answer = json!({"type":"assistant","sessionId":sid,"cwd":cwd,"message":{"role":"assistant","content":[
+            {"type":"tool_use","name":"Read","id":"t","input":{}},{"type":"text","text":"resposta final"}
+        ]}});
+        std::fs::write(dir.join(format!("{sid}.jsonl")), format!("{user}\n{answer}\n")).unwrap();
+    }
+    let list = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "project":"App","search":"abacaxi","agent":"claude"
+    })).await.unwrap());
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    assert!(rows.iter().any(|r| r["id"] == json!(chat.id) && r["type"] == "chat"));
+    let only_history = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "project":"App", "search":"resposta final"
+    })).await.unwrap());
+    assert_eq!(only_history.as_array().unwrap().len(), 2, "{only_history}");
+    let single = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({
+        "type":"chat", "project":"App", "status":"completed", "agent":"claude", "search":"abacaxi", "limit":1
+    })).await.unwrap());
+    assert_eq!(single[0]["id"], json!(chat.id));
+    for filter in [json!({"active":true}), json!({"agent":"codex"}), json!({"type":"task"})] {
+        let none = parsed(&mgr.assistant_call(caller.id, "conversations", &filter).await.unwrap());
+        assert_eq!(none, json!([]), "{filter}");
+    }
+    let sid = "session:claude_code:local";
+    let summary = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid})).await.unwrap());
+    assert_eq!(summary["project"], "App");
+    assert!(summary.get("events").is_none());
+    assert!(rows.iter().any(|r| r["id"] == sid && r["type"] == "session"));
+    let all = parsed(&mgr.assistant_call(caller.id, "conversations", &json!({"type":"session","project":"App"})).await.unwrap());
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    for (mode, count) in [("messages",2),("full",3)] {
+        let result = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid,"mode":mode})).await.unwrap());
+        assert_eq!(result["events"].as_array().unwrap().len(), count, "{result}");
+        assert_eq!(result["events"][count-1]["text"], "resposta final");
+    }
+    let detail = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":chat.id,"mode":"messages"})).await.unwrap());
+    assert_eq!(detail["events"][0]["text"], "abacaxi chat", "{detail}");
+    let tail = parsed(&mgr.assistant_call(caller.id, "conversation", &json!({"id":sid,"mode":"messages","limit":1})).await.unwrap());
+    assert_eq!(tail["events"][0]["text"], "resposta final");
+    assert_eq!(tail["has_more"], true);
+    let visible = parsed(&mgr.assistant_call(scoped.id,"conversations",&json!({})).await.unwrap());
+    assert!(visible.as_array().unwrap().iter().all(|r| r["project"] == "App"), "{visible}");
+    for id in [other.id.to_string(), "session:claude_code:secreta".into()] {
+        assert!(mgr.assistant_call(scoped.id,"conversation",&json!({"id":id,"mode":"full"})).await.is_err());
+    }
+    for (tool, args) in [
+        ("tasks", json!({})), ("task", json!({"id":chat.id})),
+        ("conversations", json!({"project":"Site"})), ("conversations", json!({"type":"outro"})),
+        ("conversation", json!({"id":sid,"mode":"inválido"})), ("conversation", json!({"id":sid,"limit":0})),
+    ] {
+        assert!(mgr.assistant_call(scoped.id,tool,&args).await.is_err(), "{tool} {args}");
+    }
 }
