@@ -308,6 +308,16 @@ impl Manager {
         task.parent_id.is_some() && task.spec.review_of.is_none()
     }
 
+    /// Quem lê a resposta final é o usuário: a tarefa sem pai que não é revisão. Ganha a orientação de como perguntar a ele
+    /// (`adapters::USER_GUIDE`), a menos que `AV_AGENT_QUESTIONS=0`.
+    pub fn asks_user(task: &Task) -> bool {
+        Self::speaks_to_user(task.parent_id, &task.spec)
+    }
+
+    pub(super) fn speaks_to_user(parent: Option<Uuid>, spec: &TaskSpec) -> bool {
+        parent.is_none() && spec.review_of.is_none() && crate::adapters::agent_questions()
+    }
+
     /// Quem responde a outra tarefa recebe `notify_parent` pelo MCP do daemon, quando a CLI tem o MCP.
     pub fn uses_parent_tools(task: &Task) -> bool {
         Self::reports_to_parent(task)
@@ -356,6 +366,8 @@ impl Manager {
             // Só leitura não liga o MCP só pelo aviso: no Claude Code, o MCP tira a tarefa do modo `plan`
             // (`autonomia.md`), e a pergunta no fim do turno não precisa de ferramenta.
             && !(Self::uses_parent_tools(task) && task.spec.autonomy != Autonomy::ReadOnly)
+            // As perguntas ao usuário, pela mesma regra do aviso ao pai.
+            && !(Self::asks_user(task) && task.spec.autonomy != Autonomy::ReadOnly)
             && !Self::uses_ai_memory(task)
             && !Self::uses_mcp_servers(task)
             && !Self::uses_plugin_tools(task)

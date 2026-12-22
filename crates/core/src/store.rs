@@ -21,9 +21,11 @@ pub(crate) mod bots;
 pub(crate) mod notes;
 pub(crate) mod schedules;
 mod usage;
+mod vault;
 mod workspaces;
 pub(crate) mod work;
 
+pub use vault::{MAX_VAULT_EVENTS, VaultAction, VaultEvent, VaultName};
 pub use usage::{HistoryFilter, HistorySource, UsageAttribution, UsageHistory, UsageProject, UsagePurge, UsagePurged, UsageRecalculated};
 pub(crate) use usage::{SessionPricing, SessionUpdate, TurnUsage, UsageMoney};
 pub(crate) use usage::{clear_usage_acceptance, record_usage_acceptance};
@@ -359,6 +361,9 @@ struct UserFields {
     title: Option<String>,
     #[serde(default)]
     queue: Vec<crate::model::QueuedMessage>,
+    /// Do agent, e não do usuário, mas gravadas por fora do turno como a fila.
+    #[serde(default)]
+    questions: Vec<crate::questions::AgentQuestion>,
     #[serde(default)]
     source: Option<crate::model::WorkItemRef>,
     #[serde(default)]
@@ -432,6 +437,7 @@ fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Result<()> {
         task.meta = user.meta;
         task.title = user.title;
         task.queue = user.queue;
+        task.questions = user.questions;
         task.spec.source = user.source;
         task.spec.related = user.related;
         task.commented_at = user.commented_at;
@@ -839,6 +845,7 @@ impl Store {
         bots::init(&conn)?;
         schedules::init(&conn)?;
         migrate_review(&conn)?;
+        vault::init(&conn)?;
         workspaces::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;

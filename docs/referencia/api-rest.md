@@ -166,6 +166,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/queue/{item}/send` | "Enviar agora": com a tarefa parada (também depois de falha ou cancelamento), manda a mensagem já; com um turno em andamento, ela vai para o começo da fila e, na [sessão viva](../conceitos/ciclo-da-tarefa.md#enviar-agora), entra no turno atual. Se este turno não recebe mensagem no meio (o Antigravity, ou sem a sessão viva), o item volta com `at_turn_end: true` e sai no fim dele. Devolve a tarefa. |
 | POST | `/api/tasks/{id}/queue/{item}/move` | Muda a posição da mensagem na fila. Corpo `{ "to": 0 }` (do zero; além do fim, vai para o fim). Devolve a tarefa. |
 | POST | `/api/tasks/{id}/warm` | Abre a [sessão viva](../conceitos/ciclo-da-tarefa.md#sessão-viva) de uma tarefa parada do Claude Code antes da primeira mensagem, para ela não pagar a abertura da CLI (o app chama quando você começa a digitar). Não manda mensagem, não chama o modelo, não muda a tarefa (estado, turnos, log) e não despeja outro processo: sem vaga no teto (`AV_LIVE_SESSIONS`), não abre. O processo aberto fecha pela ociosidade de sempre. Responde 200 `{outcome}`: `opened`, `already_open`, `no_slot` (teto cheio), `busy` (turno em andamento), `no_session` (sem sessão da CLI, ou worktree encerrada), `unsupported` (não é do Claude Code, ou sessão viva desligada) ou `failed` (a CLI não abriu; o motivo vai para o log do daemon). 404 sem a tarefa. Escopo `tasks:write`, como mandar mensagem; um plugin segue o teto dele. |
+| POST | `/api/tasks/{id}/questions/{number}/answer` | Responde a uma pergunta que o agent registrou ([`question_create`](mcp.md#question_create)), pelo número dela em `questions` da tarefa: `{option: "A"}` ou `{text}` (até 2000 caracteres). A resposta vai ao agent como mensagem: abre um turno ou entra na fila. Devolve a tarefa. 400 com a opção ou o número inexistentes; 409 se ela já foi respondida ou cancelada. Só o token mestre. |
 | POST | `/api/tasks/{id}/permissions/{request_id}` | Responde as perguntas do agent (`AskUserQuestion`) ([`permission_request`](websocket.md#task_event)): `{decision: "allow" \| "deny", message?, suggestion?, answers?}`. `answers` (pergunta → resposta, cada uma até 2000 caracteres; várias opções juntas por vírgula) só vale em `allow` de uma pergunta e precisa responder todas; `deny` numa pergunta é **Pular** (com `message`, o texto vai ao modelo como resposta escrita). `message` tem até 2000 caracteres; `suggestion` é de quando havia aprovação de ferramentas, e uma pergunta não traz sugestões. 204 com a resposta escrita à CLI; a decisão chega pelo barramento como `permission_decision` (`by: "user"`). 409 com `code: "permission_not_open"` se o pedido já foi decidido (pela resposta, pelo prazo, pela CLI ou pela queda do processo) ou não é desta tarefa; 400 com a combinação ou o índice inválidos; 404 sem a tarefa. Só o token mestre: plugins e tokens com escopo não respondem. |
 | POST | `/api/tasks/{id}/background/{task_id}/stop` | Encerra um comando que a CLI da tarefa (Claude Code ou Codex) deixou em segundo plano, pelo `task_id` da lista do evento [`background_tasks`](websocket.md#task_event) (decisão 0032). 204 quando o pedido chegou à sessão viva (a CLI aceita mesmo um id que não existe); o fim chega como `background_tasks` sem o comando. 409 com `code: "task_not_running"` sem sessão viva; 400 com o id vazio ou maior que 200 caracteres; 404 sem a tarefa. Escopo `tasks:write`. |
 | POST | `/api/tasks/{id}/attachments?name=` | Guarda um arquivo para anexar a uma mensagem: o corpo é o arquivo e `name`, o nome dele no cliente. Aceita imagem (PNG, JPEG, GIF, WebP, AVIF, SVG até 5 MB), PDF e texto (código, logs, dados: UTF-8 sem byte nulo), até 10 MB; o tipo sai da extensão e do conteúdo, não do `Content-Type` (um `.svg` precisa ser SVG de verdade, não HTML). Responde 201 com `{name, path, mime}`. O arquivo fica em `<dados>/attachments/<tarefa>/` com o nome `<32 hex>-<nome limpo>` (só letras e números ASCII, `.`, `_` e `-`, sem pasta) e some quando a tarefa é apagada. Só o token mestre. |
@@ -480,6 +481,10 @@ O consumo de memória e CPU dos serviços fica fora destas rotas: ver `GET /api/
 
 ### Formato de um serviço
 
+O campo opcional `vault_env` associa cada variável do processo a um nome do [cofre](#cofre).
+Por exemplo, `{"vault_env":{"JIRA_TOKEN":"jira"}}`. Até 16 vínculos, sem nomes repetidos em `env` ou com prefixo `AV_`.
+O vínculo só vale para execução iniciada pelo usuário na pasta do projeto.
+
 Um serviço nas respostas de `/api/services*` é a configuração mais o estado de execução:
 
 ```json
@@ -501,6 +506,17 @@ Um serviço nas respostas de `/api/services*` é a configuração mais o estado 
 - Toda mudança de configuração ou de estado manda `{"kind":"services_changed"}` no `/api/ws`, sem
   dados: o cliente relê a lista.
 
+## Cofre
+
+Só o token mestre. A API nunca devolve valores. Codifique as barras dos nomes compostos como `%2F`.
+
+| Método | Rota | Descrição |
+| ------ | ---- | --------- |
+| GET | `/api/vault` | `{keyring, secrets, missing}`. Cada nome tem datas, `used_by`, `defined` e `state` (`defined`, `missing`, `locked` ou `unavailable`). |
+| PUT | `/api/vault/{name}` | `{value, confirm_name}` cria ou troca o valor. O nome precisa coincidir (422). Até 8192 caracteres, sujeito ao limite do chaveiro. |
+| DELETE | `/api/vault/{name}` | Remove o valor e responde `{name, used_by}`. Os vínculos continuam e ficam sem valor. |
+| GET | `/api/vault/{name}/history` | `{events: [{action, at}]}` com até 100 operações, da mais recente à mais antiga. |
+
 ## Conexões, skills e o MCP do terminal
 
 As [conexões](../guias/conexoes.md) (servidores MCP do usuário), a biblioteca de skills e o MCP das sessões
@@ -509,7 +525,7 @@ comando como o usuário, e o `/api/hub/mcp` entrega ferramentas com as credencia
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
+| GET | `/api/connections` | As conexões, por nome: `[{name, description, transport, credential?, tools?, read_tools?, everywhere, terminal, enabled, note?, created_at, updated_at}]`. `transport` é `{kind: "http", url}` ou `{kind: "stdio", command, env?, cwd?}`; `credential` é `{source, target}`, com `source` `{from: "vault", name}`, `{from: "env", var}` ou `{from: "command", command}` e `target` `{to: "bearer"}`, `{to: "header", name}` ou `{to: "env", var}`. O valor do segredo nunca aparece. |
 | POST | `/api/connections` | Cria a conexão com esse corpo (sem as datas) → 201. 400 se inválida, 409 se o nome já existe; até 64 conexões. |
 | PUT | `/api/connections/{name}` | Substitui a conexão; mudar o nome atualiza os presets e projetos que a citam. Fecha o processo stdio e esquece catálogo e credencial guardados. |
 | DELETE | `/api/connections/{name}` | Apaga a conexão (204) e a tira dos presets e projetos. |
@@ -651,9 +667,9 @@ máquina apenas no cabeçalho `x-api-key` quando o usuário dispara a atualizaç
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"`, `"env"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
+| GET | `/api/benchmarks` | Estado atual e cache local (nunca chama a rede): `{settings: {tier}, key_configured, key_source, ttl_hours, stale, cache}`. `key_source` é `"stored"` ou `null`; a chave nunca aparece. `cache` é `{fetched_at, tier, models, truncated, quota?}` ou `null`: cada modelo traz `id`, `slug`, `name`, `creator`, `release_date`, o índice de inteligência e os índices por domínio do plano gratuito (`engineering_index`, `finance_index`, `legal_index`, `healthcare_index`, `strategy_index`, `economics_index`), `index_cost_usd` e `index_cost_per_task_usd` (custo de rodar o índice), `tokens_per_second`, `ttft_seconds`, `ttfa_seconds` e `price`; `quota` é `{limit, remaining, reset_at?}`, dos cabeçalhos `X-RateLimit-*` da última consulta. `stale` vale também para cache buscado com outro plano. |
 | PUT | `/api/benchmarks/settings` | Salva `{tier}` (`"free"` para `/language/models/free` ou `"pro"` para `/language/models`) e devolve o estado atualizado. |
-| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no arquivo `secrets/artificial-analysis.key` (modo `0600`, presa ao host `artificialanalysis.ai`) ou apaga a chave salva (`204`). |
+| PUT, DELETE | `/api/benchmarks/key` | Salva `{key}` no chaveiro do sistema, em entrada exclusiva de `artificialanalysis.ai` ou apaga a chave salva (`204`). |
 | POST | `/api/benchmarks/refresh` | Consulta a API v2 do Artificial Analysis (paginada, até 10 páginas de 200 modelos; passar disso marca `truncated`) num [job](#jobs) `benchmarks.refresh` (`202`) e grava o cache local em SQLite; o `result` é `{models}`, e o estado novo vem de `GET /api/benchmarks`. `400` na hora sem chave configurada. O job falha, com o motivo em `error`, se a API falhar, recusar a chave, estourar a cota ou não devolver nenhum modelo aproveitável (o cache anterior fica). |
 | DELETE | `/api/benchmarks/cache` | Apaga o cache local de benchmarks (`204`). |
 

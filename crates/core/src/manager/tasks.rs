@@ -547,7 +547,8 @@ impl Manager {
         let program = self
             .resolve_binary(spec.agent)
             .unwrap_or_else(|| PathBuf::from(spec.agent.binary()));
-        let invocation = adapters::build_invocation(&spec, program, &Turn::first(&spec));
+        let turn = Turn { asks_user: Self::speaks_to_user(None, &spec), ..Turn::first(&spec) };
+        let invocation = adapters::build_invocation(&spec, program, &turn);
         Ok(crate::model::TaskPreview {
             instructions: spec.instructions.clone(),
             role: spec.role.clone(),
@@ -725,6 +726,7 @@ impl Manager {
             client_ref: options.client_ref,
             title: None,
             queue: Vec::new(),
+            questions: Vec::new(),
             closed_at: None,
             commented_at: None,
             terminal: options.terminal,

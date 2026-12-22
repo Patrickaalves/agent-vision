@@ -275,6 +275,7 @@ impl Manager {
     pub(super) fn start_runner(&self, mut task: Task, program: PathBuf, mut turn: Turn, seq: u64, start: TurnStart, cli_turn: bool) -> anyhow::Result<Task> {
         turn.orchestration = self.orchestration_for(&task);
         turn.subtask = Self::reports_to_parent(&task);
+        turn.asks_user = Self::asks_user(&task);
         self.inner.store.start_turn(&mut task, &start)?;
         self.publish(BusMessage::TaskUpdated(task.clone()));
 
@@ -746,6 +747,8 @@ impl Runner {
             }
             match off_runtime(|| self.mgr.inner.store.get_task(dep)) {
                 Ok(Some(task)) => match task.status {
+                    // Quem terminou perguntando não acabou o trabalho: espera a resposta, ou o usuário encerrar.
+                    TaskStatus::Review | TaskStatus::Completed if task.asking && task.closed_at.is_none() => {}
                     TaskStatus::Review | TaskStatus::Completed => return Ok(()),
                     TaskStatus::Failed | TaskStatus::Cancelled => {
                         return Err(format!("não rodou: a tarefa anterior {short} não terminou com sucesso"));
@@ -1755,7 +1758,8 @@ impl Runner {
         self.flush_events();
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
-        self.task.asking = status.succeeded() && self.task.summary.as_deref().is_some_and(crate::model::asks_question);
+        self.task.asking = status.succeeded()
+            && (self.task.summary.as_deref().is_some_and(crate::model::asks_question) || off_runtime(|| self.mgr.has_open_question(self.task.id)));
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.
