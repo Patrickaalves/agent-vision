@@ -120,6 +120,7 @@ mod terminal;
 mod vault;
 mod work;
 mod workflow_history;
+pub mod workflow_requests;
 mod workflows;
 mod workflow_library;
 mod workflow_uses;

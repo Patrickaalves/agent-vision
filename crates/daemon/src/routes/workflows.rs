@@ -225,11 +225,14 @@ struct RunBody {
     project: Uuid,
     #[serde(default)]
     inputs: HashMap<String, String>,
+    /// Nomes de `POST /api/attachments`: o primeiro passo `agent` os recebe.
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 async fn run(State(s): State<AppState>, caller: Caller, Path(name): Path<String>, Json(body): Json<RunBody>) -> ApiResult {
     let request = WorkflowRequest { project: body.project, name, inputs: body.inputs, origin: origin(&caller) };
-    Ok(started(blocking(&s.manager, move |m| m.run_workflow(request)).await?))
+    Ok(started(blocking(&s.manager, move |m| m.run_workflow_with(request, &body.attachments)).await?))
 }
 
 #[derive(Deserialize)]

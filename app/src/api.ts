@@ -293,6 +293,7 @@ import type {
   WorkflowRun,
   WorkflowRunItem,
   WorkflowRunOrigin,
+  WorkflowRequestRef,
   WorkflowRunStatus,
   WorkflowStepRun,
   WorkflowStepStatus,
@@ -305,6 +306,7 @@ export type {
   WorkflowRun,
   WorkflowRunItem,
   WorkflowRunOrigin,
+  WorkflowRequestRef,
   WorkflowRunStatus,
   WorkflowStepRun,
   WorkflowStepStatus,
@@ -336,6 +338,8 @@ type WorkflowInfo = {
   requires?: ProgramNeed[];
   /** As skills que os passos mandam carregar. */
   skills?: string[];
+  /** Os passos com a CLI e a autonomia de cada um (o resumo da aprovação); falta no arquivo ilegível. */
+  summary?: ApprovalSummary;
 };
 /** `project`: de qual projeto é o arquivo; ausente no global. */
 export type WorkflowEntry = WorkflowInfo & { approval: WorkflowApproval; project?: string };
@@ -2638,8 +2642,8 @@ export const api = {
   /** Os globais e os de todos os projetos, numa leitura só. */
   allWorkflows: () => request<WorkflowEntry[]>("/workflows?all=true"),
   /** Roda; sem aprovação, volta `needs_approval` com o pedido e o resumo (nada rodou). */
-  runWorkflow: (name: string, project: string, inputs: Record<string, string>) =>
-    startWorkflow(`/workflows/${encodeURIComponent(name)}/run`, { project, inputs }),
+  runWorkflow: (name: string, project: string, inputs: Record<string, string>, attachments: string[] = []) =>
+    startWorkflow(`/workflows/${encodeURIComponent(name)}/run`, { project, inputs, ...(attachments.length ? { attachments } : {}) }),
   /** Grava o pedido de aprovação do conteúdo de agora, para a pessoa aprovar na tela Aprovações. */
   requestWorkflowApproval: (name: string, project: string) =>
     request<WorkflowApproval>(`/workflows/${encodeURIComponent(name)}/approval`, { method: "POST", body: JSON.stringify({ project }) }),
@@ -2698,6 +2702,9 @@ export const api = {
   pendingAttachmentBlob,
   answerPending: (id: string, input: PendingAnswerInput) =>
     request<Pending>(`/pending/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify(input) }),
+  /** «Ajustar entradas» do pedido de workflow de uma conversa: roda com estas entradas e anexos (nomes de `uploadPendingAttachment`). */
+  runWorkflowRequest: (id: string, inputs: Record<string, string>, attachments: string[]) =>
+    request<Pending>(`/pending/${encodeURIComponent(id)}/run-workflow`, { method: "POST", body: JSON.stringify({ inputs, attachments }) }),
   correctPending: (id: string, input: PendingAnswerInput) =>
     request<Pending>(`/pending/${encodeURIComponent(id)}/correct`, { method: "POST", body: JSON.stringify(input) }),
   cancelPending: (id: string, reason?: string) =>

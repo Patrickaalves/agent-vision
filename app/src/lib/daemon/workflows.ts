@@ -97,8 +97,8 @@ export function useWorkflowRun(id: string) {
 export function useRunWorkflow() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, project, inputs }: { name: string; project: string; inputs: Record<string, string> }) =>
-      api.runWorkflow(name, project, inputs),
+    mutationFn: ({ name, project, inputs, attachments = [] }: { name: string; project: string; inputs: Record<string, string>; attachments?: string[] }) =>
+      api.runWorkflow(name, project, inputs, attachments),
     onSettled: () => void invalidateWorkflows(qc),
   });
 }

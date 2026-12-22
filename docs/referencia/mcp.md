@@ -120,12 +120,13 @@ Sem parâmetros.
 
 ### `run_workflow`
 
-Roda um workflow no seu projeto e devolve o id da execução e o estado na hora; os passos abrem como tarefas e andam sozinhos. Um workflow do projeto novo ou alterado precisa da aprovação do usuário no app: a resposta diz `needs_approval` e nada roda. Nenhuma ferramenta aprova; peça ao usuário. Uma tarefa que é passo de workflow não roda outro, e nenhum passo pode pedir mais autonomia que a sua.
+Roda um workflow no seu projeto (na conversa de um chamado, no projeto do chamado) e devolve o id da execução e o estado na hora; os passos abrem como tarefas e andam sozinhos. Um workflow do projeto novo ou alterado precisa da aprovação do usuário no app: a resposta diz `needs_approval` e nada roda. Numa conversa, o workflow com passo acima da sua autonomia vira um pedido ao usuário (`needs_confirmation`): ele decide no cartão, e a resposta chega a você como mensagem. Nenhuma ferramenta aprova nem confirma. Uma tarefa que é passo de workflow não roda outro; fora de conversa, nenhum passo pode pedir mais autonomia que a sua.
 
 | Parâmetro | Tipo | Obrigatório | Descrição |
 |---|---|---|---|
 | `name` | string | sim | Nome do workflow, como `list_workflows` mostra. |
-| `inputs` | array de string | não | As entradas, cada uma como `id=valor`. As que têm padrão podem faltar. |
+| `inputs` | array de string | não | As entradas, cada uma como `id=valor`. As que têm padrão podem faltar; na conversa de um chamado, as que o chamado conhece (`titulo`, `pasta`, `contexto`, `itens`, `id`, `url`, `objetivo`) vêm dele. |
+| `attachments` | array de string | não | Anexos desta conversa (imagens e arquivos que o usuário mandou), pelo nome do arquivo ou pelo caminho que você recebeu. O primeiro passo de agent do workflow os recebe. |
 
 ### `workflow_status`
 

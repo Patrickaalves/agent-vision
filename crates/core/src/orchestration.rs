@@ -197,17 +197,28 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "run_workflow",
-        doc: "Roda um workflow no seu projeto e devolve o id da execução e o estado na hora; os passos abrem como \
-              tarefas e andam sozinhos. Um workflow do projeto novo ou alterado precisa da aprovação do usuário no app: \
-              a resposta diz `needs_approval` e nada roda. Nenhuma ferramenta aprova; peça ao usuário. Uma tarefa que é \
-              passo de workflow não roda outro, e nenhum passo pode pedir mais autonomia que a sua.",
+        doc: "Roda um workflow no seu projeto (na conversa de um chamado, no projeto do chamado) e devolve o id da \
+              execução e o estado na hora; os passos abrem como tarefas e andam sozinhos. Um workflow do projeto novo ou \
+              alterado precisa da aprovação do usuário no app: a resposta diz `needs_approval` e nada roda. Numa \
+              conversa, o workflow com passo acima da sua autonomia vira um pedido ao usuário (`needs_confirmation`): \
+              ele decide no cartão, e a resposta chega a você como mensagem. Nenhuma ferramenta aprova nem confirma. \
+              Uma tarefa que é passo de workflow não roda outro; fora de conversa, nenhum passo pode pedir mais \
+              autonomia que a sua.",
         params: &[
             param("name", ParamKind::Text, true, "Nome do workflow, como `list_workflows` mostra."),
             param(
                 "inputs",
                 ParamKind::TextList,
                 false,
-                "As entradas, cada uma como `id=valor`. As que têm padrão podem faltar.",
+                "As entradas, cada uma como `id=valor`. As que têm padrão podem faltar; na conversa de um chamado, as \
+                 que o chamado conhece (`titulo`, `pasta`, `contexto`, `itens`, `id`, `url`, `objetivo`) vêm dele.",
+            ),
+            param(
+                "attachments",
+                ParamKind::TextList,
+                false,
+                "Anexos desta conversa (imagens e arquivos que o usuário mandou), pelo nome do arquivo ou pelo caminho \
+                 que você recebeu. O primeiro passo de agent do workflow os recebe.",
             ),
         ],
     },
@@ -939,11 +950,17 @@ async fn workflow_tool(mgr: &Manager, caller: Caller<'_>, name: &str, args: &Val
                     .ok_or_else(|| ManagerError::Invalid(format!("entrada `{text}` sem `=`: escreva `id=valor`")))?;
                 inputs.insert(id.trim().to_owned(), value.to_owned());
             }
+            let name = required(args, "name")?.to_owned();
+            if let Caller::Task(id) = caller {
+                let attachments = task_attachments(mgr, id, &args["attachments"])?;
+                let start = off_runtime(|| mgr.request_workflow(id, project, &name, inputs, &attachments))?;
+                return Ok(task_workflow_json(start));
+            }
             let origin = match caller {
                 Caller::Task(id) => WorkflowOrigin::Task(id),
                 Caller::Terminal(terminal) => WorkflowOrigin::Terminal(terminal.ceiling),
             };
-            let request = WorkflowRequest { project, name: required(args, "name")?.to_owned(), inputs, origin };
+            let request = WorkflowRequest { project, name, inputs, origin };
             Ok(match off_runtime(|| mgr.run_workflow(request))? {
                 WorkflowStart::Started { run } => pretty(&json!({
                     "id": run.id,
@@ -997,11 +1014,66 @@ fn workflow_project(mgr: &Manager, caller: Caller<'_>) -> Result<Uuid, ManagerEr
     match caller {
         Caller::Task(id) => {
             let task = mgr.get_task(id)?;
-            mgr.project_for_dir(&task.spec.cwd)?
-                .map(|p| p.id)
-                .ok_or_else(|| ManagerError::Invalid("a sua pasta não é de um projeto cadastrado no agent-vision".into()))
+            mgr.workflow_project_of(&task)?.ok_or_else(|| {
+                ManagerError::Invalid(if mgr.case_of_task(&task).is_some() {
+                    "o chamado desta conversa não tem projeto: a pessoa escolhe um na aba Automação do chamado".into()
+                } else {
+                    "a sua pasta não é de um projeto cadastrado no agent-vision".into()
+                })
+            })
         }
         Caller::Terminal(terminal) => Ok(terminal.origin.project),
+    }
+}
+
+/// Os anexos que a tarefa cita em `run_workflow`: só os da pasta de anexos dela, pelo nome ou pelo caminho que ela
+/// recebeu (o que estiver fora da pasta é recusado).
+fn task_attachments(mgr: &Manager, task: Uuid, value: &Value) -> Result<Vec<String>, ManagerError> {
+    let dir = mgr.attachments_dir(task);
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|text| {
+            let text = text.trim();
+            let path = std::path::Path::new(text);
+            let name = if path.is_absolute() {
+                path.parent().filter(|parent| crate::paths::same(&parent.display().to_string(), &dir.display().to_string())).and_then(|_| path.file_name())
+            } else {
+                Some(std::ffi::OsStr::new(text))
+            };
+            name.and_then(|n| n.to_str())
+                .map(str::to_owned)
+                .ok_or_else(|| ManagerError::Invalid(format!("anexo `{text}` não é desta conversa")))
+        })
+        .collect()
+}
+
+/// A resposta de `run_workflow` de uma tarefa.
+fn task_workflow_json(start: crate::manager::workflow_requests::TaskWorkflowStart) -> String {
+    use crate::manager::workflow_requests::TaskWorkflowStart;
+    match start {
+        TaskWorkflowStart::Started { run } => pretty(&json!({
+            "id": run.id,
+            "workflow": run.workflow,
+            "status": run.status,
+            "note": "Os passos andam sozinhos. Acompanhe com `workflow_status` ou espere com `workflow_wait`.",
+        })),
+        TaskWorkflowStart::NeedsApproval { approval, summary } => pretty(&json!({
+            "status": "needs_approval",
+            "message": "precisa de aprovação: o usuário aprova este conteúdo na tela Aprovações do app; nenhuma \
+                        ferramenta aprova. Nada rodou.",
+            "approval": approval,
+            "summary": summary,
+        })),
+        TaskWorkflowStart::NeedsConfirmation { pending } => pretty(&json!({
+            "status": "needs_confirmation",
+            "pending": format!("#{}", pending.seq),
+            "message": "o workflow pede mais autonomia que esta conversa: virou um pedido ao usuário, que decide no \
+                        cartão «Rodar workflow». Nada rodou ainda. A resposta dele chega a você como mensagem, com o id \
+                        da execução se ele rodar. Não peça de novo enquanto ele não responder.",
+        })),
     }
 }
 

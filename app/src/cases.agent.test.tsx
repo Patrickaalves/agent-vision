@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { ApiError, api, type CaseBoard, type CaseView } from "@/api";
+import { ApiError, api, type CaseBoard, type CaseView, type Pending, type Task } from "@/api";
 import { createAppRouter } from "@/router";
-import { taskCountsDefaults } from "@/test/fixtures";
+import { taskCountsDefaults, taskDefaults } from "@/test/fixtures";
 
 const now = new Date().toISOString();
 const extras = { prompt: "", preset_id: null, skills: [], workflows: [], dify: [] };
@@ -215,19 +215,66 @@ test("rodar um workflow do chamado preenche as entradas e registra a execução"
   vi.spyOn(api, "workflows").mockResolvedValue([{
     name: "meu", title: "Meu fluxo", scope: "global", steps: 1, errors: [], approval: { state: "approved", hash: "x" },
     inputs: [{ id: "titulo", type: "string", required: true }, { id: "contexto", type: "text", required: false }],
+    summary: { title: "Meu fluxo", steps: [{ name: "a", cli: "claude_code", autonomy: "edit" }, { name: "b", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] },
   }]);
   const run = vi.spyOn(api, "runWorkflow").mockResolvedValue({ status: "started", run: { id: "r1" } } as never);
   const add = vi.spyOn(api, "addCaseRun").mockResolvedValue(item);
   open("/cases/c1");
   fireEvent.click(await screen.findByRole("tab", { name: "Automação" }));
   const region = within(await screen.findByRole("region", { name: "Workflows" }));
+  // Os passos aparecem com a CLI e a autonomia, antes de rodar.
+  const steps = within(await region.findByRole("list", { name: "Passos de Meu fluxo" }));
+  expect(steps.getByText("Oh My Pi")).toBeTruthy();
+  expect(steps.getByText("Total")).toBeTruthy();
   const start = await region.findByRole("button", { name: "Rodar" });
   await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(start);
   const form = within(await screen.findByRole("form", { name: /Meu fluxo/ }));
-  fireEvent.click(form.getByRole("button"));
-  await waitFor(() => expect(run).toHaveBeenCalledWith("meu", "p1", { titulo: "Erro ao salvar", contexto: "Causa: timeout" }));
+  expect(form.getByRole("button", { name: "Anexar arquivo" })).toBeTruthy();
+  fireEvent.click(form.getByRole("button", { name: "Começar a execução" }));
+  await waitFor(() => expect(run).toHaveBeenCalledWith("meu", "p1", { titulo: "Erro ao salvar", contexto: "Causa: timeout" }, []));
   await waitFor(() => expect(add).toHaveBeenCalledWith("c1", { kind: "workflow", stage: "analysis", target: "r1", title: "Meu fluxo", output: null }));
+});
+
+test("a conversa do chamado mostra o pedido de workflow acima da autonomia e roda só com o clique", async () => {
+  const chat: Task = {
+    ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "edit", status: "completed",
+    created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null,
+    retry_of: null, turns: 1,
+  } as Task;
+  vi.spyOn(api, "cases").mockResolvedValue({ settings, cases: [{ ...item, project_id: "p1", runs: [{ kind: "chat", stage: "analysis", target: "t1", title: "Conversa", at: now, output: null }] }] });
+  vi.spyOn(api, "task").mockResolvedValue(chat);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "workflows").mockResolvedValue([{
+    name: "corrigir", title: "Corrigir", scope: "global", steps: 2, errors: [], approval: { state: "approved", hash: "h" },
+    inputs: [{ id: "alvo", type: "string", required: true }],
+  }]);
+  const summary = { steps: [{ name: "analisar", cli: "claude_code", autonomy: "read_only" }, { name: "codigo", cli: "omp", autonomy: "full" }], clis: [], max_autonomy: "full", writes: [], secrets: [] };
+  const reference = JSON.stringify({ project: "p1", name: "corrigir", hash: "h", inputs: { alvo: "o menu" }, attachments: [], storage: "s", ceiling: "edit", wanted: "full", summary });
+  const request = {
+    seq: 7, id: "pd1", task_id: "t1", state: "open", kind: "question", title: "Rodar o workflow «Corrigir»", context: "", options: [],
+    action: { kind: "workflow_run", reference, on: "A" },
+  } as unknown as Pending;
+  vi.spyOn(api, "pendingList").mockResolvedValue([request]);
+  const answered = { ...request, state: "answered", action: { ...request.action!, result: { done: true, text: "começou", at: now } } } as Pending;
+  const answer = vi.spyOn(api, "answerPending").mockResolvedValue(answered);
+  const adjust = vi.spyOn(api, "runWorkflowRequest").mockResolvedValue(answered);
+  open("/cases/c1");
+  fireEvent.click(await screen.findByRole("tab", { name: "Conversa" }));
+  const card = within(await screen.findByRole("article", { name: "Pedido para rodar Corrigir" }));
+  expect(card.getByText(/Esta conversa vai até «Pode editar»; o workflow pede «Total»/)).toBeTruthy();
+  expect(card.getByText("o menu")).toBeTruthy();
+
+  fireEvent.click(card.getByRole("button", { name: "Ajustar entradas" }));
+  const form = within(await screen.findByRole("form", { name: /Corrigir/ }));
+  const field = form.getByRole("textbox") as HTMLInputElement;
+  expect(field.value).toBe("o menu");
+  fireEvent.change(field, { target: { value: "o menu lateral" } });
+  fireEvent.click(form.getByRole("button", { name: "Rodar" }));
+  await waitFor(() => expect(adjust).toHaveBeenCalledWith("pd1", { alvo: "o menu lateral" }, []));
+
+  fireEvent.click(card.getAllByRole("button", { name: "Rodar" })[0]!);
+  await waitFor(() => expect(answer).toHaveBeenCalledWith("pd1", { form: "option", option: "A", text: null }));
 });
 
 test("a saída de um app do Dify fica guardada no chamado", async () => {

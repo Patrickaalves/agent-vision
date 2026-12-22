@@ -735,6 +735,44 @@ pub fn clean_details(details: Vec<CaseDetail>) -> Result<Vec<CaseDetail>, String
     Ok(out)
 }
 
+/// O nome de uma entrada sem acento e em minúsculas, como o app compara (`plain` em `lib/cases.ts`).
+fn plain_name(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
+            'ç' | 'Ç' => 'c',
+            other => other.to_ascii_lowercase(),
+        })
+        .collect()
+}
+
+/// A entrada de workflow que é o contexto do chamado (o texto que [`context`] monta).
+pub fn known_input_is_context(name: &str) -> bool {
+    matches!(plain_name(name).as_str(), "contexto" | "context" | "historico")
+}
+
+/// O que o chamado preenche numa entrada de workflow, pelo nome dela: a mesma regra da aba Automação
+/// (`knownInputs` em `app/src/lib/cases.ts`). `context` é o texto de [`context`] da etapa. Vazio não preenche.
+pub fn known_input(case: &Case, context: &str, name: &str) -> Option<String> {
+    let items = case.links.iter().map(|l| format!("#{}", l.id)).collect::<Vec<_>>().join(", ");
+    let value = match plain_name(name).as_str() {
+        "titulo" | "title" | "chamado" | "case" => case.title.clone(),
+        "pasta" | "folder" | "diretorio" => case.path.clone().unwrap_or_default(),
+        "contexto" | "context" | "historico" => context.to_owned(),
+        "itens" | "items" => items,
+        "id" | "numero" | "number" | "item" => case.links.first().map(|l| l.id.clone()).unwrap_or_default(),
+        "url" | "link" => case.links.first().map(|l| l.url.clone()).unwrap_or_default(),
+        "objetivo" | "goal" => case.goal.clone(),
+        _ => return None,
+    };
+    (!value.trim().is_empty()).then_some(value)
+}
+
 pub fn push_run(case: &mut Case, mut run: CaseRun) {
     run.title = run.title.chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
     run.output = run.output.map(|text| clip(&text, MAX_OUTPUT));

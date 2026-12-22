@@ -179,7 +179,13 @@ impl Manager {
     /// Copia os anexos da primeira mensagem como pendentes, com nomes novos, para outra tarefa com o
     /// mesmo pedido (reenvio, repetição diária).
     pub(super) fn copy_first_attachments(&self, task: Uuid) -> Result<Vec<String>> {
-        self.first_attachments(task)
+        self.stage_copies(&self.first_attachments(task))
+    }
+
+    /// Copia anexos já guardados (de uma tarefa, de uma execução de workflow ou de um pedido) como pendentes, com nomes
+    /// novos: quem os recebe (`SubmitOptions::attachments`) leva a cópia, e o original fica onde estava.
+    pub(super) fn stage_copies(&self, attachments: &[Attachment]) -> Result<Vec<String>> {
+        attachments
             .iter()
             .map(|a| {
                 let bytes = std::fs::read(&a.path).map_err(anyhow::Error::from)?;

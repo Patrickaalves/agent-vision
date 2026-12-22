@@ -10,8 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
-import type { ApprovalSummary as Summary, WorkflowEntry, WorkflowInput } from "@/api";
+import { api, type ApprovalSummary as Summary, type WorkflowEntry, type WorkflowInput } from "@/api";
 import { ApprovalSummary } from "@/components/approvals/ApprovalSummary";
+import { AttachButton, AttachmentStrip, useAttachmentDraft } from "@/components/ComposerParts";
 import { PRIMARY } from "@/components/bots/BotsArea";
 import { Requirements } from "@/components/Requirements";
 import { useRunWorkflow } from "@/lib/daemon/workflows";
@@ -28,10 +29,10 @@ export function missingInputs(inputs: readonly WorkflowInput[], values: Record<s
 
 /**
  * O formulário de execução, gerado das `inputs` do workflow: linha de texto (`string` e `path`), texto longo (`text`),
- * lista (`choice`) e chave (`bool`). Sem aprovação (o conteúdo mudou desde a lista), mostra o resumo e o caminho para a
- * tela Aprovações; nada roda.
+ * lista (`choice`) e chave (`bool`), mais anexos (colar, arrastar ou o clipe), que o primeiro passo de agent recebe.
+ * Sem aprovação (o conteúdo mudou desde a lista), mostra o resumo e o caminho para a tela Aprovações; nada roda.
  */
-export function WorkflowRunForm({ workflow, project, known, start, onStarted }: {
+export function WorkflowRunForm({ workflow, project, known, start, onStarted, initial, submitLabel }: {
   workflow: WorkflowEntry;
   project: string;
   /** O valor que quem abriu já sabe para uma entrada (o chamado aberto); vale mais que o padrão dela. */
@@ -40,17 +41,21 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
    * Dispara por outro caminho (o painel do plano, que liga a execução a ele) em vez da rota do workflow; devolve o id
    * da execução. Ali a falta de aprovação volta como erro, com o caminho para Aprovações no texto.
    */
-  start?: (inputs: Record<string, string>) => Promise<string>;
+  start?: (inputs: Record<string, string>, attachments: string[]) => Promise<string>;
   onStarted: (run: string) => void;
+  /** Valores que já vêm preenchidos (o pedido de uma conversa); valem mais que `known` e o padrão. */
+  initial?: Record<string, string>;
+  submitLabel?: string;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const direct = useRunWorkflow();
-  const other = useMutation({ mutationFn: (inputs: Record<string, string>) => start!(inputs) });
+  const other = useMutation({ mutationFn: ({ inputs, attachments }: { inputs: Record<string, string>; attachments: string[] }) => start!(inputs, attachments) });
   const run = start ? other : direct;
+  const draft = useAttachmentDraft((file) => api.uploadPendingAttachment(file));
   const [values, setValues] = useState(() => {
     const values = initialValues(workflow.inputs);
-    return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, known?.(id) ?? value]));
+    return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, initial?.[id] ?? known?.(id) ?? value]));
   });
   const [needsApproval, setNeedsApproval] = useState<Summary>();
   const missing = missingInputs(workflow.inputs, values);
@@ -58,10 +63,11 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
   const name = workflow.title || workflow.name;
 
   const submit = () => {
-    if (missing.length > 0 || run.isPending) return;
+    if (missing.length > 0 || run.isPending || draft.uploading) return;
     setNeedsApproval(undefined);
+    const attachments = draft.ready.map((a) => a.name);
     if (start) {
-      other.mutate(values, {
+      other.mutate({ inputs: values, attachments }, {
         onSuccess: (id) => {
           toast.success(t("workflows.run.started", { name }));
           onStarted(id);
@@ -69,7 +75,7 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
       });
       return;
     }
-    direct.mutate({ name: workflow.name, project, inputs: values }, {
+    direct.mutate({ name: workflow.name, project, inputs: values, attachments }, {
       onSuccess: (result) => {
         if (result.status === "needs_approval") {
           setNeedsApproval(result.summary);
@@ -83,6 +89,8 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
 
   return (
     <form aria-label={t("workflows.run.formLabel", { name })} className="border-line flex flex-col gap-3 rounded-lg border p-3"
+      onDragOver={draft.onDragOver} onDrop={draft.onDrop}
+      onPaste={(e) => draft.onPaste(e as unknown as Parameters<typeof draft.onPaste>[0])}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -93,6 +101,14 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
       {workflow.inputs.map((input) => (
         <InputField key={input.id} input={input} value={values[input.id] ?? ""} onChange={(value) => set(input.id, value)} />
       ))}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <AttachButton draft={draft} className="h-auto px-2 py-1 text-xs">{t("workflows.run.attach")}</AttachButton>
+          <span className="text-muted-fg text-xs">{t("workflows.run.attachHint")}</span>
+        </div>
+        <AttachmentStrip draft={draft} />
+        {draft.error && <p role="alert" className="text-failed text-sm">{draft.error}</p>}
+      </div>
       {needsApproval && (
         <div role="alert" className="flex flex-col gap-2">
           <p className="text-waiting text-sm">{t("workflows.run.needsApproval")}</p>
@@ -105,8 +121,8 @@ export function WorkflowRunForm({ workflow, project, known, start, onStarted }: 
       {run.isError && <p role="alert" className="text-failed text-sm break-words">{run.error.message}</p>}
       <div className="flex items-center justify-end gap-2">
         {missing.length > 0 && <span className="text-muted-fg text-xs">{t("workflows.run.missing", { count: missing.length })}</span>}
-        <Button type="submit" className={PRIMARY} disabled={missing.length > 0 || run.isPending}>
-          <PlayIcon aria-hidden className="size-4" /> <span>{t("workflows.run.submit")}</span>
+        <Button type="submit" className={PRIMARY} disabled={missing.length > 0 || run.isPending || draft.uploading}>
+          <PlayIcon aria-hidden className="size-4" /> <span>{submitLabel ?? t("workflows.run.submit")}</span>
         </Button>
       </div>
     </form>

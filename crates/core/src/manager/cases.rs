@@ -85,6 +85,22 @@ impl Manager {
         Ok(cases::context(&view, &settings, stage, files.as_ref(), &notes, memory.as_deref()))
     }
 
+    /// O chamado e a etapa de uma conversa de chamado (`meta` `case.id` e `case.stage`, gravadas só pelo daemon).
+    pub fn case_of_task(&self, task: &Task) -> Option<(Uuid, String)> {
+        let id = task.meta.get("case.id")?.parse().ok()?;
+        Some((id, task.meta.get("case.stage").cloned().unwrap_or_default()))
+    }
+
+    /// O projeto em que a tarefa roda workflows: o da pasta dela ou, na conversa de um chamado aberta na pasta do
+    /// chamado, o projeto do chamado.
+    pub fn workflow_project_of(&self, task: &Task) -> Result<Option<Uuid>> {
+        if let Some(project) = self.project_for_dir(&task.spec.cwd)? {
+            return Ok(Some(project.id));
+        }
+        let Some((case, _)) = self.case_of_task(task) else { return Ok(None) };
+        Ok(self.inner.store.case(case)?.and_then(|case| case.project_id))
+    }
+
     /// O chamado que registrou a execução de workflow `run`.
     pub fn case_of_workflow(&self, run: Uuid) -> Result<Option<Uuid>> {
         let target = run.to_string();
@@ -123,7 +139,9 @@ impl Manager {
         let linked = case.project_id.and_then(|id| projects.iter().find(|p| p.id == id)).map(|p| p.path.clone());
         let dirs: Vec<String> =
             case.path.iter().cloned().chain(linked).filter(|dir| !paths::same(dir, &input.cwd) && Path::new(dir).is_dir()).collect();
-        let context = self.case_context(id, &stage.id, memory)?;
+        let mut context = self.case_context(id, &stage.id, memory)?;
+        let ceiling = input.autonomy.unattended();
+        context.push_str(&self.stage_workflows_note(case.project_id, &stage.workflows, ceiling));
         let spec: TaskSpec = serde_json::from_value(serde_json::json!({
             "agent": input.agent, "prompt": input.prompt, "cwd": input.cwd, "model": input.model, "effort": input.effort,
             "autonomy": input.autonomy, "preset_id": stage.preset_id, "chat": true, "chat_kind": ChatKind::Case,

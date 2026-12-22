@@ -103,3 +103,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0060](0060-pre-requisitos-de-skills-e-workflows.md) | Pré-requisitos de skills e workflows | 2026-12-18 |
 | [0061](0061-continuar-com-outro-agent.md) | Continuar uma conversa com outro agent | 2026-12-18 |
 | [0062](0062-integracoes-como-plugins.md) | Integrações nativas ligadas por plugins oficiais (pontes) | 2026-12-21 |
+| [0063](0063-workflows-na-conversa-e-no-plano.md) | Workflows pedidos pela conversa do chamado e pelo plano | 2026-12-22 |

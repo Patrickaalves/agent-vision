@@ -4776,6 +4776,23 @@ export type WorkflowProposal = { source: string,
 notes: Array<string>, };
 
 /**
+ * O que a referência da ação guarda: o pedido como a pessoa o viu.
+ */
+export type WorkflowRequestRef = { project: string, name: string, hash: string, inputs: { [key in string]: string }, 
+/**
+ * Anexos guardados na pasta do pedido (`storage`).
+ */
+attachments: Array<string>, 
+/**
+ * A pasta de anexos do pedido (um id só dele).
+ */
+storage: string, 
+/**
+ * A autonomia da conversa e a maior que o workflow pede.
+ */
+ceiling: Autonomy, wanted: Autonomy, summary: ApprovalSummary, };
+
+/**
  * Uma execução de workflow.
  */
 export type WorkflowRun = { id: string, 
@@ -4836,7 +4853,11 @@ trigger_ref?: string | null,
  * A tarefa que pediu (`origin` `task`), ou a coordenadora do plano em que a pessoa disparou: o plano mostra a
  * execução entre as automações dele.
  */
-task?: string | null, };
+task?: string | null, 
+/**
+ * Os anexos que vieram com o pedido (nomes na pasta de anexos da execução): o primeiro passo `agent` os recebe.
+ */
+attachments?: Array<string>, };
 
 /**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
@@ -4899,7 +4920,11 @@ trigger_ref?: string | null,
  * A tarefa que pediu (`origin` `task`), ou a coordenadora do plano em que a pessoa disparou: o plano mostra a
  * execução entre as automações dele.
  */
-task?: string | null, };
+task?: string | null, 
+/**
+ * Os anexos que vieram com o pedido (nomes na pasta de anexos da execução): o primeiro passo `agent` os recebe.
+ */
+attachments?: Array<string>, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.

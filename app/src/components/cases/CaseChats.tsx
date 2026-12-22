@@ -11,6 +11,7 @@ import { Requirements } from "@/components/Requirements";
 import { fillPrompt } from "@/lib/cases";
 import { useProjects, useTask } from "@/lib/daemon";
 import { useCaseContext, useOpenCaseChat } from "@/lib/daemon/cases";
+import { WorkflowRequests } from "@/components/workflows/WorkflowRequests";
 
 export function CaseChats({ item, stage, settings }: { item: CaseView; stage: CaseStageState; settings: CaseSettings }) {
   const { t } = useTranslation();
@@ -38,7 +39,15 @@ export function CaseChats({ item, stage, settings }: { item: CaseView; stage: Ca
 function OpenChat({ id }: { id: string }) {
   const { t } = useTranslation();
   const task = useTask(id);
-  if (task.data) return <div className="border-line grid min-h-[26rem] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border @4xl:min-h-44"><ChatView task={task.data} compact /></div>;
+  if (task.data) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-2">
+        {/* Workflow pedido acima da autonomia da conversa: nada roda até a pessoa escolher (ADR 0063). */}
+        <WorkflowRequests task={task.data.id} />
+        <div className="border-line grid min-h-[26rem] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border @4xl:min-h-44"><ChatView task={task.data} compact /></div>
+      </div>
+    );
+  }
   if (task.isError) return <p className="text-muted-fg text-sm">{t("cases.chat.gone")}</p>;
   return <p role="status" className="text-muted-fg text-sm">{t("cases.chat.loading")}</p>;
 }

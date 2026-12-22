@@ -8,6 +8,9 @@
 //! - A imagem sai da cópia que o daemon guardou, pelo id e pela posição, nunca por um caminho do cliente, com
 //!   `nosniff` e `no-store`.
 //! - `{id}` aceita o id ou o número (`12`).
+//! - **Rodar um pedido de workflow** (`/run-workflow`, ADR 0063): a pendência que a conversa criou ao pedir um workflow
+//!   acima da autonomia dela, com as entradas e os anexos ajustados pela pessoa. É a opção «Rodar» com outros valores;
+//!   como responder, só o token mestre.
 
 use av_core::pending::{Pending, PendingAnswerInput, PendingCount, PendingFilter, PendingFollowItem, PendingFollowResult};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -36,6 +39,25 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/pending/{id}/answer", post(answer).layer(small))
         .route("/api/pending/{id}/correct", post(correct).layer(small))
         .route("/api/pending/{id}/cancel", post(cancel).layer(small))
+        .route("/api/pending/{id}/run-workflow", post(run_workflow).layer(DefaultBodyLimit::max(RUN_BODY)))
+}
+
+/// Maior corpo de «Ajustar entradas»: as entradas levam o contexto do chamado, que é grande.
+const RUN_BODY: usize = 1 << 20;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunWorkflowBody {
+    #[serde(default)]
+    inputs: std::collections::HashMap<String, String>,
+    /// Nomes de `POST /api/attachments`.
+    #[serde(default)]
+    attachments: Vec<String>,
+}
+
+async fn run_workflow(State(s): State<AppState>, Path(id): Path<String>, Json(body): Json<RunWorkflowBody>) -> ApiResult<Json<Pending>> {
+    let id = resolve(&s, id).await?;
+    Ok(Json(blocking(&s.manager, move |m| m.workflow_request_run(id, body.inputs, &body.attachments)).await?))
 }
 
 #[derive(Deserialize)]

@@ -127,7 +127,7 @@ test("rodar um workflow global pergunta em qual projeto", async () => {
   fireEvent.click(dialog.getByRole("combobox", { name: "Rodar em qual projeto?" }));
   fireEvent.click(await screen.findByRole("option", { name: "docs" }));
   fireEvent.click(await dialog.findByRole("button", { name: "Começar a execução" }));
-  await waitFor(() => expect(start).toHaveBeenCalledWith("geral", "p-docs", {}));
+  await waitFor(() => expect(start).toHaveBeenCalledWith("geral", "p-docs", {}, []));
   await waitFor(() => expect(router.state.location.pathname).toBe("/automations/runs"));
   expect(router.state.location.search).toMatchObject({ tab: "runs", run: "r1" });
 });

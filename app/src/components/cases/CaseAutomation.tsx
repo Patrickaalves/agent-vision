@@ -10,6 +10,7 @@ import { RunTest } from "@/components/dify/DifyAppDetail";
 import { AskWorkflowDialog } from "@/components/workflows/NewWorkflowDialog";
 import { WorkflowRunDetail } from "@/components/workflows/WorkflowRunDetail";
 import { WorkflowRunForm } from "@/components/workflows/WorkflowRunForm";
+import { WorkflowSteps } from "@/components/workflows/WorkflowSteps";
 import { editOf, knownInputs } from "@/lib/cases";
 import { useProjects } from "@/lib/daemon";
 import { useAddCaseRun, useCaseContext, useEditCase, useSaveCaseSettings } from "@/lib/daemon/cases";
@@ -102,6 +103,7 @@ function Workflows(props: Props) {
               <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate text-sm font-medium">{title}</p>
                 {entry?.description && <p className="text-muted-fg text-xs">{entry.description}</p>}
+                {entry?.summary && <WorkflowSteps summary={entry.summary} label={t("cases.workflows.steps", { name: title })} className="mt-1.5" />}
               </div>
               {entry && (
                 <>

@@ -84,13 +84,18 @@ O alternador **Chamado | Projeto** da janela troca para os arquivos de um projet
 Cada etapa tem as suas conversas. A nova já vem com o pedido sugerido e roda na pasta do chamado ou na de um projeto.
 **O que vai junto** mostra o texto que o agent recebe: os dados do chamado, os passos em aberto, os arquivos, o que as
 conversas, os workflows e os apps anteriores concluíram e os trabalhos parecidos achados na memória.
+A conversa já sabe quais workflows estão presos à etapa, com os passos e a autonomia de cada um: peça, por exemplo,
+"rode o workflow de correção com este print". Se ele pedir mais autonomia que a conversa, aparece um cartão acima dela
+com **Rodar**, **Ajustar entradas** e **Não rodar** ([pedido de uma conversa](../workflows.md#pedido-de-uma-conversa)).
 Com a tela larga, a conversa aberta ocupa a altura que sobra e o campo de mensagem fica sempre à vista: abrir o painel
 de baixo (chats e terminais) encolhe o chamado, como no VS Code, e o painel do chamado ganha rolagem própria.
 
 ### Automação
 
 - **Workflows:** os da etapa e os modelos prontos para ela. **Usar** cria uma cópia sua na biblioteca global, que você
-  edita pelo lápis, e a prende à etapa. Uma etapa pode ter vários. Eles rodam no projeto escolhido.
+  edita pelo lápis, e a prende à etapa. Uma etapa pode ter vários. Eles rodam no projeto escolhido. Cada um mostra os
+  passos com a CLI e a autonomia (Total fica destacada), e o formulário de rodar aceita imagens e arquivos (colar,
+  arrastar ou **Anexar**), que vão para o primeiro passo de agent.
 - **Apps do Dify:** os que têm chave na [ligação com o Dify](../integracoes/dify.md). A saída fica guardada no chamado.
 
 **[Pedir para a IA](../workflows.md#pedir-para-a-ia)** cria um workflow para a etapa e já o prende nela.

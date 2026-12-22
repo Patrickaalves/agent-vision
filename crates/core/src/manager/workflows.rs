@@ -306,6 +306,10 @@ pub struct WorkflowInfo {
     /// As skills que os passos mandam carregar, sem repetir.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Os passos com a CLI e a autonomia de cada um (o mesmo resumo da aprovação), para a pessoa ver antes de rodar.
+    /// Falta no arquivo com erros de leitura.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<ApprovalSummary>,
 }
 
 /// Quem pede a execução.
@@ -318,6 +322,9 @@ pub enum WorkflowOrigin {
     /// A pessoa, pelo painel do plano de que `Uuid` é a coordenadora: sem teto, como o pedido dela, e a execução fica
     /// ligada ao plano. Plano isolado continua isolado.
     Plan(Uuid),
+    /// A pessoa confirmou o pedido que a conversa `Uuid` fez acima da própria autonomia (o cartão «Rodar workflow»): sem
+    /// teto, como o pedido dela, e a execução fica ligada à conversa (isolada, se ela for).
+    Confirmed(Uuid),
     /// Uma sessão do terminal, com o teto de autonomia dela no projeto.
     Terminal(Autonomy),
     /// Um gatilho de entrada `on: dify` (ADR 0051), com o teto `max_permission` dele: passo acima recusa o disparo.
@@ -337,7 +344,7 @@ impl WorkflowOrigin {
     /// Como a execução guarda quem pediu.
     fn recorded(self) -> workflows::WorkflowRunOrigin {
         match self {
-            WorkflowOrigin::User | WorkflowOrigin::Plan(_) => workflows::WorkflowRunOrigin::User,
+            WorkflowOrigin::User | WorkflowOrigin::Plan(_) | WorkflowOrigin::Confirmed(_) => workflows::WorkflowRunOrigin::User,
             WorkflowOrigin::Task(_) => workflows::WorkflowRunOrigin::Task,
             WorkflowOrigin::Terminal(_) => workflows::WorkflowRunOrigin::Terminal,
             WorkflowOrigin::Trigger(_) => workflows::WorkflowRunOrigin::Trigger,
@@ -397,7 +404,7 @@ pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
 }
 
 /// Os erros de um texto numa mensagem só (os três primeiros).
-fn problems(diagnostics: &[Diagnostic]) -> String {
+pub(super) fn problems(diagnostics: &[Diagnostic]) -> String {
     let errors: Vec<String> = diagnostics.iter().filter(|d| d.is_error()).take(3).map(ToString::to_string).collect();
     let more = diagnostics.iter().filter(|d| d.is_error()).count().saturating_sub(3);
     let mut text = errors.join("; ");
@@ -981,7 +988,16 @@ impl Manager {
     /// Os workflows que o projeto alcança (os dele e os globais; o do projeto esconde o global de mesmo nome), em
     /// ordem de nome. Sem projeto, só os globais.
     pub fn workflows(&self, project: Option<Uuid>) -> Result<Vec<WorkflowInfo>> {
-        Ok(self.workflow_files(project)?.into_iter().map(|file| info_of(file.name, file.scope, &file.source)).collect())
+        let (presets, levels) = (self.presets()?, self.model_levels()?);
+        Ok(self
+            .workflow_files(project)?
+            .into_iter()
+            .map(|file| {
+                let mut info = info_of(file.name, file.scope, &file.source);
+                info.summary = workflows::parse(&file.source).ok().map(|w| approval_summary(&w, &presets, &levels));
+                info
+            })
+            .collect())
     }
 
     /// Os segredos do cofre que os workflows citam (passos `http` e `command`), cada um com os workflows que o citam
@@ -1102,12 +1118,18 @@ impl Manager {
 
     /// Roda um workflow: o portão de aprovação e as primeiras tarefas (veja o `//!`).
     pub fn run_workflow(&self, request: WorkflowRequest) -> Result<WorkflowStart> {
-        self.start_run(request, None, None)
+        self.start_run(request, None, None, &[])
+    }
+
+    /// [`Manager::run_workflow`] com anexos: nomes devolvidos por [`Manager::save_pending_attachment`]. A execução os
+    /// guarda na pasta dela, e o primeiro passo `agent` os recebe junto com o prompt.
+    pub fn run_workflow_with(&self, request: WorkflowRequest, attachments: &[String]) -> Result<WorkflowStart> {
+        self.start_run(request, None, None, attachments)
     }
 
     /// [`Manager::run_workflow`] pelo gatilho de um bot: `trigger_ref` fica na execução, e o mesmo evento não abre outra.
     pub(super) fn run_bot_workflow(&self, request: WorkflowRequest, trigger_ref: String) -> Result<WorkflowStart> {
-        self.start_run(request, None, Some(trigger_ref))
+        self.start_run(request, None, Some(trigger_ref), &[])
     }
 
     /// Retoma uma execução que acabou sem sucesso (veja o `//!`): uma execução nova, pelo mesmo portão de aprovação e
@@ -1128,13 +1150,22 @@ impl Manager {
             inputs: previous.run.inputs.clone().into_iter().collect(),
             origin,
         };
-        self.start_run(request, Some(&previous), None)
+        // A retomada leva os anexos da execução anterior, copiados.
+        let attachments = self.stage_copies(&self.resolve_attachments(previous.run.id, &previous.run.attachments)?)?;
+        self.start_run(request, Some(&previous), None, &attachments)
     }
 
     /// O portão e o começo de uma execução; com `previous`, a retomada dela.
-    fn start_run(&self, request: WorkflowRequest, previous: Option<&WorkflowRunDetail>, trigger_ref: Option<String>) -> Result<WorkflowStart> {
+    fn start_run(
+        &self,
+        request: WorkflowRequest,
+        previous: Option<&WorkflowRunDetail>,
+        trigger_ref: Option<String>,
+        attachments: &[String],
+    ) -> Result<WorkflowStart> {
+        self.check_pending_attachments(attachments)?;
         let ceiling = match request.origin {
-            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) | WorkflowOrigin::Plan(_) => None,
+            WorkflowOrigin::User | WorkflowOrigin::Schedule(_) | WorkflowOrigin::Plan(_) | WorkflowOrigin::Confirmed(_) => None,
             WorkflowOrigin::Task(task) => {
                 if let Some(run) = self.workflow_of_task(task)? {
                     return Err(invalid(format!(
@@ -1149,7 +1180,7 @@ impl Manager {
         };
         // Quem está isolado não sai do isolamento por um workflow: a execução herda (também na retomada).
         let isolated = match request.origin {
-            WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) => self.task_isolated(task)?,
+            WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) | WorkflowOrigin::Confirmed(task) => self.task_isolated(task)?,
             _ => false,
         } || previous.is_some_and(|p| p.run.isolated);
         let project = self.project(request.project)?;
@@ -1226,10 +1257,12 @@ impl Manager {
         if let WorkflowOrigin::Bot(bot) = request.origin {
             run.bot = Some(bot);
         }
-        if let WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) = request.origin {
+        if let WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) | WorkflowOrigin::Confirmed(task) = request.origin {
             run.task = Some(task);
         }
         run.trigger_ref = trigger_ref;
+        // Os anexos passam para a pasta da execução antes de ela existir no banco: sem eles, nada começa.
+        run.attachments = self.claim_pending_attachments(run.id, attachments)?.into_iter().map(|a| a.name).collect();
         let graph = Graph::build(&workflow);
         let reused = previous.map(|p| reusable(&workflow, &graph, p)).unwrap_or_default();
         let store = &self.inner.store;
@@ -1352,6 +1385,23 @@ impl Manager {
 
     /// Na subida do daemon: as execuções `running` e `waiting_human` voltam a andar (veja o `//!`). Devolve quantas.
     pub fn reconcile_workflows(&self) -> usize {
+        // Um pedido de workflow respondido com «Rodar» com o daemon caindo antes de começar: começa agora.
+        match self.pending_actions_due(super::workflow_requests::ACTION_KIND) {
+            Ok(due) => {
+                // Só quem escolheu «Rodar»: a outra opção não tem ação a fazer.
+                let chose_run = |p: &crate::pending::Pending| {
+                    let chosen = p.answer.as_ref().and_then(|a| a.option.as_deref());
+                    p.action.as_ref().is_some_and(|a| chosen.is_some_and(|o| o.eq_ignore_ascii_case(&a.on)))
+                };
+                for pending in due.into_iter().filter(chose_run) {
+                    let (done, text) = self.run_workflow_request(&pending);
+                    if let Err(e) = self.pending_action_result(pending.id, done, &text) {
+                        tracing::warn!(pending = %pending.id, "não deu para gravar o resultado do pedido de workflow: {e}");
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("não deu para ler os pedidos de workflow respondidos: {e}"),
+        }
         let mut runs = Vec::new();
         for status in [WorkflowRunStatus::Running, WorkflowRunStatus::WaitingHuman] {
             let filter = WorkflowRunFilter { status: Some(status), ..WorkflowRunFilter::default() };
@@ -1859,11 +1909,23 @@ impl Manager {
             Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(e.to_string())),
         };
         let case = (!dirs.is_empty()).then(|| super::CaseExtra { dirs, ..super::CaseExtra::default() });
+        // Os anexos do pedido vão ao primeiro passo `agent` (fora de laço), numa cópia: a execução guarda os originais
+        // para uma nova tentativa ou para a retomada.
+        let first_agent = active.workflow.steps.iter().find(|s| s.agent().is_some()).is_some_and(|s| s.id == step.id);
+        let attachments = if first_agent && ctx.item.is_none() && !run.attachments.is_empty() {
+            match self.resolve_attachments(run.id, &run.attachments).and_then(|list| self.stage_copies(&list)) {
+                Ok(names) => names,
+                Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(format!("os anexos do pedido não chegaram ao passo: {e}"))),
+            }
+        } else {
+            Vec::new()
+        };
         let options = SubmitOptions {
             meta,
             client_ref: Some(client_ref),
             required_skills: agent.skills.clone(),
             case,
+            attachments,
             ..SubmitOptions::default()
         };
         let (task, created) = match self.submit_with(spec, options) {
@@ -2452,6 +2514,7 @@ pub(super) fn info_of(name: String, scope: WorkflowScope, source: &str) -> Workf
                 errors,
                 requires: w.requires,
                 skills,
+                summary: None,
             }
         }
         Err(errors) => WorkflowInfo {
@@ -2464,6 +2527,7 @@ pub(super) fn info_of(name: String, scope: WorkflowScope, source: &str) -> Workf
             errors,
             requires: Vec::new(),
             skills: Vec::new(),
+            summary: None,
         },
     }
 }
@@ -3748,5 +3812,157 @@ mod engine_tests {
         write(&full);
         let err = s.mgr.save_bot(None, BotInput { name: "Outro".into(), ..input("x", &approvals::content_hash(full.as_bytes())) }).unwrap_err();
         assert!(err.to_string().contains("vai só até"), "{err}");
+    }
+
+    /// Uma conversa (`chat`) do projeto da cena, com a autonomia dada.
+    fn conversation(s: &Scene, autonomy: Autonomy) -> Task {
+        let folder = s.dir.path().join("projeto").display().to_string();
+        let spec: TaskSpec = serde_json::from_value(serde_json::json!({
+            "agent": "claude_code", "prompt": "oi", "cwd": folder, "chat": true, "autonomy": autonomy,
+        }))
+        .unwrap();
+        s.mgr.submit(spec).unwrap()
+    }
+
+    fn runs_of(s: &Scene, task: Uuid) -> Vec<WorkflowRun> {
+        s.mgr.workflow_runs(&WorkflowRunFilter::default()).unwrap().into_iter().filter(|r| r.task == Some(task)).collect()
+    }
+
+    const ACIMA: &str = "inputs:\n  - {id: alvo, required: true}\nsteps:\n  - {id: a, agent: claude, prompt: 'faça {{ inputs.alvo }}', permission: unattended}\n";
+
+    /// O workflow acima da autonomia da conversa vira pedido: nada roda até a pessoa escolher «Rodar».
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pedido_acima_da_autonomia_da_conversa_so_roda_com_o_clique() {
+        use super::super::workflow_requests::{TaskWorkflowStart, request_of};
+        let s = Scene::new();
+        s.global("acima", ACIMA);
+        let chat = conversation(&s, Autonomy::Edit);
+        let inputs = HashMap::from([("alvo".to_owned(), "o menu".to_owned())]);
+        let TaskWorkflowStart::NeedsConfirmation { pending } = s.mgr.request_workflow(chat.id, s.project, "acima", inputs.clone(), &[]).unwrap() else {
+            panic!("rodou sem a pessoa confirmar");
+        };
+        assert!(runs_of(&s, chat.id).is_empty());
+        let reference = request_of(&pending).unwrap();
+        assert_eq!((reference.ceiling, reference.wanted), (Autonomy::Edit, Autonomy::Full));
+        assert_eq!(reference.inputs["alvo"], "o menu");
+        assert!(pending.context.contains("Autonomia total"), "{}", pending.context);
+        // Pedir de novo com o cartão aberto devolve o mesmo pedido.
+        let TaskWorkflowStart::NeedsConfirmation { pending: same } = s.mgr.request_workflow(chat.id, s.project, "acima", inputs.clone(), &[]).unwrap() else {
+            panic!("o segundo pedido rodou");
+        };
+        assert_eq!(same.id, pending.id);
+
+        // «Não rodar»: nada roda, e a ação fica sem resultado.
+        let no = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("B".into()), text: None };
+        let answered = s.mgr.pending_answer(pending.id, &no).unwrap();
+        assert!(answered.action.unwrap().result.is_none());
+        assert!(runs_of(&s, chat.id).is_empty());
+
+        // Um pedido novo, agora com «Rodar»: começa ligado à conversa, sem o teto dela.
+        let TaskWorkflowStart::NeedsConfirmation { pending } = s.mgr.request_workflow(chat.id, s.project, "acima", inputs, &[]).unwrap() else {
+            panic!("rodou sem a pessoa confirmar");
+        };
+        let yes = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+        let answered = s.mgr.pending_answer(pending.id, &yes).unwrap();
+        let result = answered.action.unwrap().result.unwrap();
+        assert!(result.done && result.text.contains("começou"), "{}", result.text);
+        let runs = runs_of(&s, chat.id);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].origin, Some(workflows::WorkflowRunOrigin::User));
+        assert_eq!(s.task(runs[0].id, "a").spec.autonomy, Autonomy::Full);
+        // Começou: corrigir a resposta não desfaz.
+        let err = s.mgr.pending_correct(pending.id, &no).unwrap_err();
+        assert!(err.to_string().contains("já começou"), "{err}");
+    }
+
+    /// Dentro da autonomia, a conversa roda na hora; fora de conversa, o teto continua recusando.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pedido_dentro_da_autonomia_roda_e_tarefa_sem_conversa_e_recusada() {
+        use super::super::workflow_requests::TaskWorkflowStart;
+        let s = Scene::new();
+        s.global("leve", "steps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
+        s.global("acima", ACIMA);
+        let chat = conversation(&s, Autonomy::Edit);
+        let TaskWorkflowStart::Started { run } = s.mgr.request_workflow(chat.id, s.project, "leve", HashMap::new(), &[]).unwrap() else {
+            panic!("pediu confirmação dentro da autonomia");
+        };
+        assert_eq!((run.task, run.origin), (Some(chat.id), Some(workflows::WorkflowRunOrigin::Task)));
+
+        let mut spec = chat.spec.clone();
+        spec.chat = false;
+        spec.instructions = None;
+        let delegated = s.mgr.submit(spec).unwrap();
+        let inputs = HashMap::from([("alvo".to_owned(), "x".to_owned())]);
+        let err = s.mgr.request_workflow(delegated.id, s.project, "acima", inputs, &[]).unwrap_err();
+        assert!(err.to_string().contains("acima da de quem pediu"), "{err}");
+    }
+
+    /// «Ajustar entradas» roda com os valores novos; o arquivo que mudou depois do pedido não roda.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ajustar_entradas_roda_com_os_novos_e_arquivo_mudado_nao_roda() {
+        use super::super::workflow_requests::TaskWorkflowStart;
+        let s = Scene::new();
+        s.global("acima", ACIMA);
+        let chat = conversation(&s, Autonomy::Edit);
+        let ask = |alvo: &str| match s.mgr.request_workflow(chat.id, s.project, "acima", HashMap::from([("alvo".to_owned(), alvo.to_owned())]), &[]).unwrap() {
+            TaskWorkflowStart::NeedsConfirmation { pending } => pending,
+            other => panic!("não virou pedido: {other:?}"),
+        };
+        let pending = ask("velho");
+        let png = s.mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        let answered = s.mgr.workflow_request_run(pending.id, HashMap::from([("alvo".to_owned(), "novo".to_owned())]), &[png.name]).unwrap();
+        assert!(answered.action.unwrap().result.unwrap().done);
+        let run = runs_of(&s, chat.id).remove(0);
+        assert_eq!(run.inputs["alvo"], "novo");
+        assert_eq!(run.attachments.len(), 1);
+        // O primeiro passo recebe uma cópia do anexo.
+        let step = s.task(run.id, "a");
+        let got = s.mgr.first_attachments(step.id);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].name.ends_with("tela.png"), "{}", got[0].name);
+
+        let pending = ask("outro");
+        s.global("acima", &format!("{ACIMA}  - {{id: b, agent: claude, prompt: mais, needs: [a]}}\n"));
+        let yes = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+        let result = s.mgr.pending_answer(pending.id, &yes).unwrap().action.unwrap().result.unwrap();
+        assert!(!result.done && result.text.contains("mudou desde o pedido"), "{}", result.text);
+        assert_eq!(runs_of(&s, chat.id).len(), 1);
+    }
+
+    /// A conversa de um chamado, aberta na pasta do chamado: roda no projeto dele, com as entradas que ele conhece, e a
+    /// execução entra no histórico da etapa. O contexto da conversa lista os workflows da etapa.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn conversa_do_chamado_roda_no_projeto_dele_e_registra_a_execucao() {
+        use super::super::workflow_requests::TaskWorkflowStart;
+        let s = Scene::new();
+        s.global("analisar", "title: Analisar\ninputs:\n  - {id: objetivo, required: true}\n  - {id: itens}\nsteps:\n  - {id: a, agent: claude, prompt: '{{ inputs.objetivo }}', permission: edit}\n");
+        let root = s.dir.path().join("casos");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut settings = crate::cases::CaseSettings { root: root.display().to_string(), ..Default::default() };
+        settings.stages[0].workflows = vec!["analisar".into()];
+        s.mgr.set_case_settings(settings.clone()).unwrap();
+        let input: crate::cases::CaseInput = serde_json::from_value(serde_json::json!({
+            "title": "Menu 404", "folder": "227445", "goal": "Corrigir o menu", "links": [{"id": "227445", "url": ""}],
+        }))
+        .unwrap();
+        let case = s.mgr.create_case(crate::cases::CaseInput { project_id: Some(s.project), ..input }).unwrap().case;
+        let stage = settings.stages[0].id.clone();
+        let chat: crate::cases::CaseChatInput = serde_json::from_value(serde_json::json!({
+            "stage": stage, "prompt": "Veja", "agent": "claude_code", "cwd": case.path.clone().unwrap(),
+        }))
+        .unwrap();
+        let task = s.mgr.open_case_chat(case.id, chat, None).unwrap();
+        let instructions = task.spec.instructions.clone().unwrap_or_default();
+        assert!(instructions.contains("## Workflows desta etapa") && instructions.contains("`analisar` (Analisar)"), "{instructions}");
+        assert_eq!(s.mgr.workflow_project_of(&task).unwrap(), Some(s.project));
+
+        let TaskWorkflowStart::Started { run } = s.mgr.request_workflow(task.id, s.project, "analisar", HashMap::new(), &[]).unwrap() else {
+            panic!("não rodou");
+        };
+        assert_eq!(run.inputs["objetivo"], "Corrigir o menu");
+        assert_eq!(run.inputs["itens"], "#227445");
+        let runs = s.mgr.case(case.id).unwrap().case.runs;
+        let linked = runs.iter().find(|r| r.kind == crate::cases::CaseRunKind::Workflow).expect("a execução não entrou no chamado");
+        assert_eq!((linked.target.as_str(), linked.stage.as_str(), linked.title.as_str()), (run.id.to_string().as_str(), stage.as_str(), "Analisar"));
     }
 }

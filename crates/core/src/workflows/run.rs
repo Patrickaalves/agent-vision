@@ -75,6 +75,10 @@ pub struct WorkflowRun {
     /// execução entre as automações dele.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<Uuid>,
+    /// Os anexos que vieram com o pedido (nomes na pasta de anexos da execução): o primeiro passo `agent` os recebe.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub attachments: Vec<String>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -118,6 +122,7 @@ impl WorkflowRun {
             bot: None,
             trigger_ref: None,
             task: None,
+            attachments: Vec::new(),
         }
     }
 

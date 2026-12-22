@@ -147,7 +147,7 @@ test("biblioteca: o formulário sai das entradas e rodar abre a execução", asy
   expect(toggled.ok, toggled.error?.message).toBe(true);
   await waitFor(() => expect(submit.disabled).toBe(false));
   fireEvent.click(submit);
-  await waitFor(() => expect(start).toHaveBeenCalledWith("revisar", "p-api", { alvo: "main", modo: "rapido", testes: "true" }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith("revisar", "p-api", { alvo: "main", modo: "rapido", testes: "true" }, []));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ tab: "runs", run: "r1", project: "p-api" }));
 });
 

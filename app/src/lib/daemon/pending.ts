@@ -53,6 +53,16 @@ export function useAnswerPending() {
   });
 }
 
+/** «Ajustar entradas» do pedido de workflow: roda com estas entradas e anexos e devolve a pendência respondida. */
+export function useRunWorkflowRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, inputs, attachments }: { id: string; inputs: Record<string, string>; attachments: string[] }) =>
+      api.runWorkflowRequest(id, inputs, attachments),
+    onSuccess: (pending) => store(qc, pending),
+  });
+}
+
 export function useCancelPending() {
   const qc = useQueryClient();
   return useMutation({

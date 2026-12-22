@@ -47,6 +47,9 @@ entradas; `run_workflow` (nome e entradas como `id=valor`) roda um e devolve o i
 `workflow_status` e espere com `workflow_wait` (até 50 s, repita enquanto vier `still_running`). Para conferir um
 YAML antes de propor, use `workflow_validate`. Se a resposta for `needs_approval`, pare e conte ao usuário: só ele
 aprova, na tela Aprovações do app. Nenhuma ferramenta aprova, e uma tarefa que é passo de workflow não roda outro.
+Numa conversa, `attachments` leva os anexos dela (imagens coladas) ao primeiro passo de agent. Se a resposta for
+`needs_confirmation`, o workflow pede mais autonomia que a conversa: o pedido virou um cartão para o usuário, que
+escolhe rodar, ajustar as entradas ou não rodar; a resposta dele chega como mensagem, então não peça de novo.
 
 ### Serviços do projeto
 

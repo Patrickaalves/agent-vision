@@ -405,7 +405,7 @@ estão em [Ferramentas MCP](../referencia/mcp.md#list_workflows).
 | Ferramenta | O que faz |
 | --- | --- |
 | `list_workflows` | Lista os workflows do projeto e os globais: nome, origem, título, descrição, `inputs`, número de passos e os erros que impedem de rodar |
-| `run_workflow` | Roda um workflow pelo nome, com `inputs` no formato `id=valor`; devolve o id e o estado da execução. Sem aprovação do projeto, devolve `needs_approval` com o resumo e nada roda |
+| `run_workflow` | Roda um workflow pelo nome, com `inputs` no formato `id=valor` e, de uma tarefa, `attachments` (anexos da conversa, que o primeiro passo `agent` recebe); devolve o id e o estado da execução. Sem aprovação do projeto, devolve `needs_approval` com o resumo e nada roda; de uma conversa, acima da autonomia dela, devolve `needs_confirmation` com o número do pedido |
 | `workflow_status` | O estado de uma execução (ou o começo do id) e de cada passo: estado, tarefa, erro e o começo da saída |
 | `workflow_wait` | Espera a execução terminar ou parar esperando uma pessoa (até 50 s); devolve `finished`, `waiting_human` ou `still_running` com os passos |
 | `workflow_validate` | Confere o texto YAML sem rodar: devolve `ok` e a lista de problemas com código, gravidade, mensagem, conserto, linha e coluna |
@@ -413,3 +413,19 @@ estão em [Ferramentas MCP](../referencia/mcp.md#list_workflows).
 Nenhuma ferramenta aprova: no caso de `needs_approval`, peça à pessoa que aprove em **Aprovações**. Uma tarefa que
 é passo de workflow não consegue rodar outro (`run_workflow` recusa), e um pedido vindo de uma tarefa ou de uma
 sessão do terminal é recusado quando o workflow pede autonomia acima da de quem pediu.
+
+### Pedido de uma conversa
+
+Uma **conversa** (chat do app ou do chamado) que pede um workflow acima da autonomia dela não é recusada: o pedido vira
+um cartão acima da conversa, e também aparece em **Decisões**, com os passos (CLI e autonomia de cada um), as entradas e
+os anexos. Nada roda até você escolher:
+
+- **Rodar:** começa a execução como se você a tivesse pedido, ligada à conversa. O agent recebe a resposta com o id.
+- **Ajustar entradas:** abre o formulário com as entradas do pedido; mude o que quiser, cole ou arraste imagens e
+  clique em **Rodar**.
+- **Não rodar:** o agent recebe a recusa e segue a conversa.
+
+Se o arquivo do workflow mudou depois do pedido, **Rodar** não começa nada e o motivo volta ao agent, que pode pedir de
+novo. Dentro da autonomia da conversa, o workflow roda na hora, sem cartão. A conversa de um chamado roda no projeto
+do chamado, com as entradas que ele conhece já preenchidas, e a execução entra no histórico da etapa. A decisão está
+na [ADR 0063](../contribuir/decisoes/0063-workflows-na-conversa-e-no-plano.md).
