@@ -259,11 +259,14 @@ struct RunsQuery {
     /// Só as que os gatilhos do bot dispararam.
     #[serde(default)]
     bot: Option<Uuid>,
+    /// Só as que a tarefa pediu (a conversa, a coordenadora).
+    #[serde(default)]
+    task: Option<Uuid>,
 }
 
 /// As execuções, com o andamento dos passos de cada uma.
 async fn runs(State(s): State<AppState>, Query(q): Query<RunsQuery>) -> ApiResult<Json<Vec<WorkflowRunItem>>> {
-    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit, schedule: q.schedule, bot: q.bot };
+    let filter = WorkflowRunFilter { project: q.project, status: q.status, limit: q.limit, schedule: q.schedule, bot: q.bot, task: q.task };
     Ok(Json(blocking(&s.manager, move |m| m.workflow_run_items(&filter)).await?))
 }
 

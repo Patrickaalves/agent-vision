@@ -493,7 +493,7 @@ workflow:
     }
 
     fn answer(letter: &str) -> PendingAnswerInput {
-        PendingAnswerInput { form: PendingAnswerForm::Option, option: Some(letter.into()), text: None }
+        PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some(letter.into()), text: None }
     }
 
     async fn setup() -> (fake::FakeDify, Arc<Dify>, tempfile::TempDir, Task) {

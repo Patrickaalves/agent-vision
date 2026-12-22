@@ -1260,6 +1260,13 @@ impl Manager {
         if let WorkflowOrigin::Task(task) | WorkflowOrigin::Plan(task) | WorkflowOrigin::Confirmed(task) = request.origin {
             run.task = Some(task);
         }
+        // O fim volta a quem pediu e espera a resposta numa conversa (ADR 0063): a conversa, o pedido confirmado e a
+        // coordenadora do plano. A tarefa que não é conversa acompanha por `workflow_wait`.
+        run.deliver = match request.origin {
+            WorkflowOrigin::Confirmed(_) | WorkflowOrigin::Plan(_) => true,
+            WorkflowOrigin::Task(task) => self.get_task(task).is_ok_and(|t| t.spec.chat),
+            _ => false,
+        };
         run.trigger_ref = trigger_ref;
         // Os anexos passam para a pasta da execução antes de ela existir no banco: sem eles, nada começa.
         run.attachments = self.claim_pending_attachments(run.id, attachments)?.into_iter().map(|a| a.name).collect();
@@ -1401,6 +1408,15 @@ impl Manager {
                 }
             }
             Err(e) => tracing::warn!("não deu para ler os pedidos de workflow respondidos: {e}"),
+        }
+        // O fim que a queda não deixou entregar à conversa (ou à coordenadora) que pediu.
+        match off_runtime(|| self.inner.store.workflow_runs_to_deliver()) {
+            Ok(due) => {
+                for run in due {
+                    self.deliver_workflow_run(run.id);
+                }
+            }
+            Err(e) => tracing::warn!("não deu para ler as execuções por entregar: {e:#}"),
         }
         let mut runs = Vec::new();
         for status in [WorkflowRunStatus::Running, WorkflowRunStatus::WaitingHuman] {
@@ -1782,6 +1798,7 @@ impl Manager {
                     let item = WorkflowStepRun {
                         round: row.round,
                         feedback: row.feedback.clone(),
+                        feedback_attachments: row.feedback_attachments.clone(),
                         ..WorkflowStepRun::pending(run.id, item_key(&step.id, k))
                     };
                     self.save_step(&item)?;
@@ -1912,7 +1929,7 @@ impl Manager {
         // Os anexos do pedido vão ao primeiro passo `agent` (fora de laço), numa cópia: a execução guarda os originais
         // para uma nova tentativa ou para a retomada.
         let first_agent = active.workflow.steps.iter().find(|s| s.agent().is_some()).is_some_and(|s| s.id == step.id);
-        let attachments = if first_agent && ctx.item.is_none() && !run.attachments.is_empty() {
+        let mut attachments = if first_agent && ctx.item.is_none() && !run.attachments.is_empty() {
             match self.resolve_attachments(run.id, &run.attachments).and_then(|list| self.stage_copies(&list)) {
                 Ok(names) => names,
                 Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(format!("os anexos do pedido não chegaram ao passo: {e}"))),
@@ -1920,6 +1937,13 @@ impl Manager {
         } else {
             Vec::new()
         };
+        // As imagens do Refazer vão junto do comentário, ao passo refeito.
+        if !row.feedback_attachments.is_empty() {
+            match self.resolve_attachments(run.id, &row.feedback_attachments).and_then(|list| self.stage_copies(&list)) {
+                Ok(names) => attachments.extend(names),
+                Err(e) => return self.record_locked(active, run.id, row, Outcome::Failed(format!("os anexos do ajuste não chegaram ao passo: {e}"))),
+            }
+        }
         let options = SubmitOptions {
             meta,
             client_ref: Some(client_ref),
@@ -2141,7 +2165,10 @@ impl Manager {
                 true
             })
         })?;
-        let Some((_, true)) = updated else { return Ok(Vec::new()) };
+        let Some((finished, true)) = updated else { return Ok(Vec::new()) };
+        if finished.deliver {
+            self.deliver_workflow_run_later(run);
+        }
         let mut live = Vec::new();
         // Os passos externos (`dify`, `http`, `command`) da definição em memória: os que rodam param junto com a execução.
         let external: Vec<String> = self.inner.workflows.active.lock().unwrap().get(&run).map_or_else(Vec::new, |a| {
@@ -2348,7 +2375,10 @@ impl Manager {
                     OnReject::Fail => self.finish_run_locked(run_id, WorkflowRunStatus::Failed, &format!("no passo `{}`, {why}", row.step)),
                 };
             }
-            Verdict::Redo(comment) => self.redo_locked(&active, run_id, &row, confirm, comment)?,
+            Verdict::Redo(comment) => {
+                let images = pending.answer.as_ref().map(|a| a.attachments.clone()).unwrap_or_default();
+                self.redo_locked(&active, run_id, &row, confirm, comment, images)?
+            }
         }
         self.unpause_locked(&active, run_id)?;
         self.advance_locked(&active, run_id)
@@ -2356,7 +2386,15 @@ impl Manager {
 
     /// Refazer: o passo revisado (com o comentário) e os que já acabaram depois dele, a confirmação inclusive, voltam a
     /// `pending` na rodada seguinte. Um passo que depende do revisado e ainda roda segue com a saída antiga.
-    fn redo_locked(&self, active: &Active, run: Uuid, row: &WorkflowStepRun, confirm: &workflows::ConfirmStep, comment: String) -> Result<()> {
+    fn redo_locked(
+        &self,
+        active: &Active,
+        run: Uuid,
+        row: &WorkflowStepRun,
+        confirm: &workflows::ConfirmStep,
+        comment: String,
+        images: Vec<String>,
+    ) -> Result<()> {
         let w = &active.workflow;
         let reviewed = confirm.reviews.as_deref().and_then(|id| w.step_index(id));
         let (Some(r), Some(c)) = (reviewed, w.step_index(&row.step)) else {
@@ -2375,6 +2413,9 @@ impl Manager {
                 continue;
             }
             again.reset_for_round((j == r).then(|| comment.clone()));
+            if j == r {
+                again.feedback_attachments = images.clone();
+            }
             self.save_step(&again)?;
         }
         tracing::info!(run = %run, step = %w.steps[r].id, "a pessoa pediu para refazer o passo");
@@ -2848,7 +2889,7 @@ mod engine_tests {
     const CONFIRMA: &str = "steps:\n  - {id: a, agent: claude, prompt: um}\n  - {id: ok, type: confirm, message: \"Pode seguir com {{ steps.a.output }}?\", reviews: a}\n  - {id: b, agent: claude, prompt: \"dois {{ steps.a.output }}\"}\n";
 
     fn pick(letter: &str, text: Option<&str>) -> PendingAnswerInput {
-        PendingAnswerInput { form: PendingAnswerForm::Option, option: Some(letter.into()), text: text.map(Into::into) }
+        PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some(letter.into()), text: text.map(Into::into) }
     }
 
     fn pending_of(s: &Scene, run: Uuid, step: &str) -> Pending {
@@ -2949,6 +2990,27 @@ mod engine_tests {
         s.finish(run, "b", TaskStatus::Completed, "B");
         assert_eq!(s.status(run), WorkflowRunStatus::Succeeded);
         assert_eq!(s.tasks_of(run).len(), 3);
+    }
+
+    /// «Pedir ajuste» com imagem colada: a imagem vai ao passo refeito, junto do comentário.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refazer_leva_as_imagens_do_ajuste() {
+        let s = Scene::new();
+        s.global("confirma", CONFIRMA);
+        let run = s.start("confirma");
+        s.finish(run, "a", TaskStatus::Completed, "plano");
+        let p = pending_of(&s, run, "ok");
+        let png = s.mgr.save_pending_attachment(Some("tela.png"), "image/png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        let input = PendingAnswerInput { attachments: vec![png.name], ..pick("B", Some("o botão é este")) };
+        let answered = s.mgr.pending_answer(p.id, &input).unwrap();
+        assert_eq!(answered.answer.unwrap().attachments.len(), 1);
+        let again = s.task(run, "a");
+        let got = s.mgr.first_attachments(again.id);
+        assert_eq!(got.len(), 1, "o passo refeito recebe a imagem");
+        assert!(got[0].name.ends_with("tela.png"), "{}", got[0].name);
+        // Corrigir não leva anexo.
+        let err = s.mgr.pending_correct(p.id, &input).unwrap_err();
+        assert!(err.to_string().contains("só na primeira resposta"), "{err}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3853,7 +3915,7 @@ mod engine_tests {
         assert_eq!(same.id, pending.id);
 
         // «Não rodar»: nada roda, e a ação fica sem resultado.
-        let no = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("B".into()), text: None };
+        let no = PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some("B".into()), text: None };
         let answered = s.mgr.pending_answer(pending.id, &no).unwrap();
         assert!(answered.action.unwrap().result.is_none());
         assert!(runs_of(&s, chat.id).is_empty());
@@ -3862,7 +3924,7 @@ mod engine_tests {
         let TaskWorkflowStart::NeedsConfirmation { pending } = s.mgr.request_workflow(chat.id, s.project, "acima", inputs, &[]).unwrap() else {
             panic!("rodou sem a pessoa confirmar");
         };
-        let yes = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+        let yes = PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
         let answered = s.mgr.pending_answer(pending.id, &yes).unwrap();
         let result = answered.action.unwrap().result.unwrap();
         assert!(result.done && result.text.contains("começou"), "{}", result.text);
@@ -3923,7 +3985,7 @@ mod engine_tests {
 
         let pending = ask("outro");
         s.global("acima", &format!("{ACIMA}  - {{id: b, agent: claude, prompt: mais, needs: [a]}}\n"));
-        let yes = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+        let yes = PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
         let result = s.mgr.pending_answer(pending.id, &yes).unwrap().action.unwrap().result.unwrap();
         assert!(!result.done && result.text.contains("mudou desde o pedido"), "{}", result.text);
         assert_eq!(runs_of(&s, chat.id).len(), 1);
@@ -3964,5 +4026,39 @@ mod engine_tests {
         let runs = s.mgr.case(case.id).unwrap().case.runs;
         let linked = runs.iter().find(|r| r.kind == crate::cases::CaseRunKind::Workflow).expect("a execução não entrou no chamado");
         assert_eq!((linked.target.as_str(), linked.stage.as_str(), linked.title.as_str()), (run.id.to_string().as_str(), stage.as_str(), "Analisar"));
+    }
+
+    /// O fim da execução que a conversa pediu volta para ela como mensagem, uma vez só; a da Automação não volta.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fim_da_execucao_volta_para_a_conversa_uma_vez() {
+        use super::super::workflow_requests::TaskWorkflowStart;
+        let s = Scene::new();
+        s.global("leve", "title: Leve\nsteps:\n  - {id: a, agent: claude, prompt: oi, permission: edit}\n");
+        let chat = conversation(&s, Autonomy::Edit);
+        let TaskWorkflowStart::Started { run } = s.mgr.request_workflow(chat.id, s.project, "leve", HashMap::new(), &[]).unwrap() else {
+            panic!("não rodou");
+        };
+        assert!(run.deliver);
+        s.finish(run.id, "a", TaskStatus::Completed, "PLANO PRONTO");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let message = loop {
+            let task = s.mgr.get_task(chat.id).unwrap();
+            if let Some(q) = task.queue.iter().find(|q| q.text.contains("terminou")) {
+                break q.text.clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "o fim não chegou à conversa");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(message.contains("«Leve»") && message.contains("concluída") && message.contains("PLANO PRONTO"), "{message}");
+        assert!(message.contains("<data>"), "a saída vai cercada como dado: {message}");
+        assert!(s.mgr.workflow_run(run.id).unwrap().run.delivered_at.is_some());
+        // A reconciliação não entrega de novo.
+        s.mgr.reconcile_workflows();
+        let task = s.mgr.get_task(chat.id).unwrap();
+        assert_eq!(task.queue.iter().filter(|q| q.text.contains("terminou")).count(), 1);
+
+        // Rodada pela Automação (a pessoa, sem conversa), nada volta.
+        let other = s.start("leve");
+        assert!(!s.mgr.workflow_run(other).unwrap().run.deliver);
     }
 }

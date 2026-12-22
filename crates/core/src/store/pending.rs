@@ -352,7 +352,7 @@ mod tests {
         store
             .update_pending(id, Utc::now(), |p| {
                 p.state = PendingState::Answered;
-                p.answer = Some(PendingAnswer {
+                p.answer = Some(PendingAnswer { attachments: Vec::new(),
                     form: PendingAnswerForm::Other,
                     option: None,
                     text: Some("ok".into()),

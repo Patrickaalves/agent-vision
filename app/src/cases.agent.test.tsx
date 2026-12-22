@@ -43,6 +43,7 @@ beforeEach(() => {
   vi.spyOn(api, "caseContext").mockResolvedValue("Causa: timeout");
   vi.spyOn(api, "workflows").mockResolvedValue([]);
   vi.spyOn(api, "workflowTemplates").mockResolvedValue([]);
+  vi.spyOn(api, "workflowRuns").mockResolvedValue([]);
   vi.spyOn(api, "difyStatus").mockRejectedValue(new Error("sem Dify"));
   vi.spyOn(api, "caseFiles").mockResolvedValue(["1-analise/resumo.md", "nota.txt"]);
   vi.stubGlobal("WebSocket", class {
@@ -275,6 +276,30 @@ test("a conversa do chamado mostra o pedido de workflow acima da autonomia e rod
 
   fireEvent.click(card.getAllByRole("button", { name: "Rodar" })[0]!);
   await waitFor(() => expect(answer).toHaveBeenCalledWith("pd1", { form: "option", option: "A", text: null }));
+});
+
+test("a execução que a conversa pediu aparece acima dela, aberta enquanto roda", async () => {
+  const chat = { ...taskDefaults, id: "t1", agent: "claude_code", prompt: "Veja", cwd: "/casos/123", autonomy: "edit", status: "completed",
+    created_at: now, started_at: now, finished_at: now, exit_code: 0, session_id: null, cost_usd: null, summary: null, retry_of: null, turns: 1 } as Task;
+  vi.spyOn(api, "cases").mockResolvedValue({ settings, cases: [{ ...item, project_id: "p1", runs: [{ kind: "chat", stage: "analysis", target: "t1", title: "Conversa", at: now, output: null }] }] });
+  vi.spyOn(api, "task").mockResolvedValue(chat);
+  vi.spyOn(api, "events").mockResolvedValue([]);
+  vi.spyOn(api, "pendingList").mockResolvedValue([]);
+  const run = { id: "r1", workflow: "corrigir", hash: "h", project: "p1", inputs: {}, status: "running", started_at: now, finished_at: null,
+    error: null, waited_secs: 0, waiting_since: null, resumed_from: null, task: "t1" };
+  const runs = vi.spyOn(api, "workflowRuns").mockResolvedValue([{ ...run, progress: { total: 2, done: 1, failed: 0, running: 1 } }] as never);
+  vi.spyOn(api, "workflowRun").mockResolvedValue({ run, steps: [
+    { run: "r1", step: "analisar", status: "succeeded", task: "s1", output: "plano", output_json: null, output_hash: null, truncated: false,
+      started_at: now, finished_at: now, error: null, attempt: 0, outputs: null, round: 0, feedback: null, pending: null, resumed_from: null },
+    { run: "r1", step: "codigo", status: "running", task: "s2", output: null, output_json: null, output_hash: null, truncated: false,
+      started_at: now, finished_at: null, error: null, attempt: 0, outputs: null, round: 0, feedback: null, pending: null, resumed_from: null },
+  ] } as never);
+  open("/cases/c1");
+  fireEvent.click(await screen.findByRole("tab", { name: "Conversa" }));
+  const region = within(await screen.findByRole("region", { name: "Workflows que esta conversa rodou" }));
+  expect(await region.findByRole("list", { name: /Linha do tempo|Passos/ })).toBeTruthy();
+  expect(region.getAllByText("codigo").length).toBeGreaterThan(0);
+  expect(runs).toHaveBeenCalledWith({ task: "t1", limit: 3 });
 });
 
 test("a saída de um app do Dify fica guardada no chamado", async () => {

@@ -429,3 +429,9 @@ Se o arquivo do workflow mudou depois do pedido, **Rodar** não começa nada e o
 novo. Dentro da autonomia da conversa, o workflow roda na hora, sem cartão. A conversa de um chamado roda no projeto
 do chamado, com as entradas que ele conhece já preenchidas, e a execução entra no histórico da etapa. A decisão está
 na [ADR 0063](../contribuir/decisoes/0063-workflows-na-conversa-e-no-plano.md).
+
+Enquanto roda, a execução aparece acima da conversa, com os passos e a confirmação no lugar: **Pedir ajuste** aceita
+texto e imagens coladas ou arrastadas, que vão junto ao passo refeito. A conversa continua livre. Quando a execução
+acaba, o resultado volta à conversa como mensagem (estado, passos e o começo das saídas), e o agent confere e sugere o
+próximo passo. A tarefa de cada passo abre pelo link dele, com as ações da worktree (diff, publicar PR, trazer,
+descartar), sempre pelo seu clique.

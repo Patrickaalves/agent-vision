@@ -369,18 +369,37 @@ impl Manager {
     /// como mensagem.
     pub fn pending_answer(&self, id: Uuid, input: &PendingAnswerInput) -> Result<Pending> {
         let now = Utc::now();
+        // Os anexos vão para a pasta de quem recebe a resposta (a tarefa, ou a execução na confirmação de um workflow)
+        // antes de gravar; se a resposta não vale, são apagados.
+        let images = if input.attachments.is_empty() {
+            Vec::new()
+        } else {
+            self.check_pending_attachments(&input.attachments)?;
+            let owner = self.pending_get(id)?.task_id;
+            self.claim_pending_attachments(owner, &input.attachments)?
+        };
+        let names: Vec<String> = images.iter().map(|a| a.name.clone()).collect();
         let updated = self.inner.store.update_pending(id, now, |p| {
             if !p.state.is_waiting() {
                 return Err(closed_conflict(p));
             }
-            let answer = check_answer(p, input, now)?;
+            let mut answer = check_answer(p, input, now)?;
+            answer.attachments = names.clone();
             p.followed_recommendation = Some(followed(p, &answer));
             p.answer = Some(answer);
             p.state = PendingState::Answered;
             p.updated_at = now;
             Ok(())
         });
-        let pending = unwrap_update(updated, id)?;
+        let pending = match unwrap_update(updated, id) {
+            Ok(pending) => pending,
+            Err(e) => {
+                for image in &images {
+                    let _ = std::fs::remove_file(&image.path);
+                }
+                return Err(e);
+            }
+        };
         self.publish_pending(&pending, BusMessage::PendingAnswered);
         let pending = self.run_answered_action(pending);
         Ok(self.deliver_answer(pending, false))
@@ -428,6 +447,9 @@ impl Manager {
     /// A pessoa corrige a resposta, até [`CORRECT_WINDOW_SECS`] segundos depois. A anterior vai para o histórico, e
     /// a tarefa recebe a nova como mensagem.
     pub fn pending_correct(&self, id: Uuid, input: &PendingAnswerInput) -> Result<Pending> {
+        if !input.attachments.is_empty() {
+            return Err(ManagerError::Invalid("anexos vão só na primeira resposta".into()));
+        }
         let current = self.pending_get(id)?;
         if self.is_workflow_pending(&current) {
             return Err(ManagerError::Conflict(format!(
@@ -491,7 +513,7 @@ impl Manager {
                 if !letter.eq_ignore_ascii_case(item.option.trim()) {
                     return Err(PendingFollowOutcome::RecommendationChanged);
                 }
-                p.answer = Some(PendingAnswer { form: PendingAnswerForm::Option, option: Some(letter), text: None, by: BY_APP.into(), at: now });
+                p.answer = Some(PendingAnswer { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some(letter), text: None, by: BY_APP.into(), at: now });
                 p.followed_recommendation = Some(true);
                 p.state = PendingState::Answered;
                 p.updated_at = now;
@@ -570,7 +592,15 @@ impl Manager {
     /// A resposta como mensagem à tarefa que perguntou.
     fn deliver_to_task(&self, pending: &Pending, corrected: bool) -> PendingDelivery {
         let text = answer_message(pending, corrected);
-        match self.queue_message(pending.task_id, text.clone(), Vec::new()) {
+        let names = pending.answer.as_ref().map(|a| a.attachments.as_slice()).unwrap_or_default();
+        let images = match self.resolve_attachments(pending.task_id, names) {
+            Ok(images) => images,
+            Err(e) => {
+                tracing::warn!(pending = %pending.id, "os anexos da resposta não foram achados: {e}");
+                Vec::new()
+            }
+        };
+        match self.queue_message(pending.task_id, text.clone(), images) {
             Ok(task) if task.queue.iter().any(|q| q.text == text) => PendingDelivery { outcome: PendingDeliveryOutcome::Queued, reason: None, at: Utc::now() },
             Ok(_) => PendingDelivery { outcome: PendingDeliveryOutcome::Sent, reason: None, at: Utc::now() },
             Err(e) => PendingDelivery {
@@ -750,7 +780,7 @@ fn check_answer(p: &Pending, input: &PendingAnswerInput, now: DateTime<Utc>) -> 
             None
         }
     };
-    Ok(PendingAnswer { form: input.form, option, text, by: BY_APP.into(), at: now })
+    Ok(PendingAnswer { attachments: Vec::new(), form: input.form, option, text, by: BY_APP.into(), at: now })
 }
 
 /// Seguiu a recomendação: escolheu a opção marcada na hora de gravar.
@@ -890,7 +920,7 @@ mod tests {
     }
 
     fn pick(letter: &str) -> PendingAnswerInput {
-        PendingAnswerInput { form: PendingAnswerForm::Option, option: Some(letter.into()), text: None }
+        PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some(letter.into()), text: None }
     }
 
     #[tokio::test]

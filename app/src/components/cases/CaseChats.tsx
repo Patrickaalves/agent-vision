@@ -11,6 +11,7 @@ import { Requirements } from "@/components/Requirements";
 import { fillPrompt } from "@/lib/cases";
 import { useProjects, useTask } from "@/lib/daemon";
 import { useCaseContext, useOpenCaseChat } from "@/lib/daemon/cases";
+import { ConversationRuns } from "@/components/workflows/ConversationRuns";
 import { WorkflowRequests } from "@/components/workflows/WorkflowRequests";
 
 export function CaseChats({ item, stage, settings }: { item: CaseView; stage: CaseStageState; settings: CaseSettings }) {
@@ -44,6 +45,8 @@ function OpenChat({ id }: { id: string }) {
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         {/* Workflow pedido acima da autonomia da conversa: nada roda até a pessoa escolher (ADR 0063). */}
         <WorkflowRequests task={task.data.id} />
+        {/* As execuções que a conversa pediu: andamento, confirmação no lugar e o fim (que também volta como mensagem). */}
+        <ConversationRuns task={task.data.id} />
         <div className="border-line grid min-h-[26rem] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border @4xl:min-h-44"><ChatView task={task.data} compact /></div>
       </div>
     );

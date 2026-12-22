@@ -14,6 +14,7 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Pending, type PendingAnswer } from "@/api";
 import { AskedBy } from "@/components/pending/PendingScreen";
+import { AttachButton, AttachmentStrip, useAttachmentDraft } from "@/components/ComposerParts";
 import { validateRootSearch } from "@/router-search";
 import { useProjects } from "@/lib/daemon";
 import { PRIMARY } from "@/components/bots/BotsArea";
@@ -101,8 +102,11 @@ function AnswerForm({ pending: p, correct, onDone }: { pending: Pending; correct
   const [other, setOther] = useState("");
   const [comment, setComment] = useState("");
   const [confirm, setConfirm] = useState<AnswerDraft | null>(null);
+  // Imagens e arquivos (colar, arrastar ou o clipe) vão junto da resposta: para o agent ou para o passo refeito.
+  const files = useAttachmentDraft((file) => api.uploadPendingAttachment(file), correct);
   const recommended = recommendedOption(p);
-  const draft = draftOf(choice, other, comment);
+  const text = draftOf(choice, other, comment);
+  const draft = text && (files.ready.length ? { ...text, attachments: files.ready.map((a) => a.name) } : text);
   const groupLabel = t("pending.detail.options");
   return (
     <div className="flex flex-col gap-3">
@@ -147,15 +151,25 @@ function AnswerForm({ pending: p, correct, onDone }: { pending: Pending; correct
       {choice === OTHER && (
         <Field>
           <FieldLabel>{t("pending.detail.other")}</FieldLabel>
-          <Textarea rows={3} value={other} onValueChange={setOther} placeholder={t("pending.detail.otherPlaceholder")} />
+          <Textarea rows={3} value={other} onValueChange={setOther} onPaste={files.onPaste} placeholder={t("pending.detail.otherPlaceholder")} />
         </Field>
       )}
-      <Field>
+      <Field onDragOver={files.onDragOver} onDrop={files.onDrop}>
         <FieldLabel>{t(choice === ADJUST ? "pending.detail.adjustText" : "pending.detail.comment")}</FieldLabel>
-        <Textarea rows={2} value={comment} onValueChange={setComment} />
+        <Textarea rows={2} value={comment} onValueChange={setComment} onPaste={files.onPaste} />
       </Field>
+      {!correct && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AttachButton draft={files} className="h-auto px-2 py-1 text-xs">{t("pending.detail.attach")}</AttachButton>
+            <span className="text-muted-fg text-xs">{t("pending.detail.attachHint")}</span>
+          </div>
+          <AttachmentStrip draft={files} />
+          {files.error && <p role="alert" className="text-failed text-sm">{files.error}</p>}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button data-variant="solid" disabled={!draft} onClick={() => draft && setConfirm(draft)}>
+        <Button data-variant="solid" disabled={!draft || files.uploading} onClick={() => draft && setConfirm(draft)}>
           {t(correct ? "pending.action.correct" : "pending.action.send")}
         </Button>
         {!draft && <span className="text-muted-fg text-xs">{t(choice === ADJUST ? "pending.detail.adjustHint" : "pending.detail.sendHint")}</span>}

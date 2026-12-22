@@ -18,7 +18,8 @@ import { followPlan } from "@/lib/pending-list";
 const CANCEL_REASON_MAX = 200;
 
 /** A resposta montada pela tela, ainda não gravada. */
-export type AnswerDraft = { form: PendingAnswerInput["form"]; option: string | null; text: string | null };
+/** `attachments`: nomes de `uploadPendingAttachment` (imagens coladas ou arrastadas), só na primeira resposta. */
+export type AnswerDraft = { form: PendingAnswerInput["form"]; option: string | null; text: string | null; attachments?: string[] };
 
 export function AnswerConfirmDialog({ pending: p, draft, correct = false, onClose, onDone }: {
   pending: Pending;
@@ -36,7 +37,7 @@ export function AnswerConfirmDialog({ pending: p, draft, correct = false, onClos
   const submit = () => {
     setError(null);
     answer.mutate(
-      { id: p.id, input: { form: draft.form, option: draft.option, text: draft.text }, correct },
+      { id: p.id, input: { form: draft.form, option: draft.option, text: draft.text, ...(draft.attachments?.length ? { attachments: draft.attachments } : {}) }, correct },
       {
         onSuccess: (answered) => {
           toast.success(t("pending.toast.answered"));

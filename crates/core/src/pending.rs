@@ -176,6 +176,11 @@ pub struct PendingAnswer {
     /// Por onde a pessoa respondeu (`app`).
     pub by: String,
     pub at: DateTime<Utc>,
+    /// Imagens e arquivos que vieram com a resposta, na pasta de anexos da tarefa (ou da execução, na confirmação de
+    /// um workflow): seguem com a mensagem à tarefa ou com o passo refeito.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub attachments: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -362,6 +367,10 @@ pub struct PendingAnswerInput {
     pub option: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
+    /// Nomes de `POST /api/attachments` (colar, arrastar, clipe); só na primeira resposta.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub attachments: Vec<String>,
 }
 
 /// Um item de «Seguir todas as recomendações»: a letra que a tela mostrou, para o daemon conferir.

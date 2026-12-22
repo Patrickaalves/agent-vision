@@ -79,6 +79,13 @@ pub struct WorkflowRun {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
     pub attachments: Vec<String>,
+    /// Entregar o fim à tarefa `task` (ADR 0063): a conversa que pediu ou a coordenadora do plano. Decidido no começo;
+    /// execução antiga, sem o campo, nunca é entregue.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deliver: bool,
+    /// Quando o fim foi entregue; vazio com `deliver` numa execução acabada: a reconciliação entrega.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<DateTime<Utc>>,
 }
 
 /// Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -123,6 +130,8 @@ impl WorkflowRun {
             trigger_ref: None,
             task: None,
             attachments: Vec::new(),
+            deliver: false,
+            delivered_at: None,
         }
     }
 
@@ -269,6 +278,11 @@ pub struct WorkflowStepRun {
     /// O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
     #[serde(default)]
     pub feedback: Option<String>,
+    /// As imagens e arquivos que vieram com o comentário do Refazer (na pasta de anexos da execução): o passo refeito
+    /// recebe uma cópia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub feedback_attachments: Vec<String>,
     /// No passo `confirm`: a pendência aberta para a pessoa.
     #[serde(default)]
     pub pending: Option<Uuid>,
@@ -296,6 +310,7 @@ impl WorkflowStepRun {
             outputs: None,
             round: 0,
             feedback: None,
+            feedback_attachments: Vec::new(),
             pending: None,
             resumed_from: None,
         }

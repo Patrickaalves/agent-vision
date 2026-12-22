@@ -372,7 +372,7 @@ export type WorkflowTemplate = {
 /** O pedido de criar: um modelo (`template`) ou um texto (`source`, ao duplicar); nunca substitui um que existe. */
 export type WorkflowCreate = { name: string; scope: WorkflowScope; project: string | null; template?: string; source?: string };
 export type WorkflowRunDetail = { run: WorkflowRun; steps: WorkflowStepRun[] };
-export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number; schedule?: string; bot?: string };
+export type WorkflowRunQuery = { project?: string; status?: WorkflowRunStatus; limit?: number; schedule?: string; bot?: string; task?: string };
 /** O histórico dos workflows (`GET /api/workflow-history`). */
 export type WorkflowHistoryQuery = { project?: string; since?: string; limit?: number };
 /** O que o portão respondeu: começou, ou precisa de aprovação (nada rodou). */

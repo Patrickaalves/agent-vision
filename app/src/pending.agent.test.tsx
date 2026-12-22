@@ -148,6 +148,29 @@ test("responder «Outra» manda o texto livre, e o envio só liga com o texto es
   await waitFor(() => expect(answer).toHaveBeenCalledWith("p12", { form: "other", option: null, text: "Redis" }));
 });
 
+test("a resposta leva a imagem colada no comentário", async () => {
+  setupDaemon();
+  const upload = vi.spyOn(api, "uploadPendingAttachment").mockResolvedValue({ name: "a".repeat(32) + "-tela.png", path: "/x/tela.png", mime: "image/png" });
+  const answer = vi.spyOn(api, "answerPending").mockImplementation(async () => answered(question, "option", "A", "este botão"));
+  renderApp();
+  const row = within(await screen.findByRole("listitem", { name: "#12 Qual banco usar no cache?" }));
+  fireEvent.click(row.getByRole("button", { name: "Responder" }));
+  const detail = within(await row.findByRole("region", { name: "Pendência #12" }));
+  fireEvent.click(detail.getByRole("radio", { name: /^A · SQLite/ }));
+  const comment = detail.getByRole("textbox", { name: "Comentário (opcional)" });
+  fireEvent.input(comment, { target: { value: "este botão" } });
+  const file = new File(["png"], "tela.png", { type: "image/png" });
+  fireEvent.paste(comment, { clipboardData: { files: [file] } });
+  await waitFor(() => expect(upload).toHaveBeenCalled());
+  expect(await detail.findByRole("list", { name: "Arquivos anexados" })).toBeTruthy();
+  const send = detail.getByRole("button", { name: "Enviar escolha" });
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
+  const dialog = within(await screen.findByRole("dialog", { name: "Confirmar a resposta" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Enviar resposta" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith("p12", { form: "option", option: "A", text: "este botão", attachments: ["a".repeat(32) + "-tela.png"] }));
+});
+
 test("respondida há pouco mostra a resposta e deixa corrigir", async () => {
   const done = answered(question, "option", "B", null);
   setupDaemon([done]);

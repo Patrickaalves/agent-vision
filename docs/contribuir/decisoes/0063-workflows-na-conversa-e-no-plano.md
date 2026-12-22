@@ -48,6 +48,15 @@ acima da conversa ou em Decisões; **Rodar** executa a ação no daemon e a resp
 - **O contexto da conversa lista os workflows da etapa**, com os passos, as CLIs, a autonomia e as entradas, e avisa
   quando um pede mais do que a conversa.
 
+**O fim volta a quem pediu.** A execução pedida por uma conversa (direto ou confirmada) e a do plano levam `deliver`;
+ao acabar, a tarefa recebe uma mensagem com o estado, os passos e as saídas cortadas, cercadas como dado, como a
+entrega de uma subtarefa (ADR 0022). Uma vez só: a marca `delivered_at` é gravada antes do envio e desfeita se o envio
+falhar, e a reconciliação entrega o que a queda deixou. Execução antiga, sem `deliver`, nunca é entregue.
+
+**Imagens na resposta.** A resposta de uma pendência aceita anexos (só a primeira, não a correção): vão para a pasta da
+tarefa que perguntou e seguem com a mensagem, ou, na confirmação de um workflow, para a pasta da execução e para o passo
+refeito (`feedback_attachments`).
+
 ## Consequências
 
 - O fluxo "analisa com o Claude, implementa com o Oh My Pi" roda a partir da conversa do chamado sem dar autonomia

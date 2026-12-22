@@ -318,7 +318,7 @@ async fn confirm_espera_a_pessoa_e_segue_com_a_resposta() {
         assert!(wait == WorkflowWait::StillRunning && tokio::time::Instant::now() < deadline, "não parou na confirmação: {detail:#?}");
     };
     let pending = Scene::step(&detail, "ok").pending.expect("a confirmação abriu a pendência");
-    let answer = PendingAnswerInput { form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
+    let answer = PendingAnswerInput { attachments: Vec::new(), form: PendingAnswerForm::Option, option: Some("A".into()), text: None };
     s.mgr.pending_answer(pending, &answer).unwrap();
     let detail = s.finished(run).await;
     assert_eq!(detail.run.status, WorkflowRunStatus::Succeeded, "{detail:#?}");

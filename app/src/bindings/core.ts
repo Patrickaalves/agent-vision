@@ -2335,7 +2335,12 @@ text: string | null,
 /**
  * Por onde a pessoa respondeu (`app`).
  */
-by: string, at: string, };
+by: string, at: string, 
+/**
+ * Imagens e arquivos que vieram com a resposta, na pasta de anexos da tarefa (ou da execução, na confirmação de
+ * um workflow): seguem com a mensagem à tarefa ou com o passo refeito.
+ */
+attachments?: Array<string>, };
 
 export type PendingAnswerForm = "option" | "other" | "adjust";
 
@@ -2343,7 +2348,11 @@ export type PendingAnswerForm = "option" | "other" | "adjust";
  * A resposta como a pessoa manda (`POST /api/pending/{id}/answer` e `/correct`). Quem responde e se seguiu a
  * recomendação o daemon calcula.
  */
-export type PendingAnswerInput = { form: PendingAnswerForm, option: string | null, text: string | null, };
+export type PendingAnswerInput = { form: PendingAnswerForm, option: string | null, text: string | null, 
+/**
+ * Nomes de `POST /api/attachments` (colar, arrastar, clipe); só na primeira resposta.
+ */
+attachments?: Array<string>, };
 
 /**
  * A cópia de uma imagem anexada, guardada pelo daemon como `<n>.png` na pasta da pendência.
@@ -4857,7 +4866,16 @@ task?: string | null,
 /**
  * Os anexos que vieram com o pedido (nomes na pasta de anexos da execução): o primeiro passo `agent` os recebe.
  */
-attachments?: Array<string>, };
+attachments?: Array<string>, 
+/**
+ * Entregar o fim à tarefa `task` (ADR 0063): a conversa que pediu ou a coordenadora do plano. Decidido no começo;
+ * execução antiga, sem o campo, nunca é entregue.
+ */
+deliver?: boolean, 
+/**
+ * Quando o fim foi entregue; vazio com `deliver` numa execução acabada: a reconciliação entrega.
+ */
+delivered_at?: string | null, };
 
 /**
  * Uma execução na lista (`GET /api/workflow-runs`), com o andamento dos passos.
@@ -4924,7 +4942,16 @@ task?: string | null,
 /**
  * Os anexos que vieram com o pedido (nomes na pasta de anexos da execução): o primeiro passo `agent` os recebe.
  */
-attachments?: Array<string>, };
+attachments?: Array<string>, 
+/**
+ * Entregar o fim à tarefa `task` (ADR 0063): a conversa que pediu ou a coordenadora do plano. Decidido no começo;
+ * execução antiga, sem o campo, nunca é entregue.
+ */
+deliver?: boolean, 
+/**
+ * Quando o fim foi entregue; vazio com `deliver` numa execução acabada: a reconciliação entrega.
+ */
+delivered_at?: string | null, };
 
 /**
  * Quem pediu uma execução, para a lista e o histórico mostrarem.
@@ -4977,6 +5004,11 @@ round: number,
  * O comentário da pessoa que pediu para refazer o passo (vazio: pediu sem comentário). Vai no prompt.
  */
 feedback: string | null, 
+/**
+ * As imagens e arquivos que vieram com o comentário do Refazer (na pasta de anexos da execução): o passo refeito
+ * recebe uma cópia.
+ */
+feedback_attachments?: Array<string>, 
 /**
  * No passo `confirm`: a pendência aberta para a pessoa.
  */

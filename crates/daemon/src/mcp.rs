@@ -692,7 +692,7 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let answer = manager.clone();
         tokio::task::spawn_blocking(move || {
-            let input = av_core::pending::PendingAnswerInput {
+            let input = av_core::pending::PendingAnswerInput { attachments: Vec::new(),
                 form: av_core::pending::PendingAnswerForm::Option, option: Some("A".into()), text: None,
             };
             answer.pending_answer(id, &input).unwrap()

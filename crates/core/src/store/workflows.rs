@@ -50,6 +50,8 @@ pub struct WorkflowRunFilter {
     pub schedule: Option<Uuid>,
     /// Só as que os gatilhos do bot dispararam.
     pub bot: Option<Uuid>,
+    /// Só as que a tarefa pediu (a conversa, a coordenadora do plano: `task` gravado na execução).
+    pub task: Option<Uuid>,
 }
 
 fn one(conn: &Connection, id: Uuid) -> anyhow::Result<Option<WorkflowRun>> {
@@ -104,6 +106,19 @@ impl Store {
     }
 
     /// As execuções do filtro, das mais recentes para as mais antigas.
+    /// As execuções acabadas com o fim ainda por entregar à tarefa que pediu (ADR 0063).
+    pub fn workflow_runs_to_deliver(&self) -> anyhow::Result<Vec<WorkflowRun>> {
+        let conn = self.read();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM workflow_runs
+             WHERE status NOT IN ('running', 'waiting_human')
+               AND json_extract(data, '$.deliver') = 1 AND json_extract(data, '$.delivered_at') IS NULL
+             ORDER BY started_at LIMIT 100",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|data| Ok(serde_json::from_str(&data?)?)).collect()
+    }
+
     pub fn workflow_runs(&self, filter: &WorkflowRunFilter) -> anyhow::Result<Vec<WorkflowRun>> {
         let limit = filter.limit.unwrap_or(MAX_WORKFLOW_RUNS).min(MAX_WORKFLOW_RUNS);
         let conn = self.read();
@@ -112,13 +127,15 @@ impl Store {
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR status = ?2)
                AND (?4 IS NULL OR json_extract(data, '$.schedule') = ?4)
                AND (?5 IS NULL OR json_extract(data, '$.bot') = ?5)
+               AND (?6 IS NULL OR json_extract(data, '$.task') = ?6)
              ORDER BY started_at DESC, rowid DESC LIMIT ?3",
         )?;
         let project = filter.project.map(|p| p.to_string());
         let status = filter.status.map(WorkflowRunStatus::as_str);
         let schedule = filter.schedule.map(|s| s.to_string());
         let bot = filter.bot.map(|b| b.to_string());
-        let rows = stmt.query_map(params![project, status, limit as i64, schedule, bot], |r| r.get::<_, String>(0))?;
+        let task = filter.task.map(|t| t.to_string());
+        let rows = stmt.query_map(params![project, status, limit as i64, schedule, bot, task], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
