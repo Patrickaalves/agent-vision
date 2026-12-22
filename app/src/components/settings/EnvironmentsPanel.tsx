@@ -1,4 +1,4 @@
-// Conectores de deploy e ambientes (ADR 0056). Como as outras integrações, é um rascunho com Salvar próprio: o daemon
+// Conectores de deploy e ambientes (ADR 0060). Como as outras integrações, é um rascunho com Salvar próprio: o daemon
 // confere e pode recusar.
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

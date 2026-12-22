@@ -3,7 +3,7 @@
 //! **Tudo aqui é só do token mestre** (nenhuma linha na tabela de escopos), menos
 //! `GET /api/tasks/{id}/tools`: uma conexão roda um comando como o usuário, uma skill vira instrução de
 //! agent, ligar uma CLI escreve na configuração dela e o `/api/hub/mcp` entrega ferramentas com as
-//! credenciais do usuário. A conferência dos pré-requisitos (`/api/requirements/check`, ADR 0060) também fica
+//! credenciais do usuário. A conferência dos pré-requisitos (`/api/requirements/check`, ADR 0064) também fica
 //! só com ele: diz o que está instalado na máquina.
 
 use av_core::connections::ConnectionInput;
@@ -128,7 +128,7 @@ struct RequirementsBody {
     project: Option<uuid::Uuid>,
 }
 
-/// Os programas de que skills e workflows precisam, com o que falta e como instalar (ADR 0060). Só procura no
+/// Os programas de que skills e workflows precisam, com o que falta e como instalar (ADR 0064). Só procura no
 /// `PATH`; nada é executado.
 async fn check_requirements(State(s): State<AppState>, Json(body): Json<RequirementsBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.requirements(&body.skills, &body.workflows, body.project)).await)

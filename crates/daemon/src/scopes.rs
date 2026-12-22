@@ -10,7 +10,7 @@
 //!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
 //!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
 //!   os valores viram credencial das conexões), no Dify (`/api/dify/*`: configura a saída de rede, grava chaves no
-//!   cofre e liga os gatilhos de entrada, que mostram o token uma vez, ADR 0051) ou no sistema fica de fora de
+//!   cofre e liga os gatilhos de entrada, que mostram o token uma vez, ADR 0056) ou no sistema fica de fora de
 //!   propósito: só o mestre alcança.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
@@ -345,7 +345,7 @@ mod tests {
     }
 
     /// As rotas do Dify configuram a saída de rede e gravam chaves no cofre, e as dos gatilhos ligam o listener e
-    /// mostram o token (ADR 0051): fora da tabela.
+    /// mostram o token (ADR 0056): fora da tabela.
     #[test]
     fn dify_e_so_do_mestre() {
         assert!(ROUTES.iter().all(|(_, pattern, _)| !pattern.starts_with("/api/dify")));

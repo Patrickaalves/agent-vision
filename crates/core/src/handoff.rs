@@ -1,4 +1,4 @@
-//! Passar uma conversa para outro agent (ADR 0061): quando a sessão de uma CLI para (acabou a cota, o
+//! Passar uma conversa para outro agent (ADR 0049): quando a sessão de uma CLI para (acabou a cota, o
 //! login venceu, o modelo não dá conta), a conversa segue numa CLI diferente. A outra CLI não lê a sessão
 //! da primeira, então o que ela precisa saber vai nas instruções da tarefa nova: o pedido original, os
 //! arquivos que a conversa tocou e as últimas mensagens, tudo como dado entre `<data>` e com teto de tamanho.

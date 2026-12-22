@@ -1,4 +1,4 @@
-# 0049. Workflows nativos
+# 0054. Workflows nativos
 
 - **Data:** 2026-12-14
 - **Estado:** aceita (substitui, para workflows, a sugestão de plugin da
@@ -36,7 +36,7 @@ interpolação), `manager/workflows.rs` (execução) e `store/workflows.rs` (est
    ou do avanço não abra duas tarefas para o mesmo passo.
 2. **O passo escolhe preset ou `agent`/`model`/`effort`**, e `worktree: true` usa as worktrees de sempre. A
    autonomia é a do preset **limitada ao `permission` do passo**, o teto de autonomia do workflow
-   ([0048](0048-aprovacao-por-conteudo.md)): editar o preset nunca amplia o que o workflow aprovado pode
+   ([0053](0053-aprovacao-por-conteudo.md)): editar o preset nunca amplia o que o workflow aprovado pode
    fazer.
 3. **O resto sai de graça:** custo e teto diário, fila e limites ([0023](0023-fila-de-subtarefas.md)),
    conversa ao vivo, eventos, tela da tarefa e a regra de `Task.status` ([0021](0021-status-e-o-estado-do-trabalho.md)):
@@ -84,7 +84,7 @@ interpolação), `manager/workflows.rs` (execução) e `store/workflows.rs` (est
   e de profundidade.
 - Onde ficam: `<projeto>/.agent-vision/workflows/*.yaml` e `<dados>/workflows/`. O arquivo do projeto é lido
   por `nofollow`, é conteúdo não confiável e passa pela aprovação por conteúdo antes de rodar
-  ([0048](0048-aprovacao-por-conteudo.md)); o global é confiável por padrão.
+  ([0053](0053-aprovacao-por-conteudo.md)); o global é confiável por padrão.
 
 ### Subconjunto por etapas
 
@@ -97,7 +97,7 @@ interpolação), `manager/workflows.rs` (execução) e `store/workflows.rs` (est
 
 ### Confirmação humana e trava contra laço
 
-- **O passo `confirm` abre uma pendência** ([0047](0047-pendencias.md)), de `kind` `question`, com Aprovar,
+- **O passo `confirm` abre uma pendência** ([0052](0052-pendencias.md)), de `kind` `question`, com Aprovar,
   Refazer e Rejeitar; `reviews` mostra a saída do passo revisado. A execução fica `waiting_human` e o relógio
   do `max_duration` para. Só a rota do token mestre responde: Aprovar segue, Refazer repete o passo revisado
   uma vez e Rejeitar segue o `on_reject`. Nenhuma ferramenta MCP responde.

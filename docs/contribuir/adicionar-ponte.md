@@ -1,7 +1,7 @@
 # Transformar uma integração em plugin (ponte)
 
 Toda integração do daemon com um serviço de fora (uma CLI com o login do usuário, uma API, uma pasta escolhida) é
-ligada por um plugin oficial: a **ponte** ([ADR 0062](decisoes/0062-integracoes-como-plugins.md)). O código continua no
+ligada por um plugin oficial: a **ponte** ([ADR 0065](decisoes/0065-integracoes-como-plugins.md)). O código continua no
 daemon; o plugin é o pacote que o usuário instala e aprova para ligar a integração. Este é o passo a passo para uma
 integração nova, ou para converter uma que ainda fica ligada para todo mundo.
 

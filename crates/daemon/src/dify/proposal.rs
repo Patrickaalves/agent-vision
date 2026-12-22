@@ -1,4 +1,4 @@
-//! A proposta de importação de um app no Dify (ADR 0051): a ferramenta `dify_propose_import` confere o DSL, grava o
+//! A proposta de importação de um app no Dify (ADR 0056): a ferramenta `dify_propose_import` confere o DSL, grava o
 //! texto em `<dados>/dify/proposals/<nome>-<hash>.yml` e abre uma pendência «Importar este app no Dify?». **A
 //! ferramenta nunca fala com o Dify nem importa.**
 //!

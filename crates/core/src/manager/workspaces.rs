@@ -1,6 +1,6 @@
 //! O filtro da interface nunca decide as permissões ou a herança.
 //!
-//! A conversa no espaço (ADR 0059) roda na pasta de um projeto dele e recebe as dos outros e o mapa do espaço, tudo
+//! A conversa no espaço (ADR 0063) roda na pasta de um projeto dele e recebe as dos outros e o mapa do espaço, tudo
 //! tirado do cadastro: o pedido só escolhe qual das pastas do espaço é a da conversa.
 use super::{CaseExtra, Manager, ManagerError, Result, SubmitOptions};
 use crate::{Autonomy, BusMessage, Project, Task, TaskSpec, Workspace, WorkspaceChatInput, connections, paths, skills};
@@ -154,7 +154,7 @@ impl Manager {
         Ok(dirs)
     }
 
-    /// Abre uma conversa no espaço (ADR 0059). `input.cwd` precisa ser a pasta de um projeto do espaço; as outras
+    /// Abre uma conversa no espaço (ADR 0063). `input.cwd` precisa ser a pasta de um projeto do espaço; as outras
     /// entram como pastas extras, com a autonomia escolhida, e o mapa do espaço vai nas instruções.
     pub fn open_workspace_chat(&self, id: Uuid, input: WorkspaceChatInput) -> Result<Task> {
         let space = self

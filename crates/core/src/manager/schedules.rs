@@ -27,7 +27,7 @@
 //! - **Atrasado** (mais que [`STARTUP_GRACE`] depois da hora marcada: o daemon estava desligado ou o computador
 //!   suspenso): com `catch_up`, roda uma vez; sem ele, não roda, só ganha a próxima data (o `once` se desliga) e grava
 //!   [`MISSED`]. A regra é uma só ([`is_late`]), no disparo e na subida ([`Manager::resume_schedules`]).
-//! - **Alvo `workflow`** (ADR 0049): roda pelo portão de sempre ([`Manager::run_workflow`], origem `Schedule`), com as
+//! - **Alvo `workflow`** (ADR 0054): roda pelo portão de sempre ([`Manager::run_workflow`], origem `Schedule`), com as
 //!   entradas fixas conferidas ao salvar. **O do projeto só roda com o conteúdo que a pessoa confirmou**
 //!   (`approved_hash`, o hash que ela viu ao salvar): o arquivo mudou, o disparo não abre nada e grava [`RECONFIRM`],
 //!   até ela reconfirmar ([`Manager::reconfirm_schedule`], que confere o hash visto contra o de agora). O global é do

@@ -7,7 +7,7 @@ import { bridgeName, bridgesOff } from "@/lib/bridges";
 import { useSystem } from "@/lib/daemon";
 
 /**
- * Aviso de integração desligada por falta do plugin oficial (ponte, ADR 0062), com o atalho para os plugins. Some
+ * Aviso de integração desligada por falta do plugin oficial (ponte, ADR 0065), com o atalho para os plugins. Some
  * quando o plugin está aprovado e no Windows, onde as integrações são nativas.
  */
 export function BridgeNotice({ ids }: { ids: readonly string[] }) {

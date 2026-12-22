@@ -2,7 +2,7 @@
 //! (`items`), do que depende (`requires`), o que pede (`permissions`, `secrets` só pelo nome, `config`) e onde
 //! instala (`scope`).
 //!
-//! Cada tipo de item vira algo que o agent-vision já tem (ADR 0050):
+//! Cada tipo de item vira algo que o agent-vision já tem (ADR 0055):
 //!
 //! | `type` | vira | regra |
 //! | --- | --- | --- |
