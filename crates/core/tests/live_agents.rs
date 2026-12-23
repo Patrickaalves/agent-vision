@@ -1,4 +1,4 @@
-//! O meio de um turno nas sessões vivas do Codex e do Oh My Pi, com CLIs falsas que falam o protocolo de cada uma
+//! O meio de um turno nas sessões vivas do Codex, do Oh My Pi e do Antigravity (pela ponte `av agy-hub`), com CLIs falsas que falam o protocolo de cada uma
 //! (`codex app-server` 0.179.0 e `omp --mode rpc` 19.8.6; as linhas são recortes das reais).
 //!
 //! A pasta de controle guarda `opens` (uma linha por processo) e `messages` (o que a CLI recebeu). O comportamento sai
@@ -9,8 +9,9 @@
 //! - `espera`: segura o turno até chegar uma mensagem no meio dele, que é lida e respondida.
 //! - `corrida`: a mensagem do meio encontra o turno acabando, e a CLI não a lê nele.
 //! - `falha`: o provedor falha duas vezes e volta.
+//! - `pergunta` (Antigravity): o agent pergunta e segura o turno até a resposta.
 //!
-//! Com `antigo`, o Codex não conhece `thread/backgroundTerminals`.
+//! Com `sem-hub`, a ponte do Antigravity não abre. Com `antigo`, o Codex não conhece `thread/backgroundTerminals`.
 
 mod scene;
 
@@ -115,6 +116,54 @@ while IFS= read -r line; do
   esac
 done"#;
 
+/// O prompt do primeiro turno leva as instruções da tarefa na frente: o que vale é o fim dele.
+const AGY: &str = r#"ctl="CTL"
+[ "$1" = "agy-hub" ] || exit 1
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >> "$ctl/opens"
+hub() { printf '{"event":"hub","hub":{%s}}\n' "$1"; }
+if [ -f "$ctl/sem-hub" ]; then hub '"type":"ready","error":"versão antiga"'; exit 1; fi
+echo '{"event":"init","conversation_id":"agy-1"}'
+hub '"type":"ready"'
+hub '"type":"window","tokens":5000'
+n=0
+step() { printf '{"event":"step_update","step_update":{%s}}\n' "$1"; }
+say() { step '"step_index":1,"step_type":"agent_response","state":"DONE","text":"'"$1"'","usage":{"input_tokens":100,"output_tokens":1}'; }
+finish() { printf '{"event":"result","result":{"status":"%s","response":"%s","usage_by_model":{"m":{"input_tokens":100,"output_tokens":1}}}}\n' "$1" "$2"; aberto=0; }
+tool() { step '"step_index":2,"step_type":"tool","state":"'"$1"'","call_id":"step-2","first":'"$2"',"tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"lento"},"output":"oi"}'; }
+tasks() { hub '"type":"background","tasks":['"$1"']'; }
+ended() { hub '"type":"task_ended","task_id":"c/task-2","status":"'"$1"'","summary":"lento"'; }
+start_cmd() { ( sleep 3; : > "$ctl/feito" ) & cmd=$!; tool ACTIVE true; }
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$ctl/messages"
+  id=$(printf '%s' "$line" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  case "$line" in
+    *'"type":"user"'*)
+      n=$((n + 1)); mode=$line; aberto=1
+      case "$line" in
+        *'comando"'*) start_cmd ;;
+        *'fundo"'*) start_cmd; tasks '{"task_id":"c/task-2","task_type":"run_command","description":"lento"}'; say 'deixei rodando'; finish SUCCESS 'deixei rodando'
+          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; kill $cmd 2>/dev/null; tool DONE false; ended completed; tasks ''
+            hub '"type":"turn_started"'; say acabou; finish SUCCESS acabou ) & waiter=$! ;;
+        *'falha"'*)
+          hub '"type":"retry","attempt":1,"reason":"sobrecarga"'; hub '"type":"retry","attempt":2,"reason":"sobrecarga"'
+          ( while [ ! -f "$ctl/go" ]; do sleep 0.05; done; say voltou; finish SUCCESS voltou ) & ;;
+        *'pergunta"'*) hub '"type":"question","request_id":"agy-3","call_id":"step-3","input":{"questions":[{"question":"Cor?","options":[{"label":"azul"}],"multiSelect":false}]}' ;;
+        *'espera"'*|*'corrida"'*) say trabalhando ;;
+        *) say "resposta $n"; finish SUCCESS "resposta $n" ;;
+      esac ;;
+    *'"type":"steer"'*)
+      uuid=$(printf '%s' "$line" | sed 's/.*"uuid":"\([^"]*\)".*/\1/')
+      case "$mode" in *'corrida"'*) finish SUCCESS trabalhando ;; esac
+      hub '"type":"steer","uuid":"'"$uuid"'","accepted":true'
+      case "$mode" in *'corrida"'*) hub '"type":"turn_started"' ;; esac
+      hub '"type":"steer_read","uuid":"'"$uuid"'"'; say 'li no meio'; finish SUCCESS 'li no meio' ;;
+    *'"type":"interrupt"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'
+      if [ "$aberto" = 1 ]; then finish CANCELLED ''; fi ;;
+    *'"type":"stop_task"'*) kill $cmd $waiter 2>/dev/null; hub '"type":"response","id":"'"$id"'"'; tool DONE false; ended stopped; tasks '' ;;
+    *control_response*) case "$line" in *'"Cor?":"azul"'*) say respondida; finish SUCCESS respondida ;; esac ;;
+  esac
+done"#;
+
 struct Cli {
     dir: tempfile::TempDir,
     mgr: Manager,
@@ -125,10 +174,17 @@ impl Cli {
     fn new(agent: AgentKind) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("cwd")).unwrap();
-        let script = if agent == AgentKind::Codex { CODEX } else { OMP };
+        let script = match agent {
+            AgentKind::Codex => CODEX,
+            AgentKind::Agy => AGY,
+            _ => OMP,
+        };
         let cli = av_fake_cli::sh(&dir.path().join(agent.binary()), &script.replace("CTL", &av_fake_cli::sh_path(dir.path())));
         let limits = Limits { live_sessions: 2, ..Limits::default() };
-        let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), HashMap::from([(agent, cli)]), limits).unwrap();
+        let mgr = Manager::with_limits(Store::open(&dir.path().join("av.db")).unwrap(), HashMap::from([(agent, cli.clone())]), limits).unwrap();
+        if agent == AgentKind::Agy {
+            mgr.set_agy_bridge(cli);
+        }
         Self { dir, mgr, agent }
     }
 
@@ -279,8 +335,8 @@ async fn tokens_do_codex_somam_as_chamadas_do_turno_sem_contar_duas_vezes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn enviar_agora_entra_no_turno_do_codex_e_do_oh_my_pi() {
-    for agent in [AgentKind::Codex, AgentKind::Omp] {
+async fn enviar_agora_entra_no_turno_em_andamento() {
+    for agent in [AgentKind::Codex, AgentKind::Omp, AgentKind::Agy] {
         let s = Cli::new(agent);
         let id = s.submit("espera");
         s.says(id, "trabalhando").await;
@@ -324,7 +380,7 @@ echo '{"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn enviar_agora_que_cruza_com_o_fim_do_turno_abre_o_seguinte_uma_vez() {
-    for (agent, answer) in [(AgentKind::Codex, "resposta 2"), (AgentKind::Omp, "li no meio")] {
+    for (agent, answer) in [(AgentKind::Codex, "resposta 2"), (AgentKind::Omp, "li no meio"), (AgentKind::Agy, "li no meio")] {
         let s = Cli::new(agent);
         let id = s.submit("corrida");
         s.says(id, "trabalhando").await;
@@ -332,7 +388,7 @@ async fn enviar_agora_que_cruza_com_o_fim_do_turno_abre_o_seguinte_uma_vez() {
         let task = s.settled(id, 1).await;
         assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some(answer)), "{agent:?}");
         assert_eq!((s.sent(id, "olha isto"), results(&s.events(id))), (1, 2), "{agent:?}");
-        // O Codex recusa e o daemon manda como mensagem comum; o Oh My Pi guarda e abre o turno sozinho.
+        // O Codex recusa e o daemon manda como mensagem comum; o Oh My Pi e o Antigravity guardam e abrem o turno sozinhos.
         let again = s.lines("messages").iter().filter(|l| l.contains("olha isto")).count();
         assert_eq!(again, if agent == AgentKind::Codex { 2 } else { 1 }, "{agent:?}");
     }
@@ -363,12 +419,12 @@ async fn cancelar_o_oh_my_pi_encerra_o_que_foi_para_o_segundo_plano_e_conta_um_f
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nova_tentativa_fica_na_tarefa_e_some_quando_o_modelo_responde() {
-    for (agent, max, reason) in [(AgentKind::Codex, 3, "sobrecarga"), (AgentKind::Omp, 10, "500 fora do ar")] {
+    for (agent, max, reason) in [(AgentKind::Codex, Some(3), "sobrecarga"), (AgentKind::Omp, Some(10), "500 fora do ar"), (AgentKind::Agy, None, "sobrecarga")] {
         let s = Cli::new(agent);
         let id = s.submit("falha");
         let task = until(&s.mgr, id, |t| t.retry.as_ref().is_some_and(|r| r.attempt == Some(2))).await;
         let retry = task.retry.unwrap();
-        assert_eq!((retry.max, retry.reason.as_deref()), (Some(max), Some(reason)), "{agent:?}");
+        assert_eq!((retry.max, retry.reason.as_deref()), (max, Some(reason)), "{agent:?}");
         assert_eq!(retry.next_at.is_some(), agent == AgentKind::Omp);
         // Um aviso só, fora do log: a conversa não enche.
         assert!(!s.events(id).iter().any(|e| matches!(e, EventKind::Error { .. } | EventKind::Retry { .. })), "{agent:?}");
@@ -376,4 +432,118 @@ async fn nova_tentativa_fica_na_tarefa_e_some_quando_o_modelo_responde() {
         let task = s.settled(id, 1).await;
         assert_eq!((task.status, task.retry, task.summary.as_deref()), (TaskStatus::Completed, None, Some("voltou")), "{agent:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cancelar_o_antigravity_encerra_o_comando_e_mantem_o_processo() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("comando");
+    s.wait(|s| s.events(id).iter().any(|e| matches!(e, EventKind::ToolCall { .. }))).await;
+    s.mgr.cancel(id).unwrap();
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.tokens.unwrap().input), (TaskStatus::Cancelled, 100));
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    let task = s.settled(id, 2).await;
+    // O uso de cada turno soma: a ponte não manda o total da conversa.
+    assert_eq!((task.status, task.session_id.as_deref(), task.tokens.unwrap().input), (TaskStatus::Completed, Some("agy-1"), 200));
+    assert_eq!(task.context.and_then(|c| c.window), Some(5000));
+    assert_eq!(s.lines("opens").len(), 1);
+    tokio::time::sleep(Duration::from_millis(3300)).await;
+    assert!(!s.has("feito"), "o comando cancelado chegou ao fim");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn comando_em_segundo_plano_do_antigravity_segura_a_tarefa_ate_ele_voltar_a_falar() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mark("go");
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("acabou")));
+    assert!(s.events(id).iter().any(|e| matches!(e, EventKind::CliTurn { summary: Some(s) } if s == "lento")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parar_pelo_app_o_comando_do_antigravity_assenta_a_tarefa() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.stop_background(id, "c/task-2").await.unwrap();
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("deixei rodando")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pergunta_do_antigravity_espera_a_resposta_do_usuario() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("pergunta");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Permission)).await;
+    let answer = av_core::manager::PermissionAnswer { allow: true, answers: [("Cor?".to_owned(), "azul".to_owned())].into(), ..Default::default() };
+    s.mgr.answer_permission(id, "agy-3", answer).await.unwrap();
+    let task = s.settled(id, 1).await;
+    assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("respondida")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sem_o_hub_o_antigravity_roda_no_modo_por_turno_e_diz_por_que() {
+    let mut s = Cli::new(AgentKind::Agy);
+    s.mark("sem-hub");
+    let per_turn = r#"read line
+echo '{"event":"init","conversation_id":"agy-1"}'
+echo '{"event":"result","result":{"status":"SUCCESS","response":"por turno","usage":{"input_tokens":10,"output_tokens":1}}}'"#;
+    let bridge = av_fake_cli::program(&s.dir.path().join(AgentKind::Agy.binary()));
+    let agy = av_fake_cli::sh(&s.dir.path().join("agy-por-turno"), per_turn);
+    for bridged in [true, false] {
+        let limits = Limits { live_sessions: 2, ..Limits::default() };
+        s.mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Agy, agy.clone())]), limits).unwrap();
+        if bridged {
+            s.mgr.set_agy_bridge(bridge.clone());
+        }
+        let id = s.submit("oi");
+        let task = s.settled(id, 1).await;
+        assert_eq!((task.status, task.summary.as_deref()), (TaskStatus::Completed, Some("por turno")));
+        // Sem o av para a ponte, é o modo normal dele: não há o que avisar.
+        let warned = s.events(id).iter().any(|e| matches!(e, EventKind::Notice { text } if text.contains("versão antiga")));
+        assert_eq!(warned, bridged);
+    }
+}
+
+/// O subagent do Antigravity não está na lista do segundo plano: só o fim de tudo o para.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn encerrar_a_espera_do_segundo_plano_do_antigravity_para_a_conversa_inteira() {
+    let interrupts = |s: &Cli| s.lines("messages").iter().filter(|l| l.contains(r#""type":"interrupt""#)).count();
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.cancel(id).unwrap();
+    assert_eq!(s.settled(id, 1).await.status, TaskStatus::Cancelled);
+    assert_eq!(interrupts(&s), 1);
+    // O processo segue, e a conversa também.
+    s.mgr.send_message(id, "oi".into()).unwrap();
+    assert_eq!(s.settled(id, 2).await.status, TaskStatus::Completed);
+    assert_eq!(s.lines("opens").len(), 1);
+
+    // O mesmo quando é o prazo do segundo plano que acaba.
+    let mut s = Cli::new(AgentKind::Agy);
+    let bridge = av_fake_cli::program(&s.dir.path().join(AgentKind::Agy.binary()));
+    let limits = Limits { live_sessions: 2, live_background_secs: 1, ..Limits::default() };
+    s.mgr = Manager::with_limits(Store::in_memory().unwrap(), HashMap::from([(AgentKind::Agy, bridge.clone())]), limits).unwrap();
+    s.mgr.set_agy_bridge(bridge);
+    let id = s.submit("fundo");
+    assert_eq!(s.settled(id, 1).await.status, TaskStatus::Completed);
+    assert_eq!(interrupts(&s), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagem_da_fila_no_segundo_plano_nao_repete_as_instrucoes() {
+    let s = Cli::new(AgentKind::Agy);
+    let id = s.submit("fundo");
+    until(&s.mgr, id, |t| t.waiting == Some(WaitReason::Background)).await;
+    s.mgr.queue_message(id, "mais isto".into(), Vec::new()).unwrap();
+    s.wait(|s| s.lines("messages").len() == 2).await;
+    let sent: Vec<serde_json::Value> = s.lines("messages").iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(sent[0]["text"].as_str().unwrap().len() > "fundo".len(), "a primeira leva as instruções");
+    assert_eq!(sent[1]["text"], "mais isto");
+    s.mgr.cancel(id).unwrap();
+    s.settled(id, 1).await;
 }
