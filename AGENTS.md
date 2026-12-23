@@ -90,6 +90,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
   - **Pedidos da CLI:** só a pergunta do agent (`AskUserQuestion`) espera o usuário, em tarefa sem pai; o resto é negado
     na hora. Só o token mestre responde (`Manager::answer_permission`). **Todo pedido tem fim**, sempre com um
     `PermissionDecision`.
+- `adapters/ops.rs` + `manager/session_ops.rs` (ADR 0059): os pedidos à sessão viva fora de um turno (servidores MCP, pergunta
+  paralela, voltar, ramificar). **Voltar acha a mensagem ou recusa**, os arquivos vão antes da conversa, e o processo fecha
+  depois. O payload de uma resposta só sai do `Actor` por `LiveHandle::query`, e o `initialize` nunca vai por ali.
 - **Autonomia** (ADR 0050): dois níveis, `read_only` e `full` (o padrão em tudo, inclusive revisões e bots). `edit` e
   `ask` só existem como nomes antigos aceitos na leitura. Não crie nível novo nem limite por tela.
 - **Antigravity na sessão viva** (ADR 0057): a ponte `av agy-hub` (`crates/cli/src/agy_hub/`) sobe o `agy --hub` e traduz o que
@@ -141,6 +144,9 @@ site/                       site do GitHub Pages; o build lê `docs/` e as artes
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `features.rs` (ADR 0058): a matriz de compatibilidade, com o que cada CLI atende de cada recurso e as versões conferidas. **Recurso que
+  depende da CLI entra ali**, e o app pergunta por ele (`useAgentFeature`), nunca por qual é a CLI, com a resposta das quatro, e "não levantado" quando ninguém conferiu. Mudou? Regere a página com
+  `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
 - `levels.rs` (ADR 0051): os níveis `light`, `standard` e `strong` do `delegate` e quem atende cada um. O nível vira CLI e
   modelo só na abertura da tarefa, e não se mistura com preset.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
@@ -335,7 +341,7 @@ Passa por todas as camadas; passo a passo em `docs/contribuir/adicionar-agent.md
 4. `cargo bindings` (o `AgentKind` do app é gerado), `AGENT_LABEL` e `AGENT_SHORT_LABEL` em `app/src/api.ts`,
    `AGENT_BRAND` em `app/src/lib/brands.ts` e os filtros (`SESSION_FILTERS`) em `ProjectSidebar.tsx`.
 5. Leitura de sessões em `crates/core/src/sessions.rs`, se a CLI guardar histórico local.
-6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (uma coluna) e `docs/comecar/instalacao.md`.
+6. `docs/referencia/autonomia.md`, `docs/referencia/paridade-entre-clis.md` (responda em `features.rs` e regere) e `docs/comecar/instalacao.md`.
 
 ## Armazenamento
 
