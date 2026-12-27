@@ -104,8 +104,11 @@ Configurações → Conversa):
 
 Os traços na borda da conversa são o índice dela: passe o mouse ou clique neles para abrir **Nesta conversa**, que lista
 cada pedido seu, os turnos que o agent abriu sozinho e as subtarefas. Clique numa linha para ir até ela; a do que está na
-tela fica marcada. A linha também mostra o que falhou, o que está rodando e o que espera uma resposta sua. **Índice da
-conversa**, em Configurações → Conversa, deixa a lista aberta quando há espaço (Automático) ou desliga.
+tela fica marcada. A linha também mostra o que falhou, o que está rodando e o que espera uma resposta sua. Seus pedidos
+têm destaque; subtarefas, resultados, aprovações e respostas a perguntas ficam menores, e resultados seguidos viram uma linha
+só. Pare o mouse numa linha para ver ao lado o pedido, o começo da conclusão, o estado e a hora. Quando a lista não cabe na
+margem, só o texto atrás dela fica embaçado. **Índice da conversa**, em Configurações → Conversa, deixa a lista aberta
+quando há espaço (Automático) ou desliga.
 
 - **Buscar**: `Ctrl+F` ou a lupa do cabeçalho procura em todos os pedidos e respostas, também nos que a tela ainda não
   carregou, sem diferenciar maiúsculas e acentos. `Enter` vai à próxima mensagem encontrada, `Shift+Enter` volta e `Esc`
@@ -338,7 +341,7 @@ Nos detalhes, **Vincular item** liga a tarefa já criada a um item da fonte do p
 desvincular. Só a ligação muda: o texto do item não vai para o agent, nada é escrito na fonte e as subtarefas
 existentes ficam como estão. Numa execução de item planejado, a origem vem do item e não muda por aqui.
 
-**Encerrar** marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
+**Encerrar**, no menu **Mais** (`⋯`), marca que você deu o assunto por encerrado, sem mudar o estado da tarefa. Encerrada, a tela troca o
 selo **Concluída** por **Encerrada** e só oferece **Reabrir** e o menu **Mais**; o campo de mensagem sai até
 reabrir. Uma mensagem por fora (CLI ou API) reabre sozinha. Com a tarefa rodando, **Encerrar quando terminar**
 vale se ela acabar bem. Com a worktree aberta, mescle ou descarte antes. Com item vinculado, encerrar abre o

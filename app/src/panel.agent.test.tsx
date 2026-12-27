@@ -391,7 +391,7 @@ test("Ctrl+J abre e fecha o painel", async () => {
 });
 
 test("o botão do cabeçalho abre o painel na janela toda e fecha no segundo clique", async () => {
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });
   fireEvent.click(fullscreen);
   const region = await screen.findByRole("region", { name: "Painel" });
@@ -437,7 +437,7 @@ test("a tela de chat mostra os detalhes da conversa ao lado e o botão os escond
     { type: "message", text: "Em src/auth.", task_id: chat.id, seq: 4, ts: chat.created_at },
   ]);
   const details = await screen.findByRole("complementary", { name: "Detalhes da conversa" });
-  expect(within(details).getByTitle(project.path)).toBeTruthy();
+  expect(await within(details).findByTitle(project.path)).toBeTruthy();
   expect(await within(details).findByText("main")).toBeTruthy();
   const environment = within(details).getByRole("region", { name: "Ambiente" });
   expect(within(environment).getByText("Autonomia", { selector: "dt" })).toBeTruthy();
@@ -653,7 +653,7 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
   setup({ route: `/chat/${chat.id}` });
   vi.spyOn(api, "task").mockResolvedValue({ ...chat, context: { used: 5300 } });
   const panel = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
-  expect(panel.getByText("Limite não informado")).toBeTruthy();
+  expect(await panel.findByText("Limite não informado")).toBeTruthy();
   expect(panel.queryByRole("meter")).toBeNull();
   fireEvent.keyDown(panel.getByRole("button", { name: "Redimensionar painel de detalhes" }), { key: "ArrowLeft" });
   fireEvent.click(panel.getByRole("button", { name: "Personalizar painel" }));
@@ -671,7 +671,7 @@ test("personalização rápida oculta seções e lembra a largura e o recolhimen
 test("aplicar um layout restaura a expansão mesmo sem lembrar as seções", async () => {
   setup({ route: `/chat/${chat.id}`, settings: { detailRemember: false } });
   const details = within(await screen.findByRole("complementary", { name: "Detalhes da conversa" }));
-  const ambiente = details.getByRole("button", { name: "Ambiente" });
+  const ambiente = await details.findByRole("button", { name: "Ambiente" });
   fireEvent.click(ambiente);
   expect(ambiente.getAttribute("aria-expanded")).toBe("false");
 
@@ -719,7 +719,7 @@ test("a documentação preserva o rascunho do chat e exibe métricas no modo ao 
 });
 
 test("navegar para outra tela restaura o painel com a aba aberta", async () => {
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   const fullscreen = await screen.findByRole("button", { name: "Chats e terminais em tela cheia" });
   fireEvent.click(fullscreen);
   const panelRegion = await screen.findByRole("region", { name: "Painel" });
@@ -738,7 +738,7 @@ test("navegar para outra tela restaura o painel com a aba aberta", async () => {
 test("a tela cheia gravada continua quando a abertura reabre a última tela", async () => {
   setLastLocation("/chat");
   panel.toggleFullscreen();
-  setup();
+  setup({ settings: { toolWindowStripes: false } });
   // A abertura troca a tela inicial pela última: isso não é uma navegação do usuário.
   await waitFor(() => expect(screen.getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page"));
   const fullscreen = screen.getByRole("button", { name: "Chats e terminais em tela cheia" });
