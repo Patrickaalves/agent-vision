@@ -31,6 +31,7 @@ import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
 import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
+import { SelectionActions } from "./SelectionActions";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
@@ -178,6 +179,7 @@ export function ChatView({ task, compact = false, details, subagent }: {
               <RewindScope task={closed ? undefined : task} update={update}>
               <MessageActions key={task.id} task={compact ? undefined : task.id}>
                 <TaskFileLinks task={task}>
+                  <SelectionActions task={task} />
                   <LiveTranscript windowed openAt={reading.openAt} streaming={running} key={task.id} messages={chat.messages} running={liveRunning} taskId={task.id} animateNew={eventsQuery.isSuccess} permissionDock roots={taskRoots(task)} runDir={runDir(task)}
                     face={<TaskFaceLine task={task} />} taskFace={(id) => subtaskFace(tree, id)} extras={bots.extras} />
                 </TaskFileLinks>

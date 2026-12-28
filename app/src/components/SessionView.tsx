@@ -17,6 +17,7 @@ import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { ConversationHeader, HEADER_ICON_BUTTON as iconButton } from "@/components/ConversationHeader";
 import { SessionDetails } from "@/components/SessionDetails";
 import { MessageDraft } from "./PluginSurfaces";
+import { SelectionActions } from "./SelectionActions";
 import { ProposalFolder } from "@/components/ServiceProposal";
 import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
 import { ConversationScroll } from "@/components/ConversationScroll";
@@ -101,6 +102,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             <ProposalFolder value={session.cwd}>
               <MessageDraft cwd={session.cwd ?? ""} update={replying ? updateDraft : undefined}>
                 <SessionFileLinks cwd={session.cwd} project={project}>
+                  <SelectionActions />
                   <Transcript key={key} windowed openAt={reading.openAt} messages={conversation.data} running={false} agentLink={agentLink} roots={[session.cwd]} />
                 </SessionFileLinks>
               </MessageDraft>

@@ -15,6 +15,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { toast } from "@ui-sdk/react/toast";
 import { api } from "@/api";
+import { asQuote } from "@/lib/quote";
 import { count } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import type { WorkspaceUpdate } from "@/lib/task-workspace";
@@ -110,31 +111,37 @@ export function MessageDraft({ cwd, update, children }: {
   const value = useMemo(() => ({
     cwd,
     quote: editable ? (text: string) => latest.current?.((state) => ({
-      ...state, message: [state.message.trimEnd(), text.replace(/^/gm, "> ")].filter(Boolean).join("\n\n") + "\n\n",
+      ...state, message: [state.message.trimEnd(), asQuote(text)].filter(Boolean).join("\n\n") + "\n\n",
     })) : undefined,
   }), [cwd, editable]);
   return <Draft.Provider value={value}>{children}</Draft.Provider>;
 }
 
-/** Põe um texto no campo como citação; nada quando a conversa não aceita mensagem. */
-export const useQuote = () => useContext(Draft).quote;
+/** A pasta da conversa e `quote`, que põe um texto no campo como citação; sem ele, a conversa não aceita mensagem. */
+export const useMessageDraft = () => useContext(Draft);
+
+/** As ações dos plugins para um texto da conversa, como itens de menu. */
+export function useCaptureItems(text: string) {
+  const actions = useContext(Messages);
+  return actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
+    <item.Icon aria-hidden className="size-3.5" />{item.label}
+  </MenuItem>);
+}
 
 export function MessageMenu({ text, children }: { text: string; children: ReactNode }) {
-  const actions = useContext(Messages);
+  const captures = useCaptureItems(text);
   const draft = useContext(Draft);
   const [chat, setChat] = useState<string>();
   return <>
     {chat !== undefined && <ChatFromMessage text={chat} cwd={draft.cwd} close={() => setChat(undefined)} />}
     <ActionMenu target={{ kind: "message", text, ...draft, copy: copyText, chat: () => setChat(text) }}
-      extra={actions?.items.map((item) => <MenuItem key={item.key} onSelect={() => actions.capture({ item, text })}>
-        <item.Icon aria-hidden className="size-3.5" />{item.label}
-      </MenuItem>)}>
+      extra={captures}>
       {children}
     </ActionMenu>
   </>;
 }
 
-function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
+export function ChatFromMessage({ text, cwd, close }: { text: string; cwd: string; close: () => void }) {
   const { t } = useTranslation();
   const [prompt, setPrompt] = useState(text);
   const project = projectOf(cwd, useProjects().data ?? []);
