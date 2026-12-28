@@ -1,9 +1,11 @@
 import type { PanelRefusal } from "./agent-panel";
+import { splitCommandResults } from "./command-results";
 import type { MessagePart, UIMessage } from "@tanstack/ai";
 import type {
   CommandDetail,
   Attachment,
   DeliveryItem,
+  WatchItem,
   EventKind,
   PermissionBy,
   PermissionSuggestion,
@@ -76,6 +78,8 @@ export interface TranscriptMetadata {
   section?: "terminal" | "app";
   /** As entregas de subtarefas que abriram este turno (o daemon, não o usuário). */
   deliveries?: DeliveryItem[];
+  /** O que a conversa acompanhava e aconteceu: foi o daemon que abriu este turno (ADR 0079). */
+  watched?: WatchItem[];
   /** Chamadas feitas por subagentes: a chamada → a que abriu o subagente. */
   parents?: Record<string, string>;
   /** Tamanho original das saídas cortadas, pela chamada. */
@@ -219,6 +223,15 @@ export function createTranscript() {
         pendingWithoutId = [];
         const { message } = ensureAssistant(e);
         message.metadata = { ...message.metadata, deliveries: e.items };
+        break;
+      }
+      case "watched": {
+        turns++;
+        assistant = null;
+        turn = null;
+        pendingWithoutId = [];
+        const { message } = ensureAssistant(e);
+        message.metadata = { ...message.metadata, watched: e.items };
         break;
       }
       case "panel_refused": {
@@ -475,6 +488,14 @@ export function withPartial(messages: TranscriptMessage[], partial: TaskPartial 
   return [...messages, { id: `a-${partial.seq + 1}`, role: "assistant", parts: [], metadata: { streaming } }];
 }
 
+/** Como [`withPartial`], com o texto como a parte que ele vai ser quando for gravado; o raciocínio fica de fora. */
+export function withPartialText(messages: TranscriptMessage[], partial: TaskPartial | null | undefined): TranscriptMessage[] {
+  if (!partial?.text || partial.thinking) return messages;
+  const all = withPartial(messages, partial);
+  const last = all.at(-1)!;
+  return [...all.slice(0, -1), { ...last, parts: [...last.parts, { type: "text", content: partial.text }] }];
+}
+
 export function turnOf(message: UIMessage): TurnMetadata | undefined {
   return (message as TranscriptMessage).metadata?.turn;
 }
@@ -535,7 +556,7 @@ export function userHistory(messages: ReadonlyArray<UIMessage>): string[] {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m.role !== "user") continue;
-    const text = messageText(m).trim();
+    const text = splitCommandResults(messageText(m)).text.trim();
     if (text && !seen.has(text)) {
       seen.add(text);
       out.push(text);

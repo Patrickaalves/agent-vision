@@ -43,6 +43,7 @@ ausente, salvo quando a tabela diz outra coisa.
 | `AV_MAX_SUBTASKS` | `10` | Subtarefas **rodando** ao mesmo tempo, por árvore (nas tarefas dos terminais, por projeto). As outras esperam na fila. Mínimo 1. | sim, [editável](#limites-de-subtarefas) |
 | `AV_MAX_TREE_TASKS` | `50` | Subtarefas criadas por árvore (nas tarefas dos terminais, por sessão) dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`. Acima, o `delegate` é recusado até as mais antigas saírem da janela. Com `0`, sempre. | sim, [editável](#limites-de-subtarefas) |
 | `AV_TREE_TASKS_WINDOW_HOURS` | `24` | Horas para trás em que uma subtarefa criada conta em `AV_MAX_TREE_TASKS`, pela data de criação. `0` conta todas, desde o começo da árvore ou da sessão. | sim |
+| `AV_MAX_WATCHES` | `5` | [Esperas](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) abertas por conversa. Com `0`, os agents não recebem as ferramentas. | sim, [editável](#limites-de-subtarefas) |
 | `AV_WORK_RETRIES` | `1` | Repetições automáticas por item do plano e coordenadora. Zero desativa. A espera usa `AV_RETRY_DELAY`. | sim |
 | `AV_WORK_CORRECTIONS` | `2` | Rodadas de correção por item e coordenadora. Zero desativa. | sim |
 | `AV_WORK_TIMEOUT_SECS` | vazio | Prazo de execução de cada turno de uma subtarefa planejada em segundos (1 a 86400). | sim |
@@ -54,7 +55,7 @@ ausente, salvo quando a tabela diz outra coisa.
 
 #### Limites de subtarefas
 
-`AV_MAX_DEPTH`, `AV_MAX_SUBTASKS` e `AV_MAX_TREE_TASKS` também mudam em
+`AV_MAX_DEPTH`, `AV_MAX_SUBTASKS`, `AV_MAX_TREE_TASKS` e `AV_MAX_WATCHES` também mudam em
 [Configurações → Sistema](configuracoes-do-app.md#limites-de-subtarefas), sem reiniciar o daemon. Vale, nesta ordem:
 
 1. a variável de ambiente, se tiver um valor válido;
@@ -124,10 +125,10 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | `AV_GH_BIN` | `gh` no PATH | De onde sai o login do [GitHub](../guias/integracoes/github.md). | sim (Ferramentas das integrações) |
 | `AV_AZ_BIN` | `az` no PATH | De onde sai o login do [Azure DevOps](../guias/integracoes/azure-devops.md). | sim (Ferramentas das integrações) |
 | `AZURE_DEVOPS_EXT_PAT` | sem valor | Token pessoal do [Azure DevOps](../guias/integracoes/azure-devops.md). Vale antes do `az login`; recusado, o daemon passa ao login do `az`. | não |
-| `AV_REPO_STATUS_SECS` | `180` | Validade do cache do estado remoto dos repositórios, em segundos (`limits.repo_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. | sim (**Cache do estado dos repositórios**) |
+| `AV_REPO_STATUS_SECS` | `180` | Validade do cache do estado remoto dos repositórios, em segundos (`limits.repo_status_secs` de `GET /api/system`). Com `0`, o daemon não guarda o resultado remoto entre consultas; requisições simultâneas ainda podem compartilhar uma consulta em andamento. O nome antigo, `AV_GITHUB_STATUS_SECS`, não é mais lido desde a 0.34.0. | sim (**Cache do estado dos repositórios**) |
 | `AV_BOT_PR_WATCH_SECS` | `300` | Intervalo da vigia dos [bots](../guias/app/bots.md#eventos), em segundos: lista os PRs dos projetos de origem e dispara os gatilhos de PR. Mínimo `60`; `0` desliga (`bot_pr_watch_secs` de `GET /api/system`). | sim |
 | `AV_TASK_PR_WATCH_SECS` | `120` | Intervalo, em segundos, da vigia dos [pull requests das tarefas](../conceitos/worktrees.md#abrir-um-pull-request): consulta o estado e os checks de cada tarefa com PR aberto e dos PRs e issues da conversa. `0` desliga; o mínimo é 30 (`task_pr_watch_secs` de `GET /api/system`). | sim |
-| `AV_CONVERSATION_LINKS` | `1` | `0` desliga a detecção e a consulta periódica dos [PRs e issues da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa) (`conversation_links` de `GET /api/system`). Vincular e tirar pelo app continua valendo. | sim |
+| `AV_CONVERSATION_LINKS` | `1` | `0` desliga a detecção e a consulta periódica dos [PRs e issues da conversa](../guias/app/tarefa.md#prs-e-issues-da-conversa) (`conversation_links` de `GET /api/system`). Vincular e tirar pelo app continua valendo. O nome antigo, `AV_GITHUB_LINKS`, não é mais lido desde a 0.34.0. | sim |
 | `AV_SCHEDULES` | ligado | Relógio dos [agendamentos](../guias/app/agendamentos.md): a cada 15 s o daemon abre as execuções com a hora marcada vencida, e na subida roda uma vez as que passaram da hora com ele desligado (só as com **Recuperar**). `0` (ou `false`, `off`, `no`) desliga: os agendamentos continuam cadastrados e o **Rodar agora** continua valendo (`schedules_enabled` de `GET /api/system`). | sim |
 | `AV_AI_MEMORY_BIN` | `ai-memory` no PATH | CLI do [ai-memory](../guias/integracoes/ai-memory.md), usada pelo plugin dele (`integrations` de `GET /api/system/tools`). | sim |
 | `AV_BENCHMARKS_TTL_HOURS` | `24` | Validade em horas do cache local de benchmarks do Artificial Analysis antes de ser marcado como desatualizado (`benchmarks.ttl_hours` de `GET /api/system`). O daemon nunca atualiza sozinho em segundo plano; `0` marca sempre como desatualizado. | sim |

@@ -95,6 +95,19 @@ pub struct MessageOptions {
     pub effort: Option<String>,
     /// Com um turno em andamento, entra nele em vez de esperar o fim (ADR 0073).
     pub enter_turn: bool,
+    /// O que o daemon junta depois do texto, à vista na conversa: o resultado dos comandos que o usuário executou (ADR 0068).
+    pub note: Option<String>,
+}
+
+impl MessageOptions {
+    /// `text` com a nota, que sai das opções.
+    pub(super) fn with_note(&mut self, text: String) -> String {
+        match self.note.take() {
+            Some(note) if text.trim().is_empty() => note,
+            Some(note) => format!("{}\n\n{note}", text.trim_end()),
+            None => text,
+        }
+    }
 }
 
 impl From<&QueuedMessage> for MessageOptions {
@@ -125,6 +138,8 @@ pub(super) enum TurnOrigin {
     Deliveries(Vec<crate::model::DeliveryItem>, Vec<Uuid>),
     /// O daemon, para o agent corrigir um painel (`manager/panels.rs`).
     Panel(crate::panels::Refused),
+    /// O daemon, com o que aconteceu no que a conversa acompanhava (`manager/watches.rs`).
+    Watches(Vec<crate::model::WatchItem>),
 }
 
 /// O que muda para a CLI entre o turno anterior e este.
@@ -441,7 +456,8 @@ impl Manager {
     }
 
     /// Continua a conversa com as opções do turno (anexos, autonomia e modelo).
-    pub fn send_message_with(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+    pub fn send_message_with(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+        let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.send_locked(id, text, options, TurnOrigin::User)
     }
@@ -530,6 +546,10 @@ impl Manager {
                 TurnOrigin::Deliveries(items, _) => items.clone(),
                 _ => Vec::new(),
             },
+            watches: match &origin {
+                TurnOrigin::Watches(items) => items.clone(),
+                _ => Vec::new(),
+            },
             panel: match &origin {
                 TurnOrigin::Panel(refused) => Some(refused.clone()),
                 _ => None,
@@ -542,7 +562,9 @@ impl Manager {
             images_dir: None,
         };
         let start = match origin {
-            TurnOrigin::User | TurnOrigin::Panel(_) => TurnStart::default(),
+            TurnOrigin::User => TurnStart { by_user: true, ..TurnStart::default() },
+            TurnOrigin::Panel(_) => TurnStart::default(),
+            TurnOrigin::Watches(items) => TurnStart { watches: items.iter().map(|i| i.watch).collect(), ..TurnStart::default() },
             TurnOrigin::Coordination(targets) => TurnStart {
                 targets, invoked_by: task.parent_id, gated: task.parent_id.is_some(), ..TurnStart::default()
             },
@@ -619,6 +641,7 @@ impl Manager {
             orchestration: None,
             attachments: Vec::new(),
             deliveries: Vec::new(),
+            watches: Vec::new(),
             panel: None,
             code_mode: false,
             subtask: false,
@@ -641,7 +664,8 @@ impl Manager {
 
     /// [`Manager::queue_message`] com o que vale na fila: anexos, esforço e [`MessageOptions::enter_turn`]. Com ele, na
     /// sessão viva, a mensagem entra no turno em andamento sem interromper nada, na ordem da fila (ADR 0073).
-    pub fn queue_message_opts(&self, id: Uuid, text: String, options: MessageOptions) -> Result<Task> {
+    pub fn queue_message_opts(&self, id: Uuid, text: String, mut options: MessageOptions) -> Result<Task> {
+        let text = options.with_note(text);
         let _claim = self.inner.claims.lock(id);
         self.queue_locked(id, text, options)
     }

@@ -13,6 +13,7 @@ mod mcp;
 mod meta;
 mod query;
 mod usage;
+mod watches;
 mod worktree;
 
 pub use agents::*;
@@ -23,6 +24,7 @@ pub use mcp::*;
 pub use meta::*;
 pub use query::*;
 pub use usage::*;
+pub use watches::*;
 pub use worktree::*;
 
 /// CLI de agent que o orquestrador sabe dirigir.
@@ -264,7 +266,7 @@ impl WorkItemRef {
     }
 }
 
-/// Referência a um item de trabalho externo (issue do GitHub, work item do Azure DevOps).
+/// Referência a um item de trabalho externo: uma issue ou um work item de qualquer provedor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct WorkItemRef {

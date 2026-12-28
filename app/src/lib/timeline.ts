@@ -2,12 +2,13 @@
 // `raw`), o que a conversa já mostra (`plan`), o contexto de cada turno (`context`) e o que não vai para o log.
 import { panelsAsText } from "./agent-panel-text";
 import type { CancelledBy, EventKind, SettingChange, TaskStatus } from "@/api";
+import { requestSummary } from "@/lib/command-results";
 import { toolSummary } from "@/lib/format";
 import { QUESTION_TOOL, questionsOf } from "@/lib/questions";
 
 export type StepKind =
   | "user" | "tool" | "message" | "thinking" | "result" | "error"
-  | "model" | "question" | "permission" | "delivery" | "panelFix" | "cliTurn" | "rewound"
+  | "model" | "question" | "permission" | "delivery" | "watched" | "panelFix" | "cliTurn" | "rewound"
   | "terminalOpen" | "terminalClosed" | "notice" | "background" | "cancelled" | "failed"
   | "retry" | "compacted" | "interrupted" | "settings" | "merged" | "discarded";
 
@@ -166,7 +167,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
     if (settles(event)) open.clear();
     switch (event.type) {
       case "user_message":
-        return step("user", event.seq, at, next, { summary: oneLine(event.text) });
+        return step("user", event.seq, at, next, { summary: oneLine(requestSummary(event.text)) });
       case "message":
         return step("message", event.seq, at, next, { summary: oneLine(panelsAsText(event.text)) });
       case "thinking":
@@ -258,6 +259,8 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
           summary: oneLine(event.items.map((item) => item.summary ?? "").filter(Boolean).join(" · ")),
           count: event.items.length,
         });
+      case "watched":
+        return step("watched", event.seq, at, at, { summary: oneLine(event.items.map((item) => item.title).join(" · ")) });
       case "panel_refused":
         return step("panelFix", event.seq, at, at, { summary: oneLine(event.problems.join(" · ")) });
       case "cli_turn":
@@ -265,7 +268,7 @@ export function buildTimeline(events: readonly TimelineEvent[], options: Timelin
       case "rewound": {
         const target = ordered.find((other) => other.event.seq === event.to)?.event;
         return step("rewound", event.seq, at, at, {
-          summary: target?.type === "user_message" ? oneLine(target.text) : "",
+          summary: target?.type === "user_message" ? oneLine(requestSummary(target.text)) : "",
           count: event.files?.length ?? 0,
         });
       }

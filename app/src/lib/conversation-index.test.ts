@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { Task, TaskEvent } from "@/api";
+import { commandBlock } from "@/test/fixtures";
 import { conversationIndex, entryOf, entryPreview, findMessages, findRanges, fold, pendingEntries } from "./conversation-index";
-import { firstNew } from "./last-seen";
-import { transcriptMessages } from "./transcript";
+import { firstNew, furthest, newReplies, seenAll } from "./last-seen";
+import { transcriptMessages, withPartialText } from "./transcript";
 
 const at = (minute: number) => `2026-12-26T10:${String(minute).padStart(2, "0")}:00Z`;
 let seq = 0;
@@ -62,10 +63,39 @@ test("o trecho encontrado pode passar de um elemento para outro", () => {
 test("o que é novo começa depois da última mensagem vista, ou nela se a resposta cresceu", () => {
   const seen = messages[1]!;
   expect(firstNew(messages, undefined)).toBeUndefined();
-  expect(firstNew(messages, { id: seen.id, parts: seen.parts.length })).toBe(messages[2]!.id);
-  expect(firstNew(messages, { id: seen.id, parts: 0 })).toBe(seen.id);
-  expect(firstNew(messages, { id: messages.at(-1)!.id, parts: 9 })).toBeUndefined();
-  expect(firstNew(messages, { id: "sumiu", parts: 1 })).toBeUndefined();
+  expect(firstNew(messages, seenAll(messages.slice(0, 2)))).toEqual({ id: messages[2]!.id, part: 0, grown: false });
+  expect(firstNew(messages, { id: seen.id, parts: 0, chars: 0 })).toEqual({ id: seen.id, part: 0, grown: false });
+  expect(firstNew(messages, seenAll(messages))).toBeUndefined();
+  expect(firstNew(messages, { id: "sumiu", parts: 1, chars: 0 })).toBeUndefined();
+});
+
+test("a resposta que cresceu é nova a partir da primeira parte não vista, também quando só o texto continuou", () => {
+  const tool = (minute: number, id: string) => [
+    event(minute, { type: "tool_call", id, name: "Bash", input: {} }), event(minute, { type: "tool_result", id, output: "ok", is_error: false }),
+  ];
+  const start = [event(0, { type: "user_message", text: "faz" }), event(1, { type: "message", text: "Comecei." }), event(1, { type: "tool_call", id: "x", name: "Bash", input: {} })];
+  const before = transcriptMessages(start);
+  const id = before[1]!.id;
+  const grown = transcriptMessages([...start, event(2, { type: "tool_result", id: "x", output: "ok", is_error: false }), event(2, { type: "message", text: "Continuei." }), ...tool(3, "y")]);
+  // A saída da ferramenta já vista (parte 2) aparece dentro dela: a linha vai para o texto.
+  expect(firstNew(grown, seenAll(before))).toEqual({ id, part: 3, grown: true });
+  expect(newReplies(grown, firstNew(grown, seenAll(before))!)).toBe(0);
+  expect(firstNew(transcriptMessages([...start, event(2, { type: "thinking", text: "hum" })]), seenAll(before))).toBeUndefined();
+
+  const writing = (text: string) => withPartialText(before, { task_id: "t", seq, thinking: false, text });
+  const seen = seenAll(writing("Estou"));
+  expect(firstNew(writing("Estou"), seen)).toBeUndefined();
+  expect(firstNew(writing("Estou lendo"), seen)).toEqual({ id, part: 2, grown: true });
+  expect(firstNew(transcriptMessages([...start, event(2, { type: "message", text: "Estou lendo tudo." })]), seen)).toEqual({ id, part: 2, grown: true });
+});
+
+test("a marca do que foi visto só anda para a frente, e as respostas novas são contadas", () => {
+  const early = seenAll(messages.slice(0, 2));
+  const late = seenAll(messages);
+  expect(furthest(messages, late, early)).toBe(late);
+  expect(furthest(messages, early, late)).toBe(late);
+  expect(furthest(messages, undefined, early)).toBe(early);
+  expect(newReplies(messages, firstNew(messages, early)!)).toBe(2);
 });
 
 test("o texto que o daemon escreve vira rótulo e assunto, e os símbolos de terminal somem", () => {
@@ -101,4 +131,19 @@ test("a prévia traz o pedido inteiro e o último texto da resposta", () => {
   ]);
   const [entry] = conversationIndex(chat, task, [], false);
   expect(entryPreview(entry!, chat)).toEqual({ request: "corrige\ne abre o PR", reply: "Abri o PR." });
+});
+
+test("o resultado dos comandos fica fora da linha, da prévia e da busca; sem texto, valem os comandos", () => {
+  const chat = transcriptMessages([
+    event(0, { type: "user_message", text: `e agora?\n\n${commandBlock("cargo test")}` }), result(1),
+    event(2, { type: "user_message", text: commandBlock("pnpm build\n", "git push") }), result(3),
+    event(4, { type: "user_message", text: `Resposta à pergunta #1 ("Pode?"): sim\n\n${commandBlock("ls")}` }), result(5),
+  ]);
+  const entries = conversationIndex(chat, task, [], false);
+  expect(entries.map((e) => e.text)).toEqual(["e agora?", "pnpm build, git push", "sim"]);
+  expect(entries.map((e) => entryPreview(e, chat).request)).toEqual(["e agora?", "pnpm build, git push", "sim"]);
+  for (const query of ["command-results", "exit_code", "saida do terminal", "executou"]) expect(findMessages(chat, query)).toEqual([]);
+  // O cartão mostra o comando, então a busca o acha.
+  expect(findMessages(chat, "cargo test")).toEqual([entries[0]!.message]);
+  expect(findMessages(chat, "git push")).toEqual([entries[1]!.message]);
 });

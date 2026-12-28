@@ -8,6 +8,9 @@ import type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  Watch,
+  WatchItem,
+  WatchOutcome,
   QueuedMessage,
   TaskPartial,
   BusMessage as CoreBusMessage,
@@ -309,6 +312,9 @@ export type {
   Delivery,
   DeliveryReason,
   DeliveryItem,
+  Watch,
+  WatchItem,
+  WatchOutcome,
   QueuedMessage,
   TaskPartial,
   ActiveLine,
@@ -602,6 +608,8 @@ export interface SystemInfo {
     max_tree_tasks: number;
     /** Horas em que uma subtarefa criada conta em `max_tree_tasks` (`AV_TREE_TASKS_WINDOW_HOURS`); 0 conta todas. */
     tree_tasks_window_hours?: number;
+    /** Esperas abertas por conversa (`AV_MAX_WATCHES`); 0 tira as ferramentas. */
+    max_watches?: number;
     max_running: number | null;
     retry_delay_secs?: number;
     prune_days?: number | null;
@@ -1033,6 +1041,20 @@ export interface TerminalInfo extends TerminalTarget {
   id: string;
   exit_code: number | null;
   task_id: string | null;
+}
+
+/** Um comando que o usuário executou pela conversa e vai com a próxima mensagem dela. */
+export interface TaskCommand {
+  id: string;
+  terminal_id: string;
+  command: string;
+  cwd: string;
+  state: "running" | "done" | "closed" | "not_run";
+  exit_code: number | null;
+  output: string;
+  truncated: boolean;
+  /** Já foi numa mensagem, ainda rodando: volta a ir quando acabar. */
+  told: boolean;
 }
 
 /** A mensagem que continua uma sessão local (`POST /sessions/{agent}/{id}/continue`). */
@@ -1892,6 +1914,10 @@ export const api = {
   deliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries`),
   /** Solta as entregas retidas e tenta entregar de novo. */
   retryDeliveries: (id: string) => request<Delivery[]>(`/tasks/${id}/deliveries/retry`, { method: "POST" }),
+  /** O que a conversa espera de tarefas que ela não delegou (ADR 0079). */
+  watches: (id: string) => request<Watch[]>(`/tasks/${id}/watches`),
+  /** Retira uma espera e devolve as que ficaram. */
+  cancelWatch: (id: string, watch: string) => request<Watch[]>(`/tasks/${id}/watches/${watch}`, { method: "DELETE" }),
   taskReview: (id: string, scope?: "all" | "last_turn") =>
     request<TaskReview>(`/tasks/${id}/review${scope === "last_turn" ? "?scope=last_turn" : ""}`),
   taskFiles: (id: string, path: string) =>
@@ -1984,9 +2010,16 @@ export const api = {
   terminals: () => request<TerminalInfo[]>("/terminals"),
   openTerminal: (target: TerminalTarget & { cols: number; rows: number }) =>
     request<TerminalInfo>("/terminals", { method: "POST", body: JSON.stringify(target) }),
-  /** Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. */
-  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number }) =>
+  /**
+   * Roda `command` num shell livre em `cwd`, a começar por `terminals`, ou num novo. Devolve o terminal usado. Com `report`, o
+   * resultado espera a próxima mensagem da conversa (`taskCommands`).
+   */
+  runInTerminal: (body: { cwd: string; command: string; terminals: string[]; cols: number; rows: number; report?: { task_id: string; max_chars: number } }) =>
     request<TerminalInfo>("/terminals/run", { method: "POST", body: JSON.stringify(body) }),
+  /** Os comandos executados pela conversa que o agent ainda não recebeu. */
+  taskCommands: (id: string) => request<TaskCommand[]>(`/tasks/${id}/commands`),
+  /** Tira um deles: o agent não o recebe. */
+  dismissTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}`, { method: "DELETE" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),

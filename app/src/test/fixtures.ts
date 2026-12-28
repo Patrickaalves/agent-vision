@@ -102,11 +102,17 @@ export const systemInfoDefaults: SystemInfo = {
   db_path: "/dados/agent-vision.db",
   worktrees: "/dados/worktrees",
   mcp_url: "http://127.0.0.1:7317/mcp",
-  limits: { max_depth: 2, max_active: 10, max_tree_tasks: 50, max_running: null },
+  limits: { max_depth: 2, max_active: 10, max_tree_tasks: 50, max_watches: 5, max_running: null },
   subtask_limits: {
     max_active: { value: 10, saved: null, default: 10, min: 1, max: 100, env_var: "AV_MAX_SUBTASKS", locked: false },
     max_depth: { value: 2, saved: null, default: 2, min: 0, max: 10, env_var: "AV_MAX_DEPTH", locked: false },
     max_tree_tasks: { value: 50, saved: null, default: 50, min: 0, max: 1000, env_var: "AV_MAX_TREE_TASKS", locked: false },
+    max_watches: { value: 5, saved: null, default: 5, min: 0, max: 50, env_var: "AV_MAX_WATCHES", locked: false },
   },
   env_set: [],
 };
+
+/** O bloco que o daemon junta à mensagem com o resultado dos comandos (`crates/daemon/src/terminal/report.rs`). */
+export const commandBlock = (...commands: string[]) =>
+  `<command-results>\nO usuário executou comandos.\n${JSON.stringify(commands.map((command) => (
+    { command, cwd: "/p", status: "failed", exit_code: 1, output: "saída do terminal", truncated: false })), null, 2)}\n</command-results>`;

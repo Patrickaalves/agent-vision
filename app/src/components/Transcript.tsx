@@ -6,6 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import { placeByTime, type TimelineItem } from "@/lib/transcript-extras";
 import { cx } from "@/lib/cx";
 import { useTranscriptWindow } from "@/hooks/use-transcript-window";
+import type { NewPoint } from "@/lib/last-seen";
 import { useUserSettings } from "@/lib/settings-context";
 import type { TranscriptLevel } from "@/lib/user-settings";
 import { useTaskPartial } from "@/lib/daemon";
@@ -20,7 +21,7 @@ import { panelsAsText } from "@/lib/agent-panel-text";
 import { AgentImageTask, agentMarkdownComponents } from "./AgentImage";
 import { RunFolder } from "./RunCommand";
 import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcript-parts";
-import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider } from "./transcript/rows";
+import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { UserMessage } from "./transcript/UserMessage";
 import { AssistantMessage } from "./transcript/AssistantMessage";
@@ -71,8 +72,8 @@ interface Props {
   windowed?: boolean;
   /** Com `windowed`, a mensagem em que a leitura parou: a conversa já abre com ela montada. */
   openAt?: string;
-  /** A primeira mensagem que chegou com a pessoa fora da conversa: leva a linha "Novo desde que você saiu". */
-  newFrom?: string;
+  /** O primeiro trecho que chegou com a pessoa fora da conversa: leva a linha "Novo desde que você saiu". */
+  newFrom?: NewPoint;
 }
 
 /** Isola a atualização do texto ao vivo do restante da tela. */
@@ -147,9 +148,10 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   index < messages.length - 1 && m.id !== last?.id && "av-transcript-item",
                 )}
               >
-                {m.id === newFrom && <NewDivider />}
+                {m.id === newFrom?.id && newFrom.part === 0 && <NewDivider />}
                 {metadataOf(m)?.section && <SectionDivider section={metadataOf(m)!.section!} />}
                 {metadataOf(m)?.deliveries && <DeliveryRow items={metadataOf(m)!.deliveries!} taskLabel={taskLabel} taskFace={taskFace} />}
+                {metadataOf(m)?.watched && <WatchedRow items={metadataOf(m)!.watched!} />}
                 {metadataOf(m)?.panelFix && <PanelFixRow fix={metadataOf(m)!.panelFix!} />}
                 {metadataOf(m)?.cliTurn && <CliTurnRow summary={metadataOf(m)!.cliTurn!.summary} />}
                 {m.role === "assistant" && face}
@@ -159,6 +161,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
                   <MessageId value={m.id}><RefusedPanels value={metadataOf(m)?.panelRefused ?? null}>
                     <AssistantMessage
                       message={m}
+                      newPart={m.id === newFrom?.id && newFrom.part > 0 ? newFrom.part : undefined}
                       running={running && m.id === last?.id}
                       arrived={openedIds !== null && !openedIds.has(m.id)}
                       animateNew={openedIds !== null}

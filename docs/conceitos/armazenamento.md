@@ -95,6 +95,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `task_deliveries` | `id`, `parent`, `child`, `child_turn`, `state`, `reason`, `reason_code`, `sent_turn`, `cancelled_by_user`, `created_at`, `updated_at`; único por (`parent`, `child`, `child_turn`) | As [entregas de subtarefas](ciclo-da-tarefa.md#entregas-de-subtarefas). Apagar a tarefa que invocou apaga as dela; apagar a subtarefa deixa a entrega aberta pronta, com o motivo. `reason_code` é o que decide; `reason` é só o texto, e linhas antigas sem código o ganham na abertura. |
 | `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
 | `task_notes` | `id`, `parent`, `child`, `text`, `urgent`, `created_at`, `read_at` | Os avisos de subtarefas para quem as delegou (`notify_parent`, [ADR 0026](../contribuir/decisoes/0026-subtarefa-pergunta-e-avisa-quem-delegou.md)). `read_at` marca o aviso mostrado no `wait` ou num turno de entrega. Apagar a tarefa apaga os avisos que ela mandou e recebeu. |
+| `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` conta os turnos abertos por avisos desde a última mensagem do usuário. Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. |
 | `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta). É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
 | `vault_names` | `name`, `created_at` | Nomes cadastrados no [cofre](../guias/conexoes.md#cofre). O valor fica no chaveiro do sistema. |
@@ -137,16 +138,16 @@ Chaves conhecidas de `settings`:
 
 | Chave | Conteúdo |
 | ----- | -------- |
-| `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Lida uma vez, na primeira subida, para passar à dos plugins (`plugin:github` e `plugin:azure-devops`). |
+| `integrations` | A configuração do GitHub e do Azure DevOps de antes de eles virarem plugins. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la aos plugins (`plugin:github` e `plugin:azure-devops`). |
 | `webhook` | O webhook de fim de tarefa. |
 | `webhook_cursor` | Até onde o webhook já leu o feed de mudanças (ver [Webhook](../guias/integracoes/webhook.md#quando-avisa)). |
-| `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Lida na primeira subida, para passar ao `plugin:code-index`. |
+| `code_index` | O endereço e o liga/desliga do code-index de antes de ele virar plugin. Só existe em bancos antigos, e nada mais a lê: a 0.33.0 foi a última a passá-la ao `plugin:code-index`. |
 | `plugin:<id>` | Um por plugin: `{enabled, approved: {network, scopes, max_autonomy, command, version, contributes, digest}, approved_at, config}` (`digest`: o resumo SHA-256 do conteúdo da pasta na aprovação; falta nas aprovações antigas). Ver [Plugins](../guias/plugins.md). |
 | `plugin-cursor:<id>` | Até onde o plugin com `contributes.events` confirmou o feed de mudanças (um número). Ver [Plugins: manifesto e protocolo](../referencia/plugins.md#changes). |
 | `claude_accounts` | As contas do Claude Code e os apelidos. |
 | `usage_limits` | Os últimos limites de uso dos planos, por agent e conta. |
 | `model_prices` | Preços de modelo definidos por você. |
-| `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?}`. |
+| `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?, max_watches?}`. |
 | `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
 | `compaction` | O [limite de compactação](../guias/app/tarefa.md#limite-de-compactação) escolhido para cada CLI, em tokens: `{<agent>: tokens}`. A CLI ausente herda. |
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
@@ -283,7 +284,7 @@ chaves com o prefixo `av.`:
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
 | `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
-| `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, filtro de sessões e última tela. |
+| `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central e quais estão fixadas. |

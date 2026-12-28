@@ -132,6 +132,7 @@ no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes ma
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
+| **Contar ao agent o resultado dos comandos** | Não contar, Até 4.000, 16.000 ou 64.000 caracteres | Até 16.000 caracteres | [manda com a próxima mensagem](../guias/app/terminais.md#o-agent-recebe-o-resultado) o código de saída e a saída do que você executou pela conversa |
 | **Terminal ocupa a área inteira** | Ligado, Desligado | Desligado | sem margem nem cantos arredondados no terminal |
 | **Desenhar o terminal pela GPU** | Ligado, Desligado | Ligado | desenha o terminal por WebGL; desligue se o texto sumir ou piscar, e ele passa a usar o desenho do navegador |
 
@@ -243,7 +244,7 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | **Imagens das ferramentas** | Na conversa, Dentro da ferramenta | Na conversa | onde ficam as imagens que uma ferramenta devolve: abaixo dela, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 | **Edições do agent** | Na conversa, Dentro da ferramenta | Na conversa | onde fica o diff de uma edição ou de um arquivo novo: abaixo da ferramenta, à vista mesmo com o bloco fechado, ou só com a ferramenta aberta |
 | **Índice da conversa** | Automático, Só os traços, Desligado | Só os traços | a [lista de pedidos, turnos e subtarefas](../guias/app/tarefa.md#achar-um-ponto-da-conversa) ao lado da conversa; em Automático, a lista fica aberta e vira traços quando falta espaço |
-| **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu”, onde a conversa continuou com ela fechada ou com a janela escondida |
+| **Marcar o que é novo** | Ligado, Desligado | Ligado | a linha “Novo desde que você saiu” e o [botão que leva até ela](../guias/app/tarefa.md#achar-um-ponto-da-conversa), quando a conversa continua com ela fechada ou com a janela escondida |
 | **Barra ao selecionar texto** | Ligado, Desligado | Ligado | selecionar um texto da conversa mostra **Copiar**, **Citar** e **Perguntar em paralelo** ao lado dele; desligada, [as mesmas ações](../guias/app/tarefa.md#achar-um-ponto-da-conversa) continuam no botão direito |
 | **Abrir subtarefa do índice** | Ao lado, Na tela inteira | Ao lado | onde abre a subtarefa clicada no índice; restaurar o padrão volta também a largura do painel |
 | **Detalhe da conversa** | Normal, Pensamento, Detalhado | Pensamento | o que a conversa mostra: respostas e ferramentas; mais o raciocínio do modelo; ou também as linhas técnicas da CLI. O cabeçalho da conversa muda a mesma opção |
@@ -329,7 +330,7 @@ A chave do Artificial Analysis é exclusiva do provedor e exige recadastro em Be
 ## Integrações
 
 A seção **Integrações** agrupa as preferências de repositórios e work items.
-**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. O Code Index fica no cartão do plugin no Linux e tem entrada própria no Windows.
+**Benchmarks**, **Webhooks** e **Plugins** têm entradas próprias na lateral. A configuração de cada plugin fica no cartão dele.
 
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
@@ -385,7 +386,7 @@ Vale para o que abrir depois de ligar; reinicie o que já estava rodando. O uso 
 
 ### Limites de subtarefas
 
-Em **Orquestração e fila** (daemon), três campos mudam quanto uma tarefa pode delegar. O valor é salvo no banco ao
+Em **Orquestração e fila** (daemon), quatro campos mudam quanto uma tarefa pode delegar e esperar. O valor é salvo no banco ao
 apertar Enter ou sair do campo e vale na hora, em todas as janelas.
 
 | Opção | Valores | Padrão | O que faz |
@@ -393,6 +394,7 @@ apertar Enter ou sair do campo e vale na hora, em todas as janelas.
 | **Níveis de subtarefas** | 0 a 10 | 2 | quantos níveis de subtarefas uma tarefa pode abrir; com 0, nenhuma tarefa delega |
 | **Subtarefas simultâneas** | 1 a 100 | 10 | quantas rodam ao mesmo tempo por árvore; as outras esperam na fila |
 | **Subtarefas por árvore** | 0 a 1000 | 50 | quantas podem ser criadas dentro da janela de `AV_TREE_TASKS_WINDOW_HOURS`; com 0, nenhuma tarefa delega |
+| **Esperas por conversa** | 0 a 50 | 5 | quantas tarefas que não delegou uma conversa pode [esperar](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) ao mesmo tempo; com 0, os agents não recebem as ferramentas |
 
 Um campo alterado ganha o botão de restaurar o padrão. Se a variável do limite estiver definida com um valor válido, ela
 vale mais, e o campo aparece travado com o nome dela
