@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 mod cef_poll;
 mod links;
+mod memory;
 mod renderer;
 mod startup;
 mod update;
@@ -264,6 +265,7 @@ fn main() -> ExitCode {
         .manage(renderer)
         .invoke_handler(tauri::generate_handler![
             links::open_url, close_ack, confirm_close, daemon_token, daemon_embedded,
+            memory::app_memory_breakdown,
             renderer::cef_renderer_status, renderer::set_cef_renderer,
             update::update_support, update::update_download, update::update_install
         ])
