@@ -217,6 +217,10 @@ export type UserSettings = {
   toolGroups: ToolGroups;
   /** Imagens das ferramentas à vista na conversa, mesmo com o bloco fechado, ou só dentro da ferramenta. */
   toolImages: ToolImages;
+  /** As telas interativas (`ui://`) que plugins e servidores MCP devolvem, dentro da conversa. */
+  mcpApps: boolean;
+  /** No app desktop, o Navegador abre as páginas na própria janela, e os agents usam as mesmas abas. */
+  nativeBrowser: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
@@ -431,6 +435,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   cliFaces: {},
   toolGroups: "collapsed",
   toolImages: "inline",
+  mcpApps: true,
+  nativeBrowser: true,
   toolDiffs: "block",
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
@@ -624,6 +630,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     toolDiffs: oneOf(TOOL_DIFFS, values.toolDiffs, d.toolDiffs),
     conversationIndex: oneOf(CONVERSATION_INDEX, values.conversationIndex, d.conversationIndex),
     quoteSelection: bool(values.quoteSelection, d.quoteSelection),
+    mcpApps: bool(values.mcpApps, d.mcpApps),
+    nativeBrowser: bool(values.nativeBrowser, d.nativeBrowser),
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,

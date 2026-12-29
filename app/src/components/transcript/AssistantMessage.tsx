@@ -1,7 +1,8 @@
-import { Fragment, memo, useContext, useRef } from "react";
+import { Fragment, createContext, lazy, memo, Suspense, useContext, useRef } from "react";
 import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
-import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, LoaderCircleIcon, XCircleIcon } from "lucide-react";
+import { AlertTriangleIcon, BrainIcon, CheckCircle2Icon, LoaderCircleIcon, PanelRightOpenIcon, XCircleIcon } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
 import { agentToolCall } from "@/lib/agent-messages";
 import { useMovedWork } from "@/components/SubagentScope";
 import { cx } from "@/lib/cx";
@@ -20,12 +21,20 @@ import { isEditPreview, ToolEdit } from "@/components/EditPreview";
 import { ProposalFolder, ServiceProposal } from "@/components/ServiceProposal";
 import { toolPreview } from "@/lib/permissions";
 import { panelsAsText } from "@/lib/agent-panel-text";
+import { McpAppConversation, openMcpAppInSidePanel } from "@/lib/mcp-apps";
 import { type AgentLink, MessageTime, type TaskResult, type ToolCall, type ToolResult } from "./transcript-parts";
+
 import { NewDivider, NoticeRow, TechnicalRow } from "./rows";
 import { ResultCard, TextPart } from "./ResultCard";
 import { SentMessage, SpawnActivity } from "./AgentMessages";
 import { Activity, ToolActivity } from "./Activity";
 import { groupWork, type PartItem, PartSlot, TurnChanges } from "./WorkGroup";
+import type { InlineApps } from "./inline-mcp-apps";
+
+const McpAppHost = lazy(() => import("@/components/mcp-apps/McpAppHost"));
+
+/** As interfaces da conversa, pelo id da chamada. */
+export const InlineMcpApps = createContext<InlineApps>(new Map());
 
 export const AssistantMessage = memo(function AssistantMessage({
   message,
@@ -60,6 +69,8 @@ export const AssistantMessage = memo(function AssistantMessage({
 }) {
   const { t } = useTranslation();
   const { toolImages: imagesAt, toolDiffs: diffsAt } = useUserSettings();
+  const inlineApps = useContext(InlineMcpApps);
+  const conversation = useContext(McpAppConversation);
   const folder = useContext(ProposalFolder);
   const movedWork = useMovedWork();
   const results = new Map<string, ToolResult>();
@@ -100,7 +111,55 @@ export const AssistantMessage = memo(function AssistantMessage({
     const done = results.get(id);
     const proposal = call && (taskId || folder) && isServiceProposal(call.name, call.input) && done?.state === "complete" ? proposalOf(typeof done.content === "string" ? done.content : undefined) : null;
     if (proposal) return <ServiceProposal key={`proposal-${key}`} proposal={proposal} taskId={taskId} cwd={folder} />;
+    if (inlineApps.has(id)) return undefined;
     return edit && shown ? <Fragment key={`outside-${key}`}>{edit}{shown}</Fragment> : edit ?? shown;
+  };
+  // A interface (`ui://`) da chamada, ou a linha que diz onde ela está.
+  const cardOf = (id: string): PartItem["card"] => {
+    const inline = inlineApps.get(id);
+    if (!inline || inline.state === "merged") return undefined;
+    const { app, input, state, control } = inline;
+    if (state !== "shown") {
+      return {
+        key: `mcp-app-compact-${id}`,
+        node: (
+          <div className="border-line bg-muted/30 flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs">
+            <span className="min-w-0 truncate font-medium">
+              {app.title || app.uri}
+              <span className="text-muted-fg ml-2 font-normal">· {t(state === "below" ? "plugins.mcpApp.updatedBelow" : "plugins.mcpApp.openAbove")}</span>
+            </span>
+            {app.kind === "plugin" && (
+              <Button
+                className="shrink-0"
+                onClick={() => openMcpAppInSidePanel(app.sourceId, app.toolResult)}
+              >
+                <PanelRightOpenIcon aria-hidden className="mr-1.5 size-3.5" />
+                {t("plugins.mcpApp.openInSidePanel")}
+              </Button>
+            )}
+          </div>
+        ),
+      };
+    }
+    return {
+      key: `mcp-app-${id}`,
+      node: (
+        <Suspense fallback={null}>
+          <McpAppHost
+            kind={app.kind}
+            sourceId={app.sourceId}
+            uri={app.uri}
+            title={app.title}
+            height={520}
+            projectId={conversation?.projectId}
+            taskId={taskId}
+            control={control}
+            toolInput={input && typeof input === "object" ? (input as Record<string, unknown>) : undefined}
+            toolResult={app.toolResult}
+          />
+        </Suspense>
+      ),
+    };
   };
   // O pedido de permissão fica no lugar da chamada que o pediu; sem ela na mensagem, onde chegou.
   const permissionOf = new Map<string, PermissionEntry>();
@@ -160,6 +219,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               </PermissionBlock>
             ),
             pictures: pictures(part.id, key, part.name, part, true),
+            card: cardOf(part.id),
           };
         }
         const comms = agentToolCall(part.name, part.input);
@@ -183,6 +243,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           // Sozinha, a edição já é uma linha: a da ferramenta em cima dela só repetiria o arquivo.
           alone: each || !done ? undefined : editRow(part, key),
           pictures: pictures(part.id, key, part.name, part, each),
+          card: cardOf(part.id),
         };
       }
       case "tool-result":

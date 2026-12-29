@@ -1,0 +1,251 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import i18n from "@/lib/i18n";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { api } from "./api";
+import { McpAppHost } from "./components/mcp-apps/McpAppHost";
+import * as links from "./lib/links";
+import { McpAppConversation, publishMcpAppToolResult, registerActiveCompose, type McpAppControlRef } from "./lib/mcp-apps";
+
+function renderWithProviders(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+/** Monta o app e troca a janela do iframe por uma que anota o que recebe. `say`: o app fala com o hospedeiro. */
+async function mounted(ui: (toolResult?: Record<string, unknown>) => React.ReactElement, first?: Record<string, unknown>) {
+  vi.spyOn(api, "mcpAppResource").mockResolvedValue({ uri: "ui://a/b", mimeType: "text/html;profile=mcp-app", html: "<p>oi</p>" });
+  const client = new QueryClient();
+  const wrap = (child: React.ReactElement) => <QueryClientProvider client={client}>{child}</QueryClientProvider>;
+  const view = render(wrap(ui(first)));
+  const frame = await screen.findByTitle<HTMLIFrameElement>("App");
+  const postMessage = vi.fn();
+  Object.defineProperty(frame, "contentWindow", { value: { postMessage }, configurable: true });
+  const post = (data: object, source: unknown = frame.contentWindow) =>
+    act(() => void window.dispatchEvent(new MessageEvent("message", { source: source as Window, data })));
+  const say = (data: object) => post({ jsonrpc: "2.0", ...data });
+  const sent = (id: number) => postMessage.mock.calls.map(([m]) => m as { id?: unknown; result?: Record<string, unknown>; error?: unknown }).findLast((m) => m.id === id);
+  const results = () => postMessage.mock.calls.filter(([m]) => (m as { method?: string }).method === "ui/notifications/tool-result");
+  return { client, frame, post, postMessage, say, sent, results, rerender: (result: Record<string, unknown>) => view.rerender(wrap(ui(result))) };
+}
+
+describe("McpAppHost", () => {
+  beforeEach(async () => {
+  await i18n.changeLanguage("pt-BR");
+    vi.restoreAllMocks();
+  });
+
+  it("monta iframe isolado sem allow-same-origin e carrega recurso ui://", async () => {
+    const resourceSpy = vi.spyOn(api, "mcpAppResource").mockResolvedValue({
+      uri: "ui://excalidraw/board.html",
+      mimeType: "text/html;profile=mcp-app",
+      html: "<div>Excalidraw</div>",
+    });
+
+    renderWithProviders(
+      <McpAppHost kind="plugin" sourceId="excalidraw" uri="ui://excalidraw/board.html" title="Excalidraw" />,
+    );
+
+    const frame = await screen.findByTitle("Excalidraw");
+    expect(resourceSpy).toHaveBeenCalledWith("plugin", "excalidraw", "ui://excalidraw/board.html");
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame.getAttribute("src")).toContain("/mcp-app-frame");
+  });
+
+  it("roteia tools/call do iframe para a mesma fonte", async () => {
+    vi.spyOn(api, "mcpAppResource").mockResolvedValue({
+      uri: "ui://excalidraw/board.html",
+      mimeType: "text/html;profile=mcp-app",
+      html: "<div>Excalidraw</div>",
+    });
+    const callSpy = vi.spyOn(api, "mcpAppCall").mockResolvedValue({
+      content: [{ type: "text", text: "{\"boards\":[]}" }],
+    });
+
+    renderWithProviders(
+      <McpAppHost kind="plugin" sourceId="excalidraw" uri="ui://excalidraw/board.html" title="Excalidraw" />,
+    );
+
+    const frame = (await screen.findByTitle("Excalidraw")) as HTMLIFrameElement;
+    const postMessage = vi.fn();
+    Object.defineProperty(frame, "contentWindow", {
+      value: { postMessage },
+      configurable: true,
+    });
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        data: { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "list_boards", arguments: {} } },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(callSpy).toHaveBeenCalledWith("plugin", "excalidraw", "list_boards", {}, undefined);
+    });
+    await waitFor(() => {
+      expect(postMessage).toHaveBeenCalledWith(
+        { jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "{\"boards\":[]}" }] } },
+        "*",
+      );
+    });
+  });
+
+  it("entrega o resultado uma vez, mesmo com a conversa se redesenhando", async () => {
+    const result = (text: string) => ({ content: [{ type: "text", text }] });
+    const app = await mounted((toolResult) => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" toolResult={toolResult} />, result("um"));
+    app.say({ method: "ui/notifications/initialized" });
+    expect(app.results()).toHaveLength(1);
+    app.rerender(result("um"));
+    expect(app.results()).toHaveLength(1);
+    app.rerender(result("dois"));
+    expect(app.results()).toHaveLength(2);
+  });
+
+  it("um link pedido pelo app só abre com o clique do usuário", async () => {
+    const open = vi.spyOn(links, "openExternal").mockResolvedValue(undefined);
+    const app = await mounted(() => <McpAppHost kind="connection" sourceId="a" uri="ui://a/b" title="App" />);
+    app.say({ id: 1, method: "ui/open-link", params: { url: "http://a.com" } });
+    expect(screen.queryByRole("button", { name: "Abrir link" })).toBeNull();
+    app.say({ id: 2, method: "ui/open-link", params: { url: "https://a.com/?dado=1" } });
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByText(/https:\/\/a\.com\/\?dado=1/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir link" }));
+    expect(open).toHaveBeenCalledExactlyOnceWith("https://a.com/?dado=1");
+  });
+
+  // Os nomes que o esquema do SDK oficial (`McpUiHostContext`) aceita, dos que usamos: um fora da lista derruba a conexão inteira.
+  const STANDARD = [
+    "--color-background-primary", "--color-background-secondary", "--color-background-inverse", "--color-text-primary",
+    "--color-text-secondary", "--color-text-inverse", "--color-text-danger", "--color-border-primary", "--color-border-danger",
+    "--color-ring-primary", "--border-radius-md", "--font-sans",
+  ];
+
+  it("a resposta do ui/initialize só usa os modos e as variáveis que o SDK oficial aceita", async () => {
+    document.documentElement.style.setProperty("--ui-background", "#123456");
+    for (const [fullBleed, displayMode, available] of [[false, "inline", ["inline", "fullscreen"]], [true, "fullscreen", ["fullscreen"]]] as const) {
+      const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed={fullBleed} projectId="p1" />);
+      app.say({ id: 1, method: "ui/initialize", params: {} });
+      const context = app.sent(1)!.result!.hostContext as { styles: { variables: Record<string, string> } };
+      expect(context).toMatchObject({ displayMode, availableDisplayModes: available, projectId: "p1", "agent-vision/panel": fullBleed });
+      expect(context.styles.variables["--color-background-primary"]).toBe("#123456");
+      expect(Object.keys(context.styles.variables).filter((name) => !STANDARD.includes(name))).toEqual([]);
+      app.say({ id: 2, method: "ui/request-display-mode", params: { mode: "pip" } });
+      expect(app.sent(2)!.result).toEqual({ mode: displayMode });
+      cleanup();
+    }
+    document.documentElement.style.removeProperty("--ui-background");
+  });
+
+  it("ignora o que vem de outra janela", async () => {
+    const call = vi.spyOn(api, "mcpAppCall").mockResolvedValue({ content: [] });
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);
+    const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "apagar" } };
+    app.post(request, window);
+    app.post(request, { postMessage: vi.fn() });
+    expect(call).not.toHaveBeenCalled();
+    app.post(request);
+    expect(call).toHaveBeenCalledOnce();
+  });
+
+  it("ui/message só chega ao rascunho com o clique, e uma sem texto é recusada", async () => {
+    const insert = vi.fn();
+    const stop = registerActiveCompose({ insert });
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);
+    app.say({ id: 1, method: "ui/message", params: { role: "user", content: [{ type: "image", data: "x" }] } });
+    expect(app.sent(1)).toMatchObject({ error: { code: -32602 } });
+    expect(screen.queryByRole("button", { name: "Inserir no rascunho" })).toBeNull();
+    app.say({ id: 2, method: "ui/message", params: { role: "user", content: { type: "text", text: "um bloco só" } } });
+    expect(app.sent(2)!.result).toEqual({ accepted: true });
+    expect(insert).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Inserir no rascunho" }));
+    expect(insert).toHaveBeenCalledExactlyOnceWith("um bloco só");
+    stop();
+  });
+
+  it("um cartão escreve no rascunho da própria conversa, e a encerrada não tem onde escrever", async () => {
+    const [own, other] = [vi.fn(), vi.fn()];
+    const stop = registerActiveCompose({ insert: other });
+    const control: McpAppControlRef = { current: null };
+    let compose: { insert: typeof own } | null = { insert: own };
+    const app = await mounted(() => (
+      <McpAppConversation value={{ compose }}><McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" control={control} /></McpAppConversation>
+    ));
+    app.say({ id: 1, method: "ui/message", params: { text: "oi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inserir no rascunho" }));
+    expect(own).toHaveBeenCalledExactlyOnceWith("oi");
+    compose = null;
+    app.rerender({});
+    app.say({ id: 2, method: "ui/message", params: { text: "de novo" } });
+    expect(screen.getByRole("button", { name: "Copiar" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Inserir no rascunho" })).toBeNull();
+    expect(other).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("a tela cheia pedida pelo app espera o clique e vai para a camada de cima sem recriar o iframe", async () => {
+    const showPopover = vi.fn();
+    HTMLElement.prototype.showPopover = showPopover;
+    const app = await mounted(() => <McpAppHost kind="connection" sourceId="a" uri="ui://a/b" title="App" />);
+    app.post({ __av_mcp_frame: { mounted: true } });
+    app.say({ method: "ui/notifications/initialized" });
+    app.say({ id: 1, method: "ui/request-display-mode", params: { mode: "fullscreen" } });
+    expect(app.sent(1)!.result).toEqual({ mode: "inline" });
+    expect(showPopover).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Permitir tela cheia" }));
+    expect(showPopover).toHaveBeenCalledOnce();
+    expect(app.frame.closest("[popover=manual]")).toBeTruthy();
+    expect(screen.getByTitle("App")).toBe(app.frame);
+    expect(app.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ displayMode: "fullscreen" }) }), "*");
+    app.say({ id: 2, method: "ui/request-display-mode", params: { mode: "inline" } });
+    expect(app.sent(2)!.result).toEqual({ mode: "inline" });
+    expect(app.frame.closest("[popover]")).toBeNull();
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
+  it("uma releitura que falha não derruba o app, e uma casca nova recebe tudo de novo", async () => {
+    const result = { content: [{ type: "text", text: "um" }] };
+    const app = await mounted((toolResult) => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" toolResult={toolResult} />, result);
+    const boots = () => app.postMessage.mock.calls.filter(([m]) => (m as { __av_mcp_boot?: { html?: string } }).__av_mcp_boot?.html).length;
+    app.post({ __av_mcp_frame: { ready: true } });
+    app.say({ method: "ui/notifications/initialized" });
+    expect([boots(), app.results().length]).toEqual([1, 1]);
+
+    vi.mocked(api.mcpAppResource).mockRejectedValue(new Error("o plugin está subindo"));
+    await act(() => app.client.invalidateQueries());
+    expect(api.mcpAppResource).toHaveBeenCalledTimes(2);
+    expect(screen.getByTitle("App")).toBe(app.frame);
+    expect(screen.queryByText("o plugin está subindo")).toBeNull();
+
+    // O app chamou `location.reload()`: a casca abriu de novo, vazia.
+    app.post({ __av_mcp_frame: { ready: true } });
+    expect([boots(), app.results().length]).toEqual([2, 1]);
+    app.say({ method: "ui/notifications/initialized" });
+    expect(app.results()).toHaveLength(2);
+  });
+
+  it("o resultado que chegou ao vivo não é entregue de novo quando a conversa se redesenha", async () => {
+    const text = (n: number) => JSON.stringify({ meta: { id: "b1" }, n });
+    const result = (n: number) => ({ content: [{ type: "text", text: text(n) }] });
+    const app = await mounted((toolResult) => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" taskId="t1" toolResult={toolResult} />, result(1));
+    app.say({ method: "ui/notifications/initialized" });
+    publishMcpAppToolResult("t1", "a__ver", {}, text(2));
+    expect(app.results()).toHaveLength(2);
+    app.rerender(result(2));
+    expect(app.results()).toHaveLength(2);
+  });
+
+  it("antes de sair, o app é avisado, e a resposta dele libera na hora", async () => {
+    const control: McpAppControlRef = { current: null };
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" control={control} />);
+    app.say({ method: "ui/notifications/initialized" });
+    let left = false;
+    void control.current!.teardown().then(() => { left = true; });
+    expect(app.postMessage).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: "av-teardown", method: "ui/resource-teardown", params: {} }, "*");
+    await act(async () => {});
+    expect(left).toBe(false);
+    app.say({ id: "av-teardown", result: {} });
+    await waitFor(() => expect(left).toBe(true));
+  });
+});

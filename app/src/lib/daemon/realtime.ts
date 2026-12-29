@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
-import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial } from "@/api";
+import { api, isIdle, isSettled, type BusMessage, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { openQuestions } from "@/lib/asked-question";
 import { COMMS_KEY } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
+import { publishMcpAppToolResult } from "@/lib/mcp-apps";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
 import { WORKFLOWS_KEY } from "@/lib/workflows";
@@ -122,6 +123,13 @@ function appendEvent(qc: QueryClient, partials: PartialBuffer, event: TaskEvent,
     const old = qc.getQueryData<TaskEvent[]>(key);
     const last = old?.at(-1)?.seq ?? 0;
     if (event.seq <= last) return;
+    if (event.type === "tool_result" && !event.is_error && old) {
+      const call = old.find((e) => e.type === "tool_call" && e.id === event.id);
+      if (call && call.type === "tool_call") {
+        const tools = qc.getQueryData<ToolsReport>(["task-tools", event.task_id])?.tools;
+        publishMcpAppToolResult(event.task_id, call.name, call.input, event.output, tools);
+      }
+    }
     if (old && event.seq === last + 1) qc.setQueryData(key, [...old, event]);
     else recover(event.task_id, event.seq);
   });

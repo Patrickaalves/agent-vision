@@ -136,6 +136,60 @@ fn cut(text: &str, max: usize) -> String {
     out
 }
 
+/// Valida e normaliza `_meta.ui` de uma ferramenta MCP App (recurso `ui://` e visibilidade).
+fn sanitize_ui_meta(tool: &Value) -> Option<Value> {
+    let meta = tool.get("_meta")?.as_object()?;
+    let ui = meta.get("ui").and_then(Value::as_object);
+    let uri = ui
+        .and_then(|u| u.get("resourceUri"))
+        .or_else(|| meta.get("ui/resourceUri"))
+        .and_then(Value::as_str);
+    let mut out = Map::new();
+    // Um endereço inválido sai sozinho: a visibilidade continua valendo, e a ferramenta só da interface não vai ao modelo.
+    if let Some(uri) = uri.filter(|uri| crate::plugins::panels::valid_ui_uri(uri)) {
+        out.insert("resourceUri".into(), Value::String(uri.to_owned()));
+    }
+    if let Some(vis) = ui.and_then(|u| u.get("visibility")).and_then(Value::as_array) {
+        let mut clean = Vec::new();
+        for item in vis {
+            if let Some(s) = item.as_str().filter(|s| matches!(*s, "model" | "app"))
+                && !clean.iter().any(|v| v == s)
+            {
+                clean.push(Value::String(s.to_owned()));
+            }
+        }
+        if !clean.is_empty() {
+            out.insert("visibility".into(), Value::Array(clean));
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(json!({ "ui": out }))
+    }
+}
+
+/// Ferramenta marcada exclusivamente para a UI (`_meta.ui.visibility` presente sem `"model"`).
+fn is_app_only(tool: &Value) -> bool {
+    let Some(vis) = tool
+        .get("_meta")
+        .and_then(|m| m.get("ui"))
+        .and_then(|u| u.get("visibility"))
+        .and_then(Value::as_array)
+    else {
+        return false;
+    };
+    !vis.is_empty() && !vis.iter().any(|v| v.as_str() == Some("model"))
+}
+
+/// Um MCP App pode chamar a ferramenta? Só a que a fonte oferece e não reservou ao modelo (`_meta.ui.visibility` sem `"app"`).
+pub(crate) fn app_may_call(tools: &[Value], name: &str) -> bool {
+    tools.iter().find(|tool| tool["name"] == name).is_some_and(|tool| match tool["_meta"]["ui"]["visibility"].as_array() {
+        Some(visibility) => visibility.is_empty() || visibility.iter().any(|v| v == "app"),
+        None => true,
+    })
+}
+
 /// Uma ferramenta de fonte de fora, só com os campos conhecidos e dentro dos limites. `None`: descartada.
 fn sanitize(tool: &Value, name: &str) -> Option<Value> {
     let schema = match tool.get("inputSchema") {
@@ -155,6 +209,9 @@ fn sanitize(tool: &Value, name: &str) -> Option<Value> {
         out.insert("description".into(), Value::String(cut(description, MAX_DESCRIPTION)));
     }
     out.insert("inputSchema".into(), schema);
+    if let Some(meta) = sanitize_ui_meta(tool) {
+        out.insert("_meta".into(), meta);
+    }
     Some(Value::Object(out))
 }
 
@@ -317,6 +374,9 @@ impl Toolbox {
             let mut seen = HashSet::new();
             for tool in &catalog.tools {
                 let Some(original) = tool["name"].as_str() else { continue };
+                if !trusted && is_app_only(tool) {
+                    continue;
+                }
                 if !seen.insert(original.to_owned()) {
                     continue;
                 }
@@ -810,6 +870,31 @@ impl CatalogCache {
         }
         unreachable!("a segunda tentativa sempre retorna")
     }
+
+    /// `resources/read` na sessão guardada (para MCP Apps `ui://`).
+    pub(crate) async fn read_resource(
+        &self,
+        client: &McpClient,
+        key: &str,
+        endpoint: &Endpoint,
+        uri: &str,
+    ) -> Result<Value, McpError> {
+        let params = json!({ "uri": uri });
+        for attempt in 0..2 {
+            let (session, _) = self.catalog(client, key, endpoint).await?;
+            match client.request(endpoint, &session, "resources/read", params.clone(), LIST_TIMEOUT).await {
+                Err(e) if e.kind == ErrorKind::SessionExpired && attempt == 0 => self.invalidate(key),
+                Err(e) => {
+                    if matches!(e.status, Some(401 | 403)) {
+                        self.invalidate(key);
+                    }
+                    return Err(e);
+                }
+                Ok(result) => return Ok(result),
+            }
+        }
+        unreachable!("a segunda tentativa sempre retorna")
+    }
 }
 
 /// Cliente e cache dos servidores MCP dos presets. Fica no `AppState`.
@@ -917,6 +1002,31 @@ impl ToolSource for PluginTools {
 mod tests {
     use super::*;
     use crate::mcp_client::{Mode, env_with, fake_server};
+
+    #[test]
+    fn a_interface_so_chama_o_que_a_fonte_oferece_a_ela() {
+        let tool = |name: &str, visibility: Value| json!({ "name": name, "_meta": { "ui": { "visibility": visibility } } });
+        let tools = [json!({ "name": "comum" }), tool("so_app", json!(["app"])), tool("as_duas", json!(["model", "app"])), tool("so_modelo", json!(["model"]))];
+        for name in ["comum", "so_app", "as_duas"] {
+            assert!(app_may_call(&tools, name), "{name}");
+        }
+        assert!(!app_may_call(&tools, "so_modelo") && !app_may_call(&tools, "inventada"));
+        assert!(is_app_only(&tools[1]) && !is_app_only(&tools[0]) && !is_app_only(&tools[2]), "o agent não vê a que é só da interface");
+    }
+
+    #[test]
+    fn o_meta_de_interface_guarda_so_o_endereco_valido_e_a_visibilidade() {
+        let schema = json!({ "type": "object" });
+        let of = |meta: Value| sanitize(&json!({ "name": "t", "inputSchema": schema, "_meta": meta }), "t").unwrap();
+        let both = of(json!({ "ui": { "resourceUri": "ui://app/tela.html", "visibility": ["app", "app", "outro"], "extra": 1 }, "fora": true }));
+        assert_eq!(both["_meta"], json!({ "ui": { "resourceUri": "ui://app/tela.html", "visibility": ["app"] } }));
+        assert_eq!(of(json!({ "ui/resourceUri": "ui://app/antigo.html" }))["_meta"]["ui"]["resourceUri"], "ui://app/antigo.html");
+        // Com o endereço recusado, a ferramenta continua só da interface.
+        let bad = of(json!({ "ui": { "resourceUri": "https://site/tela.html", "visibility": ["app"] } }));
+        assert_eq!(bad["_meta"], json!({ "ui": { "visibility": ["app"] } }));
+        assert!(is_app_only(&bad));
+        assert!(of(json!({ "ui": { "resourceUri": "ui://app/../x" } })).get("_meta").is_none());
+    }
 
     /// Fonte em memória, para as regras do [`Toolbox`].
     struct Fixed {

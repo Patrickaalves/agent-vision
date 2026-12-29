@@ -35,7 +35,7 @@
 pub(super) mod delivery;
 use axum::http::StatusCode;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -671,6 +671,7 @@ impl Hosts {
                 tracing::warn!(plugin = %host.id, "o plugin não encerrou no prazo; abortando o supervisor");
                 task.abort();
                 let _ = task.await;
+                self.local.programs.close(&host.id).await;
             }
         }
     }
@@ -881,6 +882,12 @@ impl Hosts {
         })
     }
 
+    /// A pasta de dados de um plugin que já vem com o app: `plugin-data/<id>`, ao lado do banco e dos logs. O plugin a cria se
+    /// precisar. Vazia sem banco em disco (os testes).
+    fn embedded_data(&self, id: &str) -> PathBuf {
+        self.logs_dir.as_deref().and_then(Path::parent).map(|dir| dir.join("plugin-data").join(id)).unwrap_or_default()
+    }
+
     /// Sobe um plugin que já vem com o app, pelo mesmo protocolo ([`super::embedded`]).
     async fn start_embedded(
         self: &Arc<Self>,
@@ -900,7 +907,7 @@ impl Hosts {
             "api": plugin.manifest.api,
             "plugin": { "id": plugin.manifest.id, "version": plugin.manifest.version },
             "config": plugin.config,
-            "data_dir": "",
+            "data_dir": self.embedded_data(&plugin.manifest.id),
         });
         let reply = tokio::select! {
             reply = peer.request("initialize", init, self.options.timings.init) => Some(reply),
@@ -929,6 +936,10 @@ impl Hosts {
         host.touch();
         host.catalogs.lock().unwrap().clear();
         *host.failure.lock().unwrap() = None;
+        let runs_process = super::embedded::get(&host.id).is_some_and(|e| e.official.runs_process);
+        if runs_process {
+            self.local.programs.open(&host.id);
+        }
         self.set(host, Runtime::Running, Some(peer.clone()));
         let events = host
             .plugin
@@ -971,6 +982,10 @@ impl Hosts {
             let _ = peer.request("shutdown", Value::Null, t.shutdown).await;
         }
         peer.close("encerrado pelo hospedeiro");
+        // Antes de esperar a thread: um comando em curso no programa cai junto com ele.
+        if runs_process {
+            self.local.programs.close(&host.id).await;
+        }
         body.stop(t.stop_grace).await;
         end
     }
@@ -1298,16 +1313,21 @@ impl Hosts {
     pub(crate) async fn tool_catalog(self: &Arc<Self>, id: &str, context: &Value) -> Result<SourceCatalog, String> {
         let host = self.tools_host(id).await?;
         host.authorize_tools(context)?;
+        Ok(for_autonomy(self.listed(&host, context).await?, context))
+    }
+
+    /// O `tools/list` cru do plugin para o projeto do contexto.
+    async fn listed(self: &Arc<Self>, host: &Arc<Host>, context: &Value) -> Result<SourceCatalog, String> {
         host.project_config(&context["project_id"])?;
         let key = context["project_id"].as_str().unwrap_or_default().to_owned();
         let known = host.catalogs.lock().unwrap().get(&key).filter(|(at, _)| at.elapsed() < CATALOG_TTL).map(|(_, c)| c.clone());
         if let Some(catalog) = known.filter(|_| matches!(host.runtime(), Runtime::Running)) {
             host.touch();
-            return Ok(for_autonomy(catalog, context));
+            return Ok(catalog);
         }
         let _call = host.begin_call();
-        let peer = self.ensure_running(&host).await?;
-        let full = self.tool_context(&host, context).await?;
+        let peer = self.ensure_running(host).await?;
+        let full = self.tool_context(host, context).await?;
         let listed = peer
             .request("tools/list", json!({ "context": full }), crate::tool_sources::LIST_TIMEOUT)
             .await
@@ -1318,7 +1338,7 @@ impl Hosts {
             ..Default::default()
         };
         host.catalogs.lock().unwrap().insert(key, (Instant::now(), catalog.clone()));
-        Ok(for_autonomy(catalog, context))
+        Ok(catalog)
     }
 
     /// O plugin oferece a ferramenta? Não sobe um que está parado só para responder.
@@ -1481,6 +1501,77 @@ impl Hosts {
         peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": context }), crate::tool_sources::CALL_TIMEOUT)
             .await
             .map_err(CallError::from)
+    }
+
+    /// Lê um recurso `ui://` de um plugin (`resources/read`), suportando texto inline ou arquivo relativo dentro da
+    /// pasta do plugin (`file`, sem symlink fora, até 16 MiB) para bundles maiores que 1 MiB.
+    pub(crate) async fn read_ui_resource(self: &Arc<Self>, id: &str, uri: &str) -> Result<Value, (StatusCode, String)> {
+        if !super::panels::valid_ui_uri(uri) {
+            return Err((StatusCode::BAD_REQUEST, "URI ui:// inválida".into()));
+        }
+        let host = self.demand_host(id, Demand::Extension).await.map_err(|e| (StatusCode::CONFLICT, e))?;
+        let plugin_dir = host.plugin.lock().unwrap().dir.clone();
+        let _call = host.begin_call();
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        if !peer.supports("mcp_apps") {
+            return Err((StatusCode::CONFLICT, "o plugin não negociou a capacidade mcp_apps".into()));
+        }
+        let reply = peer
+            .request("resources/read", json!({ "uri": uri }), crate::tool_sources::LIST_TIMEOUT)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, action_error(&host.log, "resources/read", &e)))?;
+        let item = reply["contents"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .ok_or_else(|| (StatusCode::BAD_GATEWAY, "recurso ui:// vazio".into()))?;
+        let mime = item["mimeType"].as_str().unwrap_or("");
+        if mime != "text/html;profile=mcp-app" && mime != "text/html" {
+            return Err((StatusCode::BAD_GATEWAY, "tipo de recurso ui:// não suportado".into()));
+        }
+        if let Some(html) = item["text"].as_str() {
+            if html.len() > super::panels::MAX_UI_BYTES {
+                return Err((StatusCode::PAYLOAD_TOO_LARGE, "recurso ui:// passou do limite".into()));
+            }
+            return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": html }));
+        }
+        if let Some(rel) = item["file"].as_str() {
+            let rel = rel.to_owned();
+            let html = tokio::task::spawn_blocking(move || read_ui_file(&plugin_dir, &rel))
+                .await
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "falha ao ler arquivo de UI".into()))??;
+            return Ok(json!({ "uri": uri, "mimeType": "text/html;profile=mcp-app", "html": html }));
+        }
+        Err((StatusCode::BAD_GATEWAY, "recurso ui:// sem conteúdo HTML".into()))
+    }
+
+    /// `tools/call` disparado por um MCP App hospedado pelo plugin (respeita política de projeto).
+    pub(crate) async fn call_app_tool(
+        self: &Arc<Self>,
+        id: &str,
+        tool: &str,
+        arguments: &Value,
+        project_id: Option<uuid::Uuid>,
+    ) -> Result<Value, (StatusCode, String)> {
+        if !crate::tool_sources::valid_tool_name(tool) {
+            return Err((StatusCode::BAD_REQUEST, "nome de ferramenta inválido".into()));
+        }
+        let host = self.tools_host(id).await.map_err(|e| (StatusCode::CONFLICT, e))?;
+        let context = json!({
+            "caller": "mcp_app",
+            "project_id": project_id,
+            "preset_id": null,
+        });
+        host.project_config(&context["project_id"]).map_err(|e| (StatusCode::FORBIDDEN, e))?;
+        let catalog = self.listed(&host, &context).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        if !crate::tool_sources::app_may_call(&catalog.tools, tool) {
+            return Err((StatusCode::FORBIDDEN, "o plugin não oferece esta ferramenta à interface".into()));
+        }
+        let _call = host.begin_call();
+        let peer = self.ensure_running(&host).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+        let full = self.tool_context(&host, &context).await.map_err(|e| (StatusCode::FORBIDDEN, e))?;
+        peer.request("tools/call", json!({ "name": tool, "arguments": arguments, "context": full }), crate::tool_sources::CALL_TIMEOUT)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, action_error(&host.log, tool, &e)))
     }
 
     /// Segue o feed de mudanças para um plugin com `contributes.events`, enquanto a conexão vive.
@@ -1748,10 +1839,10 @@ impl Handler for PluginHandler {
                     hosts.http_request(&id, &policy, (&usage, names.as_ref()), params).await
                 })
             }
-            "server/info" | "server/request" | "server/post" | "server/tools" | "server/call" | "cli/run" => {
+            "server/info" | "server/request" | "server/post" | "server/tools" | "server/call" | "cli/run" | "process/start" | "process/status" | "process/stop" => {
                 let (hosts, embedded) = (self.hosts.upgrade(), super::embedded::get(&self.plugin_id));
-                // `server/info` só lê a configuração: nada sai da máquina.
-                let span = (method != "server/info").then(|| self.usage.http());
+                // `server/info` só lê a configuração, e `process/*` cuida de um programa daqui: nada sai da máquina.
+                let span = (method != "server/info" && !method.starts_with("process/")).then(|| self.usage.http());
                 Box::pin(async move {
                     let embedded = embedded.ok_or_else(|| RpcError::new(rpc::REFUSED, "só um plugin que vem com o app pode pedir isso"))?;
                     let hosts = hosts.ok_or_else(|| RpcError::new(rpc::CLOSED, "o daemon está encerrando"))?;
@@ -1865,6 +1956,25 @@ impl Handler for PluginHandler {
             other => self.log.host(&format!("notificação desconhecida ignorada: {}", super::logs_safe(other))),
         }
     }
+}
+
+/// O arquivo de interface que um plugin indicou em `resources/read` (`file`): um caminho relativo, dentro da pasta dele mesmo
+/// depois de resolver os links, e até [`super::panels::MAX_UI_BYTES`].
+fn read_ui_file(plugin_dir: &Path, rel: &str) -> Result<String, (StatusCode, String)> {
+    let rel_path = Path::new(rel);
+    if rel.is_empty() || rel_path.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err((StatusCode::BAD_GATEWAY, "caminho de arquivo ui:// inválido".into()));
+    }
+    let base = std::fs::canonicalize(plugin_dir).map_err(|_| (StatusCode::BAD_GATEWAY, "pasta do plugin indisponível".into()))?;
+    let target = std::fs::canonicalize(base.join(rel_path)).map_err(|_| (StatusCode::NOT_FOUND, "arquivo de UI não encontrado".into()))?;
+    if !target.starts_with(&base) || !target.is_file() {
+        return Err((StatusCode::FORBIDDEN, "arquivo de UI fora da pasta do plugin".into()));
+    }
+    let meta = std::fs::metadata(&target).map_err(|_| (StatusCode::BAD_GATEWAY, "não foi possível ler o arquivo de UI".into()))?;
+    if meta.len() > super::panels::MAX_UI_BYTES as u64 {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "arquivo de UI passou do limite de 16 MiB".into()));
+    }
+    std::fs::read_to_string(&target).map_err(|_| (StatusCode::BAD_GATEWAY, "arquivo de UI não é UTF-8 válido".into()))
 }
 
 #[cfg(test)]

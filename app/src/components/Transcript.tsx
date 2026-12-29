@@ -24,7 +24,8 @@ import { type AgentLink, MessageId, type TaskResult } from "./transcript/transcr
 import { CliTurnRow, DeliveryRow, NewDivider, PanelFixRow, SectionDivider, WatchedRow } from "./transcript/rows";
 import { ResultCard, TextPart } from "./transcript/ResultCard";
 import { UserMessage } from "./transcript/UserMessage";
-import { AssistantMessage } from "./transcript/AssistantMessage";
+import { AssistantMessage, InlineMcpApps } from "./transcript/AssistantMessage";
+import { useInlineMcpApps } from "./transcript/inline-mcp-apps";
 
 export { type TaskResult, RESULT_ID } from "./transcript/transcript-parts";
 
@@ -93,7 +94,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
   // A lista muda de identidade a cada render de quem a monta; pelo texto, o contexto só muda quando as pastas mudam.
   const rootKey = JSON.stringify((rootList ?? []).filter(Boolean));
   const roots = useMemo(() => JSON.parse(rootKey) as string[], [rootKey]);
-  const preferred = useUserSettings().transcriptLevel;
+  const { transcriptLevel: preferred } = useUserSettings();
   const level = chosen ?? preferred;
   // As mensagens que já existiam quando a animação passou a valer (a conversa carregada): não animam.
   const opened = useRef<ReadonlySet<string> | null>(null);
@@ -122,12 +123,14 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
     }
     return names;
   }, [messages]);
+  const inlineApps = useInlineMcpApps(messages, taskId);
   const extrasAt = (index: number) => placed.get(index)?.map((item) => <li key={item.key}>{item.node}</li>);
   return (
     <AgentImageTask value={taskId ?? null}>
       <ToolImageGallery taskId={taskId} names={allToolImages}>
       <RunFolder value={runDir ?? null}>
       <ChangeRoots value={roots}>
+      <InlineMcpApps value={inlineApps}>
       <MarkdownComponents value={agentMarkdownComponents}>
         <ol ref={list} className="flex flex-col gap-6" aria-label={t("transcript.label")}>
           {start > 0 ? (
@@ -208,6 +211,7 @@ export function Transcript({ messages, running, level: chosen, result, agentLink
           )}
         </ol>
       </MarkdownComponents>
+      </InlineMcpApps>
       </ChangeRoots>
       </RunFolder>
       </ToolImageGallery>
