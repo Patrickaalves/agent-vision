@@ -6,7 +6,7 @@ import { ChevronDownIcon } from "lucide-react";
 import type { AgentInfo } from "@/api";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { AgentsList, ToolsSection } from "@/components/settings/system/SystemAgents";
-import { CopyDiagnostics, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
+import { DiagnosticsExport, FormatsSection } from "@/components/settings/system/SystemDiagnostics";
 import { AutomationRows, BenchmarkRows, DaemonRows, ServiceRows } from "@/components/settings/system/SystemEnvironment";
 import { ConnectionRows, OrchestrationRows, SessionRows } from "@/components/settings/system/SystemLimits";
 import { SystemAttention, SystemOverview } from "@/components/settings/system/SystemOverview";
@@ -16,7 +16,7 @@ import { cx } from "@/lib/cx";
 import { keys } from "@/lib/daemon/cache";
 import { recheckAgentVersion, useAgentVersions, useAgents, useHealth, useSystem, useSystemTools } from "@/lib/daemon";
 import { count } from "@/lib/format";
-import { PLUGINS_KEY, usePlugins } from "@/lib/plugins";
+import { PLUGIN_USAGE_KEY, PLUGINS_KEY, usePlugins, usePluginUsage } from "@/lib/plugins";
 import { useResourceUsage, usageParts } from "@/lib/services";
 import { connectionState, problemGroups, systemProblems, type Problem } from "@/lib/system-diagnostics";
 import { SYSTEM_GROUPS, systemField, systemTargetId, type SystemGroup } from "@/lib/system-fields";
@@ -48,7 +48,8 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
     { data: system.data, error: system.error ?? undefined, updatedAt: system.dataUpdatedAt },
     { data: health.data, error: health.error ?? undefined, updatedAt: health.dataUpdatedAt },
   );
-  const problemInput = { system: info, health: health.data, agents, versionErrors, tools: tools.data, plugins };
+  const pluginUsage = usePluginUsage().data;
+  const problemInput = { system: info, health: health.data, agents, versionErrors, tools: tools.data, plugins, pluginUsage };
   const problems = systemProblems(problemInput);
   const byGroup = useMemo(() => {
     const map = new Map<SystemGroup, Problem[]>();
@@ -114,6 +115,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
       qc.refetchQueries({ queryKey: keys.agents }),
       qc.refetchQueries({ queryKey: ["system-tools"] }),
       qc.refetchQueries({ queryKey: PLUGINS_KEY, exact: true }),
+      qc.refetchQueries({ queryKey: PLUGIN_USAGE_KEY }),
       qc.refetchQueries({ queryKey: ["resource-usage"] }),
       qc.refetchQueries({ queryKey: ["app-memory-breakdown"] }),
     ]);
@@ -148,7 +150,7 @@ export function SystemPanel({ active, target }: { active: boolean; target?: stri
         <SystemOverview connection={connection} info={info} health={health.data} usage={usage} checking={checking}
           onRecheck={() => void recheck()}
           tools={info && (
-            <CopyDiagnostics input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
+            <DiagnosticsExport input={() => ({ ...problemInput, versions, connection, problems, now: new Date() })} />
           )} />
         <SystemAttention problems={problems} onOpen={(problem) => reveal(problem.field)} />
         {info && (

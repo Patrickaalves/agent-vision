@@ -354,7 +354,9 @@ pelo app e pela CLI, alcança tudo e não aparece aqui. Ver [Automação pela AP
 ## Plugins
 
 Sem preferências do app: o estado do sandbox dos plugins, a lista dos plugins da pasta do daemon, com o
-estado de cada um e o de execução (rodando, bloqueado ou caiu, com o motivo), a aprovação das permissões ao
+estado de cada um, o de execução (rodando, bloqueado ou caiu, com o motivo) e o
+[resumo das últimas 24 horas](../guias/plugins.md#saber-se-o-plugin-está-funcionando), por quantos dias guardar esse uso
+(**Desligado**, 7, **30** ou 90; opção do daemon), a aprovação das permissões ao
 ligar, o formulário de configurações de cada plugin e os logs (relidos enquanto abertos). Ver
 [Plugins](../guias/plugins.md).
 
@@ -461,10 +463,13 @@ deles leva a **Configurar**.
 Os prazos saem como duração ("5 min"), os intervalos como frequência ("a cada 5 s"), e o zero diz o que
 faz ("desligada", "Consultar a cada uso").
 
-**Copiar diagnóstico** monta um relatório em texto para colar numa issue, só com uma lista fechada de
-campos (`diagnosticReport` em `app/src/lib/system-diagnostics.ts`): nunca token, credencial, conta logada ou
-valor de variável de ambiente (das variáveis, só os nomes das definidas). Com **Esconder caminhos pessoais**
-(ligado ao abrir), a pasta do usuário vira `~`.
+**Diagnóstico** abre um relatório em texto para colar numa issue e mostra tudo o que vai sair antes de você escolher **Copiar
+diagnóstico** ou **Salvar em arquivo**. Ele tem só uma lista fechada de campos (`diagnosticReport` em
+`app/src/lib/system-diagnostics.ts`): nunca token, credencial, conta logada ou valor de variável de ambiente (das variáveis,
+só os nomes das definidas). Com **Esconder caminhos pessoais** (ligado ao abrir), a pasta do usuário vira `~`. O uso de plugins
+e ferramentas vai com apelidos no lugar do que você nomeou: `conexão 1`, `ferramenta 1`, `plugin 1` e `domínio 1`. Só os plugins
+que vêm com o app e os domínios públicos deles saem pelo nome. No terminal, `av diagnostics export` mostra essa parte do uso em
+JSON, e `--output` a grava num arquivo.
 
 A busca da central de Configurações também acha as linhas do Sistema, pelo rótulo, pelo nome da variável
 (`AV_MAX_RUNNING`, `AV_JDK_DIRS`, também por pedaço, como `max_running`) ou por palavras como `bubblewrap`;

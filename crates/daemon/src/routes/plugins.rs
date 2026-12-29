@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use av_core::plugin_usage::PluginUsageReport;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -31,6 +32,32 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/restart", post(restart))
         .route("/api/plugins/{id}/config", get(config).put(save_config))
         .route("/api/plugins/{id}/logs", get(logs))
+        .route("/api/plugin-usage", get(usage).put(set_usage))
+        .route("/api/diagnostics", get(diagnostics_export))
+}
+
+/// O estado e as contagens dos plugins ligados ([`crate::plugins::telemetry`]).
+async fn usage(State(s): State<AppState>) -> ApiResult<Json<PluginUsageReport>> {
+    s.plugin_hosts.usage_report().await.map(Json).map_err(|e| super::error(StatusCode::INTERNAL_SERVER_ERROR, &e).into())
+}
+
+/// O uso de plugins e ferramentas sem nomes do usuário, para mandar junto de um relato de problema.
+async fn diagnostics_export(State(s): State<AppState>) -> ApiResult<Json<av_core::diagnostics::Diagnostics>> {
+    s.plugin_hosts.diagnostics_export().await.map(Json).map_err(|e| super::error(StatusCode::INTERNAL_SERVER_ERROR, &e).into())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UsageSettings {
+    keep_days: u32,
+}
+
+/// Por quantos dias guardar as contagens. `0` desliga a medição e apaga o que há.
+async fn set_usage(State(s): State<AppState>, Json(body): Json<UsageSettings>) -> ApiResult<Json<PluginUsageReport>> {
+    let telemetry = s.plugin_hosts.telemetry.clone();
+    off_runtime(move || telemetry.set_days(body.keep_days)).await??;
+    s.manager.notify_plugins_changed();
+    usage(State(s)).await
 }
 
 use crate::plugins::extensions::Extensions;

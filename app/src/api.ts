@@ -47,6 +47,11 @@ import type {
   Connection,
   ConnectionCandidate,
   ConnectionInput,
+  Diagnostics,
+  PluginLimit,
+  PluginProblem,
+  PluginUsage,
+  PluginUsageReport,
   ConnectionToolUsage,
   ConnectionTransport,
   Credential,
@@ -339,6 +344,11 @@ export type {
   Connection,
   ConnectionCandidate,
   ConnectionInput,
+  Diagnostics,
+  PluginLimit,
+  PluginProblem,
+  PluginUsage,
+  PluginUsageReport,
   ConnectionToolUsage,
   ConnectionTransport,
   Credential,
@@ -814,7 +824,10 @@ export interface CliLinks {
 
 /** `GET /tasks/{id}/tools`. */
 export interface ToolsReport {
-  tools: { name: string; source: string; description?: string | null }[];
+  /** `loaded`: entra no contexto já na abertura; `null` sem saber qual CLI recebe. */
+  tools: { name: string; source: string; description?: string | null; bytes?: number; loaded?: boolean | null }[];
+  /** O peso de cada fonte em bytes, da maior para a menor. */
+  sources?: { source: string; tools: number; bytes: number; loaded_bytes: number | null; instructions_bytes: number }[];
   skipped: { source: string; tool?: string; reason: string }[];
 }
 
@@ -882,8 +895,17 @@ export type PluginBlock =
   | { type: "button"; id: string; label: string };
 export interface PluginPanelData { badge?: number; text: string; fields: Record<string, string>; blocks?: PluginBlock[] }
 export interface PluginInteraction { id: string; values: Record<string, string> }
+/** Um grupo de contagens (tempos em microssegundos). `solo` e os que vêm depois são só dos pedidos atendidos sem outro ao mesmo tempo. */
+export interface PluginCalls {
+  count: number; errors: number; total_us: number; max_us: number;
+  canceled?: number; solo?: number; solo_us?: number; http_calls?: number; http_us?: number;
+}
 export interface PluginDiagnostics {
-  methods: Record<string, { count: number; errors: number; total_us: number; max_us: number }>;
+  methods: Record<string, PluginCalls>;
+  /** Por domínio; vazio é o que não está liberado. */
+  http?: Record<string, PluginCalls>;
+  versions?: Record<string, PluginCalls>;
+  life?: { start?: number; crash?: number; start_failed?: number };
   usage: { rss_bytes: number; cpu_ms: number } | null;
   protocol: { version: string; capabilities: string[] } | null;
   next: string | null;
@@ -1655,6 +1677,11 @@ export const api = {
   setPluginExtensions: (id: string, policy: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/plugins/${encodeURIComponent(id)}/extensions`, { method: "PUT", body: JSON.stringify(policy) }),
   pluginDiagnostics: (id: string) => request<PluginDiagnostics>(`/plugins/${encodeURIComponent(id)}/diagnostics`),
+  /** Como estão os plugins ligados nas últimas 24 horas. */
+  pluginUsage: () => request<PluginUsageReport>("/plugin-usage"),
+  /** O uso de plugins e ferramentas para mandar num relato, sem nomes que o usuário escolheu. */
+  diagnostics: () => request<Diagnostics>("/diagnostics"),
+  setPluginUsageDays: (keep_days: number) => request<PluginUsageReport>("/plugin-usage", { method: "PUT", body: JSON.stringify({ keep_days }) }),
   pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),

@@ -37,9 +37,10 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use av_core::connections::Connection;
+use av_core::connections::{Connection, ToolOutcome};
 
 use crate::AppState;
+use crate::tool_calls::{Measure, UNKNOWN, json_bytes};
 use crate::service_tools::ServicesSource;
 use crate::routes::{ApiResult, blocking, off_runtime};
 use crate::connections::{ConnectionSource, SkillsSource};
@@ -47,6 +48,9 @@ use crate::tool_sources::{HttpServer, Orchestration, ParentSource, PlanSource, P
 
 /// Revisão do protocolo usada quando o cliente não diz qual quer.
 const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Um resultado maior que isto vira um aviso no log.
+const LARGE_RESULT_BYTES: u64 = 64 * 1024;
 
 /// As fontes de ferramentas de uma tarefa ou sessão, com o que ficou de fora antes de virar fonte.
 pub(crate) struct Assembled {
@@ -283,24 +287,6 @@ pub(crate) async fn terminal_sources(s: &AppState, query: &HubQuery) -> (Assembl
     (out, project)
 }
 
-/// Guarda uma chamada na tabela de uso (fora do runtime: grava no banco).
-fn record(s: &AppState, toolbox: &Toolbox, name: &str, task: Option<Uuid>, started: std::time::Instant, result: &Value) {
-    let Some((source, tool)) = toolbox.route(name) else { return };
-    if source == "orchestration" {
-        return;
-    }
-    let call = av_core::connections::ToolCallRecord {
-        origin: if task.is_some() { "task" } else { "terminal" }.to_owned(),
-        task_id: task,
-        source,
-        tool,
-        ms: started.elapsed().as_millis() as u64,
-        ok: result["isError"] != true,
-    };
-    let manager = s.manager.clone();
-    tokio::task::spawn_blocking(move || manager.record_tool_call(&call));
-}
-
 /// O id e o método de uma mensagem JSON-RPC que pede resposta. `None` para notificações e respostas do
 /// cliente, que não têm o que responder (`202`).
 fn envelope(message: &Value) -> Option<(Value, &str)> {
@@ -308,17 +294,12 @@ fn envelope(message: &Value) -> Option<(Value, &str)> {
     Some((id, message["method"].as_str()?))
 }
 
-/// Atende `initialize`, `tools/list` e `tools/call` com o catálogo e guarda o uso de cada chamada
-/// (`task`: a tarefa, ou `None` para o terminal).
-async fn serve(s: &AppState, method: &str, params: &Value, toolbox: &Toolbox, delegate: bool, task: Option<Uuid>) -> Result<Value, (i64, String)> {
-    let started = std::time::Instant::now();
-    let result = handle(method, params, toolbox, delegate).await;
-    if method == "tools/call"
-        && let (Ok(value), Some(name)) = (&result, params["name"].as_str())
-    {
-        record(s, toolbox, name, task, started, value);
+/// Atende `initialize`, `tools/list` e `tools/call` com o catálogo. `measure`: a chamada, medida desde antes de ele ser montado.
+async fn serve(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool, measure: Option<Measure>) -> Result<Value, (i64, String)> {
+    match (method, measure) {
+        ("tools/call", Some(measure)) => call(params, toolbox, delegate, measure).await,
+        _ => handle(method, params, toolbox),
     }
-    result
 }
 
 pub(crate) async fn post(
@@ -334,9 +315,10 @@ pub(crate) async fn post(
     let result = match method {
         "ping" => Ok(json!({})),
         "initialize" | "tools/list" | "tools/call" => {
+            let measure = (method == "tools/call").then(|| Measure::start(&s.manager, "task", Some(task)));
             let token = crate::bearer(&headers).map(str::to_owned);
             let (toolbox, delegate) = sources(&s, task, token).await.toolbox().await;
-            serve(&s, method, params, &toolbox, delegate, Some(task)).await
+            serve(method, params, &toolbox, delegate, measure).await
         }
         other => Err((-32601, format!("método não suportado: {other}"))),
     };
@@ -353,7 +335,7 @@ fn reply(id: Value, result: Result<Value, (i64, String)>) -> Response {
     .into_response()
 }
 
-async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool) -> Result<Value, (i64, String)> {
+fn handle(method: &str, params: &Value, toolbox: &Toolbox) -> Result<Value, (i64, String)> {
     match method {
         "initialize" => Ok(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
@@ -362,26 +344,48 @@ async fn handle(method: &str, params: &Value, toolbox: &Toolbox, delegate: bool)
             "instructions": toolbox.instructions.join("\n\n"),
         })),
         "tools/list" => Ok(json!({ "tools": toolbox.tools })),
-        "tools/call" => {
-            let Some(name) = params["name"].as_str() else {
-                return Err((-32602, "falta o nome da ferramenta".to_owned()));
-            };
-            let empty = json!({});
-            let arguments = match params.get("arguments") {
-                None | Some(Value::Null) => &empty,
-                Some(args) if args.is_object() => args,
-                Some(_) => return Err((-32602, "arguments precisa ser um objeto".to_owned())),
-            };
-            if let Some(result) = toolbox.call(name, arguments).await {
-                return Ok(result);
-            }
-            if !delegate && TOOLS.iter().chain(av_core::orchestration::BOT_TOOLS).any(|t| t.name == name) {
-                return Ok(text_result("esta tarefa não pode delegar".into(), true));
-            }
-            Ok(text_result(format!("ferramenta desconhecida: {name}"), true))
-        }
         _ => unreachable!("métodos filtrados em `post` e `hub`"),
     }
+}
+
+/// `tools/call`: toda saída daqui passa pelo `measure`.
+async fn call(params: &Value, toolbox: &Toolbox, delegate: bool, mut measure: Measure) -> Result<Value, (i64, String)> {
+    let Some(name) = params["name"].as_str() else {
+        measure.ready(UNKNOWN, "");
+        measure.finish(ToolOutcome::Refused, None, false);
+        return Err((-32602, "falta o nome da ferramenta".to_owned()));
+    };
+    let Some((source, tool)) = toolbox.route(name) else {
+        // Só um nome que o daemon conhece é gravado: o resto é texto do modelo.
+        let ours = (!delegate).then(|| TOOLS.iter().chain(av_core::orchestration::BOT_TOOLS).find(|t| t.name == name)).flatten();
+        let (source, tool, outcome, text) = match ours {
+            Some(tool) => ("orchestration", tool.name, ToolOutcome::Refused, "esta tarefa não pode delegar".to_owned()),
+            None => (UNKNOWN, "", ToolOutcome::Unknown, format!("ferramenta desconhecida: {name}")),
+        };
+        measure.ready(source, tool);
+        measure.finish(outcome, None, false);
+        return Ok(text_result(text, true));
+    };
+    measure.ready(&source, &tool);
+    let empty = json!({});
+    let arguments = match params.get("arguments") {
+        None | Some(Value::Null) => &empty,
+        Some(args) if args.is_object() => args,
+        Some(_) => {
+            measure.finish(ToolOutcome::Refused, None, false);
+            return Err((-32602, "arguments precisa ser um objeto".to_owned()));
+        }
+    };
+    let Some(called) = toolbox.call(name, arguments).await else {
+        measure.finish(ToolOutcome::Unknown, None, false);
+        return Ok(text_result(format!("ferramenta desconhecida: {name}"), true));
+    };
+    let bytes = (called.bytes > 0).then_some(called.bytes);
+    if called.bytes > LARGE_RESULT_BYTES {
+        tracing::warn!(source = %source, tool = %tool, bytes = called.bytes, "resultado de ferramenta grande: ocupa o contexto do agent");
+    }
+    measure.finish(called.outcome, bytes, called.cut);
+    Ok(called.result)
 }
 
 // ------------------------------------------------------------ terminal
@@ -420,8 +424,9 @@ pub(crate) async fn hub(State(s): State<AppState>, Query(query): Query<HubQuery>
             }))
         }
         "tools/list" | "tools/call" => {
+            let measure = (method == "tools/call").then(|| Measure::start(&s.manager, "terminal", None));
             let (toolbox, _) = terminal_sources(&s, &query).await.0.toolbox().await;
-            serve(&s, method, params, &toolbox, true, None).await
+            serve(method, params, &toolbox, true, measure).await
         }
         "prompts/list" | "prompts/get" => hub_prompts(&s, cwd, method == "prompts/get", params).await,
         other => Err((-32601, format!("método não suportado: {other}"))),
@@ -469,26 +474,55 @@ async fn hub_prompts(s: &AppState, cwd: Option<String>, get: bool, params: &Valu
     .map_err(|e| (-32603, e.to_string()))?
 }
 
-/// O que uma tarefa ou sessão recebe: ferramentas (com a fonte) e o que ficou de fora.
-fn describe(toolbox: &Toolbox) -> Value {
-    let tools: Vec<Value> = toolbox
-        .tools
-        .iter()
-        .filter_map(|t| {
-            let name = t["name"].as_str()?;
-            let (source, _) = toolbox.route(name)?;
-            Some(json!({ "name": name, "source": source, "description": t["description"] }))
-        })
-        .collect();
-    json!({ "tools": tools, "skipped": toolbox.skipped })
+/// Quanto uma fonte pesa no catálogo, em bytes de JSON.
+#[derive(Default, serde::Serialize)]
+struct SourceWeight {
+    source: String,
+    tools: u64,
+    bytes: u64,
+    /// O que entra no contexto já na abertura; `None`: não se sabe qual CLI vai receber.
+    loaded_bytes: Option<u64>,
+    instructions_bytes: u64,
+}
+
+/// O que uma tarefa ou sessão recebe: ferramentas (com a fonte e o peso) e o que ficou de fora. `agent`: a CLI da tarefa, que
+/// decide o que entra no contexto na abertura e o que só é lido quando o modelo procura.
+fn describe(toolbox: &Toolbox, agent: Option<av_core::AgentKind>) -> Value {
+    let mut sources: Vec<SourceWeight> = Vec::new();
+    fn of<'a>(sources: &'a mut Vec<SourceWeight>, source: &str, known: bool) -> &'a mut SourceWeight {
+        let index = sources.iter().position(|s| s.source == source).unwrap_or_else(|| {
+            sources.push(SourceWeight { source: source.to_owned(), loaded_bytes: known.then_some(0), ..Default::default() });
+            sources.len() - 1
+        });
+        &mut sources[index]
+    }
+    let mut tools = Vec::new();
+    for tool in &toolbox.tools {
+        let Some((name, (source, _))) = tool["name"].as_str().and_then(|name| Some((name, toolbox.route(name)?))) else { continue };
+        let bytes = json_bytes(tool);
+        let loaded = agent.map(|a| av_core::adapters::of(a).loads_tool(&source, tool["_meta"]["anthropic/alwaysLoad"] == true));
+        let weight = of(&mut sources, &source, agent.is_some());
+        weight.tools += 1;
+        weight.bytes += bytes;
+        if loaded == Some(true) {
+            weight.loaded_bytes = weight.loaded_bytes.map(|sum| sum + bytes);
+        }
+        tools.push(json!({ "name": name, "source": source, "description": tool["description"], "bytes": bytes, "loaded": loaded }));
+    }
+    for (source, bytes) in &toolbox.instruction_bytes {
+        of(&mut sources, source, agent.is_some()).instructions_bytes += bytes;
+    }
+    sources.sort_by(|a, b| (b.bytes + b.instructions_bytes).cmp(&(a.bytes + a.instructions_bytes)).then_with(|| a.source.cmp(&b.source)));
+    json!({ "tools": tools, "sources": sources, "skipped": toolbox.skipped })
 }
 
 /// `GET /api/tasks/{id}/tools`: as ferramentas que a tarefa recebe agora e o que ficou de fora. A tarefa
 /// é lida uma vez só: a que não existe responde 404.
 pub(crate) async fn task_tools(State(s): State<AppState>, Path(task): Path<Uuid>) -> ApiResult<Json<Value>> {
     let read = blocking(&s.manager, move |m| read_task(m, task)).await?;
+    let agent = read.task.spec.agent;
     let (toolbox, _) = assemble(&s, task, read, None).toolbox().await;
-    Ok(Json(describe(&toolbox)))
+    Ok(Json(describe(&toolbox, Some(agent))))
 }
 
 /// `GET /api/hub/status?cwd=`: o que uma sessão do terminal naquela pasta recebe.
@@ -499,7 +533,7 @@ pub(crate) async fn hub_status(State(s): State<AppState>, Query(mut query): Quer
     let manager = s.manager.clone();
     let delegation = off_runtime(move || manager.terminal_delegation()).await.ok().and_then(Result::ok).unwrap_or_default();
     let (toolbox, _) = assembled.toolbox().await;
-    let mut out = describe(&toolbox);
+    let mut out = describe(&toolbox, None);
     out["project"] = project.map_or(Value::Null, |p| json!({ "id": p.id, "name": p.name, "path": p.path, "delegation": delegation.get(&p.id) }));
     Json(out).into_response()
 }
@@ -916,6 +950,59 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(seen.to_string().contains("o passo roda na worktree de outra tarefa"), "{seen}");
     }
 
+    /// O que a tabela de uso guarda de cada fim: o catálogo à parte, a chamada abandonada e o nome que o modelo inventou.
+    #[tokio::test]
+    async fn uso_conta_o_abandono_a_recusa_e_o_desconhecido_sem_guardar_o_nome() {
+        const SLOW: &str = r#"while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"lento"}}}\n' "$id" ;;
+    *'"method":"tools/list"'*) sleep 0.4; printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"rapida"},{"name":"lenta"},{"name":"erro"}]}}\n' "$id" ;;
+    *'"name":"lenta"'*) sleep 5; printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[]}}\n' "$id" ;;
+    *'"name":"erro"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"isError":true,"content":[{"type":"text","text":"falhou"}]}}\n' "$id" ;;
+    *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok"}]}}\n' "$id" ;;
+  esac
+done"#;
+        let dir = tempfile::tempdir().unwrap();
+        let script = av_fake_cli::sh(&dir.path().join("lento"), SLOW);
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let connection = json!({ "name": "s", "terminal": true, "transport": { "kind": "stdio", "command": [script.display().to_string()] } });
+        assert_eq!(api(&app, "POST", "/api/connections", Some(connection)).await.0, StatusCode::CREATED);
+        let hub = |name: &str, args: Value| {
+            let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+            let app = app.clone();
+            async move { api(&app, "POST", "/api/hub/mcp?cwd=/tmp", Some(message)).await.1 }
+        };
+        assert_eq!(hub("s__rapida", json!({})).await["result"]["content"][0]["text"], "ok");
+        assert_eq!(hub("s__erro", json!({})).await["result"]["isError"], true);
+        assert_eq!(hub("s__rapida", json!([])).await["error"]["code"], -32602);
+        assert_eq!(hub("segredo-do-modelo", json!({})).await["result"]["isError"], true);
+        // A CLI desiste: o pedido é largado no meio.
+        let gave_up = tokio::time::timeout(std::time::Duration::from_millis(150), hub("s__lenta", json!({}))).await;
+        assert!(gave_up.is_err());
+
+        let mut usage = Value::Null;
+        for _ in 0..40 {
+            usage = api(&app, "GET", "/api/connections/usage", None).await.1["usage"].clone();
+            if usage.as_array().unwrap().iter().map(|u| u["calls"].as_u64().unwrap()).sum::<u64>() == 5 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let of = |source: &str, tool: &str| usage.as_array().unwrap().iter().find(|u| u["source"] == source && u["tool"] == tool).cloned().unwrap_or_else(|| panic!("{source} {tool}: {usage}"));
+        let fast = of("mcp:s", "rapida");
+        assert_eq!((&fast["calls"], &fast["failures"]), (&json!(2), &json!([{ "outcome": "refused", "calls": 1 }])), "{fast}");
+        assert!(fast["avg_catalog_ms"].as_u64().unwrap() >= 200 && fast["max_ms"].as_u64().unwrap() < 200, "o catálogo não entra na chamada: {fast}");
+        assert_eq!(fast["avg_bytes"], json!(json!({ "content": [{ "type": "text", "text": "ok" }] }).to_string().len()));
+        assert_eq!(of("mcp:s", "erro")["failures"][0]["outcome"], "tool_error");
+        let slow = of("mcp:s", "lenta");
+        assert_eq!((&slow["failures"][0]["outcome"], &slow["avg_bytes"]), (&json!("canceled"), &Value::Null));
+        assert!(slow["max_ms"].as_u64().unwrap() >= 80, "{slow}");
+        assert_eq!(of("unknown", "")["failures"][0]["outcome"], "unknown");
+        assert!(!usage.to_string().contains("segredo-do-modelo"));
+    }
+
     #[tokio::test]
     async fn conexao_chega_a_tarefa_e_ao_terminal_com_diagnostico() {
         let dir = tempfile::tempdir().unwrap();
@@ -974,6 +1061,15 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let skipped = tools["skipped"].as_array().unwrap();
         assert!(skipped.iter().any(|s| s["source"] == "mcp:desligada" && s["reason"].as_str().unwrap().contains("desligada")));
         assert!(skipped.iter().any(|s| s["tool"] == "fake__gravar"));
+        // O peso: a do servidor fica atrás do `ToolSearch` do Claude Code, e a `question_create` entra direto.
+        let weight = |source: &str| tools["sources"].as_array().unwrap().iter().find(|s| s["source"] == source).cloned().unwrap();
+        let fake = weight("mcp:fake");
+        assert_eq!((&fake["tools"], &fake["loaded_bytes"]), (&json!(1), &json!(0)), "{fake}");
+        assert!(fake["bytes"].as_u64().unwrap() > 20 && fake["instructions_bytes"].as_u64().unwrap() > "use bem".len() as u64, "{fake}");
+        let questions = weight("questions");
+        assert!(questions["loaded_bytes"].as_u64().unwrap() > 0 && questions["loaded_bytes"].as_u64() < questions["bytes"].as_u64(), "{questions}");
+        let sum: u64 = tools["tools"].as_array().unwrap().iter().filter(|t| t["source"] == "questions").map(|t| t["bytes"].as_u64().unwrap()).sum();
+        assert_eq!(Some(sum), questions["bytes"].as_u64());
 
         // O uso da chamada ficou guardado (a gravação corre à parte).
         let mut usage = Value::Null;
@@ -994,6 +1090,8 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         let (_, list) = hub("tools/list", json!({})).await;
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["fake__ler", "fake__gravar", "skill_get", "skill_file"]);
+        let (_, status) = api(&app, "GET", "/api/hub/status?cwd=/tmp", None).await;
+        assert_eq!(status["sources"][0]["loaded_bytes"], Value::Null, "não se sabe qual CLI vai abrir: {status}");
         let (_, prompts) = hub("prompts/list", json!({})).await;
         assert_eq!(prompts["result"]["prompts"][0]["name"], "revisar");
         let (_, prompt) = hub("prompts/get", json!({ "name": "revisar" })).await;

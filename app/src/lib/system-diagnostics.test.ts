@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, type AgentInfo, type DaemonHealth, type PluginInfo, type SystemTools } from "@/api";
+import { ApiError, type AgentInfo, type DaemonHealth, type PluginInfo, type PluginUsage, type SystemTools } from "@/api";
 import i18n from "@/lib/i18n";
 import {
   cacheFor, connectionState, diagnosticReport, every, hideHome, pluginCounts, problemGroups, systemProblems,
@@ -74,6 +74,30 @@ test("os problemas apontam a linha, o grupo e vêm com os erros primeiro", () =>
     .toEqual({ total: 3, active: 1, blocked: 0, failed: 1 });
 });
 
+const attention = (id: string): PluginUsage => ({
+  plugin: id, health: "attention", problem: { kind: "failing", outcome: "login", host: null, at: "2026-12-29T00:00:00Z" },
+  limits: [], requests: 1, http_requests: 1, origins: [], failures: [], crashes: 0, paused_until: null,
+});
+
+test("um plugin em atenção vira um problema com a causa, e o parado não aparece duas vezes", async () => {
+  await i18n.changeLanguage("pt-BR");
+  const report = { keep_days: 30, plugins: [
+    attention("github"), { ...attention("caiu"), health: "stopped" as const },
+    { ...attention("instavel"), problem: { kind: "unstable" as const, crashes: 4 } },
+  ] };
+  const problems = systemProblems({ pluginUsage: report });
+  expect(problems.map((p) => i18n.t(p.key, p.values ?? {}))).toEqual([
+    "github: O login não existe ou foi recusado. Entre de novo e teste a conexão.",
+    "instavel: O plugin caiu 4 vezes nas últimas 24 horas.",
+  ]);
+  expect(problemGroups(problems)).toEqual(["plugins"]);
+  expect(systemProblems({ pluginUsage: { ...report, keep_days: 0 } })).toEqual([]);
+  // O mesmo problema não aparece duas vezes: a CLI sem login já diz tudo.
+  const github = { ...tools.integrations[0]!, provider: "github", path: "/usr/bin/gh", source: "path" as const, error: "sem login" };
+  const both = systemProblems({ tools: { ...tools, integrations: [github] }, pluginUsage: { keep_days: 30, plugins: [attention("github")] } });
+  expect(both.filter((p) => p.field === "tool.github" || p.id === "plugin:github").map((p) => p.id)).toEqual(["tool.github:toolLogin"]);
+});
+
 test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário", () => {
   const info = {
     ...system,
@@ -94,6 +118,14 @@ test("o diagnóstico só leva os campos da lista e esconde a pasta do usuário",
   expect(hidden).toContain("logged_in=true");
   expect(hidden).not.toContain("ana-secreta");
   expect(hidden).toContain("codex: available=false source=env env=AV_CODEX_BIN requested=/opt/codex");
+  // Com a medição desligada, a parte dos plugins não aparece vazia.
+  const usage = { version: "1", system: "linux", generated_at: "", days: 7, keep_days: 0, plugins: [], tools: [] };
+  const off = diagnosticReport({ ...input, usage }, { hidePaths: true });
+  expect(off).not.toContain("## plugin usage");
+  expect(off).toContain("## tools (7 days)\n—");
+  // O nome de um plugin de fora aparece na tela, e não no texto que sai.
+  const named = systemProblems({ plugins: [], pluginUsage: { keep_days: 30, plugins: [attention("jira-da-acme")] } });
+  expect(diagnosticReport({ ...input, problems: named }, { hidePaths: true })).not.toContain("acme");
   const shown = diagnosticReport(input, { hidePaths: false });
   expect(shown).toContain("db_path: /home/ana/.local");
   expect(hideHome("C:\\Users\\ana\\app\\av.exe", null)).toBe("~\\app\\av.exe");

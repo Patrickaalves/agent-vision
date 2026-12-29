@@ -7,7 +7,9 @@ import {
   type AgentInfo,
   type AgentKind,
   type DaemonHealth,
+  type Diagnostics,
   type PluginInfo,
+  type PluginUsageReport,
   type SystemInfo,
   type SystemTools,
   type ToolBinary,
@@ -115,6 +117,8 @@ export interface Problem {
   /** Chave do i18n e os valores dela. */
   key: string;
   values?: Record<string, string | number>;
+  /** Traz um nome que o usuário escolheu: fica fora do relatório, que já tem a parte do uso com apelidos. */
+  named?: boolean;
 }
 
 export interface ProblemInput {
@@ -125,13 +129,14 @@ export interface ProblemInput {
   versionErrors?: readonly AgentKind[];
   tools?: SystemTools;
   plugins?: readonly PluginInfo[];
+  pluginUsage?: PluginUsageReport;
 }
 
 /** Executável pedido numa variável que não existe: o caminho configurado está errado. */
 const brokenEnv = (binary: Pick<ToolBinary, "source" | "path"> | Pick<ToolCheck, "source" | "path">) =>
   binary.source === "env" && !binary.path;
 
-export function systemProblems({ system, health, agents, versionErrors, tools, plugins }: ProblemInput): Problem[] {
+export function systemProblems({ system, health, agents, versionErrors, tools, plugins, pluginUsage }: ProblemInput): Problem[] {
   const out: Problem[] = [];
   const add = (field: string, severity: Severity, key: string, values?: Problem["values"], id = `${field}:${key}`) => {
     const def = systemField(field);
@@ -166,6 +171,22 @@ export function systemProblems({ system, health, agents, versionErrors, tools, p
     if (counts.blocked) add("pluginCounts", "warning", "pluginsBlocked", { count: counts.blocked });
   }
 
+  // O bloqueado e o que caiu já estão na contagem acima.
+  for (const usage of pluginUsage && pluginUsage.keep_days > 0 ? pluginUsage.plugins : []) {
+    const { problem } = usage;
+    if (usage.health !== "attention" || !problem) continue;
+    const manifest = plugins?.find((p) => p.id === usage.plugin)?.manifest;
+    // A falta de login da CLI do serviço já tem a linha dela.
+    const provider = manifest?.provides?.provider ?? usage.plugin;
+    if (problem.kind === "failing" && problem.outcome === "login" && out.some((p) => p.field === `tool.${provider}`)) continue;
+    const name = manifest?.name ?? usage.plugin;
+    const reason = problem.kind === "failing" ? problem.outcome : problem.kind === "limit_low" ? "limitLow" : "unstable";
+    const values: Record<string, string | number> = { name, reason };
+    if (problem.kind === "unstable") values.crashes = problem.crashes;
+    out.push({ id: `plugin:${usage.plugin}`, field: "pluginCounts", group: "plugins", severity: "warning", named: true,
+      key: "settings.system.problem.pluginUsage", values });
+  }
+
   if (health?.bus_lagged) add("busLagged", "warning", "busLagged", { count: health.bus_lagged });
   if (health?.unknown_lines) add("formats", "warning", "unknownLines", { count: health.unknown_lines });
   if (system?.benchmarks?.key_configured && system.benchmarks.stale) add("benchmarks", "warning", "benchmarksStale");
@@ -181,6 +202,8 @@ export const problemGroups = (problems: readonly Problem[]) => [...new Set(probl
 export interface ReportInput extends ProblemInput {
   connection: Connection;
   problems: readonly Problem[];
+  /** Plugins e ferramentas, já com apelidos no lugar dos nomes do usuário (`GET /diagnostics`). */
+  usage?: Diagnostics;
   /** Versão que cada CLI informou. */
   versions?: Partial<Record<AgentKind, string>>;
   now: Date;
@@ -203,7 +226,7 @@ export function hideHome(text: string, home: string | null | undefined): string 
  * `hidePaths`, a pasta do usuário vira `~`.
  */
 export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths: boolean }): string {
-  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, now } = input;
+  const { system, health, agents, versions, versionErrors, tools, plugins, connection, problems, usage, now } = input;
   const p = (value: string | null | undefined) => (value == null ? "—" : hidePaths ? hideHome(value, system?.home) : value);
   const v = (value: string | number | boolean | null | undefined) => (value == null || value === "" ? "—" : String(value));
   const lines: string[] = ["# agent-vision diagnostics", `generated_at: ${now.toISOString()}`];
@@ -299,9 +322,26 @@ export function diagnosticReport(input: ReportInput, { hidePaths }: { hidePaths:
     row("editor", `source=${v(tools.editor.source)} requested=${p(tools.editor.requested ?? tools.editor.command)} path=${p(tools.editor.path)}`);
   }
 
+  if (usage) {
+    const list = <T,>(items: readonly T[], text: (item: T) => string) => (items.length ? items.map(text).join(",") : "none");
+    if (usage.keep_days > 0) section("plugin usage");
+    for (const plugin of usage.keep_days > 0 ? usage.plugins : []) {
+      row(plugin.name, `health=${plugin.health} failing=${v(plugin.failing)} crashes=${plugin.crashes} versions=${list(plugin.versions, String)} failures=${list(plugin.failures, (f) => `${f.outcome}:${f.calls}`)} origins=${list(plugin.origins, (o) => `${o.origin}:${o.calls}`)} limits=${list(plugin.limits, (l) => `${l.host}:${l.remaining}/${l.limit}`)}`);
+      for (const [kind, rows] of [["method", plugin.methods], ["host", plugin.hosts]] as const) {
+        for (const c of rows) row(`  ${kind} ${c.name || "(not allowed)"}`, `calls=${c.calls} errors=${c.errors} avg_ms=${c.avg_ms} max_ms=${c.max_ms}`);
+      }
+    }
+    section(`tools (${usage.days} days)`);
+    if (usage.tools.length === 0) lines.push("—");
+    for (const u of usage.tools) {
+      row([u.source, u.tool].filter(Boolean).join(" · "), `calls=${u.calls} failures=${list(u.failures, (f) => `${f.outcome}:${f.calls}`)} ${u.waits ? "waits=true" : `avg_ms=${u.avg_ms} max_ms=${u.max_ms}`} catalog_ms=${u.avg_catalog_ms} avg_bytes=${v(u.avg_bytes)} max_bytes=${v(u.max_bytes)} cut=${u.cut_calls}`);
+    }
+  }
+
   section("attention");
-  if (problems.length === 0) lines.push("—");
-  for (const problem of problems) {
+  const listed = problems.filter((problem) => !problem.named);
+  if (listed.length === 0) lines.push("—");
+  for (const problem of listed) {
     const values = Object.entries(problem.values ?? {}).map(([k, value]) => `${k}=${typeof value === "string" ? p(value) : value}`).join(" ");
     lines.push(`- ${problem.severity} ${problem.key.replace("settings.system.problem.", "")}${values ? ` (${values})` : ""}`);
   }

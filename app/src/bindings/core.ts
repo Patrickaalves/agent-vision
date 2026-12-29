@@ -537,6 +537,8 @@ export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "t
  */
 export type CacheTtl = "5m" | "1h";
 
+export type CallsDiagnostic = { name: string, calls: number, errors: number, avg_ms: number, max_ms: number, };
+
 /**
  * Quem pediu o cancelamento de uma tarefa ([`EventKind::Status`]). As subtarefas canceladas junto levam o mesmo.
  */
@@ -936,7 +938,27 @@ note: string | null, };
 /**
  * Uso de uma ferramenta num período.
  */
-export type ConnectionToolUsage = { source: string, tool: string, calls: number, errors: number, avg_ms: number, last_at: string, 
+export type ConnectionToolUsage = { source: string, tool: string, calls: number, errors: number, 
+/**
+ * As que não deram certo, por causa, da mais comum para a menos.
+ */
+failures: Array<ToolOutcomeCount>, avg_ms: number, max_ms: number, 
+/**
+ * Espera de propósito: `avg_ms` e `max_ms` não são lentidão.
+ */
+waits: boolean, 
+/**
+ * Quanto o catálogo segurou cada chamada, em média.
+ */
+avg_catalog_ms: number, 
+/**
+ * O tamanho do resultado em JSON; `null` sem nenhuma chamada medida.
+ */
+avg_bytes: number | null, max_bytes: number | null, 
+/**
+ * Quantas a própria ferramenta cortou para caber.
+ */
+cut_calls: number, last_at: string, 
 /**
  * Quantas vieram das sessões do terminal.
  */
@@ -1155,6 +1177,20 @@ export type DeliveryReason = "parent_failed" | "parent_cancelled" | "no_session"
  * Onde está a entrega do resultado de uma subtarefa a quem a invocou.
  */
 export type DeliveryState = "pending" | "ready" | "sending" | "delivered" | "read" | "held" | "dropped";
+
+export type Diagnostics = { version: string, 
+/**
+ * `linux` ou `windows`.
+ */
+system: string, generated_at: string, 
+/**
+ * De quantos dias são as contagens das ferramentas.
+ */
+days: number, 
+/**
+ * Por quantos dias o uso dos plugins fica guardado; 0: desligado.
+ */
+keep_days: number, plugins: Array<PluginDiagnostic>, tools: Array<ToolDiagnostic>, };
 
 /**
  * Critério que gerou a estimativa, do mais específico ao mais amplo.
@@ -1584,6 +1620,8 @@ export type LibUse = { lib: string, version: string | null, latest: string | nul
  * Onde a versão é declarada (manifesto), no repo que usa.
  */
 path: string | null, line: number | null, };
+
+export type LimitDiagnostic = { host: string, limit: number, remaining: number, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -2052,6 +2090,75 @@ export type PlannedWorkSyncAuthority = "local" | "remote";
 export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
 
 export type PlannedWorkSyncMode = "manual" | "automatic";
+
+/**
+ * Um plugin: o estado das últimas 24 horas e as contagens guardadas.
+ */
+export type PluginDiagnostic = { name: string, versions: Array<string>, health: PluginHealth, 
+/**
+ * A causa, se o último pedido falhou.
+ */
+failing: PluginUsageOutcome | null, origins: Array<PluginOriginCount>, failures: Array<PluginFailureCount>, limits: Array<LimitDiagnostic>, crashes: number, methods: Array<CallsDiagnostic>, hosts: Array<CallsDiagnostic>, };
+
+export type PluginFailureCount = { outcome: PluginUsageOutcome, calls: number, };
+
+export type PluginHealth = "ok" | "attention" | "stopped" | "not_ready" | "unused";
+
+/**
+ * O limite de uso que o serviço informou na última resposta.
+ */
+export type PluginLimit = { host: string, 
+/**
+ * O grupo de pedidos que divide o limite, no nome que o serviço dá; vazio se ele não diz.
+ */
+resource: string, limit: number, remaining: number, reset_at: string | null, seen_at: string, };
+
+export type PluginOriginCount = { origin: PluginUsageOrigin, calls: number, };
+
+/**
+ * O motivo de um plugin não estar bem.
+ */
+export type PluginProblem = { "kind": "failing", outcome: PluginUsageOutcome, host: string | null, at: string, } | { "kind": "limit_low", limit: PluginLimit, } | { "kind": "unstable", crashes: number, };
+
+/**
+ * Um plugin nas últimas [`SUMMARY_HOURS`] horas.
+ */
+export type PluginUsage = { plugin: string, health: PluginHealth, problem: PluginProblem | null, 
+/**
+ * Os limites que ainda valem, do mais apertado para o mais folgado.
+ */
+limits: Array<PluginLimit>, requests: number, http_requests: number, 
+/**
+ * De onde vieram os `requests`, da maior para a menor.
+ */
+origins: Array<PluginOriginCount>, 
+/**
+ * Os `requests` que falharam, por causa.
+ */
+failures: Array<PluginFailureCount>, crashes: number, 
+/**
+ * O limite do serviço acabou: as consultas automáticas ao plugin voltam nesta hora.
+ */
+paused_until: string | null, };
+
+/**
+ * Quem causou o pedido.
+ */
+export type PluginUsageOrigin = "app" | "agent" | "bot" | "workflow" | "sync" | "watch" | "plugin" | "external" | "system" | "mixed";
+
+/**
+ * Como o pedido acabou.
+ */
+export type PluginUsageOutcome = "ok" | "rejected" | "canceled" | "not_ready" | "login" | "forbidden" | "rate_limited" | "network" | "timeout" | "crashed" | "refused" | "service";
+
+/**
+ * A resposta de `GET /api/plugin-usage`.
+ */
+export type PluginUsageReport = { 
+/**
+ * Por quantos dias as contagens ficam guardadas. 0: a medição está desligada.
+ */
+keep_days: number, plugins: Array<PluginUsage>, };
 
 /**
  * Agent pré-configurado: um papel com CLI, modelo, autonomia e instruções, usado ao delegar
@@ -3780,6 +3887,8 @@ account: string | null, error: string | null,
  */
 optional: boolean, };
 
+export type ToolDiagnostic = { source: string, tool: string, calls: number, failures: Array<ToolOutcomeCount>, avg_ms: number, max_ms: number, waits: boolean, avg_catalog_ms: number, avg_bytes: number | null, max_bytes: number | null, cut_calls: number, };
+
 /**
  * Imagem que uma ferramenta devolveu. O adapter a tira do texto com os bytes em `data`; o `Runner` grava os
  * bytes na pasta de anexos da tarefa (`Manager::keep_tool_images`) e só a referência vai ao banco e ao app.
@@ -3793,6 +3902,13 @@ name: string,
  * Tipo tirado dos bytes, não do que a ferramenta disse (`image/png`...).
  */
 mime: string, };
+
+/**
+ * Como uma chamada de ferramenta acabou.
+ */
+export type ToolOutcome = "ok" | "tool_error" | "refused" | "unknown" | "login" | "timeout" | "canceled" | "transport" | "too_large";
+
+export type ToolOutcomeCount = { outcome: ToolOutcome, calls: number, };
 
 /**
  * O diff de uma escrita sobre um arquivo que já existia.
