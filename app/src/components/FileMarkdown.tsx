@@ -60,7 +60,8 @@ const components: Components = {
     </details>
   ),
   summary: ({ children }) => (
-    <summary className="bg-muted border-line -mx-4 flex cursor-pointer list-none items-center gap-2 rounded-[inherit] px-3 py-2 font-semibold select-none hover:text-primary [&::-webkit-details-marker]:hidden">
+    // O raio vai escrito: o `<details>` põe um elemento do navegador no meio, e o `inherit` pegaria zero. Menos a borda de 1px.
+    <summary className="bg-muted border-line -mx-4 flex cursor-pointer list-none items-center gap-2 rounded-[calc(var(--ui-radius)-1px)] px-3 py-2 font-semibold select-none hover:text-primary [&::-webkit-details-marker]:hidden">
       <ChevronRightIcon aria-hidden className="text-muted-fg size-4 shrink-0 transition-transform motion-reduce:transition-none" />
       <span className="min-w-0 wrap-anywhere">{children}</span>
     </summary>
