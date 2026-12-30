@@ -7,9 +7,12 @@
 //! - [`Caller::Master`] (token mestre: o app e a CLI) alcança tudo.
 //! - [`Caller::External`] (token com escopo, de um sistema externo) e [`Caller::Plugin`] só alcançam as
 //!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
-//!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
+//!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava o conteúdo de arquivos, mexe
 //!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
 //!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
+//!
+//! Dos arquivos de um projeto, os escopos dão só os nomes: `files:read` lista, e `files:write` cria vazio, renomeia e manda
+//! para a lixeira (ADR 0095). Ler ou gravar o conteúdo continua só do mestre.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -33,6 +36,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("projects:read", "Ler os projetos cadastrados, o estado do git e os commits"),
     ("projects:write", "Cadastrar, mudar, pausar e remover projetos"),
     ("projects:clone", "Clonar projetos dos servidores de AV_CLONE_HOSTS com o login do git da máquina e buscar as novidades deles"),
+    ("files:read", "Ver os nomes dos arquivos e pastas dos projetos e quais mudaram no git, sem o conteúdo"),
+    ("files:write", "Criar arquivos vazios e pastas, renomear, mover e mandar para a lixeira nos projetos"),
     ("presets:read", "Ler presets e modelos de tarefa"),
     ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
     ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
@@ -127,6 +132,14 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // A pasta de destino (`into`) e os servidores fora de `AV_CLONE_HOSTS` são só do mestre (`routes/projects.rs`).
     ("POST", "/api/projects/clone", "projects:clone"),
     ("POST", "/api/projects/{id}/fetch", "projects:clone"),
+    // files:read. O conteúdo (`/file`, `/base`, `/changes`) fica sem linha.
+    ("GET", "/api/projects/{id}/files", "files:read"),
+    ("GET", "/api/projects/{id}/file-index", "files:read"),
+    ("GET", "/api/projects/{id}/file-status", "files:read"),
+    // files:write
+    ("POST", "/api/projects/{id}/entries", "files:write"),
+    ("PUT", "/api/projects/{id}/entries", "files:write"),
+    ("POST", "/api/projects/{id}/entries/trash", "files:write"),
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),

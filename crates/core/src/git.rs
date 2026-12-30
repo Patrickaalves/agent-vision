@@ -1260,6 +1260,58 @@ pub fn file_index(path: &Path) -> anyhow::Result<(Vec<String>, bool)> {
     Ok((files.into_iter().take(FILE_INDEX_LIMIT).collect(), truncated))
 }
 
+/// Estado de cada arquivo mudado da pasta desde o HEAD, com caminhos relativos a ela. Sem o texto das mudanças: é o que
+/// uma árvore de arquivos pinta, e custa um `git status`. `None` fora de um repositório git; o `bool` diz se a lista foi cortada.
+pub fn file_status(path: &Path) -> anyhow::Result<Option<(Vec<FileStatus>, bool)>> {
+    let path = path.canonicalize()?;
+    let repo = match Repository::discover(&path) {
+        Ok(repo) => repo,
+        Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(workdir) = repo.workdir() else { return Ok(None) };
+    let prefix = path.strip_prefix(workdir.canonicalize()?).map(crate::paths::to_slash).unwrap_or_default();
+    let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}/") };
+    let mut options = status_options();
+    options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).exclude_submodules(true);
+    if !prefix.is_empty() {
+        options.pathspec(&prefix)?.disable_pathspec_match(true);
+    }
+    let sparse = Sparse::new(&repo);
+    let mut files = Vec::new();
+    for entry in repo.statuses(Some(&mut options))?.iter() {
+        use git2::Status;
+        let status = entry.status();
+        let Some(rel) = entry.path().ok().and_then(|p| p.strip_prefix(&prefix)) else { continue };
+        let state = if status.contains(Status::CONFLICTED) {
+            "conflicted"
+        } else if status.intersects(Status::WT_DELETED | Status::INDEX_DELETED) {
+            if sparse.skips(entry.path_bytes()) {
+                continue;
+            }
+            "deleted"
+        } else if status.contains(Status::WT_NEW) {
+            "untracked"
+        } else if status.contains(Status::INDEX_NEW) {
+            "added"
+        } else {
+            "modified"
+        };
+        if files.len() == FILE_INDEX_LIMIT {
+            return Ok(Some((files, true)));
+        }
+        files.push(FileStatus { path: rel.to_owned(), status: state });
+    }
+    Ok(Some((files, false)))
+}
+
+/// Um arquivo de [`file_status`]. `status`: `modified`, `added`, `untracked`, `deleted` ou `conflicted`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FileStatus {
+    pub path: String,
+    pub status: &'static str,
+}
+
 fn walk_files(root: &Path) -> (Vec<String>, bool) {
     const SKIP: [&str; 6] = ["node_modules", "target", "dist", "build", "__pycache__", "vendor"];
     let mut out = Vec::new();
@@ -1579,6 +1631,36 @@ mod tests {
         assert_eq!(diff.deltas().len(), 0);
         assert_eq!(index(), before, "diff");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn estado_dos_arquivos_relativo_a_pasta_do_projeto() {
+        let dir = temp_dir("file-status");
+        let repo = Repository::init(&dir).unwrap();
+        fs::create_dir_all(dir.join("app/src")).unwrap();
+        for file in ["app/muda.txt", "app/some.txt", "app/igual.txt", "fora.txt"] {
+            commit(&repo, file, "1", file);
+        }
+        fs::write(dir.join("app/muda.txt"), "2").unwrap();
+        fs::write(dir.join("fora.txt"), "2").unwrap();
+        fs::remove_file(dir.join("app/some.txt")).unwrap();
+        fs::write(dir.join("app/src/novo.txt"), "").unwrap();
+        fs::write(dir.join("app/no-indice.txt"), "").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("app/no-indice.txt")).unwrap();
+        index.write().unwrap();
+        let state = |path: &Path| {
+            let (files, truncated) = file_status(path).unwrap().unwrap();
+            assert!(!truncated);
+            files.into_iter().map(|f| (f.path, f.status)).collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let expected = [("muda.txt", "modified"), ("no-indice.txt", "added"), ("some.txt", "deleted"), ("src/novo.txt", "untracked")];
+        assert_eq!(state(&dir.join("app")), expected.map(|(p, s)| (p.to_owned(), s)).into());
+        assert_eq!(state(&dir).get("fora.txt"), Some(&"modified"));
+        let outside = temp_dir("file-status-outside");
+        assert!(file_status(&outside).unwrap().is_none());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]

@@ -507,6 +507,14 @@ function WorkItemBlockedTags({ settings, update, label, description, disabled, m
   );
 }
 
+function FileAssociations({ settings, update, label, description, disabled, meta }: CustomProps) {
+  return (
+    <InlineField label={label} description={description} disabled={disabled} meta={meta}>
+      <Input value={settings.fileAssociations} placeholder="*.inc: php, Procfile: yaml" onValueChange={(fileAssociations) => update({ fileAssociations })} />
+    </InlineField>
+  );
+}
+
 function NotifyTest({ settings, label, description }: CustomProps) {
   const { t } = useTranslation();
   return (
@@ -625,6 +633,7 @@ export const CUSTOM_SETTINGS: Record<string, (props: CustomProps) => ReactNode> 
   costAlert: CostAlert,
   workItemBlockedTags: WorkItemBlockedTags,
   notifyTest: NotifyTest,
+  fileAssociations: FileAssociations,
   dnd: Dnd,
   updateNow: UpdateNow,
   updateChannel: UpdateChannel,

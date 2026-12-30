@@ -110,6 +110,8 @@ Os mesmos dos tokens com escopo; a tabela de rotas de cada um está na
 | `projects:read` | Ler os projetos cadastrados. |
 | `projects:write` | Cadastrar, editar e remover projetos. |
 | `projects:clone` | Clonar projetos dos servidores de `AV_CLONE_HOSTS`, com o login do Git do usuário, e buscar as novidades deles. |
+| `files:read` | Ver os nomes dos arquivos e pastas dos projetos e o estado deles no git, sem o conteúdo. |
+| `files:write` | Criar, renomear, mover e mandar para a lixeira arquivos e pastas dos projetos. |
 | `presets:read` | Ler presets e modelos de tarefa. |
 | `presets:write` | Criar, editar e apagar presets e modelos. |
 | `events:read` | Seguir o feed de mudanças das tarefas (`GET /api/changes`). O pedido `changes` não depende dele. |

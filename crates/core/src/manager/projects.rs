@@ -64,6 +64,15 @@ impl Manager {
             .map_err(ManagerError::Internal)
     }
 
+    /// Estado do git de cada arquivo mudado do projeto, sem o diff. `None` fora de um repositório.
+    pub async fn project_file_status(&self, id: Uuid) -> Result<Option<(Vec<git::FileStatus>, bool)>> {
+        let path = self.project_path(id)?;
+        tokio::task::spawn_blocking(move || git::file_status(&path))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(ManagerError::Internal)
+    }
+
     /// Commits recentes do projeto, cada um com a tarefa que o gerou (merge de worktree), se houver.
     /// `None` fora de um repositório git.
     pub async fn project_commits(&self, id: Uuid, limit: usize) -> Result<Option<Vec<crate::model::ProjectCommit>>> {

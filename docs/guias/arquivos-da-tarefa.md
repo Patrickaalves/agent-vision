@@ -12,6 +12,10 @@ aberturas do app.
   tamanho, que fica guardado. A caixa de mensagem segue a largura da coluna da conversa.
 - **Nesta tarefa** mostra o diff entre a worktree e o commit de partida, com atualização enquanto o painel
   está aberto.
+- Abaixo dele, ou no lugar dele quando a tarefa não tem worktree, **Nesta tarefa** lista o que os agents editaram pelas ferramentas
+  de edição e o git da tarefa não mostra, inclusive em outro repositório. O diff junta os trechos de cada edição, e continua lá depois
+  de um commit. O que um comando mudou (`sed`, um script) não aparece. Num arquivo de outro projeto cadastrado, **Ver arquivo**
+  o abre no editor do centro.
 - Em **Todos**, expanda a árvore para abrir um arquivo. Ela é relida ao voltar para a aba e quando um arquivo entra,
   sai ou muda de nome.
 - Tarefas sem worktree abrem na pasta compartilhada e não atribuem as mudanças dessa pasta ao agent. Ver
@@ -36,6 +40,19 @@ Ele só é carregado quando o primeiro arquivo abre.
 - O editor abre arquivos de texto UTF-8 de até 256 KiB.
 - **Referenciar no chat** insere o caminho e, quando houver uma seleção no editor, o intervalo de linhas na
   próxima mensagem.
+
+### Linguagem do arquivo
+
+A linguagem vem do nome do arquivo, da extensão e, sem eles, da primeira linha, como no VS Code. Para mudar, use
+[**Linguagem por nome de arquivo**](../referencia/configuracoes-do-app.md#editor).
+
+O realce e as sugestões vêm do próprio Monaco. Ele não conhece os tipos dos outros arquivos do projeto: isso depende dos servidores de
+linguagem do VS Code, que o app não roda.
+
+## Explorador de arquivos
+
+Para navegar por qualquer projeto sem abrir uma tarefa, ligue o plugin
+[Explorador de arquivos](../../plugins/explorer/README.md). Ele abre os arquivos no editor do centro, ao lado da tela em que você está.
 
 ## Pedir ao agent
 

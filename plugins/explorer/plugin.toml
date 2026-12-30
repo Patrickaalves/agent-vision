@@ -1,0 +1,17 @@
+id = "explorer"
+name = "Explorador de arquivos"
+version = "0.1.0"
+description = "Árvore dos arquivos do projeto, com ícones por tipo, cores do git, busca, e criar, renomear e excluir para a lixeira."
+api = 1
+command = ["/usr/bin/node", "../main.ts"]
+
+[contributes]
+tools = true
+settings = "settings.schema.json"
+actions = [
+  { id = "files", label = "Explorador", location = "screen", icon = "files", window = true, side = "left" }
+]
+
+[permissions]
+network = false
+scopes = ["projects:read", "files:read", "files:write"]

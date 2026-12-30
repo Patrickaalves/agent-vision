@@ -1,11 +1,12 @@
 //! Abre a pasta de uma tarefa (a worktree, se houver) ou de um projeto no editor do usuário
-//! (`AV_EDITOR`, padrão `code`). Só aceita pastas que o daemon conhece, nunca um caminho livre.
+//! (`AV_EDITOR`, padrão `code`). Só aceita pastas que o daemon conhece, nunca um caminho livre;
+//! `?path=` abre junto um arquivo de dentro do projeto.
 
 use std::path::PathBuf;
 use std::process::Stdio;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -36,7 +37,7 @@ pub fn editor_command(value: Option<String>) -> Vec<String> {
     if parts.is_empty() || parts[0].is_empty() { vec![DEFAULT_EDITOR.to_owned()] } else { parts }
 }
 
-fn open(command: &[String], dir: PathBuf) -> Response {
+fn open(command: &[String], dir: PathBuf, file: Option<PathBuf>) -> Response {
     if !dir.is_dir() {
         return error(StatusCode::NOT_FOUND, &format!("a pasta não existe mais: {}", dir.display()));
     }
@@ -53,6 +54,7 @@ fn open(command: &[String], dir: PathBuf) -> Response {
     let child = child
         .args(&command[1..])
         .arg(&dir)
+        .args(&file)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -63,7 +65,7 @@ fn open(command: &[String], dir: PathBuf) -> Response {
             tokio::spawn(async move {
                 let _ = child.wait().await;
             });
-            Json(json!({ "opened": dir.display().to_string() })).into_response()
+            Json(json!({ "opened": file.as_ref().unwrap_or(&dir).display().to_string() })).into_response()
         }
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -78,11 +80,23 @@ pub(crate) async fn open_task(State(s): State<AppState>, Path(id): Path<Uuid>) -
         Some(wt) if wt.state == av_core::WorktreeState::Active => PathBuf::from(&wt.path),
         _ => PathBuf::from(&task.spec.cwd),
     };
-    Ok(open(&s.system.editor, dir))
+    Ok(open(&s.system.editor, dir, None))
 }
 
-pub(crate) async fn open_project(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult {
-    Ok(open(&s.system.editor, PathBuf::from(s.manager.project(id)?.path)))
+#[derive(serde::Deserialize)]
+pub(crate) struct OpenQuery {
+    /// Arquivo a mostrar, relativo à pasta do projeto.
+    path: Option<String>,
+}
+
+pub(crate) async fn open_project(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<OpenQuery>) -> ApiResult {
+    let dir = PathBuf::from(s.manager.project(id)?.path);
+    let file = match q.path {
+        Some(path) if crate::files::regular_file_inside(&dir, &path) => Some(dir.join(path)),
+        Some(_) => return Err(error(StatusCode::BAD_REQUEST, "esse arquivo não pode ser aberto").into()),
+        None => None,
+    };
+    Ok(open(&s.system.editor, dir, file))
 }
 
 #[cfg(test)]

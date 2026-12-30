@@ -24,6 +24,12 @@ impl Extensions {
         if !self.restricted() {
             return true;
         }
+        // Os arquivos do projeto permitido valem com qualquer método: quem decide ler ou mudar é o escopo aprovado.
+        if let Some((key, "files" | "file-index" | "file-status" | "entries" | "entries/trash")) =
+            params["path"].as_str().and_then(|p| p.strip_prefix("/api/projects/")).and_then(|s| s.split_once('/'))
+        {
+            return key.parse::<Uuid>().is_ok_and(|id| id.to_string() == key && self.project(Some(key)).is_ok());
+        }
         // Como `bridge::parse_method`, sem diferenciar maiúsculas.
         if !params["method"].as_str().is_some_and(|m| m.eq_ignore_ascii_case("GET")) {
             return false;
@@ -96,6 +102,12 @@ fn ponte_restrita_nao_lista_nem_grava_em_outros_projetos() {
         assert!(!policy.permits_bridge(&m, &json!({"method":"GET","path":invalid})));
     }
     assert!(!policy.permits_bridge(&m, &json!({"method":"POST","path":path})));
+    for (method, resource) in [("GET", "files"), ("GET", "file-status"), ("POST", "entries"), ("PUT", "entries"), ("POST", "entries/trash")] {
+        assert!(policy.permits_bridge(&m, &json!({"method":method,"path":format!("/api/projects/{key}/{resource}")})), "{resource}");
+        let other = format!("/api/projects/{}/{resource}", Uuid::new_v4());
+        assert!(!policy.permits_bridge(&m, &json!({"method":method,"path":other})), "{resource}");
+    }
+    assert!(!policy.permits_bridge(&m, &json!({"method":"GET","path":format!("/api/projects/{key}/file")})));
     assert!(
         policy
             .filter_event(&m, BusMessage::ServicesChanged)

@@ -10,6 +10,8 @@ import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeFont, colorResolver, subscribeAppearance } from "@/lib/appearance";
 import type { Snippet } from "@/lib/ask-agent";
+import { languageOf } from "@/lib/file-language";
+import { useUserSettings } from "@/lib/settings-context";
 
 // Tudo local: o app roda offline e o Tauri não carrega scripts de CDN.
 self.MonacoEnvironment = {
@@ -28,6 +30,9 @@ loader.config({ monaco });
 for (const defaults of [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults]) {
   defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
 }
+
+// Como no VS Code, que abre `tsconfig.json` e afins aceitando comentário e vírgula no fim.
+monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: "ignore", comments: "ignore" });
 
 const THEME = "av";
 
@@ -82,13 +87,11 @@ function applyTheme() {
 applyTheme();
 subscribeAppearance(applyTheme);
 
-/** Linguagem pelo nome do arquivo, como o VS Code faz. */
-function languageOf(path: string) {
-  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
-  const match = monaco.languages.getLanguages().find((language) =>
-    language.filenames?.some((file) => file.toLowerCase() === name)
-    || language.extensions?.some((ext) => name.endsWith(ext.toLowerCase())));
-  return match?.id ?? "plaintext";
+/** A linguagem do arquivo, com as associações do usuário (`lib/file-language.ts`). */
+function useLanguage(path: string, text: string) {
+  const { fileAssociations } = useUserSettings();
+  const end = text.indexOf("\n");
+  return languageOf(path, (end < 0 ? text : text.slice(0, end)).slice(0, 200), monaco.languages.getLanguages(), fileAssociations);
 }
 
 const baseOptions = (): monaco.editor.IStandaloneEditorConstructionOptions => ({
@@ -192,6 +195,7 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
   goto?: { line: number; at: number };
 }) {
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const language = useLanguage(uri, value);
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const asking = useLatest(ask);
   const latest = useLatest(value);
@@ -222,7 +226,7 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
   return (
     <Editor
       path={uri}
-      language={languageOf(uri)}
+      language={language}
       value={value}
       theme={THEME}
       keepCurrentModel
@@ -258,7 +262,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
     editor.current?.setModel(null);
     models?.original.dispose();
   }, []);
-  const language = languageOf(uri);
+  const language = useLanguage(uri, modified || original);
   return (
     <DiffEditor
       original={original}

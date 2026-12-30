@@ -37,6 +37,8 @@ uuid = { version = "1", features = ["serde", "v4"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 which = "8"
+# Excluir pelo explorador manda para a lixeira do sistema (`files.rs`).
+trash = "5"
 # O comando da conversa que não pode ser colado como está (`terminal/run.rs`).
 tempfile = "3"
 cron = "0.17"

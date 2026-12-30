@@ -1,0 +1,5 @@
+category = "productivity"
+runtime = "TypeScript (Node.js)"
+license = "MIT"
+tags = ["files", "explorer", "arquivos", "git", "mcp-apps"]
+files = ["plugin.toml", "package.json", "settings.schema.json", "av-plugin-sdk.ts", "main.ts", "tools.ts", "icons.ts", "store.ts", "ui/explorer.html", "icons/material.json", "icons/LICENSE-material-icon-theme.txt", "LICENSE", "README.md"]

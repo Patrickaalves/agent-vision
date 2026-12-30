@@ -276,6 +276,7 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+| **Linguagem por nome de arquivo** | `nome: linguagem`, separados por vírgula | vazio | que linguagem colore cada arquivo, antes da detecção automática, como o `files.associations` do VS Code. Exemplo: `*.inc: php, Jenkinsfile: java` |
 
 ### Navegador
 

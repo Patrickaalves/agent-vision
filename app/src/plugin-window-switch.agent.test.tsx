@@ -6,7 +6,7 @@ import { act } from "react";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
 afterEach(() => {
-  act(() => toolWindows.hide("plugins"));
+  act(() => { toolWindows.hide("plugins"); toolWindows.hide("pluginsLeft"); });
   resetSettingsTest();
 });
 
@@ -36,4 +36,19 @@ test("sem as barras das janelas, a troca entre plugins fica na própria janela",
 test("com as barras, que têm um botão por plugin, a janela não repete as abas", async () => {
   const view = within(await openWindow(true));
   expect(view.queryByRole("button", { name: "Tela dois" })).toBeNull();
+});
+
+test("uma tela com `side: left` abre na janela da esquerda, sem trocar a da direita", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes: true }));
+  const left = plugin("esquerda");
+  left.actions![0]!.side = "left";
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin("um"), left]);
+  vi.spyOn(api, "pluginAction").mockImplementation(async (id) => ({ text: `Conteúdo ${id}`, fields: {} }));
+  renderApp();
+  await waitFor(() => expect(api.plugins).toHaveBeenCalled());
+  act(() => { toolWindows.show("plugins"); toolWindows.show("pluginsLeft"); });
+  const at = async (text: string) => (await screen.findByText(text)).closest<HTMLElement>("[data-tool-window]")!;
+  expect((await at("Conteúdo um")).dataset.toolWindow).toBe("plugins");
+  expect((await at("Conteúdo esquerda")).dataset.toolWindow).toBe("pluginsLeft");
 });

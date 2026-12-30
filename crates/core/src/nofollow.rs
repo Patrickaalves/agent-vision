@@ -1,4 +1,4 @@
-//! Pastas abertas sem seguir links, para ler dentro de uma raiz
+//! Pastas abertas sem seguir links, para ler e mudar nomes dentro de uma raiz
 //! que um agent pode estar mexendo ao mesmo tempo.
 //!
 //! Quem usa: a leitura dos perfis de serviço (`service_profiles::ProjectFiles`) e os arquivos do
@@ -140,6 +140,37 @@ mod imp {
             let file = File::from(fs::openat(&self.0, name, flags, Mode::empty())?);
             Ok(file.metadata()?.is_file().then_some(file))
         }
+
+        /// Cria um arquivo vazio. `AlreadyExists` se o nome já está em uso, até por um link.
+        pub fn create_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            fs::openat(&self.0, name, flags, Mode::from_raw_mode(0o666))?;
+            Ok(())
+        }
+
+        /// Cria uma pasta. `AlreadyExists` se o nome já está em uso.
+        pub fn create_dir(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::mkdirat(&self.0, name, Mode::from_raw_mode(0o777))?)
+        }
+
+        /// Leva `name` para `to` com o nome `target`. Nunca troca o que já está lá (`AlreadyExists`).
+        pub fn rename(&self, name: &OsStr, to: &Self, target: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            check_name(target)?;
+            match fs::renameat_with(&self.0, name, &to.0, target, fs::RenameFlags::NOREPLACE) {
+                // Sistema de arquivos sem `RENAME_NOREPLACE` (alguns de rede): confere antes.
+                Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS) => {
+                    match fs::statat(&to.0, target, AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                        Err(rustix::io::Errno::NOENT) => Ok(fs::renameat(&self.0, name, &to.0, target)?),
+                        Err(err) => Err(err.into()),
+                    }
+                }
+                other => Ok(other?),
+            }
+        }
     }
 }
 
@@ -262,6 +293,31 @@ mod imp {
             let file = File::open(&path)?;
             let meta = file.metadata()?;
             Ok((kind_of(&meta) == Kind::File).then_some(file))
+        }
+
+        /// Cria um arquivo vazio. `AlreadyExists` se o nome já está em uso, até por um link.
+        pub fn create_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            File::options().write(true).create_new(true).open(self.path.join(name)).map(drop)
+        }
+
+        /// Cria uma pasta. `AlreadyExists` se o nome já está em uso.
+        pub fn create_dir(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            std::fs::create_dir(self.path.join(name))
+        }
+
+        /// Leva `name` para `to` com o nome `target`. Nunca troca o que já está lá (`AlreadyExists`).
+        pub fn rename(&self, name: &OsStr, to: &Self, target: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            check_name(target)?;
+            let (from, dest) = (self.path.join(name), to.path.join(target));
+            // Mudar só maiúsculas de um nome é o mesmo arquivo no Windows: não é conflito.
+            let same = self.path == to.path && name.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase();
+            if !same && std::fs::symlink_metadata(&dest).is_ok() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(from, dest)
         }
     }
 }

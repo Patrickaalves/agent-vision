@@ -1,7 +1,12 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useCallback } from "react";
+import { toast } from "@ui-sdk/react/toast";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
+import { useProjects } from "@/lib/daemon";
+import { useScreenProject } from "@/lib/screen-project";
+import { openCenterFile, useWorkspaceStore } from "@/lib/task-workspace";
+import type { OpenFileRequest } from "./mcp-apps/McpAppHost";
 import { usePlugins } from "@/lib/plugins";
 import { tauri } from "@/lib/tauri";
 import { useUserSettings } from "@/lib/settings-context";
@@ -17,6 +22,17 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   const plugins = usePlugins();
   const scope = useProjectScope();
   const activeProjectId = scope.startsWith("project:") ? scope.slice(8) : undefined;
+  const projects = useProjects().data;
+  const screenProject = useScreenProject(projects ?? []);
+  const store = useWorkspaceStore();
+  const openFile = useCallback(({ projectId, path, mode, line }: OpenFileRequest) => {
+    if (!projects?.some((p) => p.id === projectId)) return;
+    if (mode !== "external") return openCenterFile(store, projectId, path, mode, line);
+    void api.openProjectInEditor(projectId, path || undefined).then(
+      (r) => toast.success(t("editor.opened"), { description: r.opened }),
+      (e: Error) => toast.error(t("editor.error"), { description: e.message }),
+    );
+  }, [projects, store, t]);
   const { nativeBrowser } = useUserSettings();
   const plugin = plugins.data?.find((p) => p.id === pluginId && p.status === "enabled");
   const screen = plugin?.actions?.find((a) => a.location === "screen" && a.id === screenId);
@@ -51,6 +67,8 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
             uri={singleApp.uri}
             title={singleApp.title || screen.label}
             projectId={activeProjectId}
+            screenProjectId={screenProject?.id}
+            onOpenFile={openFile}
             fullBleed
           />
         </Suspense>

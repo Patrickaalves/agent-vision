@@ -53,12 +53,22 @@ enum FileError {
     Image,
     #[error("o arquivo mudou no disco")]
     Conflict,
+    #[error("já existe um arquivo ou pasta com esse nome")]
+    Exists,
+    #[error("só arquivos e pastas podem ser renomeados ou excluídos, nunca links")]
+    Special,
+    #[error("não deu para mover para a lixeira: {0}")]
+    Trash(String),
 }
 
 impl From<io::Error> for FileError {
     /// `InvalidInput` é o [`nofollow`] recusando um nome que é caminho (`\` ou `:` no Windows).
     fn from(value: io::Error) -> Self {
-        if value.kind() == io::ErrorKind::InvalidInput { Self::Path } else { Self::Io(value) }
+        match value.kind() {
+            io::ErrorKind::InvalidInput => Self::Path,
+            io::ErrorKind::AlreadyExists => Self::Exists,
+            _ => Self::Io(value),
+        }
     }
 }
 
@@ -141,6 +151,75 @@ pub(crate) async fn project_read(
     run(state, Scope::Project, id, move |root| read_path(root, &query.path)).await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewEntry {
+    path: String,
+    #[serde(default)]
+    directory: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Renamed {
+    from: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Trashed {
+    path: String,
+}
+
+/// Cria um arquivo vazio ou uma pasta no projeto. Só o último nome é criado: a pasta de cima precisa existir.
+pub(crate) async fn project_create(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Json(body): Json<NewEntry>,
+) -> Response {
+    run(state, Scope::Project, id, move |root| {
+        let (dir, name) = parent(root, &body.path)?;
+        if body.directory { dir.create_dir(name)? } else { dir.create_file(name)? }
+        Ok(serde_json::json!({ "path": body.path }))
+    }).await
+}
+
+/// Renomeia ou move dentro do projeto, sem trocar o que já existe no destino.
+pub(crate) async fn project_rename(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Renamed>,
+) -> Response {
+    run(state, Scope::Project, id, move |root| {
+        let (from, name) = movable(root, &body.from)?;
+        let (to, target) = parent(root, &body.to)?;
+        from.rename(name, &to, target)?;
+        Ok(serde_json::json!({ "path": body.to }))
+    }).await
+}
+
+/// Manda um arquivo ou uma pasta do projeto para a lixeira do sistema. Nada é apagado de vez por aqui.
+pub(crate) async fn project_trash(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Trashed>,
+) -> Response {
+    run(state, Scope::Project, id, move |root| {
+        trash_path(root, &body.path, |path| trash::delete(path).map_err(|e| e.to_string()))?;
+        Ok(serde_json::json!({ "path": body.path }))
+    }).await
+}
+
+/// `move_to` recebe o caminho por nome, porque as lixeiras não aceitam descritor: a pasta conferida fica aberta até o fim.
+fn trash_path(root: &Path, path: &str, move_to: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), FileError> {
+    let (_held, _) = movable(root, path)?;
+    move_to(&root.join(path)).map_err(FileError::Trash)
+}
+
+/// A pasta e o nome de algo que dá para renomear ou excluir: arquivo ou pasta, nunca link, `.git` ou a raiz.
+fn movable<'a>(root: &Path, path: &'a str) -> Result<(Dir, &'a OsStr), FileError> {
+    let (dir, name) = parent(root, path)?;
+    if dir.kind(name)? == Kind::Other {
+        return Err(FileError::Special);
+    }
+    Ok((dir, name))
+}
+
 /// `path` (relativo a `root`) é um arquivo regular que dá para abrir pelas mesmas regras do editor:
 /// cada pasta aberta por descritor sem seguir links, nada em `.git`, o arquivo sem ser link.
 pub(crate) fn regular_file_inside(root: &Path, path: &str) -> bool {
@@ -204,7 +283,9 @@ async fn run_response(
         Ok(Ok(value)) => value,
         Ok(Err(err)) => {
             let status = match &err {
-                FileError::Path => StatusCode::BAD_REQUEST,
+                FileError::Path | FileError::Special => StatusCode::BAD_REQUEST,
+                FileError::Exists => StatusCode::CONFLICT,
+                FileError::Trash(_) => StatusCode::INTERNAL_SERVER_ERROR,
                 FileError::Text | FileError::Image => StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 FileError::Conflict => StatusCode::CONFLICT,
                 FileError::Io(e) if e.kind() == io::ErrorKind::NotFound => StatusCode::NOT_FOUND,
@@ -355,6 +436,43 @@ mod tests {
         for caminho in ["texto:fluxo", "a\\..\\texto", "C:texto"] {
             assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n)), Err(FileError::Path)), "{caminho}");
         }
+    }
+
+    #[test]
+    fn cria_renomeia_e_exclui_so_dentro_da_raiz_e_sem_trocar_o_que_existe() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let at = |p: &str| root.path().join(p);
+        std::fs::create_dir(at(".git")).unwrap();
+        std::fs::create_dir(at("sub")).unwrap();
+        std::fs::write(at("a.txt"), "a").unwrap();
+        std::fs::write(at("b.txt"), "b").unwrap();
+        let rename = |from: &str, to: &str| -> Result<(), FileError> {
+            let (dir, name) = movable(root.path(), from)?;
+            let (dest, target) = parent(root.path(), to)?;
+            Ok(dir.rename(name, &dest, target)?)
+        };
+        let (dir, name) = parent(root.path(), "sub/novo.txt").unwrap();
+        dir.create_file(name).unwrap();
+        assert!(matches!(dir.create_file(name).map_err(FileError::from), Err(FileError::Exists)));
+        assert!(matches!(rename("a.txt", "b.txt"), Err(FileError::Exists)));
+        assert_eq!(std::fs::read_to_string(at("b.txt")).unwrap(), "b");
+        rename("a.txt", "sub/c.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(at("sub/c.txt")).unwrap(), "a");
+        for bad in ["", "../fora", ".git", ".git/config", "/etc/passwd", "sub/.."] {
+            assert!(movable(root.path(), bad).is_err(), "{bad}");
+            assert!(rename("b.txt", bad).is_err(), "{bad}");
+            assert!(trash_path(root.path(), bad, |_| panic!("{bad}")).is_err());
+        }
+        if av_fake_cli::symlink(outside.path(), &at("link")) {
+            assert!(matches!(trash_path(root.path(), "link", |_| panic!("link")), Err(FileError::Special)));
+            assert!(parent(root.path(), "link/novo").is_err());
+        }
+        let mut sent = None;
+        trash_path(root.path(), "sub", |path| { sent = Some(path.to_owned()); Ok(()) }).unwrap();
+        assert_eq!(sent.unwrap(), at("sub"));
+        assert!(matches!(trash_path(root.path(), "b.txt", |_| Err("cheia".into())), Err(FileError::Trash(_))));
+        assert!(at("b.txt").exists());
     }
 
     #[test]

@@ -475,3 +475,47 @@ async fn clonar_por_token_so_dos_servidores_liberados() {
     assert_eq!(call_with(&app, Method::DELETE, &uri, None, Some(&writer)).await.0, StatusCode::NO_CONTENT);
     assert!(dir.path().is_dir());
 }
+
+#[tokio::test]
+async fn arquivos_do_projeto_por_escopo_listam_nomes_e_mudam_sem_dar_o_conteudo() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let repo = git2::Repository::init(&root).unwrap();
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/a.txt"), "a").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("sub/a.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &who, &who, "inicial", &tree, &[]).unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let project = manager.add_project(root.to_str().unwrap(), None).unwrap();
+    // Uma pasta do repositório cadastrada como projeto: os caminhos partem dela.
+    let sub = manager.add_project(root.join("sub").to_str().unwrap(), None).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let at = |id: uuid::Uuid, rest: &str| format!("/api/projects/{id}/{rest}");
+    let (_, reader) = scoped_token(&app, &["files:read"]).await;
+    let (_, writer) = scoped_token(&app, &["files:write"]).await;
+
+    let entries = at(project.id, "entries");
+    let novo = json!({ "path": "sub/novo.txt" });
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo.clone()), Some(&reader)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo.clone()), Some(&writer)).await.0, StatusCode::OK);
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo), Some(&writer)).await.0, StatusCode::CONFLICT);
+    let rename = json!({ "from": "sub/novo.txt", "to": "sub/b.txt" });
+    assert_eq!(call_with(&app, Method::PUT, &entries, Some(rename), Some(&writer)).await.0, StatusCode::OK);
+    std::fs::write(root.join("sub/a.txt"), "mudou").unwrap();
+
+    let (_, status) = call_with(&app, Method::GET, &at(project.id, "file-status"), None, Some(&reader)).await;
+    assert_eq!(status, json!({ "git": true, "truncated": false, "files": [
+        { "path": "sub/a.txt", "status": "modified" }, { "path": "sub/b.txt", "status": "untracked" },
+    ] }));
+    let (_, status) = call_with(&app, Method::GET, &at(sub.id, "file-status"), None, Some(&reader)).await;
+    assert_eq!(status["files"][0]["path"], "a.txt");
+    assert_eq!(call_with(&app, Method::GET, &at(project.id, "files"), None, Some(&reader)).await.0, StatusCode::OK);
+    // O conteúdo não vem com o escopo de nomes.
+    for rest in ["file?path=sub/a.txt", "base?path=sub/a.txt", "changes"] {
+        assert_eq!(call_with(&app, Method::GET, &at(project.id, rest), None, Some(&reader)).await.0, StatusCode::FORBIDDEN, "{rest}");
+    }
+}

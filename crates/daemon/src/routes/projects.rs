@@ -36,6 +36,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/pause", post(pause_project))
         .route("/api/projects/{id}/check", put(project_check))
         .route("/api/projects/{id}/file-index", get(project_file_index))
+        .route("/api/projects/{id}/file-status", get(project_file_status))
         .route("/api/projects/{id}/base", get(project_file_base))
 }
 
@@ -262,6 +263,14 @@ async fn project_file_base(
 async fn project_file_index(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
     let (files, truncated) = s.manager.project_file_index(id).await?;
     Ok(Json(json!({ "files": files, "truncated": truncated })))
+}
+
+/// Que arquivos mudaram desde o HEAD, sem o diff. `git: false` fora de um repositório.
+async fn project_file_status(State(s): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
+    let status = s.manager.project_file_status(id).await?;
+    let git = status.is_some();
+    let (files, truncated) = status.unwrap_or_default();
+    Ok(Json(json!({ "git": git, "files": files, "truncated": truncated })))
 }
 
 #[derive(Deserialize)]

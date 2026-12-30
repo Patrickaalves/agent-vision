@@ -43,6 +43,7 @@ export const TOOL_WINDOW_UI: Record<string, { icon: LucideIcon; label: string; a
   workItems: { icon: ClipboardListIcon, label: "workItems.title", action: "view.toggleWorkItems" },
   activity: { icon: ActivityIcon, label: "activity.title", action: "view.toggleActivity" },
   plugins: { icon: PuzzleIcon, label: "plugins.window", action: "view.togglePluginWindow" },
+  pluginsLeft: { icon: PuzzleIcon, label: "plugins.windowLeft", action: "view.togglePluginWindowLeft" },
   review: { icon: FileDiffIcon, label: "reviewQueue.title", action: "view.toggleReview" },
 };
 
@@ -241,8 +242,8 @@ function StripeGroup({ anchor, available, layout, items, className }: {
       {ids.map((id) => (
         <Fragment key={id}>
           {dropIndex !== null && others[dropIndex] === id && <DropLine />}
-          {id === "plugins"
-            ? plugins.map((plugin) => <StripeButton key={plugin.key} plugin={plugin} id={id} layout={layout} anchor={anchor} items={items} />)
+          {id === "plugins" || id === "pluginsLeft"
+            ? plugins.filter((plugin) => plugin.window === id).map((plugin) => <StripeButton key={plugin.key} plugin={plugin} id={id} layout={layout} anchor={anchor} items={items} />)
             : <StripeButton id={id} layout={layout} anchor={anchor} items={items} />}
         </Fragment>
       ))}

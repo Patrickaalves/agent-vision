@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => {
     Uri: { parse: (path: string) => path },
     MarkerSeverity: {},
     languages: { getLanguages: () => [] },
+    json: { jsonDefaults: { setDiagnosticsOptions() {} } },
     typescript: { typescriptDefaults: { setDiagnosticsOptions() {} }, javascriptDefaults: { setDiagnosticsOptions() {} } },
     editor: {
       EditorOption: { readOnly: 1 },

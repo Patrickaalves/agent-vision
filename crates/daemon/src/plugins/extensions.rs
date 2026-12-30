@@ -27,6 +27,7 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
     if actions.len() > 24
         || actions.iter().any(|a| {
             ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
+                || (a.side.is_some() && !a.window)
                 || (a.badge && !matches!(a.location, Location::Screen | Location::Chat))
                 || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task | Location::Project | Location::File | Location::Session))
                 || !valid_id(&a.id)
@@ -253,6 +254,16 @@ pub struct Action {
     pub native_browser: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ScreenIcon>,
+    /// Em que lado a janela aparece. Sem ele, à direita. Só com `window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<WindowSide>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowSide {
+    Left,
+    Right,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,6 +276,7 @@ pub enum ScreenIcon {
     Puzzle,
     Globe,
     PencilRuler,
+    Files,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -400,4 +412,13 @@ fn credencial_exige_um_unico_projeto_sem_acesso_global() {
     policy.projects.remove("b");
     policy.credentials = std::mem::take(&mut policy.projects.get_mut("a").unwrap().credentials);
     assert!(policy.validate().is_err());
+}
+
+#[test]
+fn lado_da_janela_so_vale_com_window() {
+    let action = |extra: &str| -> Vec<Action> {
+        serde_json::from_str(&format!(r#"[{{"id":"a","label":"A","location":"screen","side":"left"{extra}}}]"#)).unwrap()
+    };
+    assert!(validate_actions(&action(r#","window":true"#)).is_ok());
+    assert!(validate_actions(&action("")).is_err());
 }

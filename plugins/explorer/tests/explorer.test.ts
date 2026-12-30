@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Context } from "../av-plugin-sdk.ts";
+import { Icons } from "../icons.ts";
+import { catalog, Explorer, refreshSecs, score } from "../tools.ts";
+
+const temp = () => mkdtempSync(join(tmpdir(), "explorer-"));
+const PROJECT = "0198f0a4-7b7e-7d0e-9d5b-0123456789ab";
+
+/** Um daemon falso: anota os pedidos e responde pela rota. */
+function daemon(answer: (method: string, path: string, options: Record<string, any>) => { status: number; body: unknown }, config = {}) {
+  const calls: string[] = [];
+  const api = async (method: string, path: string, options = {}) => {
+    calls.push(`${method} ${path} ${JSON.stringify(options)}`);
+    return answer(method, path, options);
+  };
+  const ctx = {
+    config, api, get: (p: string) => api("GET", p), post: (p: string, body: unknown) => api("POST", p, { body }), put: (p: string, body: unknown) => api("PUT", p, { body }),
+  } as unknown as Context;
+  return { ctx, calls };
+}
+async function invoke(explorer: Explorer, ctx: Context, name: string, args = {}) {
+  const result = await explorer.invoke(ctx, name, args);
+  const text = result.content[0]!.text as string;
+  return result.isError ? { error: text } : JSON.parse(text);
+}
+
+test("nenhuma ferramenta entra no contexto dos agents", () => {
+  for (const tool of catalog()) assert.deepEqual((tool._meta as any).ui.visibility, ["app"], tool.name);
+});
+
+test("o ícone sai do nome, da extensão mais longa, da pasta ou do padrão, e a variante clara só no tema claro", () => {
+  const icons = new Icons(temp());
+  assert.equal(icons.of("main.rs", false, false, "material"), "rust");
+  assert.equal(icons.of("Main.JAVA", false, false, "material"), "java");
+  assert.equal(icons.of("a.test.ts", false, false, "material"), "test-ts");
+  assert.equal(icons.of("graphqlrc.json", false, false, "material", "a/.config"), "graphql");
+  assert.equal(icons.of("graphqlrc.json", false, false, "material", "a"), "json");
+  assert.equal(icons.of("sem-extensao", false, false, "material"), "file");
+  assert.equal(icons.of("src", true, false, "material"), "folder-src");
+  assert.equal(icons.of("constructor", true, false, "material"), "folder");
+  assert.equal(icons.of("main.rs", false, false, "simple"), "simple-file");
+  for (const name of ["rust", "folder-src", "folder-src-open", "file"]) assert.match(icons.svg(name)!, /^<svg/);
+  assert.equal(icons.svg("__proto__"), undefined);
+});
+
+test("a troca do usuário vale para o nome ou a extensão, sobrevive à reabertura e volta ao padrão", () => {
+  const dir = temp();
+  const icons = new Icons(dir);
+  icons.set("extensions", ".RS", "java", null);
+  icons.set("files", "main.rs", "python", null);
+  const again = new Icons(dir);
+  assert.equal(again.of("lib.rs", false, false, "material"), "java");
+  assert.equal(again.of("main.rs", false, false, "simple"), "python");
+  again.set("files", "main.rs", null, null);
+  assert.equal(again.of("main.rs", false, false, "material"), "java");
+  assert.throws(() => again.set("files", "a/b", "java", null));
+  assert.throws(() => again.set("files", "a", "nao-existe", null));
+});
+
+test("um SVG próprio é guardado, e sai do arquivo quando ninguém mais o usa", () => {
+  const dir = temp();
+  const icons = new Icons(dir);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  icons.set("folders", "Src", null, svg);
+  const id = icons.of("src", true, false, "material");
+  assert.match(id, /^custom:/);
+  assert.equal(icons.svg(id), svg);
+  icons.set("folders", "src", null, null);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "icons.json"), "utf8")).custom, {});
+  assert.throws(() => icons.set("folders", "src", null, "<html></html>"));
+  assert.throws(() => icons.set("folders", "src", null, `<svg>${"a".repeat(65 * 1024)}</svg>`));
+});
+
+test("um arquivo de dados ilegível fica guardado ao lado e não impede a abertura", () => {
+  const dir = temp();
+  writeFileSync(join(dir, "icons.json"), "{quebrado");
+  assert.equal(new Icons(dir).of("a.rs", false, false, "material"), "rust");
+  assert.equal(readFileSync(join(dir, "icons.json.ilegivel"), "utf8"), "{quebrado");
+});
+
+test("lista várias pastas de uma vez, e uma que sumiu não derruba as outras", async () => {
+  const { ctx } = daemon((_, __, { query }) => query.path === "sumiu"
+    ? { status: 404, body: { error: "não existe" } }
+    : { status: 200, body: { truncated: false, entries: [{ name: "src", directory: true }, { name: "a.rs", directory: false }] } });
+  const reply = await invoke(new Explorer(temp()), ctx, "list", { project: PROJECT, paths: ["", "sumiu"] });
+  assert.deepEqual(reply.dirs[0].entries, [["src", 1, "folder-src"], ["a.rs", 0, "rust"]]);
+  assert.deepEqual(reply.dirs[1], { path: "sumiu", error: "não existe" });
+});
+
+test("a busca põe o nome antes da pasta e lê o índice uma vez por digitação", async () => {
+  assert.ok(score("src/app.ts", ["app"])! < score("app/outro.ts", ["app"])!);
+  assert.equal(score("src/app.ts", ["app", "zzz"]), null);
+  const { ctx, calls } = daemon(() => ({ status: 200, body: { files: ["app/x.ts", "src/app.ts", "b.md"], truncated: false } }));
+  const explorer = new Explorer(temp());
+  await invoke(explorer, ctx, "search", { project: PROJECT, query: "ap" });
+  const reply = await invoke(explorer, ctx, "search", { project: PROJECT, query: "app" });
+  assert.deepEqual(reply.files.map((f: string[]) => f[0]), ["src/app.ts", "app/x.ts"]);
+  assert.equal(calls.length, 1);
+});
+
+test("o erro do daemon chega à tela, e um projeto que não é um id nem sai do plugin", async () => {
+  const { ctx, calls } = daemon(() => ({ status: 409, body: { error: "já existe" } }));
+  const explorer = new Explorer(temp());
+  assert.deepEqual(await invoke(explorer, ctx, "rename", { project: PROJECT, from: "a", to: "b" }), { error: "já existe" });
+  assert.equal(calls.length, 1);
+  assert.ok((await invoke(explorer, ctx, "trash", { project: "../tasks", path: "a" })).error);
+  assert.equal(calls.length, 1);
+});
+
+test("guarda as pastas abertas de cada projeto; com a lista de projetos negada, segue sem ela", async () => {
+  const dir = temp();
+  const { ctx } = daemon(() => ({ status: 403, body: { error: "não" } }), { refresh_secs: "10" });
+  await invoke(new Explorer(dir), ctx, "save_view", { project: PROJECT, expanded: ["src"] });
+  const state = await invoke(new Explorer(dir), ctx, "state");
+  assert.deepEqual(state, { projects: [], refresh: 10, theme: "material", view: { project: PROJECT, expanded: { [PROJECT]: ["src"] } } });
+  assert.equal(refreshSecs({ refresh_secs: "0" }), 0);
+  assert.equal(refreshSecs({}), 3);
+});
+
+test("sem tema, a árvore vem sem ícone nenhum, e a escolha sobrevive a abrir pastas e reabrir", async () => {
+  const dir = temp();
+  const { ctx } = daemon((_, path) => ({ status: 200, body: path.endsWith("/files") ? { entries: [{ name: "a.ts", directory: false }, { name: "src", directory: true }], truncated: false } : [] }));
+  const explorer = new Explorer(dir);
+  const icons = async (from: Explorer) => (await invoke(from, ctx, "list", { project: PROJECT, paths: [""], light: false })).dirs[0].entries.map((e: unknown[]) => e[2]);
+  assert.deepEqual(await icons(explorer), ["typescript", "folder-src"]);
+  await invoke(explorer, ctx, "set_theme", { theme: "none" });
+  await invoke(explorer, ctx, "save_view", { project: PROJECT, expanded: ["src"] });
+  const again = new Explorer(dir);
+  assert.deepEqual(await icons(again), ["", ""]);
+  assert.equal((await invoke(again, ctx, "state")).theme, "none");
+  assert.match((await invoke(again, ctx, "set_theme", { theme: "outro" })).error, /tema/);
+});

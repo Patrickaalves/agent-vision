@@ -89,6 +89,98 @@
       ]
     },
     {
+      "id": "explorer",
+      "name": "Explorador de arquivos",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Árvore dos arquivos do projeto, com ícones por tipo, cores do git, busca, e criar, renomear e excluir para a lixeira.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "files",
+        "explorer",
+        "arquivos",
+        "git",
+        "mcp-apps"
+      ],
+      "path": "plugins/explorer",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "430185b76ee74d65c5d93a2e6ee9157d8c11fb7a7efbcd9073b45c4caf06a9b6",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "icons.ts",
+          "sha256": "27473c133b5aba2d5edf24b690056911dadea9cddf215449c11dd15eb8c561b8",
+          "executable": false
+        },
+        {
+          "path": "icons/LICENSE-material-icon-theme.txt",
+          "sha256": "cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670",
+          "executable": false
+        },
+        {
+          "path": "icons/material.json",
+          "sha256": "e79157a62b3db93f45abd43d4d0536908ebeb6b6712b84ff7faf124db21497ac",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "a951b0138409cedd37654d6503612971c7e4071a7c77c41e42a7fd97ec0c2fd3",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "99128908e60b8336cda710488a5e60ff3d6fa4f3c446b2be886b0802668eb552",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "f21681df85349c5b3712414d9580113b91f774c911c9da3f779dcdde1fab4c5f",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "b3a57206f4b093e74f6bf3809bf7b747350f03268a8c326d0893be242abd23a0",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "7afd549a4a4276da1c37da1e345c6cc6a5bd69e4977f4278d2279affeb782f5d",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "0233d45cc0e34d90f7f02cdc699e20432c5cfeda799609739d2bc3d32a73ecff",
+          "executable": false
+        },
+        {
+          "path": "ui/explorer.html",
+          "sha256": "f528638607a2c372866e44a44463fc39f18b5acacd9d75cd14922d555b7b4b29",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:396ca33b075ae3d2f8433d1e6c4225eacd3dd924dd01c307fee81b36226addb6",
+        "sha256:e928f0867340bdcf552d005d1f06653e0ae11dd08ca416f4519e5b5aa5b11e80",
+        "sha256:bead6dbc0fa8a71331581a063f9a89ae0c871e61f5ac9dc201d6c569c7960e82",
+        "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74"
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",

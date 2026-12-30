@@ -953,11 +953,13 @@ export interface PluginAction {
   navigation?: boolean;
   /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
   native_browser?: boolean;
-  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler";
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler" | "files";
   /** Aceito, mas sem lugar próprio no app: a tela que só tem ele aparece no menu do topo. */
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;
+  /** O lado em que a janela aparece. Sem ele, à direita. */
+  side?: "left" | "right";
   id: string;
   label: string;
   location: "palette" | "project" | "file" | "session" | "task" | "screen" | "dashboard" | "chat" | "message";
@@ -1768,7 +1770,8 @@ export const api = {
     request<ImportReport>("/config/import", { method: "POST", body: JSON.stringify(bundle) }),
   /** Abre a pasta da tarefa (a worktree, se houver) ou do projeto no editor do daemon (`AV_EDITOR`). */
   openTaskInEditor: (id: string) => request<{ opened: string }>(`/tasks/${id}/open-editor`, { method: "POST" }),
-  openProjectInEditor: (id: string) => request<{ opened: string }>(`/projects/${id}/open-editor`, { method: "POST" }),
+  openProjectInEditor: (id: string, path?: string) =>
+    request<{ opened: string }>(`/projects/${id}/open-editor${path ? `?path=${encodeURIComponent(path)}` : ""}`, { method: "POST" }),
   /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),

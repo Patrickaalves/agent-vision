@@ -103,6 +103,23 @@ describe("McpAppHost", () => {
     expect(app.results()).toHaveLength(2);
   });
 
+  it("o painel só abre arquivo com o foco nele, e nunca com um caminho que sai do projeto", async () => {
+    const open = vi.fn();
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed onOpenFile={open} />);
+    const ask = (params: object) => app.say({ method: "ui/notifications/agent-vision/open-file", params });
+    const file = { projectId: "p1", path: "src/a.ts", mode: "view" };
+    ask(file);
+    expect(open).not.toHaveBeenCalled();
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(app.frame);
+    ask({ ...file, line: 3 });
+    expect(open).toHaveBeenCalledWith({ ...file, line: 3 });
+    for (const path of ["../fora", "/etc/passwd", "src//a.ts", "./a.ts", ""]) ask({ ...file, path });
+    ask({ ...file, mode: "apagar" });
+    expect(open).toHaveBeenCalledTimes(1);
+    ask({ projectId: "p1", path: "", mode: "external" });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it("um link pedido pelo app só abre com o clique do usuário", async () => {
     const open = vi.spyOn(links, "openExternal").mockResolvedValue(undefined);
     const app = await mounted(() => <McpAppHost kind="connection" sourceId="a" uri="ui://a/b" title="App" />);

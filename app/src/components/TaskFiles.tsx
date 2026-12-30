@@ -1,11 +1,12 @@
+import type { UIMessage } from "@tanstack/ai";
 import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
@@ -23,12 +24,15 @@ import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
 import { useUserSettings } from "@/lib/settings-context";
 import {
-  closeFile, openFile, useProjectWorkspace, useTaskWorkspace,
+  closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
   type FileTab, type Workspace, type WorkspaceUpdate,
 } from "@/lib/task-workspace";
+import { getActiveCompose } from "@/lib/mcp-apps";
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
-import { joinPath, samePath } from "@/lib/paths";
+import { isWindowsPath, joinPath, relativeTo, samePath } from "@/lib/paths";
+import { conversationEdits, type EditedFile } from "@/lib/work-summary";
+import { FileLineCounts } from "./FileLineCounts";
 import { PlainButton } from "@/components/PlainButton";
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
@@ -118,6 +122,31 @@ type Changes =
   | { unavailable: string }
   | { query: UseQueryResult<TaskReview | null, Error>; empty: string };
 
+/** Um arquivo editado pela conversa. `path`: a aba dele, relativa à pasta da tarefa ou, fora dela, o caminho inteiro. */
+export interface EditedEntry extends EditedFile {
+  /** O projeto cadastrado em que ele está, quando não é a pasta da tarefa. */
+  elsewhere?: { project: Project; path: string };
+  /** Está fora da pasta da tarefa. */
+  outside: boolean;
+}
+
+const NO_PROJECTS: Project[] = [];
+const NO_MESSAGES: readonly UIMessage[] = [];
+
+/** As edições da conversa que o git da tarefa não mostra: sem worktree, todas; com ela, só as de fora. */
+function useEdited(messages: readonly UIMessage[], root: string, worktree: boolean, projects: Project[]): EditedEntry[] {
+  const edits = useMemo(() => conversationEdits(messages), [messages]);
+  return useMemo(() => edits.flatMap((file): EditedEntry[] => {
+    const relative = isAbsolute(file.path) ? relativeTo(file.path, root) : file.path.replace(/^\.[\\/]/, "");
+    if (relative) return worktree ? [] : [{ ...file, path: relative, outside: false }];
+    const project = projectOf(file.path, projects);
+    const path = project && relativeTo(file.path, project.path);
+    return [{ ...file, outside: true, elsewhere: project && path ? { project, path } : undefined }];
+  }), [edits, root, worktree, projects]);
+}
+
+const isAbsolute = (path: string) => path.startsWith("/") || isWindowsPath(path);
+
 /** Tudo o que o painel de arquivos e o editor precisam saber de uma tarefa ou de um projeto. */
 export interface FilesContext {
   scope: FileScope;
@@ -128,19 +157,22 @@ export interface FilesContext {
   available: boolean;
   workspace: Omit<Workspace, "message">;
   update: WorkspaceUpdate;
+  /** O que a conversa editou fora do que `changes` cobre: a pasta compartilhada ou outro repositório. */
+  edited?: EditedEntry[];
   /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
   onReference?: (text: string) => void;
   /** "Pedir ao agent": pasta que escolhe o projeto no Delegar e o caminho relativo a ele. */
   ask?: { cwd: string; path: (path: string) => string };
 }
 
-export function useTaskFiles(task: Task, onReference: (text: string) => void): FilesContext {
+export function useTaskFiles(task: Task, onReference: (text: string) => void, messages: readonly UIMessage[] = NO_MESSAGES): FilesContext {
   const { t } = useTranslation();
   const worktree = task.worktree;
   const { workspace, update } = useTaskWorkspace(task);
-  const { data: projects = [] } = useProjects();
+  const { data: projects = NO_PROJECTS } = useProjects();
   const projectPath = projectOf(task.origin_dir ?? task.cwd, projects)?.path;
   const used = workspace.filesOpen || workspace.files.length > 0;
+  const edited = useEdited(used ? messages : NO_MESSAGES, worktree?.path ?? task.cwd, worktree != null, projects);
   const review = useTaskReview(
     task.id, used && worktree != null && worktree.state !== "discarded", 0, worktree?.state === "active" ? 4000 : false,
   );
@@ -153,6 +185,7 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
       ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
       : { query: review, empty: t("taskFiles.none") },
     available: worktree == null || worktree.state === "active",
+    edited,
     workspace,
     update,
     // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
@@ -164,8 +197,24 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
 
 /** Arquivos do projeto de uma sessão local: mudanças desde o HEAD e a pasta inteira. */
 export function useProjectFiles(project: Project | undefined): FilesContext {
+  return useProjectContext(project, useProjectWorkspace(project?.id ?? ""));
+}
+
+/** Os arquivos do editor do centro. Citar um deles põe o caminho inteiro no rascunho da conversa aberta,
+ * que pode ser de outro projeto. */
+function useCenterFiles(project: Project | undefined): FilesContext {
+  const files = useProjectContext(project, useCenterWorkspace(project?.id ?? ""));
+  return { ...files, onReference: project && ((path) => getActiveCompose()?.insert(joinPath(project.path, path))) };
+}
+
+/** Os arquivos abertos no editor do centro, para `CenterEditorSplit`. */
+export function CenterFiles({ projectId }: { projectId: string }) {
+  const project = useProjects().data?.find((p) => p.id === projectId);
+  return <OpenFiles files={useCenterFiles(project)} />;
+}
+
+function useProjectContext(project: Project | undefined, { workspace, update }: ReturnType<typeof useProjectWorkspace>): FilesContext {
   const { t } = useTranslation();
-  const { workspace, update } = useProjectWorkspace(project?.id ?? "");
   const used = !!project && (workspace.filesOpen || workspace.files.length > 0);
   const changes = useProjectChanges(project?.id ?? "", used);
   return {
@@ -241,7 +290,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         </TabsList>
         <TabsPanel value="changed" className="min-h-0 flex-1 overflow-auto">
           {!review ? (
-            <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
+            !files.edited?.length && <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
           ) : (
             <>
               {review.isPending && <p role="status" className="av-shimmer">{t("review.loading")}</p>}
@@ -279,6 +328,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
               {!!review.data?.omitted && <p className="text-muted-fg text-sm">{t("review.omitted", { count: review.data.omitted })}</p>}
             </>
           )}
+          {!!files.edited?.length && <EditedFiles files={files} edited={files.edited} separate={!!review} />}
         </TabsPanel>
         <TabsPanel value="all" keepMounted className="min-h-0 flex-1 overflow-auto">
           {files.available ? (
@@ -292,6 +342,40 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         </TabsPanel>
       </Tabs>
     </aside>
+  );
+}
+
+/** O que a conversa editou, agrupado pelo repositório ou pasta, cada arquivo com o diff das edições. */
+function EditedFiles({ files, edited, separate }: { files: FilesContext; edited: EditedEntry[]; separate: boolean }) {
+  const { t } = useTranslation();
+  const groups = new Map<string, EditedEntry[]>();
+  for (const file of edited) {
+    const group = !file.outside ? "" : file.elsewhere?.project.name ?? t("taskFiles.editedOutside");
+    groups.set(group, [...(groups.get(group) ?? []), file]);
+  }
+  return (
+    <div className={cx("flex flex-col gap-2", separate && "border-line mt-3 border-t pt-2")}>
+      {[...groups].map(([group, entries]) => (
+        <section key={group} aria-label={group || t("taskFiles.edited")}>
+          {(group || separate) && <h3 className="text-muted-fg px-2 py-1 text-xs font-medium">{group || t("taskFiles.edited")}</h3>}
+          <ul>
+            {entries.map((file) => (
+              <li key={file.path}>
+                <Button
+                  aria-pressed={files.workspace.active === file.path}
+                  onClick={() => files.update((state) => openFile(state, file.path, "diff"))}
+                  className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
+                >
+                  <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.elsewhere?.path ?? file.path}</span>
+                  <FileLineCounts {...file} />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-muted-fg px-2 text-xs">{t("taskFiles.editedHint")}</p>
+    </div>
   );
 }
 
@@ -410,9 +494,13 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const editor = useRef<CodeEditorHandle>(null);
   const review = "query" in files.changes ? files.changes.query.data : undefined;
   const change = review?.files.find((file) => file.path === path);
+  // Editado pela conversa e fora do diff do git: valem os trechos das edições. De outra pasta, a tarefa nem o lê.
+  const edit = change ? undefined : files.edited?.find((file) => file.path === path);
+  const outside = edit?.outside ?? isAbsolute(path);
+  const store = useWorkspaceStore();
   const deleted = change?.change === "deleted";
   // Apagado com a aba aberta: não há mais o que ver, só o que saiu.
-  const mode = deleted ? "diff" : tab.mode;
+  const mode = deleted || outside ? "diff" : tab.mode;
   const [ref, seen] = useOnScreen<HTMLDivElement>();
   // O patch inteiro muda com qualquer edição, mesmo com as mesmas contagens de linhas. Sem ele (arquivo fora da lista,
   // que pode ser um ignorado pelo git, ou patch cortado), a mudança só aparece relendo.
@@ -420,7 +508,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const blind = !patched || withoutChanges(files.changes);
   const queryKey = [`${scope.kind}-file`, scope.id, path];
   const query = useQuery({
-    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted, ...diskRead(seen, blind),
+    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted && !outside, ...diskRead(seen, blind),
   });
   const richDiff = mode === "diff" && available && !!change && !change.binary;
   const basePath = change?.old_path ?? path;
@@ -453,7 +541,14 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const ask = askAgent && { label: t("taskFiles.ask"), run: targetAction(fileTarget, "ask").run };
 
   let body: ReactNode;
-  if (mode === "diff" && !change) {
+  if (mode === "diff" && edit?.patch) {
+    body = (
+      <div className="h-full overflow-auto">
+        <p className="text-muted-fg border-line border-b px-3 py-1.5 text-xs">{t("taskFiles.editedHint")}</p>
+        <FilePatch text={edit.patch} />
+      </div>
+    );
+  } else if (mode === "diff" && !change) {
     body = <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
   } else if (mode === "diff" && change?.binary) {
     body = <p className="p-3 text-sm">{t("review.binary")}</p>;
@@ -504,6 +599,12 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         <ExternalEditor scope={scope} />
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
+        {edit && !outside && available && (
+          <Button onClick={() => setMode(mode === "diff" ? "view" : "diff")}>{t(mode === "diff" ? "taskFiles.view" : "taskFiles.diff")}</Button>
+        )}
+        {edit?.elsewhere && (
+          <Button onClick={() => openCenterFile(store, edit.elsewhere!.project.id, edit.elsewhere!.path, "view")}>{t("taskFiles.view")}</Button>
+        )}
         {change && mode === "view" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
         {available && mode === "diff" && change && !deleted && !change.binary && (
           <Button {...targetAction(fileTarget, "view").button}>{t("taskFiles.view")}</Button>
@@ -597,7 +698,8 @@ function FileTreeItems({ parent, listings, ...actions }: {
         <TreeItemLabel title={name} className="min-w-0">
           {directory ? (
             <>
-              <TreeItemIndicator><ChevronRightIcon aria-hidden /></TreeItemIndicator>
+              {/* Fechada, o tema gira a seta para o lado. */}
+              <TreeItemIndicator><ChevronDownIcon aria-hidden /></TreeItemIndicator>
               <FolderIcon aria-hidden />
             </>
           ) : <FileIcon aria-hidden />}

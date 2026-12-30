@@ -458,6 +458,10 @@ export const SETTINGS: readonly SettingDef[] = [
   choice("editorSplit", EDITOR_SPLITS, (v, t) => t(v === "vertical" ? "settings.editorSplitVertical" : "settings.editorSplitHorizontal"), {
     section: "tools", topic: "editor", block: "editor", impact: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
   }),
+  {
+    id: "fileAssociations", kind: "custom", keys: ["fileAssociations"], layout: "inline", section: "tools", topic: "editor", block: "editor",
+    label: "settings.fileAssociations", description: "settings.fileAssociationsDescription",
+  },
   onOff("nativeBrowser", { section: "tools", topic: "browser", block: "browser", label: "settings.nativeBrowser", description: "settings.nativeBrowserDescription" }),
   onOff("browserFollow", { section: "tools", topic: "browser", block: "browser", label: "settings.browserFollow", description: "settings.browserFollowDescription" }),
   onOff("browserPresence", { section: "tools", topic: "browser", block: "browser", label: "settings.browserPresence", description: "settings.browserPresenceDescription" }),

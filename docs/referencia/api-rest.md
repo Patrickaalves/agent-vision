@@ -49,8 +49,8 @@ Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas
 
 A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens com escopo e para
 plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
-tudo o que abre shell, lê ou grava arquivos (terminais, `/files`, `/file`, `/base`, `/review`, `/patch`,
-`/changes` do projeto, `/file-index`), serviços, abrir no editor, configurações do daemon, tokens,
+tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais, `/file`, `/base`, `/review`, `/patch`,
+`/changes` do projeto, os arquivos da tarefa), serviços, abrir no editor, configurações do daemon, tokens,
 sistema (incluindo desligar o daemon) e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
 mestre).
 
@@ -63,6 +63,8 @@ mestre).
 | `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/api/repos/status`, `/api/providers` |
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
+| `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status` |
+| `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
@@ -332,7 +334,11 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
 | GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |
 | GET | `/api/projects/{id}/file?path=` | Lê um arquivo do projeto, como `/api/tasks/{id}/file`. |
-| POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. |
+| GET | `/api/projects/{id}/file-status` | Estado de cada arquivo mudado desde o HEAD, com caminhos relativos ao projeto e sem o texto: `{git, files: [{path, status}], truncated}`. `status`: `modified`, `added`, `untracked`, `deleted` ou `conflicted`. Fora de um repositório, `git` é `false`. |
+| POST | `/api/projects/{id}/entries` | Cria um arquivo vazio ou uma pasta: `{path, directory}`. As pastas do caminho que faltam são criadas. `409` se o nome já existe. |
+| PUT | `/api/projects/{id}/entries` | Renomeia ou move dentro do projeto: `{from, to}`. Nunca troca o que já existe (`409`). |
+| POST | `/api/projects/{id}/entries/trash` | Manda um arquivo ou pasta para a lixeira do sistema: `{path}`. Se a lixeira falhar, nada é apagado (`500`). As três rotas recusam links, o `.git` e caminhos que saem do projeto. |
+| POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. Com `?path=`, abre também esse arquivo do projeto. |
 
 ### Planejamento
 

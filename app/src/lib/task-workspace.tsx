@@ -232,6 +232,30 @@ export function useProjectWorkspace(projectId: string) {
   return useWorkspace(projectWorkspaceKey(projectId), "changed");
 }
 
+/**
+ * O editor do centro: os arquivos que uma janela lateral abriu, ao lado de qualquer tela. Um projeto por vez, e as abas de cada um
+ * ficam guardadas para quando ele voltar.
+ */
+const centerKey = (projectId: string) => `editor:${projectId}`;
+let centerProject: string | null = null;
+const centerListeners = new Set<() => void>();
+const subscribeCenter = (listener: () => void) => {
+  centerListeners.add(listener);
+  return () => void centerListeners.delete(listener);
+};
+
+export const useCenterProject = () => useSyncExternalStore(subscribeCenter, () => centerProject);
+
+export function useCenterWorkspace(projectId: string) {
+  return useWorkspace(centerKey(projectId), "all");
+}
+
+export function openCenterFile(store: WorkspaceStore, projectId: string, path: string, mode: FileMode, line?: number) {
+  openWorkspaceFile(store, centerKey(projectId), path, mode, line);
+  centerProject = projectId;
+  centerListeners.forEach((listener) => listener());
+}
+
 /** Abre (ou foca) a aba de um arquivo no modo pedido; com `line`, o editor vai até ela. */
 export function openFile(state: Workspace, path: string, mode: FileMode, line?: number): Workspace {
   const tab: FileTab = line && line > 0 ? { path, mode, goto: { line, at: Date.now() } } : { path, mode };

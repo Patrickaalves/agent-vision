@@ -429,6 +429,12 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "window",
   },
   {
+    id: "view.togglePluginWindowLeft",
+    title: "plugins.toggleWindowLeft",
+    icon: PuzzleIcon,
+    category: "window",
+  },
+  {
     id: "window.hideAll",
     title: "toolWindow.hideAll",
     icon: PanelsTopLeftIcon,

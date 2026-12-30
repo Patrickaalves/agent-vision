@@ -197,3 +197,30 @@ test("a árvore mostra o arquivo criado pelo agent e não acusa a pasta apagada"
   expect(panel.queryByRole("treeitem", { name: "src" })).toBeNull();
   expect(panel.queryByRole("alert")).toBeNull();
 });
+
+test("sem worktree, a aba mostra o que a conversa editou, inclusive em outro repositório, com o diff", async () => {
+  const other: Project = { ...project, id: "p2", name: "outro", path: "/home/dev/outro" };
+  const edit = (id: string, file_path: string, new_string: string) => [
+    { task_id: shared.id, seq: 0, ts: shared.created_at, type: "tool_call", id, name: "Edit", input: { file_path, old_string: "antes", new_string } },
+    { task_id: shared.id, seq: 0, ts: shared.created_at, type: "tool_result", id, output: "ok", is_error: false },
+  ];
+  vi.mocked(api.projects).mockResolvedValue([project, other]);
+  vi.mocked(api.events).mockResolvedValue([...edit("e1", "/home/dev/projeto/src/b.ts", "b novo"), ...edit("e2", "/home/dev/outro/src/c.ts", "c novo")]
+    .map((event, seq) => ({ ...event, seq: seq + 1 })) as never);
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "a\n" });
+  const read = vi.spyOn(api, "projectFile").mockResolvedValue({ text: "c inteiro\n" });
+  openApp(shared, { mode: "view" });
+
+  const group = await screen.findByRole("region", { name: "outro" });
+  fireEvent.click(within(group).getByRole("button", { name: /src\/c\.ts/ }));
+  const open = screen.getByRole("region", { name: "Arquivos abertos" });
+  // O destaque da palavra trocada parte a linha em pedaços.
+  await waitFor(() => expect(open.textContent).toContain("c novo"));
+  expect(await screen.findByRole("button", { name: /src\/b\.ts/ })).toBeTruthy();
+
+  // O arquivo inteiro abre no editor do centro, lido pelo projeto dele, e a conversa continua montada.
+  const chat = open.closest("main") ?? open;
+  fireEvent.click(within(open).getByRole("button", { name: "Ver arquivo" }));
+  await waitFor(() => expect(read).toHaveBeenCalledWith("p2", "src/c.ts"));
+  expect(chat.isConnected).toBe(true);
+});
