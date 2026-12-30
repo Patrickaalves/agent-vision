@@ -23,11 +23,20 @@ export function activeInProject(projectId: string, projects: Project[], tasks: T
 export const canPickDirectory = () => Boolean(tauriCore());
 
 /** A pasta escolhida no seletor do sistema, como está: o daemon roda no mesmo sistema que o app. */
-export async function pickDirectory(title: string): Promise<string | null> {
+export function pickDirectory(title: string): Promise<string | null> {
+  return pick({ directory: true, title });
+}
+
+/** Um `.code-workspace` do VS Code escolhido no seletor do sistema. */
+export function pickWorkspaceFile(title: string): Promise<string | null> {
+  return pick({ directory: false, title, filters: [{ name: "VS Code", extensions: ["code-workspace"] }] });
+}
+
+async function pick(options: { directory: boolean; title: string; filters?: { name: string; extensions: string[] }[] }): Promise<string | null> {
   const core = tauriCore();
   if (!core) return null;
   const picked = await core.invoke<string | string[] | null>("plugin:dialog|open", {
-    options: { directory: true, multiple: false, title },
+    options: { ...options, multiple: false },
   });
   return Array.isArray(picked) ? (picked[0] ?? null) : picked;
 }

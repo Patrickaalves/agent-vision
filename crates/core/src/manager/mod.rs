@@ -97,6 +97,7 @@ mod browse;
 mod chat;
 mod cli_subagents;
 mod code_mode;
+mod code_workspace;
 mod api_tokens;
 mod compaction;
 mod connections;
@@ -151,6 +152,7 @@ pub use workflows::{
     WorkflowRunDetail, WorkflowSteps, WorkflowWait,
 };
 pub use services::TaskServices;
+pub use code_workspace::WorkspaceImport;
 pub use browse::{DirEntry, DirListing, FoundProject, ProjectDiscovery};
 pub use stats::EstimateQuery;
 pub use avatars::MAX_AVATAR_BYTES;

@@ -22,6 +22,8 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/workspaces", get(workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", put(update_workspace).delete(delete_workspace))
+        .route("/api/workspaces/import", post(import_workspace))
+        .route("/api/workspaces/{id}/export", post(export_workspace))
         .route("/api/workspaces/{id}/chats", post(open_workspace_chat))
         .route("/api/projects/{id}/workspace-source", put(workspace_source))
         .route("/api/projects", get(list_projects).post(create_project))
@@ -87,6 +89,25 @@ async fn save_workspace(s: AppState, caller: Caller, id: Option<Uuid>, mut body:
 
 async fn delete_workspace(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
     respond(blocking(&s.manager, move |m| m.delete_workspace(id)).await)
+}
+
+#[derive(Deserialize)]
+struct WorkspaceFile {
+    path: String,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+/// O `.code-workspace` do VS Code. Sem linha em `scopes.rs`, aqui e no exportar: leem e gravam no disco do usuário.
+async fn import_workspace(State(s): State<AppState>, Json(body): Json<WorkspaceFile>) -> Response {
+    lifecycle(s, false, move |s| async move {
+        respond(blocking(&s.manager, move |m| m.import_code_workspace(&body.path)).await)
+    }).await
+}
+
+async fn export_workspace(State(s): State<AppState>, Path(id): Path<Uuid>, Json(body): Json<WorkspaceFile>) -> ApiResult {
+    let path = blocking(&s.manager, move |m| m.export_code_workspace(id, &body.path, body.overwrite)).await?;
+    Ok(Json(serde_json::json!({ "path": path })).into_response())
 }
 
 /// Conversa no espaço (ADR 0056). Sem linha em `scopes.rs`: a conversa alcança as pastas de todos os projetos do

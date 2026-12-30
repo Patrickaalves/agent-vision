@@ -4,7 +4,7 @@
 //!
 //! # Regras
 //!
-//! - Só nomes de subpastas: nenhum arquivo é lido, aberto ou resumido. Pastas ocultas (com `.`) ficam de fora.
+//! - Só nomes de subpastas e dos `.code-workspace` (para importar um espaço do VS Code): nenhum arquivo é lido, aberto ou resumido. Pastas ocultas (com `.`) ficam de fora.
 //! - Quem chama é o token mestre (a rota não tem linha em `scopes.rs`): a listagem mostra o disco que o
 //!   usuário enxerga, então não vale para token com escopo nem para plugin.
 //! - Não cadastra nada: o cadastro continua em [`Manager::add_project`].
@@ -32,6 +32,8 @@ pub struct DirListing {
     /// Pasta de cima; `None` na raiz.
     pub parent: Option<String>,
     pub dirs: Vec<DirEntry>,
+    /// Os espaços de trabalho do VS Code na pasta, para importar.
+    pub workspaces: Vec<DirEntry>,
 }
 
 /// Níveis de pasta abaixo da escolhida em que a busca entra.
@@ -96,20 +98,27 @@ fn list_dirs(path: Option<&str>) -> Result<DirListing> {
     let dir = crate::paths::canonicalize(&start).map_err(anyhow::Error::from)?;
     let entries = std::fs::read_dir(&dir)
         .map_err(|e| ManagerError::Invalid(format!("não foi possível abrir {}: {e}", dir.display())))?;
-    let mut dirs: Vec<DirEntry> = entries
-        .filter_map(|entry| entry.ok())
+    let (mut dirs, mut workspaces) = (Vec::new(), Vec::new());
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        if name.starts_with('.') {
+            continue;
+        }
+        let item = DirEntry { name, path: path.display().to_string() };
         // `is_dir` segue links simbólicos: um link para pasta aparece como pasta.
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            (!name.starts_with('.')).then(|| DirEntry { name, path: entry.path().display().to_string() })
-        })
-        .collect();
+        if path.is_dir() {
+            dirs.push(item);
+        } else if super::code_workspace::is_workspace_file(&path) {
+            workspaces.push(item);
+        }
+    }
     dirs.sort_by_key(|d| d.name.to_lowercase());
+    workspaces.sort_by_key(|d| d.name.to_lowercase());
     Ok(DirListing {
         path: dir.display().to_string(),
         parent: dir.parent().map(|p| p.display().to_string()),
         dirs,
+        workspaces,
     })
 }
 
@@ -199,11 +208,13 @@ mod tests {
         std::fs::create_dir(root.path().join("alfa")).unwrap();
         std::fs::create_dir(root.path().join(".oculta")).unwrap();
         std::fs::write(root.path().join("arquivo.txt"), "x").unwrap();
+        std::fs::write(root.path().join("loja.code-workspace"), "{}").unwrap();
 
         let listing = list_dirs(Some(root.path().to_str().unwrap())).unwrap();
 
         let names: Vec<&str> = listing.dirs.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["alfa", "Zeta"]);
+        assert_eq!(listing.workspaces.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["loja.code-workspace"]);
         assert_eq!(listing.path, crate::paths::canonicalize(root.path()).unwrap().display().to_string());
         assert!(listing.parent.is_some());
     }

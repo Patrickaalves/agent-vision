@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CheckIcon, ChevronDownIcon, LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, DownloadIcon, LayersIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -16,6 +16,7 @@ import { useProjects } from "@/lib/daemon";
 import { setProjectScope, useScope, useWorkspaces, type ProjectScope } from "@/lib/workspaces";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { ConnectionChoices, SkillChoices } from "./ToolChoices";
+import { WorkspaceFileDialog } from "./WorkspaceFileDialog";
 import { ProjectDefaultsForm } from "./ProjectDefaultsForm";
 
 function Choice({ label, value, items, change }: {
@@ -46,6 +47,8 @@ export function WorkspacePicker({ disabled }: { disabled?: boolean }) {
   const { t } = useTranslation();
   const { spaces, scope } = useScope();
   const [edit, setEdit] = useState<Workspace | "new" | null>(null);
+  /** O diálogo do `.code-workspace`: o espaço a exportar ou `"import"`. */
+  const [file, setFile] = useState<Workspace | "import" | null>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const current = spaces.find(w => scope === `workspace:${w.id}`);
@@ -93,15 +96,28 @@ export function WorkspacePicker({ disabled }: { disabled?: boolean }) {
             <Button className={row} disabled={disabled} onClick={() => { changeOpen(false); setEdit("new"); }}>
               <PlusIcon aria-hidden />{t("ws.new")}
             </Button>
+            <Button className={row} disabled={disabled} onClick={() => { changeOpen(false); setFile("import"); }}>
+              <DownloadIcon aria-hidden />{t("ws.import")}
+            </Button>
+            {current && <Button className={row} disabled={disabled} onClick={() => { changeOpen(false); setFile(current); }}>
+              <UploadIcon aria-hidden />{t("ws.export")}
+            </Button>}
           </div>
         </PopoverContent>
       </Popover>
-      {edit && <WorkspaceEditor initial={edit === "new" ? undefined : edit} close={() => setEdit(null)} />}
+      {file && <WorkspaceFileDialog space={file === "import" ? undefined : file} close={() => setFile(null)} />}
+      {edit && <WorkspaceEditor initial={edit === "new" ? undefined : edit} close={() => setEdit(null)}
+        saved={space => setProjectScope(space ? `workspace:${space.id}` : "all")} />}
     </>
   );
 }
 
-function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () => void }) {
+export function WorkspaceEditor({ initial, close, saved }: {
+  initial?: Workspace;
+  close: () => void;
+  /** Recebe o espaço salvo, ou `null` quando ele foi excluído. */
+  saved: (space: Workspace | null) => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const projects = useProjects().data ?? [];
@@ -122,7 +138,7 @@ function WorkspaceEditor({ initial, close }: { initial?: Workspace; close: () =>
     },
     onSuccess: async result => {
       await invalidateProjects(qc);
-      setProjectScope(result ? `workspace:${result.id}` : "all");
+      saved(result);
       close();
     },
   });

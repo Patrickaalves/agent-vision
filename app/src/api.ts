@@ -1474,6 +1474,15 @@ export interface DirListing {
   path: string;
   parent: string | null;
   dirs: { name: string; path: string }[];
+  /** Os `.code-workspace` do VS Code na pasta. */
+  workspaces: { name: string; path: string }[];
+}
+
+/** O que a importação de um `.code-workspace` fez: `added` projetos novos; `missing`, as pastas que não existem aqui. */
+export interface WorkspaceImport {
+  workspace: Workspace;
+  added: number;
+  missing: string[];
 }
 
 /** Projeto achado dentro de uma pasta; `git` falso: só tem manifesto (`package.json`, `pom.xml`...). */
@@ -1810,6 +1819,10 @@ export const api = {
   saveWorkspace: (space: Partial<Workspace>) => request<Workspace>(space.id ? `/workspaces/${space.id}` : "/workspaces", {
     method: space.id ? "PUT" : "POST", body: JSON.stringify(space),
   }),
+  importWorkspace: (path: string) =>
+    request<WorkspaceImport>("/workspaces/import", { method: "POST", body: JSON.stringify({ path }) }),
+  exportWorkspace: (id: string, path: string, overwrite: boolean) =>
+    request<{ path: string }>(`/workspaces/${id}/export`, { method: "POST", body: JSON.stringify({ path, overwrite }) }),
   deleteWorkspace: (id: string) => request<void>(`/workspaces/${id}`, { method: "DELETE" }),
   workspaceSource: (id: string, source: string | null) =>
     request<void>(`/projects/${id}/workspace-source`, { method: "PUT", body: JSON.stringify(source) }),

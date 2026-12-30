@@ -233,6 +233,19 @@ async fn workspace_so_mestre_muda_vinculos_origem_e_ferramentas() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = call_with(&app, Method::GET, "/api/projects/discover?path=.", None, Some(&token)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    let folder = tempfile::tempdir().unwrap();
+    let file = json!({ "path": folder.path() });
+    for uri in [format!("{uri}/export"), format!("{path}/import")] {
+        assert_eq!(call_with(&app, Method::POST, &uri, Some(file.clone()), Some(&token)).await.0, StatusCode::FORBIDDEN);
+    }
+    let (status, out) = call(&app, Method::POST, &format!("{uri}/export"), Some(file.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(call(&app, Method::POST, &format!("{uri}/export"), Some(file)).await.0, StatusCode::CONFLICT);
+    // O mesmo arquivo de volta acha o espaço pelo nome e não repete o projeto.
+    let (status, back) = call(&app, Method::POST, &format!("{path}/import"), Some(out)).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!((&back["workspace"]["id"], &back["added"], &back["missing"]), (&space["id"], &json!(0), &json!([])));
+    space = back["workspace"].clone();
     space["name"] = json!("Loja nova");
     let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");

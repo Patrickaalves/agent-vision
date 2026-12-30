@@ -104,6 +104,15 @@ Para editar ou excluir o espaço ativo, abra o seletor e escolha **Editar espaç
 Na aba **Projetos**, busque por nome ou pasta. A busca mantém a seleção.
 As abas **Padrões** e **Ferramentas** reúnem as opções compartilhadas. Os projetos e o histórico ficam intactos.
 
+Para trazer um espaço do VS Code, use **Importar do VS Code** no seletor e escolha o arquivo `.code-workspace`. O espaço
+leva o nome do arquivo, e as pastas que ainda não são projetos são cadastradas. Se já houver um espaço com esse nome, os
+projetos são acrescentados a ele. As pastas que não existem no computador ficam de fora, com aviso. Do arquivo, só entra a
+lista de pastas.
+
+Com um espaço escolhido, **Exportar para o VS Code** grava o arquivo na pasta que você indicar. Se ele já existir, o app
+pergunta antes, troca só a lista de pastas e mantém o resto, como `settings`; os comentários se perdem. Os dois lados não
+ficam em sincronia: importe ou exporte de novo depois de mudar.
+
 O primeiro espaço fornece os padrões. No projeto, use **Usar padrões de** para trocar a
 origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a usar só
 suas configurações. As instruções do espaço vêm antes das do projeto. As escolhas locais
