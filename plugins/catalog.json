@@ -4,7 +4,7 @@
     {
       "id": "excalidraw",
       "name": "Excalidraw",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "api": 1,
       "description": "Quadros visuais compatíveis com .excalidraw editáveis por você e pelos agents via MCP Apps.",
       "publisher": "agent-vision",
@@ -26,7 +26,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "7468036d761a451a94c0c9ae419495403b4ba95d2d4a16811a41e6a1d4f8d347",
+          "sha256": "3b7a5a60698334d73e66a8b0ba9a63be53190e4577613207384ff01fda2a2d80",
           "executable": false
         },
         {
@@ -51,12 +51,12 @@
         },
         {
           "path": "package.json",
-          "sha256": "91c5c3845848daf19f55d3cd33d4479b917f36b58e21e18d8bc1529dd4cd2864",
+          "sha256": "be83a27b9b60c5b958f983dfbb4e2b9b728ad00ecbf2c4ba0a7b27bdeef0accb",
           "executable": false
         },
         {
           "path": "plugin.toml",
-          "sha256": "1a8ee71a775553bbc66cb6af44ed771882717bb43002c9ef40ac89f908966695",
+          "sha256": "5c9d604d27bdde1e6b8ff3436a712641dd3652da933ce585e3376e54109e8076",
           "executable": false
         },
         {
@@ -66,17 +66,17 @@
         },
         {
           "path": "store.ts",
-          "sha256": "2151cd7c2088b61ade3808f293c626cc5ffda89b213a673a5b8344f71eef9d4f",
+          "sha256": "616f82c0d5befed9cc1827eacae30488fe3c0ef7420dc151d97528c3695dfff9",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "ed39ad6330ef22bb633640558485d438bdea8091ffcc66e9baae9b70e0e7a953",
+          "sha256": "167c2a96f1406d6ec46b24734cf605e14e1e9fbe181be703aeb159e75990cccd",
           "executable": false
         },
         {
           "path": "ui/board.html",
-          "sha256": "f65b73512423f7acd813a4bd7f93f33772365834f5c120612241344c425a1e03",
+          "sha256": "02c76649604424400bd75ec96a32e56c3b11fa288f2350310fdaea9cdaf8f75d",
           "executable": false
         }
       ],
@@ -84,7 +84,8 @@
         "sha256:7ae94d9a74d1d6005593d9e7388aa901a8eee00e463f3a77b642e2bab6b16306",
         "sha256:b5d21966e20d90164a227310b4924c9b075f646d20748afa2f448bd86a623007",
         "sha256:c16f151fcdf562e0e6475395cdc3421db5cf220f4cefcb90410cb689bc08bbb0",
-        "sha256:83c6b1102ce319169a3899d053cbd8921e0b43e84af16dd538b0f976300546e4"
+        "sha256:83c6b1102ce319169a3899d053cbd8921e0b43e84af16dd538b0f976300546e4",
+        "sha256:349634bff09a53e17de838e7cde48e47e784fbdc067d243a2c1c5768b7419244"
       ]
     },
     {
