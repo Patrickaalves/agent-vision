@@ -21,7 +21,7 @@ export function CenterEditorSplit({ children }: { children: ReactNode }) {
   const known = !projects || projects.some((project) => project.id === projectId);
   const open = projectId !== null && known && workspace.files.length > 0;
   return (
-    <Resizable orientation="horizontal" autoSaveId="center-editor" storage={layoutStorage} className="h-full min-h-0 min-w-0 rounded-none border-0">
+    <Resizable orientation="horizontal" autoSaveId="center-editor" storage={layoutStorage} aria-label={t("editor.center")} className="h-full min-h-0 min-w-0 rounded-none border-0">
       {open && (
         <ResizablePanel key="center-editor" id="center-editor" defaultSize={55} minSize="280px" className={PANEL}>
           <Suspense fallback={null}><CenterFiles projectId={projectId} /></Suspense>

@@ -39,7 +39,7 @@ export function PluginStack({ id, screens, hide, render }: {
   }, [keys]);
   return (
     <Resizable orientation="vertical" autoSaveId={`plugins-${id}`} storage={layoutStorage} controller={stack}
-      className="min-h-0 flex-1 rounded-none border-0">
+      aria-label={t(id === "pluginsLeft" ? "plugins.windowLeft" : "plugins.window")} className="min-h-0 flex-1 rounded-none border-0">
       {screens.flatMap((a, index) => [
         index > 0 && <ResizableHandle key={`handle-${a.key}`} aria-label={t("toolWindow.resize", { title: a.label })} title={t("toolWindow.resizeHint")} />,
         <ResizablePanel key={a.key} id={panelId(a)} minSize={many ? "110px" : 0} collapsible={many} collapsedSize={HEADER}
