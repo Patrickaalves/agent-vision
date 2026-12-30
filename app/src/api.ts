@@ -940,7 +940,8 @@ export interface PluginAction {
   navigation?: boolean;
   /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
   native_browser?: boolean;
-  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle";
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler";
+  /** Aceito, mas sem lugar próprio no app: a tela que só tem ele aparece no menu do topo. */
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;
