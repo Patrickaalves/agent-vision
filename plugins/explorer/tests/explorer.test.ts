@@ -92,6 +92,28 @@ test("lista várias pastas de uma vez, e uma que sumiu não derruba as outras", 
   assert.deepEqual(reply.dirs[1], { path: "sumiu", error: "não existe" });
 });
 
+test("com muitas pastas abertas, os pedidos ao daemon esperam a vez e todas voltam", async () => {
+  let now = 0, most = 0;
+  const api = async (_: string, path: string) => {
+    most = Math.max(most, ++now);
+    await new Promise((done) => setTimeout(done, 1));
+    now--;
+    if (path.endsWith("/file-status")) throw new Error("falhou");
+    return { status: 200, body: { truncated: false, entries: [] } };
+  };
+  // Como no SDK, `get` passa pelo `api` do próprio objeto.
+  const ctx = { config: {}, api, get(path: string) { return this.api("GET", path); } } as unknown as Context;
+  const explorer = new Explorer(temp());
+  const paths = Array.from({ length: 40 }, (_, i) => `p${i}`);
+  const list = () => invoke(explorer, ctx, "list", { project: PROJECT, paths });
+  const [a, failed, b] = await Promise.all([list(), invoke(explorer, ctx, "status", { project: PROJECT }), list()]);
+  assert.deepEqual([a, b].map((r) => r.dirs.filter((d: any) => !d.error).length), [40, 40]);
+  assert.equal(failed.error, "falhou");
+  assert.ok(most > 1 && most <= 8, `${most} ao mesmo tempo`);
+  // Um pedido que falhou devolveu a vaga.
+  assert.equal((await list()).dirs.length, 40);
+});
+
 test("a busca põe o nome antes da pasta e lê o índice uma vez por digitação", async () => {
   assert.ok(score("src/app.ts", ["app"])! < score("app/outro.ts", ["app"])!);
   assert.equal(score("src/app.ts", ["app", "zzz"]), null);

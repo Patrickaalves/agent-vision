@@ -5,6 +5,8 @@ import { JsonFile, type Views } from "./store.ts";
 export const UI_URI = "ui://explorer/explorer.html";
 const MAX_RESULTS = 200;
 const MAX_EXPANDED = 500;
+/** Pedidos ao daemon ao mesmo tempo. Ele recusa acima de 8 por plugin, e uma releitura pede todas as pastas abertas. */
+const MAX_CALLS = 6;
 const INDEX_MS = 10_000;
 
 const string = { type: "string" };
@@ -61,9 +63,30 @@ export class Explorer {
     this.#views = new JsonFile<Views>(dataDir, "views.json", { fixed: null, expanded: {} });
   }
 
+  #calls = 0;
+  #waiting: (() => void)[] = [];
+
+  /** O mesmo contexto, com os pedidos acima do teto esperando a vez, somando todas as chamadas em andamento. */
+  #queued(ctx: Context): Context {
+    const api: Context["api"] = async (...request) => {
+      if (this.#calls >= MAX_CALLS) await new Promise<void>((go) => this.#waiting.push(go));
+      else this.#calls++;
+      try {
+        return await ctx.api(...request);
+      } finally {
+        // Quem espera herda a vaga: a conta só cai sem ninguém na fila.
+        const next = this.#waiting.shift();
+        if (next) next();
+        else this.#calls--;
+      }
+    };
+    // `get`, `post` e os outros atalhos do SDK passam pelo `api` deste objeto.
+    return Object.create(ctx, { api: { value: api } }) as Context;
+  }
+
   async invoke(ctx: Context, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     try {
-      return text(JSON.stringify(await this.#run(ctx, name, args)));
+      return text(JSON.stringify(await this.#run(this.#queued(ctx), name, args)));
     } catch (error) {
       return toolError(error instanceof Error ? error.message : String(error));
     }

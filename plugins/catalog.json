@@ -164,12 +164,12 @@
         },
         {
           "path": "tools.ts",
-          "sha256": "cde438a0247748f97ad9f8769b62a777e9a6fa5c2975be8fdb37a50bdd89307f",
+          "sha256": "2081f90e2549f5f774d093987aa15ccbdacb26819c997dfdbe0382284e272a55",
           "executable": false
         },
         {
           "path": "ui/explorer.html",
-          "sha256": "91153cc914a33f213e254b1b840f8a8af5a51cf31e176b047f86e8b242a11425",
+          "sha256": "8bb71f4e368cfa4ec059475c71104a0be10846aeaa16e9fa04177b9abb3802b9",
           "executable": false
         }
       ],
@@ -180,7 +180,8 @@
         "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74",
         "sha256:97ac2f7ba58c33606e2be2ea4540ff48f9c2627295470b8541fa9c9bfcfd521f",
         "sha256:fe0383b5a4fcb96eb5dfb9fb68f1f1f536441462587531d7d63b6c9b4c06dc33",
-        "sha256:63535e2d176d091f65175a5f9f06044caf1b2b4cd073fa6350de74854164e3a8"
+        "sha256:63535e2d176d091f65175a5f9f06044caf1b2b4cd073fa6350de74854164e3a8",
+        "sha256:bc331aae7e926b74a8a201f41b389eba099ae7bde7c702de4c042d88e57c1379"
       ]
     },
     {

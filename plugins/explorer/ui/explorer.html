@@ -50,7 +50,7 @@
   .ex-row input[type="text"] { height: calc(var(--row) - 2px); padding: 0 4px; border-color: var(--ui-primary); }
   .ex-note { padding: 8px 12px; color: var(--ui-muted-foreground); line-height: 1.45; }
   .ex-toast { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; border-radius: var(--ui-radius); border: 1px solid var(--ui-border); background: var(--ui-background); box-shadow: 0 4px 16px rgb(0 0 0 / .25); line-height: 1.4; }
-  .ex-toast.bad { border-color: var(--ui-destructive); }
+  .ex-toast { cursor: pointer; } .ex-toast.bad { border-color: var(--ui-destructive); }
   .ex-menu { position: absolute; z-index: 5; min-width: 190px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
   .ex-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
   .ex-menu button:hover, .ex-menu button:focus { background: var(--ui-muted); outline: none; }
@@ -238,7 +238,7 @@
     }
   }
 
-  let reading = null;
+  let reading = null, failure = "";
   /** Relê o que está aberto. Uma leitura por vez: o relógio não empilha pedidos num disco lento. */
   function reload() {
     if (!project) return Promise.resolve();
@@ -248,10 +248,13 @@
         const [listed, git] = await Promise.allSettled([loadDirs(["", ...expanded]), loadStatus()]);
         if (listed.status === "rejected") throw listed.reason;
         if (git.status === "rejected") status = new Map();
+        failure = "";
         const next = JSON.stringify([[...dirs], [...status]]);
         if (next !== signature) { signature = next; build(); }
-      } catch (error) { toast(error.message, true); }
-      finally { if (reading === mine) reading = null; }
+      } catch (error) {
+        // O relógio tenta de novo: o mesmo erro não volta a cada releitura.
+        if (error.message !== failure) toast(failure = error.message, true);
+      } finally { if (reading === mine) reading = null; }
     })();
     return (reading = mine);
   }
@@ -414,6 +417,7 @@
 
   // ---------------- Ações ----------------
   let toastTimer;
+  $("toast").addEventListener("click", () => { $("toast").hidden = true; });
   function toast(text, bad) {
     const el = $("toast");
     el.textContent = text; el.className = "ex-toast" + (bad ? " bad" : ""); el.hidden = false;
