@@ -466,6 +466,17 @@ test("aberta por cima, a lista só esconde o fundo quando cobre o texto", () => 
   expect(overList(1200, 896)).toEqual({ width: 340, covers: true });
 });
 
+test("a lista tem fundo quando fica por cima do texto", async () => {
+  // Como no navegador: só a coluna tem largura; o pai da lista de mensagens é um `display: contents`.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(736);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute("data-conversation-column") ? 736 : 0;
+  });
+  open();
+  await openIndex();
+  expect(document.querySelector("[data-index-veil]")).toBeTruthy();
+});
+
 test("o mouse abre a lista depois de um instante e Esc a fecha", async () => {
   open();
   const nav = await index();
