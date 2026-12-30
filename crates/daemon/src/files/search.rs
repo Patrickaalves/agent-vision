@@ -2,6 +2,7 @@
 //!
 //! - **Quais arquivos:** os do `@arquivo` (`git::file_index`), ou seja, sem os que o git ignora. É por isso que um `.env`
 //!   ignorado não aparece aqui, nem para quem tem o escopo.
+//! - **O `.gitignore` não muda por aqui:** quem troca texto não escolhe o que a pesquisa alcança.
 //! - **Linha a linha.** Uma ocorrência nunca passa de uma linha, e `^` e `$` são o começo e o fim dela.
 //! - **Cada ocorrência tem um número** dentro do arquivo, na ordem. Quem substitui devolve a revisão e os números que viu:
 //!   se o arquivo mudou, nada é trocado nele.
@@ -25,6 +26,8 @@ const MAX_TIME: Duration = Duration::from_secs(15);
 const BEFORE: usize = 30;
 const HIT: usize = 200;
 const AFTER: usize = 120;
+/// Quanto do texto novo é montado para a prévia: o bastante para `HIT` caracteres de qualquer tamanho.
+const PREVIEW: usize = (HIT + 1) * 4;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,7 +147,7 @@ fn search(root: &Path, files: &[String], body: &SearchBody) -> Result<Results, F
     // Texto comum: olhar o arquivo inteiro de uma vez descarta quase todos sem separar as linhas. Numa expressão, `^` e `$`
     // valem por linha, e o arquivo inteiro daria outra resposta.
     let whole = !body.search.regex;
-    let with = body.replacement.as_ref().map(|r| Substitute::new(r, body.search.regex)).transpose()?;
+    let with = body.replacement.as_ref().map(|r| Substitute::new(r, &find, body.search.regex)).transpose()?;
     let files: Vec<&String> = files.iter().filter(|path| filter.accepts(path)).collect();
     let started = Instant::now();
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
@@ -250,7 +253,7 @@ fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, w
             before: tail(content[..hit.start()].trim_start(), BEFORE),
             hit: head(hit.as_str(), HIT),
             after: head(&content[hit.end()..], AFTER),
-            replaced: with.map(|with| head(&with.text(caps), HIT)),
+            replaced: with.map(|with| head(&with.text(caps, PREVIEW), HIT)),
         });
         // Uma a mais que o teto, para `search` perceber que cortou.
         number < MAX_MATCHES
@@ -295,11 +298,17 @@ fn tail(text: &str, max: usize) -> String {
 
 fn replace(root: &Path, known: &BTreeSet<String>, body: &ReplaceBody) -> Result<Replaced, FileError> {
     let find = pattern(&body.search)?;
-    let with = Substitute::new(&body.replacement, body.search.regex)?;
+    let with = Substitute::new(&body.replacement, &find, body.search.regex)?;
     let mut done = Replaced::default();
     for target in &body.files {
         // Um arquivo que não dá para trocar não impede os outros: a resposta diz quais ficaram.
-        let result = if known.contains(&target.path) { replace_in(root, target, &find, &with) } else { Err(FileError::Path) };
+        let result = if !known.contains(&target.path) {
+            Err(FileError::Path)
+        } else if rules(&target.path) {
+            Err(FileError::Search("o `.gitignore` só muda no editor: ele decide o que a pesquisa alcança".into()))
+        } else {
+            replace_in(root, target, &find, &with)
+        };
         match result {
             Ok(0) => {}
             Ok(count) => {
@@ -310,6 +319,11 @@ fn replace(root: &Path, known: &BTreeSet<String>, body: &ReplaceBody) -> Result<
         }
     }
     Ok(done)
+}
+
+/// O arquivo que diz o que a pesquisa não vê. Trocá-lo por aqui abriria um `.env` ignorado a quem só tem estes escopos.
+fn rules(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(".gitignore"))
 }
 
 fn replace_in(root: &Path, target: &Target, find: &Regex, with: &Substitute) -> Result<usize, FileError> {
@@ -325,13 +339,17 @@ fn replace_in(root: &Path, target: &Target, find: &Regex, with: &Substitute) -> 
         if target.matches.contains(&number) {
             let hit = caps.get_match();
             out.push_str(&text[copied..start + hit.start()]);
-            out.push_str(&with.text(caps));
+            out.push_str(&with.text(caps, MAX_FILE));
             copied = start + hit.end();
             count += 1;
         }
-        true
+        out.len() <= MAX_FILE
     });
     out.push_str(&text[copied..]);
+    // Um `$0` repetido multiplica o arquivo: acima do teto a pesquisa nem o acharia de novo.
+    if out.len() > MAX_FILE {
+        return Err(FileError::Search("o arquivo passaria de 1 MiB".into()));
+    }
     if out != text {
         write_bytes(&dir, name, out.as_bytes(), &revision)?;
     }
@@ -340,57 +358,93 @@ fn replace_in(root: &Path, target: &Target, find: &Regex, with: &Substitute) -> 
 
 /// O texto que entra no lugar de uma ocorrência.
 struct Substitute {
-    template: String,
-    regex: bool,
+    parts: Vec<Part>,
     preserve_case: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum Part {
+    Text(String),
+    Group(usize),
+}
+
 impl Substitute {
-    fn new(from: &Replacement, regex: bool) -> Result<Self, FileError> {
+    fn new(from: &Replacement, find: &Regex, regex: bool) -> Result<Self, FileError> {
         if from.text.len() > MAX_QUERY {
             return Err(FileError::Search("o texto novo é longo demais".into()));
         }
-        let template = if regex { template(&from.text) } else { from.text.clone() };
-        Ok(Self { template, regex, preserve_case: from.preserve_case })
+        let parts = if regex { template(&from.text, find.captures_len()) } else { vec![Part::Text(from.text.clone())] };
+        Ok(Self { parts, preserve_case: from.preserve_case })
     }
 
-    fn text(&self, caps: &Captures) -> String {
+    /// Para de montar ao passar de `max` bytes: um grupo grande repetido muitas vezes não cabe na memória.
+    fn text(&self, caps: &Captures, max: usize) -> String {
         let mut out = String::new();
-        if self.regex { caps.expand(&self.template, &mut out) } else { out.push_str(&self.template) }
+        for part in &self.parts {
+            out.push_str(match part {
+                Part::Text(text) => text,
+                Part::Group(group) => caps.get(*group).map_or("", |m| m.as_str()),
+            });
+            if out.len() > max {
+                break;
+            }
+        }
         if self.preserve_case { like(&caps[0], &out) } else { out }
     }
 }
 
-/// Do jeito do VS Code (`$1`, `$&`, `$$`, `\n`, `\t`) para o da crate `regex`, em que `$1a` seria um grupo chamado `1a`.
-fn template(text: &str) -> String {
-    let mut out = String::new();
+/// Do jeito do VS Code: `$1`, `$&` e `$0` (a ocorrência inteira), `$$`, `\n` e `\t`. `$10` é o grupo 10 se a expressão tiver tantos;
+/// senão, o grupo 1 seguido de `0`. Um grupo que não existe fica como foi escrito. `groups` conta a ocorrência inteira.
+fn template(text: &str, groups: usize) -> Vec<Part> {
+    let mut parts = vec![];
+    let mut plain = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        match (c, chars.peek().copied()) {
+        let group = match (c, chars.peek().copied()) {
             ('$', Some('$')) => {
                 chars.next();
-                out.push_str("$$");
+                plain.push('$');
+                continue;
             }
-            ('$', Some('&')) => {
+            ('$', Some('&' | '0')) => {
                 chars.next();
-                out.push_str("${0}");
+                0
             }
             ('$', Some(d)) if d.is_ascii_digit() => {
-                let mut group = String::new();
-                while let Some(d) = chars.next_if(|c| c.is_ascii_digit() && group.len() < 2) {
-                    group.push(d);
+                chars.next();
+                let first = d as usize - '0' as usize;
+                let both = chars.peek().and_then(|d| d.to_digit(10)).map(|d| first * 10 + d as usize);
+                match both.filter(|group| *group < groups) {
+                    Some(group) => {
+                        chars.next();
+                        group
+                    }
+                    None if first < groups => first,
+                    None => {
+                        plain.extend(['$', d]);
+                        continue;
+                    }
                 }
-                out.push_str(&format!("${{{group}}}"));
             }
-            ('$', _) => out.push_str("$$"),
             ('\\', Some(e @ ('n' | 't' | '\\'))) => {
                 chars.next();
-                out.push(match e { 'n' => '\n', 't' => '\t', _ => '\\' });
+                plain.push(match e { 'n' => '\n', 't' => '\t', _ => '\\' });
+                continue;
             }
-            _ => out.push(c),
+            _ => {
+                plain.push(c);
+                continue;
+            }
+        };
+        if !plain.is_empty() {
+            parts.push(Part::Text(std::mem::take(&mut plain)));
         }
+        parts.push(Part::Group(group));
     }
-    out
+    if !plain.is_empty() {
+        parts.push(Part::Text(plain));
+    }
+    parts
 }
 
 /// "Preservar maiúsculas" do VS Code: o texto novo copia o jeito do encontrado (`FOO`, `foo`, `Foo` ou `fooBar`).
@@ -613,13 +667,34 @@ mod tests {
     fn monta_o_texto_novo_com_grupos_e_maiusculas() {
         let with = |find: &str, text: &str, new: &str, preserve_case: bool| {
             let find = pattern(&Search { regex: true, ..query(find) }).unwrap();
-            let with = Substitute::new(&Replacement { text: new.into(), preserve_case }, true).unwrap();
-            with.text(&find.captures(text).unwrap())
+            let with = Substitute::new(&Replacement { text: new.into(), preserve_case }, &find, true).unwrap();
+            with.text(&find.captures(text).unwrap(), MAX_FILE)
         };
         assert_eq!(with(r"(\w+)-(\w+)", "ab-cd", r"$2x_$1 $& $$ $ \n\\n", false), "cdx_ab ab-cd $ $ \n\\n");
         for (found, new) in [("FOO", "BAR BAZ"), ("foo", "bar baz"), ("Foo", "Bar baz"), ("fOo", "bar baz")] {
             assert_eq!(with("foo", found, "bar baz", true), new);
         }
         assert_eq!(with(r"\d+", "12", "Bar", true), "Bar");
+        // Sem o grupo 10, `$10` é o grupo 1 e um zero, como no VS Code.
+        assert_eq!(with(r"(\w+): (\d+)", "width: 42", "$1: $100 $3 $0", false), "width: width00 $3 width: 42");
+        assert_eq!(with(&"(.)".repeat(10), "abcdefghij", "$10$1", false), "ja");
+    }
+
+    #[test]
+    fn um_grupo_repetido_nao_multiplica_a_memoria_nem_o_arquivo() {
+        let (root, files) = project(&[("a.txt", &"x".repeat(100_000))]);
+        let search = || Search { regex: true, ..query("x+") };
+        let replacement = || Replacement { text: "$0".repeat(1000), preserve_case: false };
+        let find = pattern(&search()).unwrap();
+        let (with, text) = (Substitute::new(&replacement(), &find, true).unwrap(), "x".repeat(100_000));
+        assert_eq!(with.text(&find.captures(&text).unwrap(), PREVIEW).len(), 100_000);
+
+        let found = search_all(root.path(), &files, search(), Some(replacement()));
+        assert_eq!(found.files[0].matches[0].replaced.as_ref().unwrap().chars().count(), HIT + 1);
+        let target = Target { path: "a.txt".into(), revision: found.files[0].revision.clone(), matches: [0].into() };
+        let body = ReplaceBody { search: search(), replacement: replacement(), files: vec![target] };
+        let done = replace(root.path(), &files.iter().cloned().collect(), &body).unwrap();
+        assert_eq!((done.matches, done.failed.len()), (0, 1));
+        assert_eq!(std::fs::read_to_string(root.path().join("a.txt")).unwrap(), text);
     }
 }

@@ -64,7 +64,7 @@ mestre).
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
 | `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status`, `/commits/{commit}` |
-| `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
+| `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira. Junto de `files:search`, só criar | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
 | `files:search` | Pesquisar no texto dos arquivos e ler as linhas encontradas | `POST /api/projects/{id}/search` |
 | `files:replace` | Trocar texto nos arquivos a partir de uma pesquisa | `POST /api/projects/{id}/replace` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |

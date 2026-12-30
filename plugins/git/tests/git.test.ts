@@ -120,3 +120,14 @@ test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/git.html", import.meta.url), "utf8");
   assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
 });
+
+test("um repositório com milhares de arquivos mudados é cortado e não esconde os outros", async () => {
+  const other = PROJECT.slice(0, -2) + "ff";
+  const files = (count: number) => Array.from({ length: count }, (_, i) => ({ path: `src/uma/pasta/qualquer/arquivo-${i}.ts`, status: "modified" }));
+  const { ctx } = daemon((path) => ({ status: 200, body: path.endsWith("/git") ? null : { git: true, truncated: false, files: files(path.includes(other) ? 900 : 30_000) } }));
+  const result = await new GitView(temp()).invoke(ctx, "status", { projects: [PROJECT, other] });
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 1024 * 1024);
+  const { repos } = JSON.parse(result.content[0]!.text as string);
+  assert.deepEqual([repos[0].project, repos[0].truncated, repos[1].truncated, repos[1].files.length], [PROJECT, true, false, 900]);
+  assert.ok(repos[0].files.length > 5_000);
+});

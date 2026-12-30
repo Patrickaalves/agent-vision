@@ -178,6 +178,14 @@
   const openFile = (row, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: row.project, path: row.path, mode } });
   const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
 
+  /** O caminho inteiro: a conversa que o recebe pode ser de outro projeto. */
+  function fullPath({ project, path }) {
+    const root = infoOf(project)?.path;
+    if (!root) return path;
+    const windows = /^[A-Za-z]:|^\\\\/.test(root);
+    return root.replace(/[\\/]$/, "") + (windows ? "\\" + path.replaceAll("/", "\\") : "/" + path);
+  }
+
   // ---------------- Estado ----------------
   let projects = [], spaces = [], refreshSecs = 5, all = false, closed = new Set(), split = null, graphs = {};
   /** O que a tela mostra: um projeto (o id) ou um espaço de trabalho (`ws:<id>`), e os projetos dele. */
@@ -668,7 +676,7 @@
     } else if (row?.type === "change" || row?.type === "file") {
       const items = row.type === "change" ? [[T.diff, () => openFile(row, "diff")]] : [];
       if (row.status !== "deleted") items.push([T.open, () => openFile(row, "view")], [T.external, () => openFile(row, "external")]);
-      items.push([T.cite, () => cite(row.path)], [T.copyPath, () => copy(row.path)]);
+      items.push([T.cite, () => cite(fullPath(row))], [T.copyPath, () => copy(row.path)]);
       menu(items, left, top);
     }
   }
@@ -692,6 +700,8 @@
 
   // ---------------- De qual projeto ----------------
   const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
+  /** Muda no app a cada projeto ou espaço de trabalho criado, editado ou removido. */
+  let revision;
   /** A pasta ou o espaço que o usuário fixou; `null` segue o app. */
   let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
   /** A escolha em comum com os outros painéis de arquivos, guardada pelo app; `undefined` se ninguém escolheu ainda. */
@@ -729,7 +739,7 @@
     const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
     folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
     fillList($("project"), option("", now ? `${label}: ${now}` : label, !exists(fixed)), ...(spaces.length ? [groups] : []), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
-    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id).path).join("\n") : infoOf(view)?.path) ?? "";
+    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id)?.path ?? "").join("\n") : infoOf(view)?.path) ?? "";
   }
 
   /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
@@ -793,7 +803,10 @@
     $("split").setAttribute("aria-label", T.split); $("split").title = T.split;
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
-    const space = ctx["agent-vision/workspace"] ?? null, edited = JSON.stringify(space) !== JSON.stringify(screenSpace);
+    const space = ctx["agent-vision/workspace"] ?? null, listed = ctx["agent-vision/projects-revision"];
+    // Outro painel ou o app mudou um projeto ou um espaço de trabalho, que pode ser o que está à vista.
+    const edited = JSON.stringify(space) !== JSON.stringify(screenSpace) || listed !== revision;
+    revision = listed;
     screenSpace = space;
     const chosen = ctx["agent-vision/folder"], moved = chosen !== undefined && chosen !== shared;
     if (moved) { shared = chosen; if (ready) { fixed = chosen; save(); } }

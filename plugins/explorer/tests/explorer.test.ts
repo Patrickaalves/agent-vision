@@ -102,7 +102,7 @@ test("com muitas pastas abertas, os pedidos ao daemon esperam a vez e todas volt
     return { status: 200, body: { truncated: false, entries: [] } };
   };
   // Como no SDK, `get` passa pelo `api` do próprio objeto.
-  const ctx = { config: {}, api, get(this: any, path: string) { return this.api("GET", path); } } as unknown as Context;
+  const ctx = { config: {}, api, get(this: { api: typeof api }, path: string) { return this.api("GET", path); } } as unknown as Context;
   const explorer = new Explorer(temp());
   const paths = Array.from({ length: 40 }, (_, i) => `p${i}`);
   const list = () => invoke(explorer, ctx, "list", { project: PROJECT, paths });
@@ -191,4 +191,14 @@ test("os espaços de trabalho chegam à tela só com nome e projetos, e as pasta
 test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/explorer.html", import.meta.url), "utf8");
   assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
+});
+
+test("com milhares de arquivos mudados, a resposta cabe numa linha do protocolo e diz que foi cortada", async () => {
+  const files = Array.from({ length: 30_000 }, (_, i) => ({ path: `src/uma/pasta/qualquer/arquivo-${i}.ts`, status: "modified" }));
+  const api = async () => ({ status: 200, body: { git: true, truncated: false, files } });
+  const ctx = { config: {}, api, get: api } as unknown as Context;
+  const result = await new Explorer(temp()).invoke(ctx, "status", { project: PROJECT });
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 1024 * 1024);
+  const status = JSON.parse(result.content[0]!.text as string);
+  assert.ok(status.truncated && status.files.length > 5_000 && status.files.length < files.length);
 });

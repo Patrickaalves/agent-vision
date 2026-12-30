@@ -91,7 +91,7 @@ export class Explorer {
 
   async invoke(ctx: Context, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     try {
-      return text(JSON.stringify(await this.#run(this.#queued(ctx), name, args)));
+      return answer(await this.#run(this.#queued(ctx), name, args));
     } catch (error) {
       return toolError(error instanceof Error ? error.message : String(error));
     }
@@ -153,10 +153,18 @@ export class Explorer {
           const body = reply.body as { entries: Entry[]; truncated: boolean };
           return { path, truncated: body.truncated, entries: body.entries.map((e) => [e.name, e.directory ? 1 : 0, icon(e, path)]) };
         }));
-        return { dirs };
+        let left = MAX_REPLY;
+        return {
+          dirs: dirs.map((dir) => {
+            if (!dir.entries) return dir;
+            const { items, cut, room } = fitting(dir.entries, left);
+            left = room;
+            return { ...dir, entries: items, truncated: dir.truncated || cut };
+          }),
+        };
       }
       case "status":
-        return ok(await ctx.get(`${base()}/file-status`));
+        return listed(await ctx.get(`${base()}/file-status`));
       case "search": {
         const words = str("query").toLowerCase().split(/\s+/).filter(Boolean);
         const ids = list("projects", MAX_ROOTS).map(uuid);
@@ -225,6 +233,26 @@ export class Explorer {
   }
 }
 
+/** O daemon descarta uma linha acima de 1 MiB sem responder. O texto vai escapado duas vezes: aqui e no protocolo. */
+const MAX_REPLY = 900 * 1024;
+const weight = (value: unknown) => Buffer.byteLength(JSON.stringify(JSON.stringify(value)));
+
+/** Os primeiros itens que cabem na resposta, e se algum ficou de fora. */
+export function fitting<T>(items: T[], room = MAX_REPLY): { items: T[]; cut: boolean; room: number } {
+  for (const [at, item] of items.entries()) {
+    const next = room - weight(item);
+    if (next < 0) return { items: items.slice(0, at), cut: true, room };
+    room = next;
+  }
+  return { items, cut: false, room };
+}
+
+/** A resposta em texto. A que ainda assim não cabe vira um erro: a tela não fica esperando até o prazo. */
+function answer(value: unknown): ToolResult {
+  if (weight(value) > MAX_REPLY + 64 * 1024) throw new Error("A resposta é grande demais para mostrar.");
+  return text(JSON.stringify(value));
+}
+
 export const refreshSecs = (config: Config) => ({ "0": 0, "10": 10 })[String(config.refresh_secs)] ?? 3;
 
 function message(reply: ApiResponse): string {
@@ -235,4 +263,12 @@ function message(reply: ApiResponse): string {
 function ok(reply: ApiResponse): unknown {
   if (reply.status !== 200) throw new Error(message(reply));
   return reply.body;
+}
+
+/** Uma lista de arquivos, cortada no que cabe. */
+function listed(reply: ApiResponse): unknown {
+  const body = ok(reply) as { files?: unknown[]; truncated?: boolean } | null;
+  if (!body?.files) return body;
+  const { items, cut } = fitting(body.files);
+  return { ...body, files: items, truncated: body.truncated || cut };
 }

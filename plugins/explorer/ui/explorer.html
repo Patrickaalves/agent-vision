@@ -300,7 +300,7 @@
     if (id && id === view) saved[id].push(...next.filter((root) => !roots.includes(root)));
     turn++;
     view = id; roots = next; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set(savedFolders(id));
-    selected = null; edit = null; found = null; query = ""; signature = ""; reading = null;
+    selected = null; edit = null; found = null; query = ""; signature = ""; reading = null; failure = "";
     $("search").value = "";
     fillProjects();
     build();
@@ -507,9 +507,12 @@
     if (!roots.length) return;
     clearSearch();
     const row = rowOf(selected);
-    // Sem nada escolhido, vale a primeira raiz, como no VS Code.
-    const parent = !row ? roots[0] : row.dir ? row.path : parentOf(row.path);
-    if (!expanded.has(parent)) { const folder = rowOf(parent); if (folder) await toggle(folder, true); }
+    // Escolhido na busca, o arquivo pode estar numa pasta fechada: ela abre. Sem nada escolhido, vale a primeira raiz, como no VS Code.
+    const hidden = !row && selected && roots.includes(projectOf(selected));
+    let parent = row ? (row.dir ? row.path : parentOf(row.path)) : hidden ? parentOf(selected) : roots[0];
+    const steps = parent.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+    for (const step of steps) if (!expanded.has(step)) { const folder = rowOf(step); if (folder) await toggle(folder, true); }
+    if (!roots.includes(parent) && !rowOf(parent)) parent = projectOf(parent);
     edit = { parent, dir, value: "", focus() {} };
     build();
     const at = rows.findIndex((r) => r.edit);
@@ -555,7 +558,11 @@
   }
   const forgetDirs = (path) => { for (const key of [...dirs.keys()]) if (key === path || key.startsWith(path + "/")) dirs.delete(key); };
   /** Relê depois de uma mudança nossa: uma leitura já em curso pode ser de antes dela. */
-  async function fresh() { await reading; signature = ""; await reload(); }
+  async function fresh() {
+    await reading; signature = ""; await reload();
+    // A lista da busca não vem da árvore: sem repetir, o arquivo renomeado ou excluído continua nela.
+    if (query) await search(true);
+  }
 
   function askTrash(row) {
     if (row.root) return;
@@ -695,7 +702,6 @@
           await call("set_icon", { kind: target[0], key: target[1], icon, svg });
           close();
           await fresh();
-          if (query) await search();
         } catch (error) { toast(error.message, true); }
       };
       for (const choice of choices) {
@@ -734,12 +740,13 @@
 
   // ---------------- Busca ----------------
   let searchTimer;
-  async function search() {
+  /** `keep`: a mesma busca, refeita. A seleção e a rolagem ficam onde estavam. */
+  async function search(keep) {
     const wanted = query, mine = turn;
     try {
       const reply = await call("search", { projects: roots, query: wanted, light });
       if (wanted !== query || mine !== turn) return;
-      found = reply; tree.scrollTop = 0;
+      found = reply; if (!keep) tree.scrollTop = 0;
       build();
       select(rows[0]?.path ?? null);
     } catch (error) { toast(error.message, true); }
@@ -793,7 +800,7 @@
     query = event.target.value.trim();
     clearTimeout(searchTimer);
     if (!query) { clearSearch(); return; }
-    searchTimer = setTimeout(search, 120);
+    searchTimer = setTimeout(() => void search(), 120);
   });
   $("search").addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") { event.preventDefault(); tree.focus(); draw(); }
@@ -824,11 +831,12 @@
       await call("set_theme", { theme: next });
       theme = next;
       await fresh();
-      if (query) await search();
     } catch (error) { toast(error.message, true); }
   }
 
   // ---------------- De qual projeto ----------------
+  /** Muda no app a cada projeto ou espaço de trabalho criado, editado ou removido. */
+  let revision;
   /** A pasta ou o espaço que o usuário fixou; `null` segue o app. */
   let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
   /** A escolha em comum com os outros painéis de arquivos, guardada pelo app; `undefined` se ninguém escolheu ainda. */
@@ -866,7 +874,7 @@
     const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
     folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
     fillList($("project"), option("", now ? `${label}: ${now}` : label, !exists(fixed)), ...(projects.length ? [groups, folders] : []), option(NEW, T.other, false));
-    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id).path).join("\n") : infoOf(view)?.path) ?? "";
+    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id)?.path ?? "").join("\n") : infoOf(view)?.path) ?? "";
   }
 
   /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
@@ -942,7 +950,10 @@
     $("project").setAttribute("aria-label", T.project); tree.setAttribute("aria-label", T.tree);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
-    const topSpace = ctx["agent-vision/workspace"] ?? null, edited = JSON.stringify(topSpace) !== JSON.stringify(screenSpace);
+    const topSpace = ctx["agent-vision/workspace"] ?? null, listed = ctx["agent-vision/projects-revision"];
+    // Outro painel ou o app mudou um projeto ou um espaço de trabalho, que pode ser o que está à vista.
+    const edited = JSON.stringify(topSpace) !== JSON.stringify(screenSpace) || listed !== revision;
+    revision = listed;
     screenSpace = topSpace;
     const chosen = ctx["agent-vision/folder"], moved = chosen !== undefined && chosen !== shared;
     if (moved) { shared = chosen; if (ready) { fixed = chosen; saveView(); } }

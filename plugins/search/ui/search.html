@@ -328,8 +328,9 @@
 
   // ---------------- Substituir ----------------
   const total = (some) => some.reduce((sum, file) => sum + file.matches.length, 0);
-  async function replace(some) {
-    if (busy || !asked || !some.length) return;
+  /** O pedido e o texto novo são os do clique: o que se digita depois não muda uma troca já aceita. */
+  async function replace(some, query = asked, text = withText()) {
+    if (busy || !query || !some.length) return;
     busy = true;
     build();
     try {
@@ -339,7 +340,7 @@
         const mine = some.filter((file) => file.project === id);
         try {
           const part = await call("replace", {
-            ...asked, project: id, ...withText(), files: mine.map(({ path, revision, matches }) => ({ path, revision, matches: matches.map((m) => m.i) })),
+            ...query, project: id, ...text, files: mine.map(({ path, revision, matches }) => ({ path, revision, matches: matches.map((m) => m.i) })),
           });
           done.matches += part.matches; done.files += part.files;
           done.failed.push(...part.failed.map(({ path, error }) => ({ path: grouped() ? `${nameOfRoot(id)}/${path}` : path, error })));
@@ -357,15 +358,20 @@
     const text = plural(T.files, some.length), from = new Set(some.map((file) => file.project)).size;
     return from > 1 ? fmt(T.across, text, from) : text;
   }
-  function confirmAll() {
-    if (busy || progress || !files?.length) return;
-    const what = plural(T.times, total(files), filesText(files)), text = $("replacement").value;
+  async function confirmAll() {
+    if (busy) return;
+    // A lista ainda é da pesquisa anterior: a pergunta sai com a nova.
+    if (searching || JSON.stringify(asked) !== JSON.stringify(filled())) await search();
+    if (busy || !files?.length || document.querySelector(".g-over")) return;
+    // Uma pesquisa pode terminar com a pergunta aberta: vale o que ela mostrou.
+    const chosen = files, query = asked, wanted = withText();
+    const what = plural(T.times, total(chosen), filesText(chosen)), text = wanted.replacement;
     const over = Object.assign(document.createElement("div"), { className: "g-over" });
     const box = Object.assign(document.createElement("div"), { className: "g-dialog" });
     box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", T.replaceAll);
     const actions = document.createElement("div");
     const button = (label, run, className = "") => Object.assign(document.createElement("button"), { type: "button", textContent: label, className, onclick: () => { over.remove(); $("replaceAll").focus(); run(); } });
-    const cancel = button(T.cancel, () => {}), go = button(T.replace, () => void replace(files), "main");
+    const cancel = button(T.cancel, () => {}), go = button(T.replace, () => void replace(chosen, query, wanted), "main");
     actions.append(cancel, go);
     box.append(Object.assign(document.createElement("p"), { textContent: text ? fmt(T.confirm, what, text) : fmt(T.confirmEmpty, what) }), actions);
     over.append(box);
@@ -605,8 +611,8 @@
     if (row.type === "file") items.push([T.openFile, () => openFile(row.file, "view")], [T.external, () => openFile(row.file, "external")]);
     if (replacing() && !busy) items.push([row.type === "match" ? T.replace : T.replaceAll, () => void replace(filesOf(row))]);
     if (row.type !== "root") {
-      // Entre vários projetos, o caminho relativo não diz de qual é.
-      const from = grouped() ? fullPath({ project: filesOf(row)[0].project, path }) : path;
+      // A conversa pode ser de outro projeto: o caminho relativo não diz de qual é.
+      const from = fullPath({ project: filesOf(row)[0].project, path });
       items.push([T.cite, () => cite(row.match ? `${from}:${row.match.line}` : from)], [T.copyPath, () => copy(path)]);
     }
     items.push([T.dismiss, () => dismiss(row)]);
@@ -676,7 +682,7 @@
     pressed();
     if (!$("includeLabel").hidden) $("include").focus();
   };
-  $("replaceAll").onclick = confirmAll;
+  $("replaceAll").onclick = () => void confirmAll();
   $("refresh").onclick = async () => {
     try { await readState(); } catch (error) { toast(error.message, true); }
     await follow();
@@ -698,6 +704,8 @@
 
   // ---------------- Onde pesquisar ----------------
   const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
+  /** Muda no app a cada projeto ou espaço de trabalho criado, editado ou removido. */
+  let revision;
   /** O que o usuário fixou: uma pasta, um espaço ou todos; `null` segue o app. */
   let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
   const NEW = "+";
@@ -796,7 +804,10 @@
     $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
-    const top = ctx["agent-vision/workspace"] ?? null, edited = JSON.stringify(top) !== JSON.stringify(screenSpace);
+    const top = ctx["agent-vision/workspace"] ?? null, listed = ctx["agent-vision/projects-revision"];
+    // Outro painel ou o app mudou um projeto ou um espaço de trabalho, que pode ser o que está à vista.
+    const edited = JSON.stringify(top) !== JSON.stringify(screenSpace) || listed !== revision;
+    revision = listed;
     screenSpace = top;
     const at = list.scrollTop / ROW;
     if (measure()) { space.style.height = rows.length * ROW + "px"; list.scrollTop = at * ROW; }

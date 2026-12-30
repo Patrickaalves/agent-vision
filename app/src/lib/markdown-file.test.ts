@@ -22,10 +22,16 @@ test("links e imagens relativos mudam, os de fora não", () => {
   const link = (url: string) => ({ type: "link", url, children: [] as never[], data: undefined as unknown });
   const [file, anchor, web] = [link("b.md#L12"), link("#provas"), link("https://a.com")];
   const image = { type: "image", url: "../x y.png" };
-  const html = { type: "html", value: '<img width="9" src="c.png"><a href="d"><a id="p"></a>' };
-  relativeFiles("docs/a.md")({ children: [file, anchor, web, image, html] } as never);
+  const html = { type: "html", value: '<img width="9" src="c.png"><a href="d.md#L2">x</a><a href="https://a.com">y</a><a id="p"></a>' };
+  const reference = { type: "linkReference", identifier: "g", children: [], data: undefined as unknown };
+  const definition = { type: "definition", identifier: "g", url: "e.md" };
+  const pieces = ['<a class="x" href="f.md">', "</a>"].map((value) => ({ type: "html", value }));
+  relativeFiles("docs/a.md")({ children: [file, anchor, web, image, html, reference, ...pieces, definition] } as never);
   expect(file.data).toEqual({ hName: "av-file", hProperties: { path: "docs/b.md", line: "12" } });
   expect(anchor.data).toEqual({ hName: "av-file", hProperties: { path: "#provas" } });
   expect(web.data).toBeUndefined();
-  expect([image.url, html.value]).toEqual(["/x%20y.png", '<img width="9" src="/docs/c.png"><a href="d"><span id="p"></span></a>']);
+  expect([image.url, html.value]).toEqual(["/x%20y.png", '<img width="9" src="/docs/c.png"><av-file path="docs/d.md" line="2">x</av-file><a href="https://a.com">y</a><span id="p"></span>']);
+  expect(reference.data).toEqual({ hName: "av-file", hProperties: { path: "docs/e.md" } });
+  // No meio de um parágrafo, a abertura e o fechamento vêm em pedaços separados.
+  expect(pieces.map((piece) => piece.value)).toEqual(['<av-file path="docs/f.md">', "</av-file>"]);
 });

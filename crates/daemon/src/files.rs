@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::routes::{error, manager_error};
+use crate::scopes::{Caller, forbidden};
 
 /// Até aqui o editor grava. A edição por salvar fica no armazenamento do navegador, que é pequeno.
 const MAX_TEXT: usize = 256 * 1024;
@@ -232,10 +233,22 @@ pub(crate) async fn project_create(
     }).await
 }
 
+/// Quem pesquisa no texto não muda o lugar do que existe: fora do nome que o git ignora, um `.env` apareceria na pesquisa, e
+/// sem o `.gitignore`, todos (ADR 0097).
+fn refuse_move(caller: &Caller) -> Option<Response> {
+    if caller.is_master() || !caller.has_scope("files:search") {
+        return None;
+    }
+    Some(forbidden("com `files:search`, não dá para renomear, mover nem excluir: isso mostraria à pesquisa o que o git ignora"))
+}
+
 /// Renomeia ou move dentro do projeto, sem trocar o que já existe no destino.
 pub(crate) async fn project_rename(
-    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Renamed>,
+    State(state): State<AppState>, caller: Caller, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Renamed>,
 ) -> Response {
+    if let Some(refused) = refuse_move(&caller) {
+        return refused;
+    }
     run(state, Scope::Project, id, move |root| {
         let (from, name) = movable(root, &body.from)?;
         let (to, target) = parent(root, &body.to)?;
@@ -246,8 +259,11 @@ pub(crate) async fn project_rename(
 
 /// Manda um arquivo ou uma pasta do projeto para a lixeira do sistema. Nada é apagado de vez por aqui.
 pub(crate) async fn project_trash(
-    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Trashed>,
+    State(state): State<AppState>, caller: Caller, RoutePath(id): RoutePath<Uuid>, Json(body): Json<Trashed>,
 ) -> Response {
+    if let Some(refused) = refuse_move(&caller) {
+        return refused;
+    }
     run(state, Scope::Project, id, move |root| {
         trash_path(root, &body.path, |path| trash::delete(path).map_err(|e| e.to_string()))?;
         Ok(serde_json::json!({ "path": body.path }))

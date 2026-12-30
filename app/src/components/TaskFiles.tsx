@@ -216,9 +216,10 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void, me
     workspace,
     update,
     // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
-    onReference: (path) => onReference(worktree && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
+    // O que a conversa editou fora da pasta já vem com o caminho inteiro.
+    onReference: (path) => onReference(worktree && !isAbsolute(path) && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
     // Com worktree os caminhos partem da raiz dela, que corresponde ao repositório do projeto.
-    ask: { cwd: task.cwd, path: (path) => projectRelative(path, worktree?.repo ?? task.cwd, projectPath) },
+    ask: { cwd: task.cwd, path: (path) => (isAbsolute(path) ? path : projectRelative(path, worktree?.repo ?? task.cwd, projectPath)) },
   };
 }
 
@@ -453,6 +454,9 @@ function modelUri(scope: FileScope, path: string) {
   return `inmemory://${scope.kind}-${scope.id}/${path}`;
 }
 
+/** Onde o usuário mexeu por último, quando há arquivos abertos em dois lugares. */
+let lastFiles: Element | null = null;
+
 function OpenFiles({ files }: { files: FilesContext }) {
   const { t } = useTranslation();
   const { scope, workspace: { files: tabs, active }, update } = files;
@@ -470,8 +474,9 @@ function OpenFiles({ files }: { files: FilesContext }) {
     setAsking(paths.filter(dirty));
   };
   const close = (path: string) => closeMany([path]);
+  const use = (event: { currentTarget: Element }) => { lastFiles = event.currentTarget; };
   return (
-    <section aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
+    <section onFocusCapture={use} onPointerDownCapture={use} aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
       <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
         <TabsList ref={wheelSideways} aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
@@ -615,7 +620,8 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const stale = !!draft && !gone && !!content && content.revision !== draft.revision;
   const panel = useRef<HTMLDivElement>(null);
   const shown = draft?.text ?? content?.text;
-  const markdown = /\.(md|markdown)$/i.test(path) && mode === "view" && !large && !stale && shown !== undefined;
+  const isMarkdown = /\.(md|markdown)$/i.test(path);
+  const markdown = isMarkdown && mode === "view" && !large && !stale && shown !== undefined;
   // Aberto numa linha (uma busca, um stack trace) ou para editar, o que se quer é o código.
   const preview = markdown && (tab.preview ?? (markdownPreview && !tab.goto && !editing));
   const setTab = (change: (file: FileTab) => FileTab) => update((state) => ({
@@ -628,8 +634,12 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     return next === 100 ? file : { ...file, zoom: next };
   });
   // Com arquivos abertos em dois lugares, vale o que está sob o mouse ou com o foco.
-  const here = ({ wheel }: ActionContext) =>
-    !!panel.current?.contains(wheel ? wheel.target as Node : document.activeElement);
+  const here = ({ wheel }: ActionContext) => {
+    if (wheel) return !!panel.current?.contains(wheel.target as Node);
+    // O foco nas abas ou nos botões do arquivo também conta. Fora dos arquivos (a paleta), vale o último usado.
+    const files = document.activeElement?.closest(`[data-scope="${FILES_SCOPE}"]`) ?? lastFiles;
+    return !!files?.contains(panel.current);
+  };
   useActionHandler("files.zoomIn", () => zoomTo(1), undefined, undefined, here);
   useActionHandler("files.zoomOut", () => zoomTo(-1), undefined, undefined, here);
   useActionHandler("files.zoomReset", () => zoomTo(0), undefined, undefined, here);
@@ -756,7 +766,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         )}
         {markdown && <Button onClick={() => setPreview(!preview)}>{t(preview ? "taskFiles.source" : "taskFiles.preview")}</Button>}
         {editable && !editing && (
-          <Button onClick={() => { setEditing(key, true); setMode("view"); if (markdown) setPreview(false); }}>{t("taskFiles.edit")}</Button>
+          <Button onClick={() => { setEditing(key, true); setMode("view"); if (isMarkdown) setPreview(false); }}>{t("taskFiles.edit")}</Button>
         )}
         {editing && mode === "view" && (
           <Button disabled={!canSave} title={isApple() ? "⌘S" : "Ctrl+S"} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>

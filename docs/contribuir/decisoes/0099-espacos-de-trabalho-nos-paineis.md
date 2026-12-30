@@ -1,4 +1,4 @@
-# 0098. Espaços de trabalho nos painéis de arquivos e no formato do VS Code
+# 0099. Espaços de trabalho nos painéis de arquivos e no formato do VS Code
 
 - **Estado:** aceita e implementada
 - **Data:** 2026-12-30
@@ -15,6 +15,7 @@ guardava a própria pasta: trocar no Explorador deixava o Git no repositório an
 1. **O espaço de trabalho é o do app.** Os painéis leem os mesmos projetos do seletor do topo, sem uma lista própria.
 2. **A escolha do Explorador e do Git é uma só, e quem a guarda é o app.** O painel avisa a mudança, e o app a entrega aos outros no contexto.
    Os dois ocupam o mesmo lugar na tela, então o que está fechado precisa achar a escolha ao abrir. `null` quer dizer seguir o app.
+   Junto vai um número que muda com os projetos e os espaços: um espaço editado num painel aparece nos outros.
 3. **O Pesquisar tem a sua escolha.** Só ele procura em todos os projetos, e uma busca ampla não deve mudar a árvore nem o grafo.
 4. **O `.code-workspace` é entrada e saída, não a fonte.** O espaço continua no banco. Exportar por cima de um arquivo pede confirmação e
    troca só `folders`. As rotas são só do token mestre, porque leem e gravam fora dos projetos.

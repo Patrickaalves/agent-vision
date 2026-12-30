@@ -3,7 +3,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
-import { CodeEditor } from "@/components/CodeEditor";
+import { CodeEditor, disposeModel } from "@/components/CodeEditor";
 
 const fake = vi.hoisted(() => {
   type Model = {
@@ -21,7 +21,10 @@ const fake = vi.hoisted(() => {
     languages: { getLanguages: () => [] },
     json: { jsonDefaults: { setDiagnosticsOptions() {} } },
     typescript: {
-      typescriptDefaults: { setDiagnosticsOptions() {}, setModeConfiguration() {} },
+      typescriptDefaults: {
+        modeConfiguration: { completionItems: true } as object, setDiagnosticsOptions() {},
+        setModeConfiguration(next: object) { this.modeConfiguration = next; },
+      },
       javascriptDefaults: { setDiagnosticsOptions() {}, setModeConfiguration() {} },
     },
     editor: {
@@ -116,4 +119,23 @@ test("a análise de TypeScript só começa ao editar, uma vez", async () => {
   view.rerender(<CodeEditor uri="file://a.ts" label="a" value="let a" onChange={() => {}} />);
   view.rerender(<CodeEditor uri="file://a.ts" label="a" value="let ab" onChange={() => {}} />);
   expect(fake.state.analysis).toHaveBeenCalledOnce();
+  // O Monaco também se liga sozinho, com o padrão dele: vazio, para não registrar tudo em dobro.
+  expect(fake.state.analysis.mock.calls[0]![0].modeConfiguration).toEqual({ completionItems: true });
+  expect(fake.monaco.typescript.typescriptDefaults.modeConfiguration).toEqual({});
+});
+
+test("fechar um arquivo aberto em dois lugares não esvazia o outro", async () => {
+  const model = fake.monaco.editor.createModel("texto", "plaintext", "file://dois-lugares.ts");
+  let editors = 2, gone = false, tell = () => {};
+  Object.assign(model, {
+    isAttachedToEditor: () => editors > 0, isDisposed: () => gone, dispose: () => { gone = true; },
+    onDidChangeAttached: (listener: () => void) => { tell = listener; return { dispose() {} }; },
+  });
+  editors = 1;
+  disposeModel("file://dois-lugares.ts");
+  await Promise.resolve();
+  expect(gone).toBe(false);
+  editors = 0;
+  tell();
+  await vi.waitFor(() => expect(gone).toBe(true));
 });

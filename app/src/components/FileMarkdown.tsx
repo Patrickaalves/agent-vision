@@ -1,7 +1,7 @@
 // Um arquivo Markdown do projeto ou da tarefa como página. Links e imagens relativos partem da pasta do arquivo: o link
 // abre o outro arquivo no editor e a imagem vem pelo daemon, com as mesmas regras de leitura.
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ChevronRightIcon, InfoIcon, LightbulbIcon, MessageSquareWarningIcon, OctagonAlertIcon, QuoteIcon, TriangleAlertIcon, type LucideIcon,
@@ -9,13 +9,14 @@ import {
 import type { Components } from "streamdown";
 import { api } from "@/api";
 import { useObjectUrl } from "@/lib/attachments";
+import { toast } from "@ui-sdk/react/toast";
 import { cx } from "@/lib/cx";
 import { externalHttpsUrl } from "@/lib/links";
 import { anchorOf, callouts, markdownPage, relativeFiles, type Callout as CalloutKind } from "@/lib/markdown-file";
 import { Markdown } from "./Content";
 import { PlainButton } from "./PlainButton";
 import type { FileScope } from "./TaskFiles";
-import { ImageGallery } from "./ImageViewer";
+import { ImageGallery, useGallery } from "./ImageViewer";
 import { ImageCard, LoadedImage } from "./WorkItemMarkdown";
 
 interface Page {
@@ -98,14 +99,56 @@ function PageLink(props: Record<string, unknown>) {
   const page = useContext(PageContext);
   const path = typeof props.path === "string" ? props.path : "";
   const line = Number(props.line) || undefined;
+  const showImage = useShowImage(page?.scope, path);
   if (!page || !path) return <span>{props.children as ReactNode}</span>;
+  const follow = () => {
+    if (path.startsWith("#")) page.jump(path.slice(1));
+    else if (IMAGE.test(path)) void showImage();
+    else page.open(path, line);
+  };
+  // A miniatura já é um botão, que a ampliaria: dentro de um link, vale o link.
+  if (hasLocalImage(props.children as ReactNode)) {
+    return <span onClickCapture={(event) => { event.preventDefault(); event.stopPropagation(); follow(); }}>{props.children as ReactNode}</span>;
+  }
   return (
     <PlainButton title={path} className="text-primary wrap-anywhere text-start font-medium underline"
-      onClick={() => (path.startsWith("#") ? page.jump(path.slice(1)) : page.open(path, line))}>
+      onClick={follow}>
       {props.children as ReactNode}
     </PlainButton>
   );
 }
+
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
+
+const hasLocalImage = (node: ReactNode): boolean => {
+  if (Array.isArray(node)) return node.some(hasLocalImage);
+  if (!node || typeof node !== "object" || !("props" in node)) return false;
+  const { src, children } = node.props as { src?: unknown; children?: ReactNode };
+  return (typeof src === "string" && src.startsWith("/") && !src.startsWith("//")) || hasLocalImage(children);
+};
+
+/** Um link para uma imagem a amplia: o editor de texto não a abre. */
+function useShowImage(scope: FileScope | undefined, path: string) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const gallery = useGallery();
+  return async () => {
+    if (!scope) return;
+    try {
+      const blob = await client.fetchQuery({ ...imageQuery(scope, path), staleTime: 60_000 });
+      gallery?.open({ key: `link:${path}`, name: path.slice(path.lastIndexOf("/") + 1), blob, path });
+    } catch (error) {
+      toast.error(t("workItems.image.error"), { description: (error as Error).message });
+    }
+  };
+}
+
+const imageQuery = (scope: FileScope, path: string) => ({
+  queryKey: [`${scope.kind}-file-image`, scope.id, path],
+  queryFn: () => (scope.kind === "task" ? api.taskFileImage(scope.id, path) : api.projectFileImage(scope.id, path)),
+  gcTime: 60_000,
+  retry: false,
+});
 
 function PageImage({ src, alt }: { src: string; alt: string }) {
   const page = useContext(PageContext);
@@ -120,12 +163,7 @@ function PageImage({ src, alt }: { src: string; alt: string }) {
 
 function LocalImage({ scope, path, alt }: { scope: FileScope; path: string; alt: string }) {
   const { t } = useTranslation();
-  const image = useQuery({
-    queryKey: [`${scope.kind}-file-image`, scope.id, path],
-    queryFn: () => (scope.kind === "task" ? api.taskFileImage(scope.id, path) : api.projectFileImage(scope.id, path)),
-    gcTime: 60_000,
-    retry: false,
-  });
+  const image = useQuery(imageQuery(scope, path));
   const src = useObjectUrl(image.data);
   if (image.isError) return <ImageCard alt={alt || path} note={image.error.message} failed />;
   if (!src) return <span role="status" className="av-shimmer text-muted-fg block text-xs">{t("workItems.image.loading")}</span>;
@@ -143,7 +181,8 @@ export default function FileMarkdown({ scope, path, text, zoom, label, open }: {
   useEffect(() => { latest.current = open; });
   const { kind, id } = scope;
   const key = `${kind}:${id}:${path}`;
-  useEffect(() => {
+  // De layout: a limpeza de um efeito comum roda com a página já fora da tela, onde a rolagem é zero.
+  useLayoutEffect(() => {
     const el = box.current!;
     el.scrollTop = scrolls.get(key) ?? 0;
     return () => void scrolls.set(key, el.scrollTop);
