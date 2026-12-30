@@ -644,6 +644,7 @@ pub(crate) fn router_parts(
         .route("/api/tasks/{id}/files", get(files::list))
         .route("/api/tasks/{id}/file", get(files::read).put(files::save))
         .route("/api/projects/{id}/files", get(files::project_list))
+        .route("/api/projects/{id}/file-image", get(files::project_image))
         .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save))
         .route("/api/projects/{id}/search", post(files::search::project_search))
         .route("/api/projects/{id}/replace", post(files::search::project_replace))

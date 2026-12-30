@@ -16,7 +16,10 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::routes::{error, manager_error};
 
+/// Até aqui o editor grava. A edição por salvar fica no armazenamento do navegador, que é pequeno.
 const MAX_TEXT: usize = 256 * 1024;
+/// Até aqui o editor abre, só para ler.
+const MAX_VIEW: usize = 5 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2000;
 /// O arquivo novo antes de tomar o lugar do atual; se o daemon cair no meio, ele sobra na pasta.
 const TEMP_PREFIX: &str = ".av-save-";
@@ -48,6 +51,9 @@ struct Document {
     text: String,
     /// Identifica esta versão do arquivo; quem grava devolve a que leu.
     revision: String,
+    /// Passa do que o editor grava: abre só para ler.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    large: bool,
 }
 
 #[derive(Deserialize)]
@@ -64,7 +70,7 @@ enum FileError {
     Path,
     #[error("arquivo indisponível: {0}")]
     Io(io::Error),
-    #[error("apenas arquivos de texto UTF-8 de até 256 KiB podem ser abertos")]
+    #[error("apenas arquivos de texto UTF-8 podem ser abertos (até 5 MiB) e gravados (até 256 KiB)")]
     Text,
     #[error("imagem inválida ou acima do limite de 10 MiB")]
     Image,
@@ -130,15 +136,25 @@ pub(crate) struct ImageQuery {
     attachments: bool,
 }
 
-/// Imagem citada na conversa. Rota de arquivo, exclusiva do token mestre como o editor.
+/// Imagem citada na conversa ou num Markdown da tarefa. Rota de arquivo, exclusiva do token mestre como o editor.
 pub(crate) async fn image(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<Uuid>,
     Query(query): Query<ImageQuery>,
 ) -> Response {
-    let scope = if query.attachments { Scope::Attachments } else { Scope::Task };
+    send_image(state, if query.attachments { Scope::Attachments } else { Scope::Task }, id, query.path).await
+}
+
+/// Imagem citada num Markdown do projeto. Exclusiva do token mestre, como a leitura.
+pub(crate) async fn project_image(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Query(query): Query<FileQuery>,
+) -> Response {
+    send_image(state, Scope::Project, id, query.path).await
+}
+
+async fn send_image(state: AppState, scope: Scope, id: Uuid, path: String) -> Response {
     run_response(state, scope, id, move |root| {
-        let (mime, bytes) = read_image(root, &query.path)?;
+        let (mime, bytes) = read_image(root, &path)?;
         let headers = [
             ("content-type", mime),
             ("x-content-type-options", "nosniff"),
@@ -272,12 +288,12 @@ pub(crate) fn context_text(root: &Path, path: &str) -> Option<String> {
             return None;
         }
     }
-    read_text(&dir, name).ok().map(|doc| doc.text)
+    read_text(&dir, name, MAX_TEXT).ok().map(|doc| doc.text)
 }
 
 fn read_path(root: &Path, path: &str) -> Result<Document, FileError> {
     let (dir, name) = parent(root, path)?;
-    read_text(&dir, name)
+    read_text(&dir, name, MAX_VIEW)
 }
 
 async fn run<T: Serialize + Send + 'static>(
@@ -352,11 +368,17 @@ fn directory(root: &Path, path: &str) -> Result<Dir, FileError> {
 }
 
 fn parent<'a>(root: &Path, path: &'a str) -> Result<(Dir, &'a OsStr), FileError> {
+    let (dir, name) = split(path)?;
+    Ok((directory(root, dir)?, name))
+}
+
+/// A pasta e o nome de um caminho relativo. Recusa o `.git` e o que não é um nome.
+fn split(path: &str) -> Result<(&str, &OsStr), FileError> {
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
     if path.starts_with('/') || matches!(name, "" | "." | "..") || nofollow::is_git(OsStr::new(name)) {
         return Err(FileError::Path);
     }
-    Ok((directory(root, dir)?, OsStr::new(name)))
+    Ok((dir, OsStr::new(name)))
 }
 
 fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
@@ -415,22 +437,31 @@ fn revision(meta: &std::fs::Metadata) -> String {
     format!("{}:{}:{}", meta.file_size(), meta.last_write_time(), meta.creation_time())
 }
 
-fn read_text(dir: &Dir, name: &OsStr) -> Result<Document, FileError> {
-    let (bytes, revision) = read_bytes(dir, name, MAX_TEXT)?;
-    if bytes.len() > MAX_TEXT || bytes.contains(&0) {
+fn read_text(dir: &Dir, name: &OsStr, limit: usize) -> Result<Document, FileError> {
+    let (bytes, revision) = read_bytes(dir, name, limit)?;
+    if bytes.len() > limit || bytes.contains(&0) {
         return Err(FileError::Text);
     }
     let text = String::from_utf8(bytes).map_err(|_| FileError::Text)?;
-    Ok(Document { text, revision })
+    Ok(Document { large: text.len() > MAX_TEXT, text, revision })
 }
 
 /// O conteúdo e a revisão dele. Acima de `limit`, devolve um byte a mais que ele, para quem chama perceber.
 fn read_bytes(dir: &Dir, name: &OsStr, limit: usize) -> Result<(Vec<u8>, String), FileError> {
+    let (bytes, version) = read_once(dir, name, limit)?;
+    if current_revision(dir, name)? != version {
+        return Err(FileError::Conflict);
+    }
+    Ok((bytes, version))
+}
+
+/// Como [`read_bytes`], sem conferir se o nome ainda leva ao mesmo arquivo.
+fn read_once(dir: &Dir, name: &OsStr, limit: usize) -> Result<(Vec<u8>, String), FileError> {
     let mut file = open_file(dir, name)?;
     let version = revision(&file.metadata()?);
     let mut bytes = Vec::new();
     (&mut file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
-    if revision(&file.metadata()?) != version || current_revision(dir, name)? != version {
+    if revision(&file.metadata()?) != version {
         return Err(FileError::Conflict);
     }
     Ok((bytes, version))
@@ -452,7 +483,7 @@ fn save_text(root: &Path, path: &str, body: Save) -> Result<serde_json::Value, F
     let revision = match body.revision {
         Some(revision) => {
             // O que o editor não abre, ele também não grava por cima.
-            if read_text(&dir, name)?.revision != revision {
+            if read_text(&dir, name, MAX_TEXT)?.revision != revision {
                 return Err(FileError::Conflict);
             }
             write_bytes(&dir, name, body.text.as_bytes(), &revision)?
@@ -520,11 +551,11 @@ mod tests {
         }
         if linked && av_fake_cli::symlink(&outside.path().join("segredo"), &root.path().join("arquivo")) {
             let (dir, name) = parent(root.path(), "arquivo").unwrap();
-            assert!(read_text(&dir, name).is_err());
+            assert!(read_text(&dir, name, MAX_TEXT).is_err());
         }
         #[cfg(windows)]
         for caminho in ["texto:fluxo", "a\\..\\texto", "C:texto"] {
-            assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n)), Err(FileError::Path)), "{caminho}");
+            assert!(matches!(parent(root.path(), caminho).and_then(|(d, n)| read_text(&d, n, MAX_TEXT)), Err(FileError::Path)), "{caminho}");
         }
     }
 
@@ -640,5 +671,22 @@ mod tests {
             let revision = Some(read_path(root.path(), "fixo").unwrap().revision);
             assert!(matches!(save_text(root.path(), "fixo", Save { text: "x".into(), revision }), Err(FileError::Io(_))));
         }
+    }
+
+    #[test]
+    fn o_arquivo_grande_abre_so_para_ler() {
+        let root = tempfile::tempdir().unwrap();
+        let path = av_core::paths::canonicalize(root.path()).unwrap();
+        let write = |name: &str, size: usize| std::fs::write(path.join(name), "a".repeat(size)).unwrap();
+        write("normal", MAX_TEXT);
+        write("grande", MAX_TEXT + 1);
+        write("demais", MAX_VIEW + 1);
+        assert!(!read_path(&path, "normal").unwrap().large);
+        let doc = read_path(&path, "grande").unwrap();
+        assert!(doc.large);
+        assert!(matches!(read_path(&path, "demais"), Err(FileError::Text)));
+        let body = Save { text: "curto".into(), revision: Some(doc.revision) };
+        assert!(matches!(save_text(&path, "grande", body), Err(FileError::Text)), "o que abre só para ler não é gravado");
+        assert_eq!(std::fs::metadata(path.join("grande")).unwrap().len(), MAX_TEXT as u64 + 1);
     }
 }

@@ -302,7 +302,7 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 | ------ | ---- | --------- |
 | GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. Com `attachments=true`, o caminho parte da pasta de anexos da tarefa. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
-| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text, revision}`. `revision` identifica essa versão do arquivo. |
+| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo de texto de até 5 MiB como `{text, revision, large?}`. `revision` identifica essa versão do arquivo. `large: true` avisa que ele passa do que o `PUT` grava. |
 | PUT | `/api/tasks/{id}/file?path=` | Grava um arquivo de texto de até 256 KiB: `{text, revision}`, com a `revision` lida. Devolve a nova, em `{revision}`. `409` se o arquivo mudou ou saiu do disco. Sem `revision`, cria o arquivo, e `409` se ele já existe. |
 | GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |
 
@@ -339,6 +339,7 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
 | GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |
 | GET | `/api/projects/{id}/file?path=` | Lê um arquivo do projeto, como `/api/tasks/{id}/file`. |
+| GET | `/api/projects/{id}/file-image?path=` | Imagem da pasta do projeto, como `/api/tasks/{id}/file-image`. |
 | PUT | `/api/projects/{id}/file?path=` | Grava um arquivo do projeto, como `/api/tasks/{id}/file`. |
 | POST | `/api/projects/{id}/search` | Pesquisa nos arquivos que o git não ignora: `{search: {text, regex, match_case, whole_word, include, exclude}, replacement?: {text, preserve_case}}`. Só `text` é obrigatório; `include` e `exclude` são padrões separados por vírgula. Devolve `{files: [{path, revision, matches: [{line, before, hit, after, replaced?}]}], truncated, skipped}`, com `replaced` se veio `replacement` e até 2.000 ocorrências. `400` numa expressão inválida. |
 | POST | `/api/projects/{id}/replace` | Substitui ocorrências de uma pesquisa: `{search, replacement, files: [{path, revision, matches}]}`, com a `revision` da pesquisa e, em `matches`, a posição de cada ocorrência na lista do arquivo, a partir de 0. Devolve `{files, matches, failed: [{path, error}]}`: o arquivo que mudou desde a pesquisa fica em `failed`, sem alteração. |

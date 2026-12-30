@@ -14,7 +14,7 @@ use regex::{Captures, Regex, RegexBuilder};
 
 use super::*;
 
-/// Acima disto o arquivo não é pesquisado. É maior que o do editor, para achar em arquivos que só o editor externo abre.
+/// Acima disto o arquivo não é pesquisado.
 const MAX_FILE: usize = 1024 * 1024;
 const MAX_MATCHES: usize = 2000;
 /// Soma aproximada da resposta depois de escapada duas vezes: uma aqui e outra na resposta do plugin.
@@ -141,6 +141,9 @@ pub(crate) async fn project_replace(
 fn search(root: &Path, files: &[String], body: &SearchBody) -> Result<Results, FileError> {
     let find = pattern(&body.search)?;
     let filter = Filter::new(&body.search)?;
+    // Texto comum: olhar o arquivo inteiro de uma vez descarta quase todos sem separar as linhas. Numa expressão, `^` e `$`
+    // valem por linha, e o arquivo inteiro daria outra resposta.
+    let whole = !body.search.regex;
     let with = body.replacement.as_ref().map(|r| Substitute::new(r, body.search.regex)).transpose()?;
     let files: Vec<&String> = files.iter().filter(|path| filter.accepts(path)).collect();
     let started = Instant::now();
@@ -156,7 +159,12 @@ fn search(root: &Path, files: &[String], body: &SearchBody) -> Result<Results, F
         let scanned: Vec<Scan> = std::thread::scope(|scope| {
             let (find, with) = (&find, with.as_ref());
             let parts: Vec<_> = batch.chunks(64)
-                .map(|part| scope.spawn(move || part.iter().map(|path| scan(root, path, find, with)).collect::<Vec<_>>()))
+                .map(|part| scope.spawn(move || {
+                    // Uma cópia por thread: a memória de trabalho da expressão é disputada quando várias usam a mesma.
+                    let find = find.clone();
+                    let mut folder = Folder::default();
+                    part.iter().map(|path| scan(root, path, &mut folder, &find, whole, with)).collect::<Vec<_>>()
+                }))
                 .collect();
             parts.into_iter().flat_map(|part| part.join().unwrap_or_default()).collect()
         });
@@ -205,11 +213,25 @@ enum Scan {
     Found(Found),
 }
 
-fn scan(root: &Path, path: &str, find: &Regex, with: Option<&Substitute>) -> Scan {
+/// A última pasta aberta: os caminhos vêm em ordem, e os vizinhos quase sempre estão na mesma.
+#[derive(Default)]
+struct Folder<'a>(Option<(&'a str, Dir)>);
+
+impl<'a> Folder<'a> {
+    fn of(&mut self, root: &Path, path: &'a str) -> Result<(&Dir, &'a OsStr), FileError> {
+        let (folder, name) = split(path)?;
+        if self.0.as_ref().is_none_or(|(open, _)| *open != folder) {
+            self.0 = Some((folder, directory(root, folder)?));
+        }
+        let (_, dir) = self.0.as_ref().expect("aberta acima");
+        Ok((dir, name))
+    }
+}
+
+fn scan<'a>(root: &Path, path: &'a str, folder: &mut Folder<'a>, find: &Regex, whole: bool, with: Option<&Substitute>) -> Scan {
     // Link, pasta de submódulo, arquivo que sumiu ou que está sendo gravado agora: fica de fora.
-    let Ok((bytes, revision)) = parent(root, path).and_then(|(dir, name)| read_bytes(&dir, name, MAX_FILE)) else {
-        return Scan::Nothing;
-    };
+    let Ok((dir, name)) = folder.of(root, path) else { return Scan::Nothing };
+    let Ok((bytes, revision)) = read_once(dir, name, MAX_FILE) else { return Scan::Nothing };
     if bytes.contains(&0) {
         return Scan::Nothing;
     }
@@ -217,6 +239,9 @@ fn scan(root: &Path, path: &str, find: &Regex, with: Option<&Substitute>) -> Sca
         return Scan::Skipped;
     }
     let Ok(text) = String::from_utf8(bytes) else { return Scan::Skipped };
+    if whole && !find.is_match(&text) {
+        return Scan::Nothing;
+    }
     let mut matches = Vec::new();
     each(find, &text, |number, line, content, _, caps| {
         let hit = caps.get_match();
@@ -230,7 +255,12 @@ fn scan(root: &Path, path: &str, find: &Regex, with: Option<&Substitute>) -> Sca
         // Uma a mais que o teto, para `search` perceber que cortou.
         number < MAX_MATCHES
     });
-    if matches.is_empty() { Scan::Nothing } else { Scan::Found(Found { path: path.to_owned(), revision, matches }) }
+    // A revisão só importa para quem vai aparecer: é com ela que se substitui.
+    if matches.is_empty() || current_revision(dir, name).ok().as_ref() != Some(&revision) {
+        Scan::Nothing
+    } else {
+        Scan::Found(Found { path: path.to_owned(), revision, matches })
+    }
 }
 
 /// Chama `visit(número, linha, texto da linha, onde a linha começa, ocorrência)` até ele devolver `false`. Ocorrência vazia
