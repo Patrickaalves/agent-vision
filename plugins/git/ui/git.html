@@ -18,7 +18,9 @@
     .g-head select { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px; border-radius: var(--ui-radius); cursor: pointer; overflow: hidden; white-space: nowrap; }
     .g-head select:hover { background: var(--ui-muted); }
     .g-head select::picker-icon { content: ""; flex-shrink: 0; margin-left: auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
-    .g-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); max-height: 60vh; overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    .g-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); overflow: hidden; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    /* Quem rola é um elemento comum: a barra da lista nativa não aceita o estilo das outras do app. */
+    .g-options { max-height: 60vh; overflow: auto; padding: 4px; }
     .g-head option { min-height: 0; padding: 5px 8px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
     .g-head option:hover, .g-head option:focus-visible { background: var(--ui-muted); outline: none; }
     .g-head option:checked { font-weight: 600; }
@@ -32,14 +34,32 @@
   .g-branch { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; color: var(--ui-muted-foreground); white-space: nowrap; min-width: 0; }
   .g-branch b { color: var(--ui-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .g-branch span { flex-shrink: 0; }
-  .g-list { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
+  .g-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .g-pane { display: flex; flex-direction: column; min-height: 0; position: relative; border-top: 1px solid var(--ui-border); }
+  /* Sem a divisória arrastada, as mudanças ocupam o que precisam, até a metade. */
+  #changesPane { flex: 0 1 auto; max-height: 50%; }
+  .g-panes.split #changesPane { flex: 0 1 calc(var(--split) * 100%); max-height: none; min-height: 72px; }
+  #graphPane { flex: 1 1 0; min-height: 72px; }
+  .g-panes.no-graph #changesPane { flex: 1 1 0; max-height: none; }
+  .g-panes.no-graph #graphPane, .g-panes.no-changes #changesPane { flex: none; min-height: 0; }
+  .g-bar { display: flex; align-items: center; gap: 6px; height: calc(var(--row) + 4px); padding-right: 8px; flex-shrink: 0; min-width: 0; }
+  .g-bar > button { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px; border: 0; background: transparent; font-weight: 600; text-align: start; cursor: pointer; flex: 1 0 auto; }
+  .g-bar > button[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
+  .g-bar .g-head { padding: 0; min-width: 0; flex: 0 1 auto; }
+  .g .g-bar select { font-size: .75rem; font-weight: 400; min-height: 22px; max-width: 100%; }
+  .g-split { position: absolute; z-index: 2; top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; touch-action: none; }
+  .g-split::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 2px; }
+  .g-split:hover::after, .g-split.on::after { background: var(--ui-primary); }
+  .g-repo { font-weight: 600; }
+  .g-ahead { flex-shrink: 0; font-size: .75rem; font-weight: 400; color: var(--ui-muted-foreground); }
+  .g-repo .g-dim { font-weight: 400; }
+  .g-list { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
   .g-list:focus-visible { outline: none; }
   .g-space { position: relative; }
   .g-row { position: absolute; left: 0; right: 0; height: var(--row); display: flex; align-items: center; gap: 6px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
   .g-row:hover { background: color-mix(in srgb, var(--ui-muted) 70%, transparent); }
   .g-row[aria-selected="true"] { background: var(--ui-muted); }
   .g-list:focus-visible .g-row[aria-selected="true"] { outline: 1px solid var(--ui-primary); outline-offset: -1px; }
-  .g-title { font-weight: 600; padding-left: 4px; border-top: 1px solid var(--ui-border); background: var(--ui-background); }
   .g-arrow { width: 16px; height: 16px; display: grid; place-items: center; color: var(--ui-muted-foreground); flex-shrink: 0; }
   .g .g-arrow svg { width: 14px; height: 14px; }
   .g-row[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
@@ -82,7 +102,18 @@
     <button class="g-icon" id="refresh"><svg class="line" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" /></svg></button>
   </div>
   <div class="g-branch" id="branch" hidden></div>
-  <div class="g-list" id="list" role="tree" tabindex="0"><div class="g-space" id="space"></div></div>
+  <div class="g-note" id="note" hidden></div>
+  <div class="g-panes" id="panes" hidden>
+    <section class="g-pane" id="changesPane">
+      <div class="g-bar"><button type="button" id="changesTitle" aria-controls="changesList"></button></div>
+      <div class="g-list" id="changesList" role="tree" tabindex="0"><div class="g-space"></div></div>
+    </section>
+    <section class="g-pane" id="graphPane">
+      <div class="g-split" id="split" role="separator" aria-orientation="horizontal" aria-controls="changesPane" aria-valuemin="10" aria-valuemax="90" tabindex="0"></div>
+      <div class="g-bar"><button type="button" id="graphTitle" aria-controls="graphList"></button><div class="g-head"><select id="repo"></select></div></div>
+      <div class="g-list" id="graphList" role="tree" tabindex="0"><div class="g-space"></div></div>
+    </section>
+  </div>
   <div class="g-pick" id="pick" hidden></div>
   <div class="g-toast" id="toast" role="status" hidden></div>
 </div>
@@ -90,7 +121,7 @@
 (() => {
   "use strict";
   const PT = {
-    project: "Projeto", all: "Mostrar todas as branches", goHead: "Ir para o commit atual", refresh: "Atualizar", list: "Mudanças e histórico do git",
+    project: "Projeto ou espaço de trabalho", repo: "Repositório do grafo", split: "Altura das mudanças. Dois cliques voltam ao automático.", showGraph: "Ver no grafo", spaces: "Espaços de trabalho", currentSpace: "Espaço atual", noGits: "Nenhum projeto deste espaço está num repositório git.", all: "Mostrar todas as branches", goHead: "Ir para o commit atual", refresh: "Atualizar",
     changes: "Mudanças", graph: "Grafo", clean: "Nada mudou desde o último commit.", more: "Carregar mais commits", loading: "Carregando…",
     noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta que quer ver.", noGit: "Este projeto não está num repositório git.", noCommits: "Ainda não há commits.",
     diff: "Ver o que mudou", open: "Abrir o arquivo", external: "Abrir no editor externo", cite: "Citar na conversa", copyHash: "Copiar o hash",
@@ -100,7 +131,7 @@
     citeCommit: "Commit {0}: {1}",
   };
   const EN = {
-    project: "Project", all: "Show every branch", goHead: "Go to current commit", refresh: "Refresh", list: "Git changes and history",
+    project: "Project or workspace", repo: "Graph repository", split: "Height of the changes. Double-click to go back to automatic.", showGraph: "Show in graph", spaces: "Workspaces", currentSpace: "Current workspace", noGits: "No project in this workspace is in a git repository.", all: "Show every branch", goHead: "Go to current commit", refresh: "Refresh",
     changes: "Changes", graph: "Graph", clean: "Nothing changed since the last commit.", more: "Load more commits", loading: "Loading…",
     noProject: "No projects yet. Choose the folder you want to see.", noGit: "This project is not in a git repository.", noCommits: "No commits yet.",
     diff: "See changes", open: "Open file", external: "Open in external editor", cite: "Mention in conversation", copyHash: "Copy hash",
@@ -144,41 +175,73 @@
     if (result?.isError) throw new Error(text);
     return JSON.parse(text);
   }
-  const openFile = (path, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode } });
+  const openFile = (row, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: row.project, path: row.path, mode } });
   const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
 
   // ---------------- Estado ----------------
-  let projects = [], project = null, refreshSecs = 5, all = false, closed = new Set();
-  let files = null, graph = null, limit = PAGE, failure = "";
+  let projects = [], spaces = [], refreshSecs = 5, all = false, closed = new Set(), split = null, graphs = {};
+  /** O que a tela mostra: um projeto (o id) ou um espaço de trabalho (`ws:<id>`), e os projetos dele. */
+  let view = null, roots = [];
+  /** Projeto → a branch e as mudanças dele. */
+  let repos = new Map();
+  /** O grafo é de um repositório por vez: `graphOf`. */
+  let graphOf = null, graph = null, graphFailure = "", limit = PAGE;
   /** Commit aberto → o detalhe dele, ou `null` enquanto carrega. */
   let opened = new Map();
-  let rows = [], selected = null, turn = 0, signature = "";
+  let turn = 0, signature = "", failure = "";
+  const isSpace = (id) => !!id && id.startsWith("ws:");
+  const infoOf = (id) => projects.find((p) => p.id === id);
 
   // ---------------- Leitura ----------------
+  /** O repositório do grafo: o escolhido neste espaço, senão o primeiro que está no git. */
+  function graphRepo() {
+    const git = roots.filter((id) => repos.get(id)?.git !== false);
+    return git.includes(graphs[view]) ? graphs[view] : git[0] ?? null;
+  }
+  function resetGraph(id) {
+    graphOf = id; graph = null; graphFailure = ""; limit = PAGE; opened = new Map();
+    graphPane.reset();
+  }
+  /** `true` se o grafo mudou. O repositório pode ter sido trocado durante a leitura: aí a resposta não serve. */
+  async function loadGraph(at, force) {
+    const project = graphOf;
+    if (!project) return false;
+    try {
+      const history = await call("graph", { project, all, limit, ...(graph?.tips && !force && { known: graph.tips }) });
+      if (at !== turn || project !== graphOf) return false;
+      const failed = graphFailure;
+      graphFailure = "";
+      if (!history.same) graph = history;
+      return !!failed || !history.same;
+    } catch (error) {
+      if (at !== turn || project !== graphOf) return false;
+      if (graph) toast(error.message, true);
+      else graphFailure = error.message;
+      return true;
+    }
+  }
   let reading = null;
   /** Uma leitura por vez: o relógio não empilha pedidos num disco lento. */
   function reload(force = false) {
-    if (!project) return Promise.resolve();
+    if (!roots.length) return Promise.resolve();
     if (reading) return reading;
     const at = turn;
     const mine = (async () => {
       try {
-        const wanted = limit;
-        const [status, history] = await Promise.all([
-          call("status", { project }),
-          call("graph", { project, all, limit: wanted, ...(graph?.tips && !force && { known: graph.tips }) }),
-        ]);
+        if (!graphOf) resetGraph(graphRepo());
+        const [status, moved] = await Promise.all([call("status", { projects: roots }), loadGraph(at, force)]);
         if (at !== turn) return;
         failure = "";
         const next = JSON.stringify(status);
-        const changed = next !== signature || !history.same;
+        const changed = next !== signature;
         signature = next;
-        files = status.files;
-        if (!history.same) graph = history;
-        if (changed) build();
+        repos = new Map(status.repos.map((repo) => [repo.project, repo]));
+        if (changed || moved) build();
+        // Só agora se sabe quem está no git.
+        if (graphRepo() !== graphOf) { resetGraph(graphRepo()); build(); await loadGraph(at, true); if (at === turn) build(); }
       } catch (error) {
         if (at !== turn) return;
-        if (!graph) { failure = error.message; build(); } else toast(error.message, true);
+        if (!repos.size) { failure = error.message; build(); } else toast(error.message, true);
       } finally { if (reading === mine) reading = null; }
     })();
     return (reading = mine);
@@ -186,12 +249,14 @@
   /** Depois de trocar o que se pede: a leitura em curso é do pedido antigo. */
   async function again() { await reading; await reload(true); }
 
-  async function setProject(id) {
+  async function show(id) {
     if (id) pick(false);
-    if (id === project) return;
+    const next = !id ? [] : isSpace(id) ? membersOf(id) : [id];
+    if (id === view && next.join() === roots.join()) return;
     turn++; reading = null;
-    project = id; files = null; graph = null; limit = PAGE; opened = new Map(); selected = null; signature = "";
-    $("list").scrollTop = 0;
+    view = id; roots = next; repos = new Map(); signature = ""; failure = "";
+    changesPane.reset();
+    resetGraph(null);
     fillProjects();
     build();
     await reload();
@@ -199,37 +264,62 @@
   let saveTimer;
   function save() {
     clearTimeout(saveTimer);
-    const args = { fixed, all, closed: [...closed] };
+    const args = { fixed, all, closed: [...closed], split, graphs };
     saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 400);
   }
 
   // ---------------- Linhas ----------------
   const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
   const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+  const gitRepos = () => roots.map((id) => repos.get(id)).filter((repo) => repo?.git);
   function build() {
-    rows = [];
     branchLine();
     $("goHead").disabled = !graph?.head;
-    if (project && graph?.git && files) {
-      rows.push({ key: "changes", type: "title", label: T.changes, count: files.length, open: !closed.has("changes") });
-      if (!closed.has("changes")) {
-        if (!files.length) rows.push({ key: "clean", type: "text", text: T.clean });
-        for (const file of files) rows.push({ key: "f:" + file.path, type: "change", ...file });
-      }
-      rows.push({ key: "graph", type: "title", label: T.graph, open: !closed.has("graph") });
-      if (!closed.has("graph")) {
-        if (!graph.commits.length) rows.push({ key: "none", type: "text", text: T.noCommits });
-        for (const commit of graph.commits) {
-          rows.push({ key: commit.id, type: "commit", commit, open: opened.has(commit.id) });
-          if (opened.has(commit.id)) detail(commit, opened.get(commit.id));
-        }
-        if (graph.more) rows.push({ key: "more", type: "more", text: T.more });
-      }
-    }
-    draw();
+    const git = gitRepos();
+    const text = !view ? (ready ? "" : T.loading) : !roots.length ? T.noGits : failure ? failure : !repos.size ? T.loading : !git.length ? (isSpace(view) ? T.noGits : T.noGit) : "";
+    $("note").hidden = !text; $("note").textContent = text;
+    $("panes").hidden = !!text || !view;
+    if ($("panes").hidden) return;
+    title("changes", git.reduce((total, repo) => total + repo.files.length, 0));
+    title("graph");
+    repoPicker(git);
+    sizes();
+    changesPane.show(closed.has("changes") ? [] : changeRows(git));
+    graphPane.show(closed.has("graph") ? [] : graphRows());
   }
-  function detail(commit, info) {
-    const push = (row) => rows.push({ key: `${commit.id}/${row.type}/${row.path ?? row.text}/${rows.length}`, commit, ...row });
+  function title(part, count) {
+    const arrow = span("g-arrow", ""); arrow.innerHTML = ARROW;
+    $(part + "Title").replaceChildren(arrow, span("", T[part]), ...(count ? [span("g-count", String(count))] : []));
+    $(part + "Title").setAttribute("aria-expanded", String(!closed.has(part)));
+    $(part + "List").hidden = closed.has(part);
+  }
+  function changeRows(git) {
+    const rows = [];
+    for (const repo of git) {
+      const project = repo.project, open = !closed.has(project);
+      if (isSpace(view)) rows.push({ key: project, type: "repo", project, name: infoOf(project)?.name ?? project, branch: repo.branch ?? T.detached, ahead: repo.ahead, behind: repo.behind, count: repo.files.length, open });
+      if (isSpace(view) && !open) continue;
+      if (repo.error) rows.push({ key: "e:" + project, type: "text", project, text: repo.error });
+      else if (!repo.files.length && !isSpace(view)) rows.push({ key: "clean", type: "text", text: T.clean });
+      for (const file of repo.files) rows.push({ key: `f:${project}/${file.path}`, type: "change", project, ...file });
+      if (repo.truncated) rows.push({ key: "t:" + project, type: "text", project, text: T.cut });
+    }
+    return rows;
+  }
+  function graphRows() {
+    if (!graph) return [{ key: "wait", type: "text", text: graphFailure || T.loading }];
+    if (!graph.git) return [{ key: "none", type: "text", text: T.noGit }];
+    if (!graph.commits.length) return [{ key: "none", type: "text", text: T.noCommits }];
+    const rows = [];
+    for (const commit of graph.commits) {
+      rows.push({ key: commit.id, type: "commit", commit, open: opened.has(commit.id) });
+      if (opened.has(commit.id)) detail(rows, commit, opened.get(commit.id));
+    }
+    if (graph.more) rows.push({ key: "more", type: "more", text: T.more });
+    return rows;
+  }
+  function detail(rows, commit, info) {
+    const push = (row) => rows.push({ key: `${commit.id}/${row.type}/${row.path ?? row.text}/${rows.length}`, commit, project: graphOf, ...row });
     if (!info) return push({ type: "info", text: T.loading });
     const when = new Date(info.time).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
     push({ type: "info", text: `${info.author} • ${when} • ${commit.id.slice(0, 7)}` });
@@ -239,55 +329,165 @@
     if (info.truncated) push({ type: "info", text: T.cut });
   }
 
+  /** Quantos commits faltam enviar e receber. */
+  const distance = ({ ahead, behind }) => [[ahead, "↑", T.ahead], [behind, "↓", T.behind]].filter(([count]) => count)
+    .map(([count, sign, say]) => Object.assign(span("g-ahead", sign + count), { title: fmt(say, count) }));
+  /** Num espaço, a branch vai na linha de cada repositório. */
   function branchLine() {
-    const el = $("branch");
-    el.hidden = !graph?.git;
-    if (!graph?.git) return;
-    const parts = [Object.assign(document.createElement("b"), { textContent: graph.branch ?? T.detached })];
-    for (const [count, sign, say] of [[graph.ahead, "↑", T.ahead], [graph.behind, "↓", T.behind]]) {
-      if (count) parts.push(Object.assign(document.createElement("span"), { textContent: sign + count, title: fmt(say, count) }));
-    }
-    el.title = graph.upstream ? `${graph.branch} → ${graph.upstream}` : graph.branch ?? "";
-    el.replaceChildren(...parts);
+    const el = $("branch"), repo = isSpace(view) ? null : gitRepos()[0];
+    el.hidden = !repo || !!repo.error;
+    if (el.hidden) return;
+    el.title = repo.upstream ? `${repo.branch} → ${repo.upstream}` : repo.branch ?? "";
+    el.replaceChildren(Object.assign(document.createElement("b"), { textContent: repo.branch ?? T.detached }), ...distance(repo));
+  }
+  let picker = "";
+  function repoPicker(git) {
+    const el = $("repo");
+    el.parentElement.hidden = git.length < 2 || closed.has("graph");
+    // Refazer a lista a fecharia se ela estivesse aberta.
+    const next = JSON.stringify([graphOf, git.map(({ project }) => [project, infoOf(project)?.name])]);
+    if (next === picker) return;
+    picker = next;
+    fillList(el, ...git.map(({ project }) => option(project, infoOf(project)?.name ?? project, project === graphOf)));
+  }
+  function showGraph(id) {
+    if (isSpace(view)) graphs = { ...graphs, [view]: id };
+    closed.delete("graph");
+    if (id !== graphOf) resetGraph(id);
+    build(); save();
+    void again();
   }
 
-  const list = $("list"), space = $("space");
-  function range() {
-    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 8);
-    return [first, Math.min(rows.length, first + Math.ceil((list.clientHeight || 600) / ROW) + 16)];
+  // ---------------- Divisória ----------------
+  function sizes() {
+    const panes = $("panes"), noChanges = closed.has("changes"), noGraph = closed.has("graph");
+    panes.classList.toggle("no-changes", noChanges);
+    panes.classList.toggle("no-graph", noGraph);
+    panes.classList.toggle("split", split !== null && !noChanges && !noGraph);
+    panes.style.setProperty("--split", String(split ?? .5));
+    $("split").hidden = noChanges || noGraph;
+    $("split").setAttribute("aria-valuenow", String(Math.round(share() * 100)));
   }
-  const drawn = new Map();
-  /** Só as linhas à vista existem no DOM: um histórico de mil commits pesa como um de vinte. */
-  function draw() {
-    space.style.height = rows.length * ROW + "px";
-    const [first, last] = range();
-    const keep = new Set();
-    for (let i = first; i < last; i++) {
-      const row = rows[i];
-      keep.add(row.key);
-      let el = drawn.get(row.key);
-      const look = JSON.stringify([row, row.key === selected]);
-      if (!el || el.look !== look) {
-        const fresh = element(row);
-        if (el) el.replaceWith(fresh); else space.append(fresh);
-        el = fresh; el.look = look; drawn.set(row.key, el);
-      }
-      el.style.top = i * ROW + "px";
-      el.id = "row-" + i;
-      el.setAttribute("aria-posinset", String(i + 1));
-      el.setAttribute("aria-setsize", String(rows.length));
+  const share = () => split ?? ($("changesPane").offsetHeight / $("panes").offsetHeight || .5);
+  function resize(next) {
+    split = next === null ? null : Math.min(.9, Math.max(.1, next));
+    sizes();
+  }
+  $("split").addEventListener("pointerdown", (event) => {
+    if (event.button) return;
+    event.preventDefault();
+    const bar = $("split"), panes = $("panes").getBoundingClientRect(), start = event.clientY, from = share();
+    bar.setPointerCapture(event.pointerId);
+    bar.classList.add("on");
+    const move = (e) => { if (Math.abs(e.clientY - start) > 2 || split !== null) resize(from + (e.clientY - start) / panes.height); };
+    const end = () => { bar.classList.remove("on"); bar.removeEventListener("pointermove", move); bar.removeEventListener("lostpointercapture", end); save(); };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("lostpointercapture", end);
+  });
+  $("split").addEventListener("dblclick", () => { resize(null); save(); });
+  $("split").addEventListener("keydown", (event) => {
+    const step = { ArrowUp: -.05, ArrowDown: .05 }[event.key];
+    if (event.key === "Enter") resize(null); else if (step) resize(share() + step); else return;
+    event.preventDefault();
+    save();
+  });
+
+  // ---------------- Uma caixa com rolagem própria ----------------
+  function makePane(list) {
+    const space = list.firstElementChild, drawn = new Map();
+    let rows = [], selected = null;
+    function range() {
+      const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 8);
+      return [first, Math.min(rows.length, first + Math.ceil((list.clientHeight || 600) / ROW) + 16)];
     }
-    for (const [key, el] of drawn) if (!keep.has(key)) { el.remove(); drawn.delete(key); }
-    const at = rows.findIndex((row) => row.key === selected);
-    if (at >= first && at < last) list.setAttribute("aria-activedescendant", "row-" + at); else list.removeAttribute("aria-activedescendant");
-    note();
+    /** Só as linhas à vista existem no DOM: um histórico de mil commits pesa como um de vinte. */
+    function draw() {
+      space.style.height = rows.length * ROW + "px";
+      const [first, last] = range();
+      const keep = new Set();
+      for (let i = first; i < last; i++) {
+        const row = rows[i];
+        keep.add(row.key);
+        let el = drawn.get(row.key);
+        const look = JSON.stringify([row, row.key === selected]);
+        if (!el || el.look !== look) {
+          const fresh = element(row, row.key === selected);
+          if (el) el.replaceWith(fresh); else space.append(fresh);
+          el = fresh; el.look = look; drawn.set(row.key, el);
+        }
+        el.style.top = i * ROW + "px";
+        el.id = `${list.id}-${i}`;
+        el.setAttribute("aria-posinset", String(i + 1));
+        el.setAttribute("aria-setsize", String(rows.length));
+      }
+      for (const [key, el] of drawn) if (!keep.has(key)) { el.remove(); drawn.delete(key); }
+      const at = rows.findIndex((row) => row.key === selected);
+      if (at >= first && at < last) list.setAttribute("aria-activedescendant", `${list.id}-${at}`); else list.removeAttribute("aria-activedescendant");
+    }
+    function select(key, reveal) {
+      selected = key;
+      const at = rows.findIndex((row) => row.key === key);
+      if (reveal && at >= 0) {
+        if (at * ROW < list.scrollTop) list.scrollTop = at * ROW;
+        else if ((at + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (at + 1) * ROW - list.clientHeight;
+      }
+      draw();
+    }
+    list.addEventListener("scroll", draw, { passive: true });
+    new ResizeObserver(draw).observe(list);
+    const hit = (event) => rows.find((row) => row.key === event.target.closest("[data-key]")?.dataset.key);
+    list.addEventListener("click", (event) => {
+      const row = hit(event);
+      if (!row) return;
+      list.focus();
+      selected = row.key;
+      activate(row);
+      draw();
+    });
+    list.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      const row = hit(event), box = $("g").getBoundingClientRect();
+      if (!row) return;
+      list.focus();
+      select(row.key);
+      rowMenu(row, event.clientX - box.left, event.clientY - box.top);
+    });
+    list.addEventListener("keydown", (event) => {
+      const at = rows.findIndex((row) => row.key === selected), row = rows[at];
+      const go = (i) => { const next = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (next) select(next.key, true); };
+      const page = Math.max(1, Math.floor(list.clientHeight / ROW) - 1);
+      const keyMenu = () => rowMenu(row, 24, list.getBoundingClientRect().top - $("g").getBoundingClientRect().top + at * ROW - list.scrollTop + ROW);
+      const keys = {
+        ArrowDown: () => go(at + 1), ArrowUp: () => go(at < 0 ? 0 : at - 1), Home: () => go(0), End: () => go(rows.length - 1),
+        PageDown: () => go(at + page), PageUp: () => go(at - page),
+        ArrowRight: () => row?.open === false ? toggle(row) : go(at + 1),
+        ArrowLeft: () => row?.open ? toggle(row) : row?.commit ? select(row.commit.id, true) : isSpace(view) && row?.project && select(row.project, true),
+        Enter: () => row && activate(row), " ": () => row && activate(row), ContextMenu: keyMenu,
+      };
+      const run = event.key === "F10" && event.shiftKey ? keyMenu : !event.ctrlKey && !event.metaKey && !event.altKey ? keys[event.key] : null;
+      if (!run) return;
+      event.preventDefault();
+      run();
+    });
+    return {
+      list, select, draw,
+      show(next) { rows = next; draw(); },
+      reset() { selected = null; list.scrollTop = 0; },
+      /** As trilhas são desenhadas na altura da linha: refaz todas. */
+      redraw(change) {
+        const top = list.scrollTop / ROW;
+        change();
+        for (const el of drawn.values()) el.remove();
+        drawn.clear();
+        space.style.height = rows.length * ROW + "px";
+        list.scrollTop = top * ROW;
+      },
+    };
   }
-  let noteEl;
-  function note() {
-    const text = !project ? (ready ? "" : T.loading) : failure ? failure : !graph ? T.loading : !graph.git ? T.noGit : "";
-    noteEl ??= list.appendChild(Object.assign(document.createElement("div"), { className: "g-note" }));
-    noteEl.hidden = !text; noteEl.textContent = text;
-  }
+  const changesPane = makePane($("changesList")), graphPane = makePane($("graphList"));
+  /** A caixa em uso, para devolver o foco. */
+  let lastPane = changesPane;
+  for (const pane of [changesPane, graphPane]) pane.list.addEventListener("focus", () => { lastPane = pane; });
 
   // ---------------- Desenho das trilhas ----------------
   const x = (column) => 11 + column * LANE;
@@ -337,19 +537,20 @@
     return out;
   }
 
-  function element(row) {
+  function element(row, selected) {
     const el = document.createElement("div");
     el.className = "g-row";
     el.dataset.key = row.key;
     el.setAttribute("role", "treeitem");
-    el.setAttribute("aria-level", row.type === "title" ? "1" : row.type === "info" || row.type === "file" ? "3" : "2");
-    el.setAttribute("aria-selected", String(row.key === selected));
+    el.setAttribute("aria-level", row.type === "info" || row.type === "file" || (row.project && row.type !== "repo" && isSpace(view)) ? "2" : "1");
+    el.setAttribute("aria-selected", String(selected));
     if (row.open !== undefined) el.setAttribute("aria-expanded", String(row.open));
-    if (row.type === "title") {
-      el.classList.add("g-title");
+    if (row.type === "repo") {
+      el.classList.add("g-repo");
+      el.style.paddingLeft = "4px";
       const arrow = span("g-arrow", ""); arrow.innerHTML = ARROW;
-      el.append(arrow, span("", row.label));
-      if (row.count) el.append(span("g-count", String(row.count)));
+      el.append(arrow, span("g-name", row.name), span("g-dim", row.branch), ...distance(row), ...(row.count ? [span("g-count", String(row.count))] : []));
+      el.title = `${infoOf(row.project)?.path ?? row.name}\n${row.branch}`;
     } else if (row.type === "commit") {
       const { commit } = row;
       if (commit.kind === "head") el.classList.add("head");
@@ -383,42 +584,33 @@
   }
 
   // ---------------- Ações ----------------
-  function select(key, reveal) {
-    selected = key;
-    const at = rows.findIndex((row) => row.key === key);
-    if (reveal && at >= 0) {
-      if (at * ROW < list.scrollTop) list.scrollTop = at * ROW;
-      else if ((at + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (at + 1) * ROW - list.clientHeight;
-    }
-    draw();
+  function togglePart(key) {
+    if (!closed.delete(key)) closed.add(key);
+    build(); save();
   }
   async function toggle(row) {
-    if (row.type === "title") {
-      if (closed.has(row.key)) closed.delete(row.key); else closed.add(row.key);
-      build(); save();
-      return;
-    }
-    const { id } = row.commit;
+    if (row.type === "repo") return togglePart(row.project);
+    const { id } = row.commit, project = graphOf;
     if (opened.delete(id)) return build();
     opened.set(id, null);
     build();
-    const at = turn;
+    const mine = opened;
     try {
       const info = await call("commit", { project, id });
-      if (at === turn && opened.has(id)) { opened.set(id, info); build(); }
-    } catch (error) { if (at === turn) { opened.delete(id); build(); toast(error.message, true); } }
+      if (mine === opened && opened.has(id)) { opened.set(id, info); build(); }
+    } catch (error) { if (mine === opened) { opened.delete(id); build(); toast(error.message, true); } }
   }
   function activate(row) {
-    if (row.type === "title" || row.type === "commit") void toggle(row);
-    else if (row.type === "change") openFile(row.path, "diff");
-    else if (row.type === "file") { if (row.status === "deleted") toast(T.gone); else openFile(row.path, "view"); }
+    if (row.type === "repo" || row.type === "commit") void toggle(row);
+    else if (row.type === "change") openFile(row, "diff");
+    else if (row.type === "file") { if (row.status === "deleted") toast(T.gone); else openFile(row, "view"); }
     else if (row.type === "more") { limit += PAGE * 2; void again(); }
   }
   async function goHead() {
     closed.delete("graph");
     build();
-    if (graph?.head) select(graph.head, true);
-    list.focus();
+    if (graph?.head) graphPane.select(graph.head, true);
+    graphPane.list.focus();
   }
   async function copy(text) {
     // O iframe isolado não tem `navigator.clipboard`.
@@ -428,7 +620,7 @@
     area.select();
     const done = document.execCommand("copy");
     area.remove();
-    list.focus();
+    lastPane.list.focus();
     toast(done ? T.copied : T.copyFail, !done);
   }
 
@@ -453,7 +645,7 @@
       const at = entries.indexOf(document.activeElement);
       if (event.key === "ArrowDown") entries[(at + 1) % entries.length].focus();
       else if (event.key === "ArrowUp") entries[(at - 1 + entries.length) % entries.length].focus();
-      else if (event.key === "Escape" || event.key === "Tab") { closeMenu(); list.focus(); }
+      else if (event.key === "Escape" || event.key === "Tab") { closeMenu(); lastPane.list.focus(); }
       else return;
       event.preventDefault();
     };
@@ -469,55 +661,27 @@
     window.addEventListener("blur", blur);
   }
   function rowMenu(row, left, top) {
+    if (row?.type === "repo") menu([[T.showGraph, () => showGraph(row.project)]], left, top);
     if (row?.type === "commit" || row?.type === "info") {
       const { id, summary } = row.commit;
       menu([[T.copyHash, () => copy(id)], [T.copyMessage, () => copy(opened.get(id)?.message ?? summary)], [T.cite, () => cite(fmt(T.citeCommit, id.slice(0, 10), summary))]], left, top);
     } else if (row?.type === "change" || row?.type === "file") {
-      const items = row.type === "change" ? [[T.diff, () => openFile(row.path, "diff")]] : [];
-      if (row.status !== "deleted") items.push([T.open, () => openFile(row.path, "view")], [T.external, () => openFile(row.path, "external")]);
+      const items = row.type === "change" ? [[T.diff, () => openFile(row, "diff")]] : [];
+      if (row.status !== "deleted") items.push([T.open, () => openFile(row, "view")], [T.external, () => openFile(row, "external")]);
       items.push([T.cite, () => cite(row.path)], [T.copyPath, () => copy(row.path)]);
       menu(items, left, top);
     }
   }
 
   // ---------------- Eventos ----------------
-  list.addEventListener("scroll", draw, { passive: true });
-  new ResizeObserver(draw).observe(list);
-  const hit = (event) => rows.find((row) => row.key === event.target.closest("[data-key]")?.dataset.key);
-  list.addEventListener("click", (event) => {
-    const row = hit(event);
-    if (!row) return;
-    list.focus();
-    selected = row.key;
-    activate(row);
-    draw();
-  });
-  list.addEventListener("contextmenu", (event) => {
-    event.preventDefault();
-    const row = hit(event), box = $("g").getBoundingClientRect();
-    if (!row) return;
-    select(row.key);
-    rowMenu(row, event.clientX - box.left, event.clientY - box.top);
-  });
-  list.addEventListener("keydown", (event) => {
-    const at = rows.findIndex((row) => row.key === selected), row = rows[at];
-    const go = (i) => { const next = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (next) select(next.key, true); };
-    const page = Math.max(1, Math.floor(list.clientHeight / ROW) - 1);
-    const keyMenu = () => rowMenu(row, 24, list.offsetTop + at * ROW - list.scrollTop + ROW);
-    const keys = {
-      ArrowDown: () => go(at + 1), ArrowUp: () => go(at < 0 ? 0 : at - 1), Home: () => go(0), End: () => go(rows.length - 1),
-      PageDown: () => go(at + page), PageUp: () => go(at - page),
-      ArrowRight: () => row?.open === false ? toggle(row) : go(at + 1),
-      ArrowLeft: () => row?.open ? toggle(row) : row?.commit && select(row.commit.id, true),
-      Enter: () => row && activate(row), " ": () => row && activate(row), ContextMenu: keyMenu,
-    };
-    const run = event.key === "F10" && event.shiftKey ? keyMenu : !event.ctrlKey && !event.metaKey && !event.altKey ? keys[event.key] : null;
-    if (!run) return;
-    event.preventDefault();
-    run();
-  });
   $("project").onchange = (event) => void choose(event.target.value);
-  $("refresh").onclick = () => void again();
+  $("changesTitle").onclick = () => togglePart("changes");
+  $("graphTitle").onclick = () => togglePart("graph");
+  $("repo").onchange = (event) => showGraph(event.target.value);
+  $("refresh").onclick = async () => {
+    try { await readState(); await follow(); } catch (error) { return toast(error.message, true); }
+    await again();
+  };
   $("goHead").onclick = () => void goHead();
   $("all").onclick = () => {
     all = !all; limit = PAGE;
@@ -528,20 +692,44 @@
 
   // ---------------- De qual projeto ----------------
   const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
-  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
-  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
+  /** A pasta ou o espaço que o usuário fixou; `null` segue o app. */
+  let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
+  /** A escolha em comum com os outros painéis de arquivos, guardada pelo app; `undefined` se ninguém escolheu ainda. */
+  let shared;
+  const announce = () => { shared = fixed; post({ method: "ui/notifications/agent-vision/folder", params: { folder: fixed } }); };
   const NEW = "+";
   const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
-  const current = () => [screenProject, scopeProject].find(known) ?? null;
-  const wanted = () => (known(fixed) ? fixed : current());
+  const spaceOf = (id) => spaces.find((w) => "ws:" + w.id === id);
+  /** Os projetos do espaço, na ordem dos nomes. */
+  const membersOf = (id) => projects.filter((p) => spaceOf(id)?.projects.includes(p.id)).map((p) => p.id);
+  const exists = (id) => (isSpace(id) ? !!spaceOf(id) : known(id));
+  /** Seguindo o app: o espaço do topo, e o projeto da tela quando ele é de fora do espaço ou não há espaço. */
+  function current() {
+    const space = screenSpace && "ws:" + screenSpace.id;
+    if (space && membersOf(space).length && !(known(screenProject) && !membersOf(space).includes(screenProject))) return space;
+    return [screenProject, scopeProject].find(known) ?? null;
+  }
+  const wanted = () => (exists(fixed) ? fixed : current());
   const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
 
+  /** As opções da lista. Num motor sem `base-select` elas precisam ser filhas diretas. */
+  function fillList(select, ...options) {
+    if (!CSS.supports("appearance", "base-select")) return select.replaceChildren(...options);
+    const list = select.querySelector(".g-options") ?? Object.assign(document.createElement("div"), { className: "g-options" });
+    list.replaceChildren(...options);
+    if (!list.parentNode) select.replaceChildren(list);
+  }
+
   function fillProjects() {
-    const now = projects.find((p) => p.id === current())?.name;
+    const following = current();
+    const now = (isSpace(following) ? spaceOf(following) : infoOf(following))?.name;
+    const label = isSpace(following) ? T.currentSpace : T.current;
+    const groups = Object.assign(document.createElement("optgroup"), { label: T.spaces });
+    groups.append(...spaces.map((w) => option("ws:" + w.id, w.name, "ws:" + w.id === fixed)));
     const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
     folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
-    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
-    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
+    fillList($("project"), option("", now ? `${label}: ${now}` : label, !exists(fixed)), ...(spaces.length ? [groups] : []), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
+    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id).path).join("\n") : infoOf(view)?.path) ?? "";
   }
 
   /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
@@ -550,8 +738,8 @@
     if (!ready) return Promise.resolve();
     fillProjects();
     const next = wanted();
-    if (next) return setProject(next);
-    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    if (next) return show(next);
+    clearing = setTimeout(() => { void show(null); pick(true); }, 400);
     return Promise.resolve();
   }
 
@@ -561,20 +749,28 @@
       try {
         const { projectId } = await request("ui/agent-vision/add-project", {});
         if (!projectId) return;
-        projects = sorted((await call("state")).projects);
+        await readState();
         value = projectId;
       } catch (error) { return toast(error.message, true); }
     }
     fixed = value || null;
+    announce();
     save();
     await follow();
+  }
+
+  async function readState() {
+    const state = await call("state");
+    projects = sorted(state.projects); spaces = sorted(state.workspaces);
+    return state;
   }
 
   /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
   function pick(show) {
     $("pick").hidden = !show;
-    for (const id of ["all", "goHead", "refresh", "list"]) $(id).hidden = show;
+    for (const id of ["all", "goHead", "refresh"]) $(id).hidden = show;
     if (!show) return;
+    $("panes").hidden = true;
     const text = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
     const button = (label, path, value) => {
       const el = Object.assign(document.createElement("button"), { type: "button", title: path });
@@ -583,25 +779,29 @@
       return el;
     };
     $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...(spaces.length ? [text("h2", T.spaces)] : []),
+      ...spaces.map((w) => button(w.name, membersOf("ws:" + w.id).map((id) => infoOf(id).name).join(", "), "ws:" + w.id)),
+      ...(spaces.length ? [text("h2", T.folders)] : []),
       ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
   }
 
   function context(ctx, first) {
     if (typeof ctx.locale === "string") { locale = ctx.locale; T = locale.startsWith("pt") ? PT : EN; }
     for (const id of ["all", "goHead", "refresh"]) { $(id).title = T[id]; $(id).setAttribute("aria-label", T[id]); }
-    $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
+    $("project").setAttribute("aria-label", T.project); $("repo").setAttribute("aria-label", T.repo);
+    changesPane.list.setAttribute("aria-label", T.changes); graphPane.list.setAttribute("aria-label", T.graph);
+    $("split").setAttribute("aria-label", T.split); $("split").title = T.split;
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
-    const top = list.scrollTop / ROW;
-    if (measure()) {
-      // As trilhas são desenhadas na altura da linha: refaz todas.
-      for (const el of drawn.values()) el.remove();
-      drawn.clear();
-      space.style.height = rows.length * ROW + "px";
-      list.scrollTop = top * ROW;
-    }
+    const space = ctx["agent-vision/workspace"] ?? null, edited = JSON.stringify(space) !== JSON.stringify(screenSpace);
+    screenSpace = space;
+    const chosen = ctx["agent-vision/folder"], moved = chosen !== undefined && chosen !== shared;
+    if (moved) { shared = chosen; if (ready) { fixed = chosen; save(); } }
+    changesPane.redraw(() => graphPane.redraw(measure));
     if (first) return;
-    void follow();
+    // O espaço do topo, ou o que outro painel escolheu, pode ser novo ou ter outros projetos.
+    if ((edited || (moved && !exists(fixed))) && ready) void readState().then(follow).then(build, (error) => toast(error.message, true));
+    else void follow();
     build();
   }
   window.addEventListener("message", (event) => {
@@ -632,13 +832,13 @@
     const { hostContext } = await request("ui/initialize", { protocolVersion: "2025-11-21", appInfo: { name: "git", version: "0.1.0" }, appCapabilities: {} });
     context(hostContext ?? {}, true);
     post({ method: "ui/notifications/initialized" });
-    draw();
+    build();
     try {
-      const state = await call("state");
-      projects = sorted(state.projects);
+      const state = await readState();
+      split = state.view.split; graphs = state.view.graphs;
       all = state.view.all; closed = new Set(state.view.closed); refreshSecs = state.refresh;
       $("all").setAttribute("aria-pressed", String(all));
-      fixed = state.view.fixed; ready = true;
+      fixed = shared === undefined ? state.view.fixed : shared; ready = true;
       await follow();
       tick();
     } catch (error) { toast(error.message, true); }

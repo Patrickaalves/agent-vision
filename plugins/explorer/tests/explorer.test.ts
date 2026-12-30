@@ -102,7 +102,7 @@ test("com muitas pastas abertas, os pedidos ao daemon esperam a vez e todas volt
     return { status: 200, body: { truncated: false, entries: [] } };
   };
   // Como no SDK, `get` passa pelo `api` do próprio objeto.
-  const ctx = { config: {}, api, get(path: string) { return this.api("GET", path); } } as unknown as Context;
+  const ctx = { config: {}, api, get(this: any, path: string) { return this.api("GET", path); } } as unknown as Context;
   const explorer = new Explorer(temp());
   const paths = Array.from({ length: 40 }, (_, i) => `p${i}`);
   const list = () => invoke(explorer, ctx, "list", { project: PROJECT, paths });
@@ -119,8 +119,8 @@ test("a busca põe o nome antes da pasta e lê o índice uma vez por digitação
   assert.equal(score("src/app.ts", ["app", "zzz"]), null);
   const { ctx, calls } = daemon(() => ({ status: 200, body: { files: ["app/x.ts", "src/app.ts", "b.md"], truncated: false } }));
   const explorer = new Explorer(temp());
-  await invoke(explorer, ctx, "search", { project: PROJECT, query: "ap" });
-  const reply = await invoke(explorer, ctx, "search", { project: PROJECT, query: "app" });
+  await invoke(explorer, ctx, "search", { projects: [PROJECT], query: "ap" });
+  const reply = await invoke(explorer, ctx, "search", { projects: [PROJECT], query: "app" });
   assert.deepEqual(reply.files.map((f: string[]) => f[0]), ["src/app.ts", "app/x.ts"]);
   assert.equal(calls.length, 1);
 });
@@ -137,13 +137,13 @@ test("o erro do daemon chega à tela, e um projeto que não é um id nem sai do 
 test("guarda as pastas abertas de cada projeto; com a lista de projetos negada, segue sem ela", async () => {
   const dir = temp();
   const { ctx } = daemon(() => ({ status: 403, body: { error: "não" } }), { refresh_secs: "10" });
-  await invoke(new Explorer(dir), ctx, "save_view", { project: PROJECT, fixed: PROJECT, expanded: ["src"] });
+  await invoke(new Explorer(dir), ctx, "save_view", { view: PROJECT, fixed: PROJECT, expanded: ["src"] });
   const state = await invoke(new Explorer(dir), ctx, "state");
-  assert.deepEqual(state, { projects: [], refresh: 10, theme: "material", view: { fixed: PROJECT, expanded: { [PROJECT]: ["src"] } } });
+  assert.deepEqual(state, { projects: [], workspaces: [], refresh: 10, theme: "material", view: { fixed: PROJECT, expanded: { [PROJECT]: ["src"] } } });
   // Voltar a seguir o projeto atual sem nenhum na tela não perde as pastas abertas.
-  await invoke(new Explorer(dir), ctx, "save_view", { project: null, fixed: null, expanded: [] });
+  await invoke(new Explorer(dir), ctx, "save_view", { view: null, fixed: null, expanded: [] });
   assert.deepEqual((await invoke(new Explorer(dir), ctx, "state")).view, { fixed: null, expanded: { [PROJECT]: ["src"] } });
-  assert.ok((await invoke(new Explorer(dir), ctx, "save_view", { project: null, fixed: "../x", expanded: [] })).error);
+  assert.ok((await invoke(new Explorer(dir), ctx, "save_view", { view: null, fixed: "../x", expanded: [] })).error);
   assert.equal(refreshSecs({ refresh_secs: "0" }), 0);
   assert.equal(refreshSecs({}), 3);
 });
@@ -155,11 +155,37 @@ test("sem tema, a árvore vem sem ícone nenhum, e a escolha sobrevive a abrir p
   const icons = async (from: Explorer) => (await invoke(from, ctx, "list", { project: PROJECT, paths: [""], light: false })).dirs[0].entries.map((e: unknown[]) => e[2]);
   assert.deepEqual(await icons(explorer), ["typescript", "folder-src"]);
   await invoke(explorer, ctx, "set_theme", { theme: "none" });
-  await invoke(explorer, ctx, "save_view", { project: PROJECT, fixed: null, expanded: ["src"] });
+  await invoke(explorer, ctx, "save_view", { view: PROJECT, fixed: null, expanded: ["src"] });
   const again = new Explorer(dir);
   assert.deepEqual(await icons(again), ["", ""]);
   assert.equal((await invoke(again, ctx, "state")).theme, "none");
   assert.match((await invoke(again, ctx, "set_theme", { theme: "outro" })).error, /tema/);
+});
+
+test("num espaço, a busca junta os projetos, e um que falha não esconde os outros", async () => {
+  const OTHER = PROJECT.replace("0198", "0199"), GONE = PROJECT.replace("0198", "0200");
+  const { ctx, calls } = daemon((_, path) => path.includes(GONE)
+    ? { status: 404, body: { error: "sumiu" } }
+    : { status: 200, body: { files: [path.includes(OTHER) ? "app.ts" : "src/app.ts"], truncated: false } });
+  const explorer = new Explorer(temp());
+  const reply = await invoke(explorer, ctx, "search", { projects: [PROJECT, GONE, OTHER], query: "app" });
+  assert.deepEqual(reply.files.map((f: string[]) => [f[2], f[0]]), [[OTHER, "app.ts"], [PROJECT, "src/app.ts"]]);
+  assert.deepEqual(await invoke(explorer, ctx, "search", { projects: [GONE], query: "app" }), { error: "sumiu" });
+  const before = calls.length;
+  assert.ok((await invoke(explorer, ctx, "search", { projects: ["../tasks"], query: "app" })).error);
+  assert.equal(calls.length, before);
+});
+
+test("os espaços de trabalho chegam à tela só com nome e projetos, e as pastas abertas de cada um são guardadas", async () => {
+  const dir = temp();
+  const space = { id: PROJECT, name: "Loja", projects: [PROJECT] };
+  const { ctx } = daemon((_, path) => ({ status: 200, body: path === "/api/workspaces" ? [{ ...space, instructions: "segredo" }] : [] }));
+  const open = [PROJECT, `${PROJECT}/src`];
+  await invoke(new Explorer(dir), ctx, "save_view", { view: `ws:${PROJECT}`, fixed: `ws:${PROJECT}`, expanded: open });
+  const state = await invoke(new Explorer(dir), ctx, "state");
+  assert.deepEqual(state.workspaces, [space]);
+  assert.deepEqual(state.view, { fixed: `ws:${PROJECT}`, expanded: { [`ws:${PROJECT}`]: open } });
+  assert.ok((await invoke(new Explorer(dir), ctx, "save_view", { view: "ws:../x", fixed: null, expanded: [] })).error);
 });
 
 test("o script da tela compila", () => {

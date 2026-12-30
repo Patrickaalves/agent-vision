@@ -5,6 +5,8 @@ import { JsonFile, type Views } from "./store.ts";
 export const UI_URI = "ui://explorer/explorer.html";
 const MAX_RESULTS = 200;
 const MAX_EXPANDED = 500;
+const MAX_ROOTS = 100;
+const UUID = /^[0-9a-f-]{36}$/;
 /** Pedidos ao daemon ao mesmo tempo. Ele recusa acima de 8 por plugin, e uma releitura pede todas as pastas abertas. */
 const MAX_CALLS = 6;
 const INDEX_MS = 10_000;
@@ -20,11 +22,11 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 });
 
 export const catalog = (): Tool[] => [
-  tool("state", "Projetos, preferências e as pastas abertas da última vez."),
-  tool("save_view", "Guarda a pasta fixada e as pastas abertas de um projeto.", { project: nullable, fixed: nullable, expanded: strings }),
+  tool("state", "Projetos, espaços de trabalho, preferências e as pastas abertas da última vez."),
+  tool("save_view", "Guarda o que está fixado e as pastas abertas de um projeto ou espaço (`ws:<id>`).", { view: nullable, fixed: nullable, expanded: strings }),
   tool("list", "Lista pastas de um projeto, com o ícone de cada nome.", { project: string, paths: strings, light: { type: "boolean" } }),
   tool("status", "Os arquivos mudados no git.", { project: string }),
-  tool("search", "Procura arquivos pelo nome.", { project: string, query: string, light: { type: "boolean" } }),
+  tool("search", "Procura arquivos pelo nome em um ou mais projetos.", { projects: strings, query: string, light: { type: "boolean" } }),
   tool("icons", "O SVG de cada ícone.", { names: strings }),
   tool("find_icons", "Procura ícones do tema.", { query: string, folders: { type: "boolean" } }),
   tool("set_icon", "Troca o ícone de um nome ou de uma extensão.",
@@ -37,6 +39,8 @@ export const catalog = (): Tool[] => [
 
 interface Entry { name: string; directory: boolean }
 interface Project { id: string; name: string; path: string }
+interface Workspace { id: string; name: string; projects: string[] }
+interface Index { at: number; files: string[]; truncated: boolean }
 
 /** Quanto o caminho combina com a busca: o nome vale mais que a pasta, e o começo, mais que o meio. `null`: não combina. */
 export function score(path: string, words: string[]): number | null {
@@ -56,7 +60,8 @@ export function score(path: string, words: string[]): number | null {
 export class Explorer {
   #icons: Icons;
   #views: JsonFile<Views>;
-  #index: { project: string; at: number; files: string[]; truncated: boolean } | null = null;
+  /** Por projeto; só os da última busca ficam na memória. */
+  #index = new Map<string, Index>();
 
   constructor(dataDir: string) {
     this.#icons = new Icons(dataDir);
@@ -104,9 +109,15 @@ export class Explorer {
       return (value as string[]).slice(0, max);
     };
     /** O id vai no caminho da rota: nada além de um UUID passa. */
-    const project = (key = "project") => {
+    const uuid = (id: string) => {
+      if (!UUID.test(id)) throw new Error("projeto inválido");
+      return id;
+    };
+    const project = () => uuid(str("project"));
+    /** O que a árvore mostra: um projeto ou um espaço de trabalho (`ws:<id>`). */
+    const view = (key: string) => {
       const id = str(key);
-      if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("projeto inválido");
+      uuid(id.replace(/^ws:/, ""));
       return id;
     };
     const base = () => `/api/projects/${project()}`;
@@ -116,16 +127,17 @@ export class Explorer {
     switch (name) {
       case "state": {
         // Com o acesso limitado a alguns projetos, a lista é negada: a tela usa o projeto que o app disser.
-        const reply = await ctx.get("/api/projects");
+        const [reply, spaces] = await Promise.all([ctx.get("/api/projects"), ctx.get("/api/workspaces")]);
         const projects = reply.status === 200 ? (reply.body as Project[]).map(({ id, name, path }) => ({ id, name, path })) : [];
-        return { projects, view: this.#views.value, theme, refresh: refreshSecs(ctx.config) };
+        const workspaces = spaces.status === 200 ? (spaces.body as Workspace[]).map(({ id, name, projects }) => ({ id, name, projects })) : [];
+        return { projects, workspaces, view: this.#views.value, theme, refresh: refreshSecs(ctx.config) };
       }
       case "save_view": {
-        const fixed = args.fixed === null ? null : project("fixed");
+        const fixed = args.fixed === null ? null : view("fixed");
         const expanded = { ...this.#views.value.expanded };
-        // Sem projeto na tela, só a escolha da pasta mudou.
-        if (args.project !== null) {
-          const id = project();
+        // Sem nada na tela, só a escolha da pasta mudou.
+        if (args.view !== null) {
+          const id = view("view");
           delete expanded[id];
           expanded[id] = list("expanded", MAX_EXPANDED);
         }
@@ -147,16 +159,26 @@ export class Explorer {
         return ok(await ctx.get(`${base()}/file-status`));
       case "search": {
         const words = str("query").toLowerCase().split(/\s+/).filter(Boolean);
-        const { files, truncated } = await this.#files(ctx, project());
-        const found: { path: string; rank: number }[] = [];
-        for (const path of words.length ? files : []) {
-          const rank = score(path, words);
-          if (rank !== null) found.push({ path, rank });
-        }
+        const ids = list("projects", MAX_ROOTS).map(uuid);
+        for (const id of this.#index.keys()) if (!ids.includes(id)) this.#index.delete(id);
+        const read = await Promise.allSettled(ids.map((id) => this.#files(ctx, id)));
+        // Num espaço, um projeto que não dá para ler não esconde o que há nos outros.
+        const failed = read.find((r) => r.status === "rejected");
+        if (failed && read.every((r) => r.status === "rejected")) throw failed.reason;
+        let truncated = false;
+        const found: { project: string; path: string; rank: number }[] = [];
+        read.forEach((r, i) => {
+          if (r.status === "rejected") return;
+          truncated ||= r.value.truncated;
+          for (const path of words.length ? r.value.files : []) {
+            const rank = score(path, words);
+            if (rank !== null) found.push({ project: ids[i]!, path, rank });
+          }
+        });
         found.sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path));
         return {
           truncated: truncated || found.length > MAX_RESULTS,
-          files: found.slice(0, MAX_RESULTS).map(({ path }) => [path, icon({ name: path.slice(path.lastIndexOf("/") + 1), directory: false }, path.slice(0, Math.max(0, path.lastIndexOf("/"))))]),
+          files: found.slice(0, MAX_RESULTS).map(({ project, path }) => [path, icon({ name: path.slice(path.lastIndexOf("/") + 1), directory: false }, path.slice(0, Math.max(0, path.lastIndexOf("/")))), project]),
         };
       }
       case "icons":
@@ -175,13 +197,13 @@ export class Explorer {
         this.#views.save({ ...this.#views.value, theme: str("theme") });
         return {};
       case "create":
-        this.#index = null;
+        this.#index.clear();
         return ok(await ctx.post(`${base()}/entries`, { path: str("path"), directory: args.directory === true }));
       case "rename":
-        this.#index = null;
+        this.#index.clear();
         return ok(await ctx.put(`${base()}/entries`, { from: str("from"), to: str("to") }));
       case "trash":
-        this.#index = null;
+        this.#index.clear();
         return ok(await ctx.post(`${base()}/entries/trash`, { path: str("path") }));
       default:
         throw new Error("Ferramenta desconhecida.");
@@ -193,10 +215,13 @@ export class Explorer {
   }
 
   /** O índice serve às teclas de uma mesma busca, sem reler o projeto a cada letra. */
-  async #files(ctx: Context, project: string) {
-    if (this.#index?.project === project && Date.now() - this.#index.at < INDEX_MS) return this.#index;
+  async #files(ctx: Context, project: string): Promise<Index> {
+    const known = this.#index.get(project);
+    if (known && Date.now() - known.at < INDEX_MS) return known;
     const body = ok(await ctx.get(`/api/projects/${project}/file-index`)) as { files: string[]; truncated: boolean };
-    return (this.#index = { project, at: Date.now(), ...body });
+    const index = { at: Date.now(), ...body };
+    this.#index.set(project, index);
+    return index;
   }
 }
 

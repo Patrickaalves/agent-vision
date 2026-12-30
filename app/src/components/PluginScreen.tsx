@@ -1,18 +1,20 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "@ui-sdk/react/toast";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
 import { useProjects } from "@/lib/daemon";
+import { setPanelFolder, usePanelFolder } from "@/lib/panel-folder";
 import { useScreenProject } from "@/lib/screen-project";
 import { openCenterFile, useWorkspaceStore } from "@/lib/task-workspace";
 import type { OpenFileRequest } from "./mcp-apps/McpAppHost";
 import { usePlugins } from "@/lib/plugins";
 import { tauri } from "@/lib/tauri";
 import { useUserSettings } from "@/lib/settings-context";
-import { useScope } from "@/lib/workspaces";
+import { setProjectScope, useScope } from "@/lib/workspaces";
 import { ControlledAddProjectDialog } from "./AddProjectDialog";
 import { PluginPanel } from "./PluginActions";
+import { WorkspaceEditor } from "./WorkspacePicker";
 
 const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
 const NativeBrowser = lazy(() => import("./NativeBrowser"));
@@ -21,13 +23,16 @@ const WebBrowser = lazy(() => import("./NativeBrowser").then((m) => ({ default: 
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins();
-  const { scope, includes } = useScope();
+  const { scope, spaces, includes } = useScope();
   const activeProjectId = scope.startsWith("project:") ? scope.slice(8) : undefined;
   const projects = useProjects().data;
   const onScreen = useScreenProject(projects ?? []);
   // Sem projeto na tela, o espaço de trabalho com um projeto só também diz qual é o atual.
   const inSpace = scope.startsWith("workspace:") ? projects?.filter((p) => includes(p.id)) : undefined;
   const screenProject = onScreen ?? (inSpace?.length === 1 ? inSpace[0] : null);
+  const space = spaces.find((w) => scope === `workspace:${w.id}`);
+  const screenWorkspace = useMemo(() => space && { id: space.id, name: space.name, projects: space.projects }, [space]);
+  const folder = usePanelFolder();
   const store = useWorkspaceStore();
   const openFile = useCallback(({ projectId, path, mode, line }: OpenFileRequest) => {
     if (!projects?.some((p) => p.id === projectId)) return;
@@ -45,6 +50,18 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
     answer.current = resolve;
     setAdding(true);
   }), []);
+  const [editing, setEditing] = useState<string | null>(null);
+  const spaceAnswer = useRef<(workspaceId: string | null) => void>(null);
+  const editWorkspace = useCallback((id?: string) => new Promise<string | null>((resolve) => {
+    if (spaceAnswer.current || (id && !spaces.some((w) => w.id === id))) return resolve(null);
+    spaceAnswer.current = resolve;
+    setEditing(id ?? "new");
+  }), [spaces]);
+  const answerSpace = (id: string | null) => {
+    spaceAnswer.current?.(id);
+    spaceAnswer.current = null;
+    setEditing(null);
+  };
   const { nativeBrowser } = useUserSettings();
   const plugin = plugins.data?.find((p) => p.id === pluginId && p.status === "enabled");
   const screen = plugin?.actions?.find((a) => a.location === "screen" && a.id === screenId);
@@ -80,11 +97,21 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
             title={singleApp.title || screen.label}
             projectId={activeProjectId}
             screenProjectId={screenProject?.id}
+            screenWorkspace={screenWorkspace}
+            screenFolder={folder}
+            onFolder={setPanelFolder}
             onOpenFile={openFile}
             onAddProject={addProject}
+            onEditWorkspace={editWorkspace}
             fullBleed
           />
         </Suspense>
+        {editing && <WorkspaceEditor initial={spaces.find((w) => w.id === editing)} close={() => answerSpace(null)}
+          saved={(saved) => {
+            // O recorte do topo é do usuário: só muda se apontava para o espaço excluído.
+            if (!saved && scope === `workspace:${editing}`) setProjectScope("all");
+            answerSpace(saved?.id ?? null);
+          }} />}
         <ControlledAddProjectDialog open={adding} onClose={(project) => {
           answer.current?.(project?.id ?? null);
           answer.current = null;

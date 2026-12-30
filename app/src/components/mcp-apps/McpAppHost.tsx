@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
+import type { PanelFolder } from "@/lib/panel-folder";
 import { frameFontCss } from "@/lib/frame-fonts";
 import { useAppearance } from "@/components/json-render/use-appearance";
 import { ComposeContext } from "@/components/PluginCompose";
@@ -73,8 +74,15 @@ function readTheme(appearance: string) {
   };
 }
 
+/** O que está em volta do painel. Só uma dica para o app: as chamadas dele seguem `projectId`. */
+interface PanelScreen {
+  projectId?: string;
+  workspace?: { id: string; name: string; projects: string[] };
+  folder?: PanelFolder;
+}
+
 /** O contexto no formato do MCP Apps: só nomes e modos da especificação; o que é nosso vai em campos extras, que ela permite. */
-function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projectId: string | undefined, panel: boolean, fullscreen: boolean, screenProjectId?: string) {
+function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projectId: string | undefined, panel: boolean, fullscreen: boolean, screen: PanelScreen = {}) {
   const variables = Object.fromEntries(
     Object.entries(STANDARD_VARIABLES).flatMap(([name, token]) => (theme.tokens[token] ? [[name, theme.tokens[token]]] : [])),
   );
@@ -87,7 +95,8 @@ function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projec
     displayMode: displayModeOf(panel, fullscreen),
     availableDisplayModes: panel ? ["fullscreen"] : ["inline", "fullscreen"],
     "agent-vision/panel": panel,
-    ...(panel && { "agent-vision/screen-project": screenProjectId ?? null }),
+    ...(panel && { "agent-vision/screen-project": screen.projectId ?? null, "agent-vision/workspace": screen.workspace ?? null }),
+    ...(panel && screen.folder !== undefined && { "agent-vision/folder": screen.folder }),
     styles: { variables },
   };
 }
@@ -132,10 +141,18 @@ export interface McpAppHostProps {
   projectId?: string;
   /** O projeto da tela ao lado do painel. Só uma dica para o app: as chamadas dele seguem `projectId`. */
   screenProjectId?: string;
+  /** O espaço de trabalho escolhido no topo e os projetos dele, também só como dica. Mantenha a identidade enquanto nada muda. */
+  screenWorkspace?: PanelScreen["workspace"];
+  /** A escolha em comum dos painéis de arquivos; sem ela, ninguém escolheu ainda. */
+  screenFolder?: PanelFolder;
+  /** O painel mudou a escolha em comum (`ui/notifications/agent-vision/folder`). */
+  onFolder?: (folder: unknown) => void;
   /** Abre um arquivo de um projeto a pedido do painel (`ui/notifications/agent-vision/open-file`). */
   onOpenFile?: (request: OpenFileRequest) => void;
   /** Pede ao usuário um projeto novo a pedido do painel (`ui/agent-vision/add-project`); `null` se ele desistir. */
   onAddProject?: () => Promise<string | null>;
+  /** Abre o editor de um espaço de trabalho, ou de um novo sem o id (`ui/agent-vision/edit-workspace`); `null` se nada foi salvo. */
+  onEditWorkspace?: (workspaceId?: string) => Promise<string | null>;
   toolInput?: Record<string, unknown>;
   toolResult?: Record<string, unknown>;
   /** Um cartão da conversa: a tarefa dela e por onde a conversa fala com ele antes de mudá-lo de lugar. */
@@ -159,8 +176,12 @@ export function McpAppHost({
   fullBleed = false,
   projectId,
   screenProjectId,
+  screenWorkspace,
+  screenFolder,
+  onFolder,
   onOpenFile,
   onAddProject,
+  onEditWorkspace,
   toolInput,
   toolResult,
   taskId,
@@ -231,7 +252,7 @@ export function McpAppHost({
         {
           jsonrpc: "2.0",
           method: "ui/notifications/host-context-changed",
-          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen, screenProjectId),
+          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder }),
         },
         "*",
       );
@@ -239,7 +260,7 @@ export function McpAppHost({
     return () => {
       current = false;
     };
-  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId]);
+  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId, screenWorkspace, screenFolder]);
 
   // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`. Pelo conteúdo, e não pela identidade: a
   // conversa se redesenha a cada pedaço de texto, e entregar de novo apagaria o que o usuário está editando no app.
@@ -346,6 +367,10 @@ export function McpAppHost({
         setPanelItem(typeof item === "string" ? item.slice(0, 64) : undefined);
         return;
       }
+      if (data.method === "ui/notifications/agent-vision/folder") {
+        if (fullBleed) onFolder?.((data.params as Record<string, unknown> | undefined)?.folder);
+        return;
+      }
       if (data.method === "ui/notifications/agent-vision/open-file") {
         // Só com o usuário no painel: um app não troca a tela sozinho.
         const request = openFileRequest(data.params);
@@ -368,7 +393,7 @@ export function McpAppHost({
           protocolVersion: "2025-11-21",
           hostInfo: { name: "agent-vision", version: "1.0.0" },
           hostCapabilities: { serverTools: {}, openLinks: {} },
-          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen, screenProjectId),
+          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder }),
         });
         return;
       }
@@ -432,6 +457,13 @@ export function McpAppHost({
         return;
       }
 
+      if (method === "ui/agent-vision/edit-workspace") {
+        const workspace = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+        if (!onEditWorkspace || !fullBleed || document.activeElement !== frameRef.current) fail(-32000, "só o painel em uso pode pedir um espaço de trabalho");
+        else void onEditWorkspace(workspace).then((saved) => reply({ workspaceId: saved }));
+        return;
+      }
+
       if (method === "ui/open-link") {
         const url = typeof params.url === "string" ? params.url : "";
         if (url.length <= 2048 && externalHttpsUrl(url)) {
@@ -451,7 +483,7 @@ export function McpAppHost({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, onOpenFile, onAddProject, sourceId]);
+  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, screenWorkspace, screenFolder, onFolder, onOpenFile, onAddProject, onEditWorkspace, sourceId]);
 
   if (resource.isPending) {
     return <p className="p-4 text-sm text-muted-fg">{t("router.loadingScreen")}</p>;

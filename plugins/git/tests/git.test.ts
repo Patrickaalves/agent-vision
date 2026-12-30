@@ -16,7 +16,7 @@ const tips = { head: null, branch: null, upstream: null, base: null };
 function daemon(answer: (path: string, options: any) => { status: number; body: unknown }) {
   const calls: string[] = [];
   const api = async (_: string, path: string, options = {}) => { calls.push(`${path} ${JSON.stringify(options)}`); return answer(path, options); };
-  return { ctx: { config: {}, api, get: (path: string) => api("GET", path) } as unknown as Context, calls };
+  return { ctx: { config: {}, api, get(this: any, path: string) { return this.api("GET", path); } } as unknown as Context, calls };
 }
 async function invoke(view: GitView, ctx: Context, name: string, args = {}) {
   const result = await view.invoke(ctx, name, args);
@@ -68,12 +68,11 @@ test("sem mudança nas branches, o grafo não é relido", async () => {
   assert.deepEqual(calls, [`/api/projects/${PROJECT}/history {"query":{"all":false,"limit":100,"known":"t1"}}`]);
 });
 
-test("o grafo junta a distância da remota e para no limite de commits", async () => {
-  const { ctx } = daemon((path) => ({ status: 200, body: path.endsWith("/git") ? { ahead: 2, behind: 1 }
-    : { tips: "t", head: "a", branch: "main", upstream: "origin/main", base: null, more: true, commits: [commit("a")] } }));
+test("o grafo para no limite de commits", async () => {
+  const { ctx } = daemon(() => ({ status: 200, body: { tips: "t", head: "a", branch: "main", upstream: "origin/main", base: null, more: true, commits: [commit("a")] } }));
   const graph = (limit: number) => invoke(new GitView(temp()), ctx, "graph", { project: PROJECT, all: true, limit });
   const got = await graph(100);
-  assert.deepEqual([got.ahead, got.behind, got.more, got.commits[0].kind], [2, 1, true, "head"]);
+  assert.deepEqual([got.more, got.commits[0].kind], [true, "head"]);
   assert.equal((await graph(9999)).more, false);
 });
 
@@ -83,15 +82,37 @@ test("fora do git avisa, e um id que não é hash nem sai do plugin", async () =
   assert.deepEqual(await invoke(view, ctx, "graph", { project: PROJECT, all: false, limit: 10 }), { git: false });
   calls.length = 0;
   assert.match((await invoke(view, ctx, "commit", { project: PROJECT, id: "../../health" })).error, /inválido/);
-  assert.match((await invoke(view, ctx, "status", { project: "../x" })).error, /inválido/);
+  assert.match((await invoke(view, ctx, "status", { projects: [PROJECT, "../x"] })).error, /inválido/);
   assert.deepEqual(calls, []);
+});
+
+test("o estado de vários repositórios vem junto, sem passar do limite de pedidos, e um que falha leva o próprio erro", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => PROJECT.slice(0, -2) + String(10 + i));
+  let now = 0, most = 0;
+  const api = async (_: string, path: string) => {
+    most = Math.max(most, ++now);
+    await new Promise((done) => setTimeout(done, 1));
+    now--;
+    if (path.includes(ids[1]!)) return { status: 500, body: { error: "quebrou" } };
+    if (path.includes(ids[2]!)) return { status: 200, body: path.endsWith("/git") ? null : { git: false, files: [], truncated: false } };
+    return { status: 200, body: path.endsWith("/git") ? { branch: "main", upstream: "origin/main", ahead: 2, behind: 1 } : { git: true, files: [{ path: "a", status: "added" }], truncated: false } };
+  };
+  const ctx = { config: {}, api, get(this: any, path: string) { return this.api("GET", path); } } as unknown as Context;
+  const { repos } = await invoke(new GitView(temp()), ctx, "status", { projects: ids });
+  assert.deepEqual(repos.map((repo: any) => repo.project), ids);
+  assert.deepEqual(repos[0], { project: ids[0], git: true, files: [{ path: "a", status: "added" }], truncated: false, branch: "main", upstream: "origin/main", ahead: 2, behind: 1 });
+  assert.deepEqual([repos[1].error, repos[2].git], ["quebrou", false]);
+  assert.ok(most > 1 && most <= 8, `${most} ao mesmo tempo`);
 });
 
 test("guarda as preferências da tela", async () => {
   const dir = temp();
   const { ctx } = daemon(() => ({ status: 403, body: {} }));
-  await invoke(new GitView(dir), ctx, "save_view", { fixed: PROJECT, all: true, closed: ["changes", "outra"] });
-  assert.deepEqual(await invoke(new GitView(dir), ctx, "state"), { projects: [], view: { fixed: PROJECT, all: true, closed: ["changes"] }, refresh: 5 });
+  await invoke(new GitView(dir), ctx, "save_view", { fixed: `ws:${PROJECT}`, all: true, closed: ["changes", "outra", PROJECT], split: 0.3, graphs: { [`ws:${PROJECT}`]: PROJECT, x: "y" } });
+  assert.deepEqual(await invoke(new GitView(dir), ctx, "state"), {
+    projects: [], workspaces: [], refresh: 5,
+    view: { fixed: `ws:${PROJECT}`, all: true, closed: ["changes", PROJECT], split: 0.3, graphs: { [`ws:${PROJECT}`]: PROJECT } },
+  });
   assert.deepEqual([refreshSecs({ refresh_secs: "0" }), refreshSecs({ refresh_secs: "15" }), refreshSecs({})], [0, 15, 5]);
 });
 

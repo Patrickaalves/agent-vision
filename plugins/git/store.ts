@@ -28,9 +28,14 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** A tela: a pasta fixada pelo usuário (`null` segue o projeto atual do app), que branches o grafo mostra e as partes recolhidas. */
+/** A tela: a pasta ou o espaço (`ws:<id>`) fixado pelo usuário (`null` segue o app), que branches o grafo mostra e as partes recolhidas. */
 export interface View {
   fixed: string | null;
   all: boolean;
+  /** `changes`, `graph` e o id de cada projeto recolhido nas mudanças. */
   closed: string[];
+  /** A parte da altura que fica com as mudanças; `null` se o usuário não arrastou a divisória. */
+  split: number | null;
+  /** O projeto que o grafo mostra em cada espaço (`ws:<id>`). */
+  graphs: Record<string, string>;
 }

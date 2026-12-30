@@ -54,6 +54,19 @@ test("as preferências voltam ao reabrir", async () => {
   assert.deepEqual([whileTyping({}), whileTyping({ while_typing: false })], [true, false]);
 });
 
+test("a tela pode ficar num projeto, num espaço de trabalho ou em todos", async () => {
+  const space = { id: PROJECT, name: "Loja", projects: [PROJECT], created_at: "x" };
+  const { ctx } = daemon((path) => ({ status: 200, body: path === "/api/workspaces" ? [space] : [{ id: PROJECT, name: "a", path: "/a", x: 1 }] }));
+  const view = new SearchView(temp());
+  for (const fixed of [`ws:${PROJECT}`, "all", PROJECT, null]) {
+    await invoke(view, ctx, "save_view", { fixed });
+    assert.equal((await invoke(view, ctx, "state")).view.fixed, fixed);
+  }
+  const state = await invoke(view, ctx, "state");
+  assert.deepEqual(state.workspaces, [{ id: PROJECT, name: "Loja", projects: [PROJECT] }]);
+  for (const fixed of ["ws:../x", "tudo"]) assert.match((await invoke(view, ctx, "save_view", { fixed })).error, /inválido/);
+});
+
 test("a tela compila e tem os mesmos textos nas duas línguas", () => {
   const html = readFileSync(new URL("../ui/search.html", import.meta.url), "utf8");
   const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;

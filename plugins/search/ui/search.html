@@ -17,7 +17,9 @@
     .g-head select { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px; border-radius: var(--ui-radius); cursor: pointer; overflow: hidden; white-space: nowrap; }
     .g-head select:hover { background: var(--ui-muted); }
     .g-head select::picker-icon { content: ""; flex-shrink: 0; margin-left: auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
-    .g-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); max-height: 60vh; overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    .g-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); overflow: hidden; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    /* Quem rola é um elemento comum: a barra da lista nativa não aceita o estilo das outras do app. */
+    .g-options { max-height: 60vh; overflow: auto; padding: 4px; }
     .g-head option { min-height: 0; padding: 5px 8px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
     .g-head option:hover, .g-head option:focus-visible { background: var(--ui-muted); outline: none; }
     .g-head option:checked { font-weight: 600; }
@@ -38,6 +40,7 @@
   .g-arrow { width: 16px; height: 16px; display: grid; place-items: center; color: var(--ui-muted-foreground); flex-shrink: 0; }
   .g .g-arrow svg { width: 14px; height: 14px; }
   .g-row[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
+  .g-row.root { font-weight: 600; }
   .g-count { color: var(--ui-muted-foreground); font-weight: 400; }
   .g-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
   .g-dim { color: var(--ui-muted-foreground); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 4 0; }
@@ -133,30 +136,30 @@
 (() => {
   "use strict";
   const PT = {
-    project: "Projeto", refresh: "Atualizar", clear: "Limpar a pesquisa", tree: "Ver como árvore", collapse: "Recolher tudo", list: "Resultados da pesquisa",
+    project: "Projeto ou espaço de trabalho", refresh: "Atualizar", clear: "Limpar a pesquisa", tree: "Ver como árvore", collapse: "Recolher tudo", list: "Resultados da pesquisa",
     text: "Pesquisar", replacement: "Substituir", showReplace: "Mostrar a substituição", replaceAll: "Substituir tudo", showFiles: "Escolher os arquivos",
     match_case: "Diferenciar maiúsculas de minúsculas", whole_word: "Palavra inteira", regex: "Usar expressão regular", preserve_case: "Preservar maiúsculas",
     include: "arquivos a incluir", exclude: "arquivos a excluir", example: "ex.: *.ts, src/**",
-    none: "Nenhum resultado. Os arquivos que o git ignora ficam de fora.", searching: "Pesquisando…", results: ["{0} resultado em {1}", "{0} resultados em {1}"], files: ["{0} arquivo", "{0} arquivos"],
+    none: "Nenhum resultado. Os arquivos que o git ignora ficam de fora.", searching: "Pesquisando…", searchingIn: "Pesquisando… {0} de {1} projetos.", across: "{0} de {1} projetos", missed: ["Não deu para pesquisar em {1}: {2}", "Não deu para pesquisar em {0} projetos. {1}: {2}"], emptySpace: "Este espaço de trabalho ainda não tem projetos.", results: ["{0} resultado em {1}", "{0} resultados em {1}"], files: ["{0} arquivo", "{0} arquivos"],
     cut: "A lista parou no limite: refine a pesquisa para ver o resto.", skipped: ["{0} arquivo ficou de fora por ser grande demais ou não ser UTF-8.", "{0} arquivos ficaram de fora por serem grandes demais ou não serem UTF-8."],
     confirm: "Substituir {0} por “{1}”? Não dá para desfazer por aqui.", confirmEmpty: "Apagar {0}? Não dá para desfazer por aqui.", times: ["{0} ocorrência em {1}", "{0} ocorrências em {1}"], cancel: "Cancelar", replace: "Substituir",
     replaced: "Substituído: {0}.", failed: "Não deu para substituir em {0}: {1}",
     open: "Abrir na linha", openFile: "Abrir o arquivo", external: "Abrir no editor externo", cite: "Citar na conversa", copyPath: "Copiar caminho relativo", copyLine: "Copiar a linha", dismiss: "Tirar da lista",
     copied: "Copiado.", copyFail: "Não deu para copiar.", loading: "Carregando…",
-    noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta em que quer pesquisar.", current: "Projeto atual", folders: "Pastas", other: "Escolher outra pasta…", pick: "Em qual pasta você quer pesquisar?", pickText: "Nenhum projeto está aberto no app. Escolha uma pasta aqui, ou abra um projeto ou uma conversa.",
+    noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta em que quer pesquisar.", current: "Projeto atual", currentSpace: "Espaço atual", all: "Todos os projetos", allText: ["{0} pasta", "{0} pastas"], spaces: "Espaços de trabalho", folders: "Pastas", other: "Escolher outra pasta…", pick: "Onde você quer pesquisar?", pickText: "Nenhum projeto está aberto no app. Escolha aqui, ou abra um projeto ou uma conversa.",
   };
   const EN = {
-    project: "Project", refresh: "Refresh", clear: "Clear search", tree: "View as tree", collapse: "Collapse all", list: "Search results",
+    project: "Project or workspace", refresh: "Refresh", clear: "Clear search", tree: "View as tree", collapse: "Collapse all", list: "Search results",
     text: "Search", replacement: "Replace", showReplace: "Toggle replace", replaceAll: "Replace all", showFiles: "Choose files",
     match_case: "Match case", whole_word: "Match whole word", regex: "Use regular expression", preserve_case: "Preserve case",
     include: "files to include", exclude: "files to exclude", example: "e.g. *.ts, src/**",
-    none: "No results. Files ignored by git are left out.", searching: "Searching…", results: ["{0} result in {1}", "{0} results in {1}"], files: ["{0} file", "{0} files"],
+    none: "No results. Files ignored by git are left out.", searching: "Searching…", searchingIn: "Searching… {0} of {1} projects.", across: "{0} in {1} projects", missed: ["Could not search in {1}: {2}", "Could not search in {0} projects. {1}: {2}"], emptySpace: "This workspace has no projects yet.", results: ["{0} result in {1}", "{0} results in {1}"], files: ["{0} file", "{0} files"],
     cut: "The list hit its limit: refine the search to see the rest.", skipped: ["{0} file was left out for being too large or not UTF-8.", "{0} files were left out for being too large or not UTF-8."],
     confirm: "Replace {0} with “{1}”? This cannot be undone here.", confirmEmpty: "Delete {0}? This cannot be undone here.", times: ["{0} occurrence in {1}", "{0} occurrences in {1}"], cancel: "Cancel", replace: "Replace",
     replaced: "Replaced: {0}.", failed: "Could not replace in {0}: {1}",
     open: "Open at line", openFile: "Open file", external: "Open in external editor", cite: "Mention in conversation", copyPath: "Copy relative path", copyLine: "Copy line", dismiss: "Dismiss",
     copied: "Copied.", copyFail: "Could not copy.", loading: "Loading…",
-    noProject: "No projects yet. Choose the folder you want to search.", current: "Current project", folders: "Folders", other: "Choose another folder…", pick: "Which folder do you want to search?", pickText: "No project is open in the app. Choose a folder here, or open a project or a conversation.",
+    noProject: "No projects yet. Choose the folder you want to search.", current: "Current project", currentSpace: "Current workspace", all: "All projects", allText: ["{0} folder", "{0} folders"], spaces: "Workspaces", folders: "Folders", other: "Choose another folder…", pick: "Where do you want to search?", pickText: "No project is open in the app. Choose here, or open a project or a conversation.",
   };
   let T = PT, locale = "pt-BR";
   const fmt = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
@@ -193,63 +196,125 @@
     if (result?.isError) throw new Error(text);
     return JSON.parse(text);
   }
-  const openFile = (path, mode, line) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode, ...(line && { line }) } });
+  const openFile = ({ project, path }, mode, line) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode, ...(line && { line }) } });
   const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
 
   // ---------------- Estado ----------------
-  let projects = [], project = null, whileTyping = true;
+  let projects = [], spaces = [], whileTyping = true;
+  /** Onde se pesquisa: um projeto (o id), um espaço de trabalho (`ws:<id>`) ou todos (`all`), e os projetos que isso dá. */
+  let view = null, roots = [];
+  const ALL = "all";
+  const isSpace = (id) => !!id && id.startsWith("ws:");
+  const infoOf = (id) => projects.find((p) => p.id === id);
+  const nameOfRoot = (id) => infoOf(id)?.name ?? id;
+  /** Com mais de um projeto, os resultados vêm agrupados por projeto. */
+  const grouped = () => roots.length > 1;
   const on = { match_case: false, whole_word: false, regex: false, preserve_case: false, tree: false };
   /** O pedido que gerou a lista: é com ele que se substitui, mesmo se o campo já mudou. */
   let asked = null;
-  /** `null`: nada pesquisado. Cada ocorrência leva o número dela no arquivo (`i`), que não muda ao tirar outras da lista. */
-  let files = null, cut = false, skipped = 0, failure = "";
+  /** `null`: nada pesquisado. Cada arquivo leva o projeto dele, porque dois projetos podem ter o mesmo caminho. Cada ocorrência leva o número dela no arquivo (`i`), que não muda ao tirar outras da lista. */
+  let files = null, cut = false, skipped = 0, failure = "", missed = [], progress = 0;
   let closed = new Set(), rows = [], selected = null, turn = 0, busy = false;
 
   // ---------------- Pesquisa ----------------
   let searching = null, again = false, typing;
   const replacing = () => !$("replaceLine").hidden;
   const filled = () => ({
-    project, text: $("text").value, include: $("include").value, exclude: $("exclude").value, match_case: on.match_case, whole_word: on.whole_word, regex: on.regex,
+    text: $("text").value, include: $("include").value, exclude: $("exclude").value, match_case: on.match_case, whole_word: on.whole_word, regex: on.regex,
   });
   const withText = () => ({ replacement: $("replacement").value, preserve_case: on.preserve_case });
   function later() {
     clearTimeout(typing);
     typing = setTimeout(search, 300);
   }
-  /** Uma pesquisa por vez: o que muda no meio pede outra ao fim, e o daemon não acumula pedidos velhos. */
+  /** O caminho completo, com `/` nos dois sistemas. */
+  const rootPath = (id) => (infoOf(id)?.path ?? id).replace(/\\/g, "/").replace(/\/+$/, "");
+  const fullPath = ({ project, path }) => rootPath(project) + "/" + path;
+  /** Os projetos na ordem de pesquisar: quem tem outro dentro vai depois e não repete os arquivos dele. */
+  function plan() {
+    const all = roots.map((id) => {
+      const base = rootPath(id) + "/";
+      return { id, inner: roots.map(rootPath).filter((path) => path.startsWith(base)).map((path) => path.slice(base.length)) };
+    });
+    return all.sort((a, b) => a.inner.length - b.inner.length);
+  }
+  /** Tira as pastas dos projetos de dentro. O daemon limita a lista: as que não couberem saem depois, pelo caminho completo. */
+  function without(exclude, inner) {
+    // `?` vale por qualquer letra: assim um `,` ou `*` no nome da pasta não vira padrão.
+    for (const path of inner) {
+      const next = [exclude, "./" + path.replace(/[*?{},]/g, "?")].filter(Boolean).join(",");
+      if (new TextEncoder().encode(next).length > 1500) break;
+      exclude = next;
+    }
+    return exclude;
+  }
+  /** Teto da lista inteira; o daemon tem o mesmo por projeto. */
+  const MAX_MATCHES = 2000;
+  /**
+   * Uma pesquisa por vez: o que muda no meio pede outra ao fim, e o daemon não acumula pedidos velhos. Com vários projetos,
+   * vai um de cada vez, e uma pesquisa nova já mostra o que achou.
+   */
   function search() {
     clearTimeout(typing);
     if (searching) { again = true; return searching; }
-    const query = filled(), at = turn;
-    if (!project || !query.text) { reset(); return Promise.resolve(); }
-    const wait = setTimeout(() => { $("count").textContent = T.searching; }, 250);
+    const query = filled(), at = turn, targets = plan();
+    if (!targets.length || !query.text) { reset(); return Promise.resolve(); }
+    const wait = setTimeout(() => { if (!progress) $("count").textContent = T.searching; }, 250);
+    const same = !!asked && JSON.stringify(asked) === JSON.stringify(query);
+    const found = [], seen = new Set(), bad = [];
+    let left = 0, stopped = false;
+    const show = () => {
+      asked = query; failure = ""; cut = stopped; skipped = left; missed = bad;
+      files = found.filter((file) => file.matches.length);
+    };
     searching = (async () => {
       try {
-        const found = await call("search", { ...query, ...(replacing() && withText()) });
-        if (at !== turn) return;
-        const same = asked && JSON.stringify(asked) === JSON.stringify(query);
-        asked = query; failure = ""; cut = found.truncated; skipped = found.skipped;
-        files = found.files.map((file) => ({ ...file, matches: file.matches.map((match, i) => ({ ...match, i })) }));
-        if (!same) { closed = new Set(); selected = null; list.scrollTop = 0; }
-      } catch (error) {
-        if (at !== turn) return;
-        failure = error.message; files = null; asked = null;
+        for (const [i, { id, inner }] of targets.entries()) {
+          if (i && again) return;
+          if (total(found) >= MAX_MATCHES) { stopped = true; break; }
+          let part;
+          try {
+            part = await call("search", { ...query, project: id, exclude: without(query.exclude, inner), ...(replacing() && withText()) });
+          } catch (error) { bad.push({ id, error: error.message }); }
+          if (at !== turn) return;
+          if (part) {
+            left += part.skipped; stopped ||= part.truncated;
+            for (const file of part.files) {
+              const path = fullPath({ project: id, path: file.path });
+              if (seen.has(path)) continue;
+              seen.add(path);
+              found.push({ ...file, project: id, matches: file.matches.map((match, i) => ({ ...match, i })) });
+            }
+          }
+          if (i + 1 === targets.length) break;
+          progress = i + 1;
+          // A mesma pesquisa de novo só troca a lista no fim: ela não encolhe na frente de quem lê.
+          if (same) continue;
+          if (i === 0) fresh();
+          show();
+          build();
+        }
+        if (bad.length === targets.length) { failure = bad[0].error; files = null; asked = null; missed = []; return; }
+        if (!same && targets.length === 1) fresh();
+        show();
       } finally {
         clearTimeout(wait);
-        searching = null;
+        searching = null; progress = 0;
         build();
       }
     })();
     return searching.then(() => { if (again) { again = false; return search(); } });
   }
+  function fresh() { closed = new Set(); selected = null; list.scrollTop = 0; }
   function reset() {
-    turn++; asked = null; files = null; failure = ""; selected = null; closed = new Set();
+    turn++; asked = null; files = null; failure = ""; missed = []; selected = null; closed = new Set();
     build();
   }
-  async function setProject(id) {
+  async function show(id) {
     if (id) pick(false);
-    if (id === project) return;
-    project = id;
+    const next = !id ? [] : id === ALL ? projects.map((p) => p.id) : isSpace(id) ? membersOf(id) : [id];
+    if (id === view && next.join() === roots.join()) return;
+    view = id; roots = next;
     reset();
     fillProjects();
     await search();
@@ -268,19 +333,33 @@
     busy = true;
     build();
     try {
-      const done = await call("replace", {
-        ...asked, ...withText(), files: some.map(({ path, revision, matches }) => ({ path, revision, matches: matches.map((m) => m.i) })),
-      });
+      const done = { matches: 0, files: 0, failed: [] };
+      // Um projeto que falha não impede os outros.
+      for (const id of new Set(some.map((file) => file.project))) {
+        const mine = some.filter((file) => file.project === id);
+        try {
+          const part = await call("replace", {
+            ...asked, project: id, ...withText(), files: mine.map(({ path, revision, matches }) => ({ path, revision, matches: matches.map((m) => m.i) })),
+          });
+          done.matches += part.matches; done.files += part.files;
+          done.failed.push(...part.failed.map(({ path, error }) => ({ path: grouped() ? `${nameOfRoot(id)}/${path}` : path, error })));
+        } catch (error) { done.failed.push({ path: nameOfRoot(id), error: error.message }); }
+      }
       const [bad] = done.failed;
       if (bad) toast(fmt(T.failed, bad.path + (done.failed.length > 1 ? ` (+${done.failed.length - 1})` : ""), bad.error), true);
       else toast(fmt(T.replaced, plural(T.times, done.matches, plural(T.files, done.files))));
-    } catch (error) { toast(error.message, true); } finally { busy = false; }
+    } finally { busy = false; }
     await search();
     build();
   }
+  /** "3 arquivos", ou "3 arquivos de 2 projetos". */
+  function filesText(some) {
+    const text = plural(T.files, some.length), from = new Set(some.map((file) => file.project)).size;
+    return from > 1 ? fmt(T.across, text, from) : text;
+  }
   function confirmAll() {
-    if (busy || !files?.length) return;
-    const what = plural(T.times, total(files), plural(T.files, files.length)), text = $("replacement").value;
+    if (busy || progress || !files?.length) return;
+    const what = plural(T.times, total(files), filesText(files)), text = $("replacement").value;
     const over = Object.assign(document.createElement("div"), { className: "g-over" });
     const box = Object.assign(document.createElement("div"), { className: "g-dialog" });
     box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", T.replaceAll);
@@ -304,13 +383,13 @@
   function build() {
     rows = [];
     const add = (file, depth) => {
-      const key = "f:" + file.path, open = !closed.has(key);
+      const key = `f:${file.project}:${file.path}`, open = !closed.has(key);
       rows.push({ key, type: "file", file, depth, open });
       if (open) for (const match of file.matches) rows.push({ key: `${key}:${match.i}`, type: "match", file, match, depth: depth + 1 });
     };
-    if (files && on.tree) {
+    const addTree = (some, project, depth) => {
       const root = { dirs: new Map(), files: [] };
-      for (const file of files) {
+      for (const file of some) {
         let node = root;
         for (const part of parentOf(file.path).split("/").filter(Boolean)) {
           if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
@@ -323,22 +402,36 @@
         for (let [name, dir] of node.dirs) {
           // Pastas de um filho só aparecem juntas, como no VS Code.
           while (!dir.files.length && dir.dirs.size === 1) { const [[next, inner]] = dir.dirs; name += "/" + next; dir = inner; }
-          const path = at + name, key = "d:" + path, open = !closed.has(key);
+          const path = at + name, key = `d:${project}:${path}`, open = !closed.has(key);
           rows.push({ key, type: "dir", name, path, files: all(dir), depth, open });
           if (open) walk(dir, path + "/", depth + 1);
         }
         for (const file of node.files) add(file, depth);
       };
-      walk(root, "", 0);
-    } else for (const file of files ?? []) add(file, 0);
+      walk(root, "", depth);
+    };
+    const addAll = (some, project, depth) => { if (on.tree) addTree(some, project, depth); else for (const file of some) add(file, depth); };
+    if (files && !grouped()) addAll(files, roots[0], 0);
+    else if (files) {
+      const byRoot = new Map(roots.map((id) => [id, []]));
+      for (const file of files) byRoot.get(file.project).push(file);
+      for (const [id, some] of byRoot) {
+        if (!some.length) continue;
+        const key = "r:" + id, open = !closed.has(key);
+        rows.push({ key, type: "root", name: nameOfRoot(id), path: infoOf(id)?.path ?? id, files: some, depth: 0, open });
+        if (open) addAll(some, id, 1);
+      }
+    }
 
-    const lines = failure ? [failure] : !files ? [] : !files.length ? [T.none] : [plural(T.results, total(files), plural(T.files, files.length))];
+    const lines = failure ? [failure] : view && !roots.length ? [T.emptySpace] : !files ? [] : files.length ? [plural(T.results, total(files), filesText(files)) + "."] : progress ? [] : [T.none];
+    if (progress) lines.unshift(fmt(T.searchingIn, progress, roots.length));
     if (files && cut) lines.push(T.cut);
     if (files && skipped) lines.push(plural(T.skipped, skipped));
+    if (files && missed.length) lines.push(plural(T.missed, missed.length, nameOfRoot(missed[0].id), missed[0].error));
     $("count").textContent = lines.join(" ");
     $("count").classList.toggle("bad", !!failure);
     $("textField").classList.toggle("bad", !!failure);
-    $("replaceAll").disabled = busy || !files?.length;
+    $("replaceAll").disabled = busy || !!progress || !files?.length;
     $("collapse").disabled = !files?.length;
     $("clear").disabled = !files && !$("text").value;
     draw();
@@ -378,7 +471,7 @@
   const span = (className, textContent, tag = "span") => Object.assign(document.createElement(tag), { className, textContent });
   function element(row, count) {
     const el = document.createElement("div");
-    el.className = "g-row";
+    el.className = row.type === "root" ? "g-row root" : "g-row";
     el.dataset.key = row.key;
     el.setAttribute("role", "treeitem");
     el.setAttribute("aria-level", String(row.depth + 1));
@@ -407,11 +500,16 @@
     const act = (label, svg, run) => {
       const button = Object.assign(document.createElement("button"), { type: "button", className: "g-icon", title: label, tabIndex: -1, disabled: busy, innerHTML: svg });
       button.setAttribute("aria-label", label);
-      button.onclick = (event) => { event.stopPropagation(); run(); };
+      button.onclick = (event) => {
+        event.stopPropagation();
+        // O elemento fica quando a mesma pesquisa é refeita, mas a linha é outra: a ação vale para a de agora.
+        const now = rows.find((other) => other.key === row.key);
+        if (now) run(now);
+      };
       acts.append(button);
     };
-    if (replacing()) act(row.type === "match" ? T.replace : T.replaceAll, SWAP, () => void replace(filesOf(row)));
-    act(T.dismiss, CROSS, () => dismiss(row));
+    if (replacing()) act(row.type === "match" ? T.replace : T.replaceAll, SWAP, (now) => void replace(filesOf(now)));
+    act(T.dismiss, CROSS, dismiss);
     el.append(acts);
     return el;
   }
@@ -431,7 +529,7 @@
     if (busy) return;
     const at = rows.indexOf(row), gone = new Set(filesOf(row).flatMap((file) => file.matches));
     for (const file of filesOf(row)) {
-      const mine = files.find((other) => other.path === file.path);
+      const mine = files.find((other) => other.project === file.project && other.path === file.path);
       mine.matches = mine.matches.filter((match) => !gone.has(match));
     }
     files = files.filter((file) => file.matches.length);
@@ -451,7 +549,7 @@
     if (!closed.delete(row.key)) closed.add(row.key);
     build();
   }
-  const activate = (row) => row.type === "match" ? openFile(row.file.path, "view", row.match.line) : toggle(row);
+  const activate = (row) => row.type === "match" ? openFile(row.file, "view", row.match.line) : toggle(row);
   async function copy(text) {
     // O iframe isolado não tem `navigator.clipboard`.
     const area = Object.assign(document.createElement("textarea"), { value: text });
@@ -504,9 +602,14 @@
     if (!row) return;
     const path = row.file?.path ?? row.path, items = [];
     if (row.type === "match") items.push([T.open, () => activate(row)], [T.copyLine, () => copy(row.match.before + row.match.hit + row.match.after)]);
-    if (row.type === "file") items.push([T.openFile, () => openFile(path, "view")], [T.external, () => openFile(path, "external")]);
+    if (row.type === "file") items.push([T.openFile, () => openFile(row.file, "view")], [T.external, () => openFile(row.file, "external")]);
     if (replacing() && !busy) items.push([row.type === "match" ? T.replace : T.replaceAll, () => void replace(filesOf(row))]);
-    items.push([T.cite, () => cite(row.match ? `${path}:${row.match.line}` : path)], [T.copyPath, () => copy(path)], [T.dismiss, () => dismiss(row)]);
+    if (row.type !== "root") {
+      // Entre vários projetos, o caminho relativo não diz de qual é.
+      const from = grouped() ? fullPath({ project: filesOf(row)[0].project, path }) : path;
+      items.push([T.cite, () => cite(row.match ? `${from}:${row.match.line}` : from)], [T.copyPath, () => copy(path)]);
+    }
+    items.push([T.dismiss, () => dismiss(row)]);
     menu(items, left, top);
   }
 
@@ -574,7 +677,11 @@
     if (!$("includeLabel").hidden) $("include").focus();
   };
   $("replaceAll").onclick = confirmAll;
-  $("refresh").onclick = () => void search();
+  $("refresh").onclick = async () => {
+    try { await readState(); } catch (error) { toast(error.message, true); }
+    await follow();
+    await search();
+  };
   $("clear").onclick = () => { $("text").value = ""; $("replacement").value = ""; clearTimeout(typing); again = false; reset(); $("text").focus(); };
   $("collapse").onclick = () => {
     const all = rows.filter((row) => row.open !== undefined);
@@ -589,32 +696,60 @@
     $("form").classList.toggle("replacing", replacing());
   }
 
-  // ---------------- De qual projeto ----------------
+  // ---------------- Onde pesquisar ----------------
   const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
-  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
-  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
+  /** O que o usuário fixou: uma pasta, um espaço ou todos; `null` segue o app. */
+  let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
   const NEW = "+";
   const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
-  const current = () => [screenProject, scopeProject].find(known) ?? null;
-  const wanted = () => (known(fixed) ? fixed : current());
+  const spaceOf = (id) => spaces.find((w) => "ws:" + w.id === id);
+  /** Os projetos do espaço, na ordem dos nomes. */
+  const membersOf = (id) => projects.filter((p) => spaceOf(id)?.projects.includes(p.id)).map((p) => p.id);
+  const exists = (id) => (id === ALL ? projects.length > 0 : isSpace(id) ? !!spaceOf(id) : known(id));
+  /** Seguindo o app: o espaço do topo, e o projeto da tela quando ele é de fora do espaço ou não há espaço. */
+  function current() {
+    const space = screenSpace && "ws:" + screenSpace.id;
+    if (space && membersOf(space).length && !(known(screenProject) && !membersOf(space).includes(screenProject))) return space;
+    return [screenProject, scopeProject].find(known) ?? null;
+  }
+  const wanted = () => (exists(fixed) ? fixed : current());
   const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
 
-  function fillProjects() {
-    const now = projects.find((p) => p.id === current())?.name;
-    const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
-    folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
-    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
-    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
+  /** As opções da lista. Num motor sem `base-select` elas precisam ser filhas diretas. */
+  function fillList(select, ...options) {
+    if (!CSS.supports("appearance", "base-select")) return select.replaceChildren(...options);
+    const list = select.querySelector(".g-options") ?? Object.assign(document.createElement("div"), { className: "g-options" });
+    list.replaceChildren(...options);
+    if (!list.parentNode) select.replaceChildren(list);
   }
 
-  /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
+  function fillProjects() {
+    const following = current();
+    const now = (isSpace(following) ? spaceOf(following) : infoOf(following))?.name;
+    const label = isSpace(following) ? T.currentSpace : T.current;
+    const group = (label, ...options) => { const el = Object.assign(document.createElement("optgroup"), { label }); el.append(...options); return el; };
+    fillList($("project"), option("", now ? `${label}: ${now}` : label, !exists(fixed)),
+      ...(projects.length > 1 ? [option(ALL, T.all, fixed === ALL)] : []),
+      ...(spaces.length ? [group(T.spaces, ...spaces.map((w) => option("ws:" + w.id, w.name, "ws:" + w.id === fixed)))] : []),
+      ...(projects.length ? [group(T.folders, ...projects.map((p) => option(p.id, p.name, p.id === fixed)))] : []),
+      option(NEW, T.other, false));
+    $("project").title = view === ALL ? T.all : roots.map((id) => infoOf(id)?.path ?? "").join("\n");
+  }
+
+  async function readState() {
+    const state = await call("state");
+    projects = sorted(state.projects); spaces = sorted(state.workspaces);
+    return state;
+  }
+
+  /** Vai para o que está fixado ou para onde o app está. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
   function follow() {
     clearTimeout(clearing);
     if (!ready) return Promise.resolve();
     fillProjects();
     const next = wanted();
-    if (next) return setProject(next);
-    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    if (next) return show(next);
+    clearing = setTimeout(() => { void show(null); pick(true); }, 400);
     return Promise.resolve();
   }
 
@@ -624,7 +759,7 @@
       try {
         const { projectId } = await request("ui/agent-vision/add-project", {});
         if (!projectId) return;
-        projects = sorted((await call("state")).projects);
+        await readState();
         value = projectId;
       } catch (error) { return toast(error.message, true); }
     }
@@ -633,7 +768,7 @@
     await follow();
   }
 
-  /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
+  /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra os espaços e as pastas para o usuário escolher. */
   function pick(show) {
     $("pick").hidden = !show;
     for (const id of ["form", "count", "list"]) $(id).hidden = show;
@@ -646,6 +781,10 @@
       return el;
     };
     $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...(projects.length > 1 ? [button(T.all, plural(T.allText, projects.length), ALL)] : []),
+      ...(spaces.length ? [text("h2", T.spaces)] : []),
+      ...spaces.map((w) => button(w.name, membersOf("ws:" + w.id).map(nameOfRoot).join(", "), "ws:" + w.id)),
+      ...(projects.length ? [text("h2", T.folders)] : []),
       ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
   }
 
@@ -657,10 +796,14 @@
     $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
-    const top = list.scrollTop / ROW;
-    if (measure()) { space.style.height = rows.length * ROW + "px"; list.scrollTop = top * ROW; }
+    const top = ctx["agent-vision/workspace"] ?? null, edited = JSON.stringify(top) !== JSON.stringify(screenSpace);
+    screenSpace = top;
+    const at = list.scrollTop / ROW;
+    if (measure()) { space.style.height = rows.length * ROW + "px"; list.scrollTop = at * ROW; }
     if (first) return;
-    void follow();
+    // O espaço do topo pode ser novo, ou ter outros projetos.
+    if (edited && ready) void readState().then(follow, (error) => toast(error.message, true));
+    else void follow();
     build();
   }
   window.addEventListener("message", (event) => {
@@ -681,15 +824,14 @@
     pressed();
     build();
     try {
-      const { view, ...state } = await call("state");
-      projects = sorted(state.projects);
+      const { view: saved, ...state } = await readState();
       whileTyping = state.while_typing;
-      for (const id of [...FLAGS, "tree"]) on[id] = view[id];
-      for (const id of ["include", "exclude"]) $(id).value = view[id];
+      for (const id of [...FLAGS, "tree"]) on[id] = saved[id];
+      for (const id of ["include", "exclude"]) $(id).value = saved[id];
       // Um filtro guardado muda o resultado: ele não pode ficar escondido.
-      for (const id of ["include", "exclude"]) $(id + "Label").hidden = !view.include && !view.exclude;
+      for (const id of ["include", "exclude"]) $(id + "Label").hidden = !saved.include && !saved.exclude;
       pressed();
-      fixed = view.fixed; ready = true;
+      fixed = saved.fixed; ready = true;
       await follow();
     } catch (error) { toast(error.message, true); }
   })();

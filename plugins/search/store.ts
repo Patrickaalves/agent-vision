@@ -28,7 +28,7 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** A tela: a pasta fixada pelo usuário (`null` segue o projeto atual do app), as opções da pesquisa e como mostrar os resultados. */
+/** A tela: onde o usuário fixou a pesquisa (um projeto, `ws:<espaço>` ou `all`; `null` segue o app), as opções da pesquisa e como mostrar os resultados. */
 export interface View {
   fixed: string | null;
   match_case: boolean;
