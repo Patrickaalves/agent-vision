@@ -579,6 +579,24 @@ async fn gravar_e_so_do_mestre_e_a_pesquisa_tem_escopos_proprios() {
     let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(target(".env")), Some(&replacer)).await;
     assert_eq!(done["failed"][0]["path"], ".env");
     assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "novo\n");
+    // Nada do que estes escopos alcançam mostra à pesquisa o que o git ignora.
+    let entries = at("entries");
+    for (method, path, body) in [
+        (Method::PUT, entries.clone(), json!({ "from": ".env", "to": "env.txt" })),
+        (Method::POST, format!("{entries}/trash"), json!({ "path": ".gitignore" })),
+    ] {
+        assert_eq!(call_with(&app, method, &path, Some(body), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    }
+    let rules = json!({ "text": ".env" });
+    let (_, found) = call(&app, Method::POST, &at("search"), Some(json!({ "search": rules }))).await;
+    assert_eq!(found["files"][0]["path"], ".gitignore");
+    let body = json!({
+        "search": rules, "replacement": { "text": "" },
+        "files": [{ "path": ".gitignore", "revision": found["files"][0]["revision"], "matches": [0] }],
+    });
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(body), Some(&replacer)).await;
+    assert_eq!(done["failed"][0]["path"], ".gitignore");
+    assert_eq!(std::fs::read_to_string(dir.path().join(".gitignore")).unwrap(), ".env\n");
     let bad = json!({ "search": { "text": "(", "regex": true } });
     assert_eq!(call_with(&app, Method::POST, &at("search"), Some(bad), Some(&searcher)).await.0, StatusCode::BAD_REQUEST);
 }

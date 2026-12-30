@@ -15,7 +15,9 @@ Monaco existiu e saiu no #113, para simplificar. Com o Explorador e a pesquisa, 
    pasta do projeto e sem rede.
 2. **Dois escopos novos, separados dos de nomes.** `files:search` devolve as linhas encontradas, e `files:replace` troca o texto delas. Quem
    aprova `files:search` deixa o plugin ler o texto: uma expressão como `.` encontra todas as linhas.
-3. **O que o git ignora fica de fora dos dois**, inclusive um `.env` ignorado. É a lista que o `@arquivo` já usa.
+3. **O que o git ignora fica de fora dos dois**, inclusive um `.env` ignorado. É a lista que o `@arquivo` já usa. E quem pesquisa não muda essa
+   lista: a troca recusa o `.gitignore`, e um token ou plugin com `files:search` não renomeia, move nem exclui, mesmo com `files:write`. Sem isso,
+   bastaria tirar o `.env` do `.gitignore` ou mudar o nome dele para ler o que está dentro.
 4. **Substituir exige ter visto.** O pedido leva a revisão de cada arquivo e o número de cada ocorrência. Se o arquivo mudou desde a
    pesquisa, ele não é tocado, e a resposta diz qual foi.
 5. **Editar é do app, com o token mestre.** O arquivo abre em leitura, e o botão **Editar** libera o texto. Salvar também leva a revisão lida:
