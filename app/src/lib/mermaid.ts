@@ -11,14 +11,21 @@ function theme(): MermaidConfig {
     const fg = colors.resolve("--ui-foreground").hex;
     const surface = colors.resolve("--ui-muted").hex;
     const accent = colors.resolve("--running").hex;
+    const edge = colors.resolve("--ui-muted-foreground").hex;
+    const line = colors.resolve("--ui-border").hex;
     return {
       theme: "base",
+      // O padrão do Mermaid põe sombra e borda em degradê, e quebra o texto do bloco em 120 px. Menos espaço entre os
+      // blocos deixa o texto maior quando o desenho encolhe para caber.
+      look: "classic",
+      flowchart: { nodeSpacing: 36, rankSpacing: 40, wrappingWidth: 240 },
+      themeCSS: ".node rect, .cluster rect { rx: 6px; ry: 6px; }",
       fontFamily: getComputedStyle(root).fontFamily,
       themeVariables: {
         darkMode: currentAppearance().startsWith("dark|"),
-        background: bg, primaryColor: surface, primaryTextColor: fg, primaryBorderColor: accent,
-        secondaryColor: surface, tertiaryColor: bg, lineColor: fg, textColor: fg,
-        edgeLabelBackground: bg, clusterBkg: bg, clusterBorder: accent,
+        background: bg, primaryColor: surface, primaryTextColor: fg, primaryBorderColor: edge,
+        secondaryColor: surface, tertiaryColor: bg, lineColor: edge, textColor: fg,
+        edgeLabelBackground: bg, clusterBkg: bg, clusterBorder: line,
         actorBkg: surface, actorTextColor: fg, actorBorder: accent, actorLineColor: accent,
         signalColor: fg, signalTextColor: fg, labelTextColor: fg, loopTextColor: fg,
         labelBoxBkgColor: surface, labelBoxBorderColor: accent, stateBkg: surface, stateLabelColor: fg,
@@ -29,6 +36,12 @@ function theme(): MermaidConfig {
   }
 }
 
+/** A rodinha sozinha sobre um diagrama rola a página, em vez de dar zoom nele. Na tela cheia ela continua dando zoom. */
+export function scrollPage(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (event.target instanceof Element && event.target.closest('[data-streamdown="mermaid-block"]')) event.stopPropagation();
+}
+
 // O Streamdown pede a instância de forma síncrona. Só o render, já na área visível,
 // precisa baixar o motor e resolver os tokens CSS para cores que o Mermaid aceita.
 const diagram: DiagramPlugin = {
@@ -37,6 +50,8 @@ const diagram: DiagramPlugin = {
     return {
       initialize(next) { config = next; },
       async render(id, chart) {
+        // Na descida, antes do ouvinte do Streamdown. Repetir o registro não acumula.
+        document.addEventListener("wheel", scrollPage, { capture: true, passive: true });
         const { mermaid } = await import("@streamdown/mermaid");
         const options = { ...theme(), ...config, securityLevel: "strict", startOnLoad: false } as MermaidConfig;
         return mermaid.getMermaid(options).render(id, chart);

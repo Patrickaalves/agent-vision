@@ -170,7 +170,7 @@ export default function FileMarkdown({ scope, path, text, zoom, label, open }: {
   const plugins = useMemo(() => [callouts, [relativeFiles, path] as [typeof relativeFiles, string]], [path]);
   const body = useMemo(() => markdownPage(text), [text]);
   return (
-    <article ref={box} aria-label={label} tabIndex={0} className="h-full overflow-auto select-text [&>*>*]:[zoom:var(--av-file-zoom)]">
+    <article ref={box} aria-label={label} tabIndex={0} className="av-file-page h-full overflow-auto select-text [&>*>*]:[zoom:var(--av-file-zoom)]">
       <PageContext value={page}>
         <ImageGallery>
           <Markdown text={body} components={components} extraRemark={plugins} className="mx-auto max-w-4xl px-6 py-5 wrap-anywhere" />

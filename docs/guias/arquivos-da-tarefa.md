@@ -66,6 +66,7 @@ Um arquivo `.md` abre como página, com tabelas, diagramas Mermaid e blocos de c
 - As imagens do projeto aparecem. Uma imagem de fora não é baixada: fica um cartão com o link.
 - Os destaques coloridos do GitHub (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) e do Wiki.js (`{.is-info}`, `{.is-success}`,
   `{.is-warning}`, `{.is-danger}` na linha depois da citação) aparecem com a cor e o ícone de cada tipo.
+- Um diagrama Mermaid largo passa da coluna do texto para continuar legível. A barra dele tem zoom, baixar, copiar e tela cheia.
 - Um bloco `<details>` abre e fecha pelo título.
 - Aberto numa linha, por uma pesquisa por exemplo, o arquivo mostra o código.
 
