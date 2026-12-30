@@ -169,7 +169,7 @@
         },
         {
           "path": "ui/explorer.html",
-          "sha256": "85cc60ab16bf8ae6c0e1c1829d5a408809b02b35d9a0ee2c885eee8df3675d32",
+          "sha256": "91153cc914a33f213e254b1b840f8a8af5a51cf31e176b047f86e8b242a11425",
           "executable": false
         }
       ],
@@ -179,7 +179,8 @@
         "sha256:bead6dbc0fa8a71331581a063f9a89ae0c871e61f5ac9dc201d6c569c7960e82",
         "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74",
         "sha256:97ac2f7ba58c33606e2be2ea4540ff48f9c2627295470b8541fa9c9bfcfd521f",
-        "sha256:fe0383b5a4fcb96eb5dfb9fb68f1f1f536441462587531d7d63b6c9b4c06dc33"
+        "sha256:fe0383b5a4fcb96eb5dfb9fb68f1f1f536441462587531d7d63b6c9b4c06dc33",
+        "sha256:63535e2d176d091f65175a5f9f06044caf1b2b4cd073fa6350de74854164e3a8"
       ]
     },
     {
@@ -254,7 +255,7 @@
         },
         {
           "path": "ui/git.html",
-          "sha256": "453caf2d2c6ec077dacf289d2c7fc0522481ba463f95ef18abd48334f7745a3d",
+          "sha256": "f71ddd695714bb8dde238de0bb306624c5a3f0517f7edf23e06f3e3b5e27c3b3",
           "executable": false
         }
       ],
@@ -262,7 +263,8 @@
         "sha256:910eee0b0baa596b05f17ca73cfb3621771b86bb96806e4b76096daf8482d265",
         "sha256:dd833954dfae9bb8c2b4aa4d80311571d4b802765fe5a2350a708fe8bcb6e581",
         "sha256:8b0c1b99509721f9713f226dd3d916d5f24377d9d3aa5a56aea926104c5dfcca",
-        "sha256:c8fa3b4741c04d90cbcf75a742bc5ffb38daceba52d1e4d9069c8d4d4e177960"
+        "sha256:c8fa3b4741c04d90cbcf75a742bc5ffb38daceba52d1e4d9069c8d4d4e177960",
+        "sha256:d9b778cbccdf3e8eaf46627067b3e43460edb7bb1e16c52cc6225d70418cfc78"
       ]
     },
     {
@@ -292,7 +294,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "f4e60b10590c7693fee3fe1e5e2b62740d1da81e98fbe9b582821bcd72ce6881",
+          "sha256": "9f2415b4a670d263edda26930467a056d05202ad51329fc5d6a156d2400457e0",
           "executable": false
         },
         {
@@ -332,12 +334,15 @@
         },
         {
           "path": "ui/search.html",
-          "sha256": "e5760c09fe0996724e39a8c1befbf502182d873cefebe026e50fd9c587f714a7",
+          "sha256": "042db5bce34f47bf7c54926785fae3964b43db5379947d384f040d9997f2c3d4",
           "executable": false
         }
       ],
       "previous": [
-        "sha256:db39d5398b3a8b34125383031df1dfada6a2fac5f71df904b1bf6c897422e96b"
+        "sha256:db39d5398b3a8b34125383031df1dfada6a2fac5f71df904b1bf6c897422e96b",
+        "sha256:e59ece9f50bbd988a938f8f44d9af4443cac383b98778678d15906e7346499d5",
+        "sha256:34f0452f7d8ece40b156b31d74cf5b987b5738afabdd2b348c05d2833f718c55",
+        "sha256:893ea6b8cfd6d0c89bde535a4858e9119524b10d8f06b9e4eb6339e92d0744a3"
       ]
     },
     {

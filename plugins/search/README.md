@@ -33,7 +33,7 @@ A seta à esquerda do campo mostra **Substituir**. A lista passa a mostrar o tex
 - O que você ainda não salvou no editor: a pesquisa lê o disco.
 - O editor de pesquisa do VS Code (**Open New Search Editor**).
 
-A lista vai até 2.000 ocorrências. Um arquivo acima de 256 KiB aparece nos resultados, mas só abre no editor externo.
+A lista vai até 2.000 ocorrências. Um arquivo acima de 256 KiB abre só para ler.
 
 ## Permissões e peso
 
