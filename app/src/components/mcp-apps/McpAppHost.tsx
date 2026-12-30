@@ -82,6 +82,7 @@ interface PanelScreen {
   projectId?: string;
   workspace?: { id: string; name: string; projects: string[] };
   folder?: PanelFolder;
+  revision?: number;
 }
 
 /** O contexto no formato do MCP Apps: só nomes e modos da especificação; o que é nosso vai em campos extras, que ela permite. */
@@ -100,6 +101,7 @@ function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projec
     "agent-vision/panel": panel,
     ...(panel && { "agent-vision/screen-project": screen.projectId ?? null, "agent-vision/workspace": screen.workspace ?? null }),
     ...(panel && screen.folder !== undefined && { "agent-vision/folder": screen.folder }),
+    ...(panel && screen.revision !== undefined && { "agent-vision/projects-revision": screen.revision }),
     styles: { variables },
   };
 }
@@ -148,6 +150,8 @@ export interface McpAppHostProps {
   screenWorkspace?: PanelScreen["workspace"];
   /** A escolha em comum dos painéis de arquivos; sem ela, ninguém escolheu ainda. */
   screenFolder?: PanelFolder;
+  /** Muda quando um projeto ou um espaço de trabalho muda: o painel relê os dele. */
+  projectsRevision?: number;
   /** O painel mudou a escolha em comum (`ui/notifications/agent-vision/folder`). */
   onFolder?: (folder: unknown) => void;
   /** Abre um arquivo de um projeto a pedido do painel (`ui/notifications/agent-vision/open-file`). */
@@ -181,6 +185,7 @@ export function McpAppHost({
   screenProjectId,
   screenWorkspace,
   screenFolder,
+  projectsRevision,
   onFolder,
   onOpenFile,
   onAddProject,
@@ -268,7 +273,7 @@ export function McpAppHost({
         {
           jsonrpc: "2.0",
           method: "ui/notifications/host-context-changed",
-          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder }),
+          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder, revision: projectsRevision }),
         },
         "*",
       );
@@ -276,7 +281,7 @@ export function McpAppHost({
     return () => {
       current = false;
     };
-  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId, screenWorkspace, screenFolder]);
+  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId, screenWorkspace, screenFolder, projectsRevision]);
 
   // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`. Pelo conteúdo, e não pela identidade: a
   // conversa se redesenha a cada pedaço de texto, e entregar de novo apagaria o que o usuário está editando no app.
@@ -409,7 +414,7 @@ export function McpAppHost({
           protocolVersion: "2025-11-21",
           hostInfo: { name: "agent-vision", version: "1.0.0" },
           hostCapabilities: { serverTools: {}, openLinks: {} },
-          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder }),
+          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder, revision: projectsRevision }),
         });
         return;
       }
@@ -499,7 +504,7 @@ export function McpAppHost({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, screenWorkspace, screenFolder, onFolder, onOpenFile, onAddProject, onEditWorkspace, sourceId]);
+  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, screenWorkspace, screenFolder, projectsRevision, onFolder, onOpenFile, onAddProject, onEditWorkspace, sourceId]);
 
   if (resource.isPending) {
     return <p className="p-4 text-sm text-muted-fg">{t("router.loadingScreen")}</p>;

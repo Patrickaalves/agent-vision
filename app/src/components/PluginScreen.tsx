@@ -20,6 +20,13 @@ const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
 const NativeBrowser = lazy(() => import("./NativeBrowser"));
 const WebBrowser = lazy(() => import("./NativeBrowser").then((m) => ({ default: m.WebBrowser })));
 
+/** Quantas vezes `value` mudou: diz ao plugin que há o que reler, sem contar o quê a quem não tem o escopo. */
+function useRevision(value: string) {
+  const seen = useRef({ value, count: 0 });
+  if (seen.current.value !== value) seen.current = { value, count: seen.current.count + 1 };
+  return seen.current.count;
+}
+
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins();
@@ -33,6 +40,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
   const space = spaces.find((w) => scope === `workspace:${w.id}`);
   const screenWorkspace = useMemo(() => space && { id: space.id, name: space.name, projects: space.projects }, [space]);
   const folder = usePanelFolder();
+  const revision = useRevision(JSON.stringify([projects?.map((p) => [p.id, p.name, p.path]), spaces.map((w) => [w.id, w.name, w.projects])]));
   const store = useWorkspaceStore();
   const openFile = useCallback(({ projectId, path, mode, line }: OpenFileRequest) => {
     if (!projects?.some((p) => p.id === projectId)) return;
@@ -99,6 +107,7 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
             screenProjectId={screenProject?.id}
             screenWorkspace={screenWorkspace}
             screenFolder={folder}
+            projectsRevision={revision}
             onFolder={setPanelFolder}
             onOpenFile={openFile}
             onAddProject={addProject}

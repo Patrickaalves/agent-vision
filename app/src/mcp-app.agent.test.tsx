@@ -139,9 +139,9 @@ describe("McpAppHost", () => {
   it("o painel recebe o espaço de trabalho do topo e, em uso, pede para editar um", async () => {
     const edit = vi.fn().mockResolvedValue("w1");
     const space = { id: "w1", name: "Loja", projects: ["p1", "p2"] };
-    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed screenWorkspace={space} onEditWorkspace={edit} />);
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed screenWorkspace={space} projectsRevision={3} onEditWorkspace={edit} />);
     app.say({ id: 1, method: "ui/initialize", params: {} });
-    expect(app.sent(1)!.result!.hostContext).toMatchObject({ "agent-vision/workspace": space });
+    expect(app.sent(1)!.result!.hostContext).toMatchObject({ "agent-vision/workspace": space, "agent-vision/projects-revision": 3 });
     const answers = vi.spyOn(app.frame.contentWindow!, "postMessage");
     const ask = (id: number) => app.say({ id, method: "ui/agent-vision/edit-workspace", params: { workspaceId: "w1" } });
     ask(2);
