@@ -137,3 +137,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0095](0095-explorador-de-arquivos-por-plugin.md) | Explorador de arquivos por plugin, com escopos só de nomes | 2026-12-30 |
 | [0096](0096-grafo-do-git-por-plugin.md) | Grafo do git por plugin, só de leitura | 2026-12-30 |
 | [0097](0097-pesquisa-por-plugin-e-edicao-de-arquivos.md) | Pesquisa por plugin e a volta da edição de arquivos | 2026-12-30 |
+| [0098](0098-kit-de-interface-dos-plugins.md) | O app entrega o kit de interface às telas de plugin | 2026-12-30 |
