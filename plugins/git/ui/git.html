@@ -48,6 +48,14 @@
   .g-menu { position: absolute; z-index: 5; min-width: 190px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
   .g-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
   .g-menu button:hover, .g-menu button:focus { background: var(--ui-muted); outline: none; }
+  .g-pick { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+  .g-pick h2 { margin: 4px 2px; font-size: 13px; }
+  .g-pick p { margin: 0 2px 8px; color: var(--ui-muted-foreground); line-height: 1.45; }
+  .g-pick button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--ui-radius); background: transparent; text-align: start; cursor: pointer; }
+  .g-pick button:hover { background: var(--ui-muted); }
+  .g-pick b, .g-pick span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-pick b { font-weight: 500; }
+  .g-pick span { color: var(--ui-muted-foreground); font-size: 11px; }
   .g [hidden] { display: none; }
 </style>
 </head>
@@ -61,6 +69,7 @@
   </div>
   <div class="g-branch" id="branch" hidden></div>
   <div class="g-list" id="list" role="tree" tabindex="0"><div class="g-space" id="space"></div></div>
+  <div class="g-pick" id="pick" hidden></div>
   <div class="g-toast" id="toast" role="status" hidden></div>
 </div>
 <script>
@@ -69,9 +78,9 @@
   const PT = {
     project: "Projeto", all: "Mostrar todas as branches", goHead: "Ir para o commit atual", refresh: "Atualizar", list: "Mudanças e histórico do git",
     changes: "Mudanças", graph: "Grafo", clean: "Nada mudou desde o último commit.", more: "Carregar mais commits", loading: "Carregando…",
-    noProject: "Cadastre um projeto para ver o histórico.", noGit: "Este projeto não está num repositório git.", noCommits: "Ainda não há commits.",
+    noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta que quer ver.", noGit: "Este projeto não está num repositório git.", noCommits: "Ainda não há commits.",
     diff: "Ver o que mudou", open: "Abrir o arquivo", external: "Abrir no editor externo", cite: "Citar na conversa", copyHash: "Copiar o hash",
-    copyMessage: "Copiar a mensagem", copyPath: "Copiar caminho relativo", copied: "Copiado.", copyFail: "Não deu para copiar.", current: "Projeto atual",
+    copyMessage: "Copiar a mensagem", copyPath: "Copiar caminho relativo", copied: "Copiado.", copyFail: "Não deu para copiar.", current: "Projeto atual", folders: "Pastas", other: "Escolher outra pasta…", pick: "Qual pasta você quer abrir?", pickText: "Nenhum projeto está aberto no app. Escolha uma pasta aqui, ou abra um projeto ou uma conversa.",
     detached: "HEAD solto", ahead: "{0} para enviar", behind: "{0} para receber", noFiles: "Nenhum arquivo desta pasta mudou.", cut: "Só os primeiros arquivos aparecem.",
     gone: "Esse arquivo não existe mais.", modified: "modificado", added: "novo", untracked: "novo, fora do git", deleted: "excluído", conflicted: "em conflito", renamed: "renomeado",
     citeCommit: "Commit {0}: {1}",
@@ -79,9 +88,9 @@
   const EN = {
     project: "Project", all: "Show every branch", goHead: "Go to current commit", refresh: "Refresh", list: "Git changes and history",
     changes: "Changes", graph: "Graph", clean: "Nothing changed since the last commit.", more: "Load more commits", loading: "Loading…",
-    noProject: "Add a project to see its history.", noGit: "This project is not in a git repository.", noCommits: "No commits yet.",
+    noProject: "No projects yet. Choose the folder you want to see.", noGit: "This project is not in a git repository.", noCommits: "No commits yet.",
     diff: "See changes", open: "Open file", external: "Open in external editor", cite: "Mention in conversation", copyHash: "Copy hash",
-    copyMessage: "Copy message", copyPath: "Copy relative path", copied: "Copied.", copyFail: "Could not copy.", current: "Current project",
+    copyMessage: "Copy message", copyPath: "Copy relative path", copied: "Copied.", copyFail: "Could not copy.", current: "Current project", folders: "Folders", other: "Choose another folder…", pick: "Which folder do you want to open?", pickText: "No project is open in the app. Choose a folder here, or open a project or a conversation.",
     detached: "detached HEAD", ahead: "{0} to push", behind: "{0} to pull", noFiles: "No file in this folder changed.", cut: "Only the first files are shown.",
     gone: "That file no longer exists.", modified: "modified", added: "added", untracked: "untracked", deleted: "deleted", conflicted: "conflicted", renamed: "renamed",
     citeCommit: "Commit {0}: {1}",
@@ -153,7 +162,8 @@
   async function again() { await reading; await reload(true); }
 
   async function setProject(id) {
-    if (!id || id === project) return;
+    if (id) pick(false);
+    if (id === project) return;
     turn++; reading = null;
     project = id; files = null; graph = null; limit = PAGE; opened = new Map(); selected = null; signature = "";
     $("list").scrollTop = 0;
@@ -164,7 +174,7 @@
   let saveTimer;
   function save() {
     clearTimeout(saveTimer);
-    const args = { project, all, closed: [...closed] };
+    const args = { fixed, all, closed: [...closed] };
     saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 400);
   }
 
@@ -249,7 +259,7 @@
   }
   let noteEl;
   function note() {
-    const text = !project ? T.noProject : failure ? failure : !graph ? T.loading : !graph.git ? T.noGit : "";
+    const text = !project ? (ready ? "" : T.loading) : failure ? failure : !graph ? T.loading : !graph.git ? T.noGit : "";
     noteEl ??= list.appendChild(Object.assign(document.createElement("div"), { className: "g-note" }));
     noteEl.hidden = !text; noteEl.textContent = text;
   }
@@ -482,7 +492,7 @@
     event.preventDefault();
     run();
   });
-  $("project").onchange = (event) => { void setProject(event.target.value); save(); };
+  $("project").onchange = (event) => void choose(event.target.value);
   $("refresh").onclick = () => void again();
   $("goHead").onclick = () => void goHead();
   $("all").onclick = () => {
@@ -492,24 +502,75 @@
     void again();
   };
 
+  // ---------------- De qual projeto ----------------
+  const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
+  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
+  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
+  const NEW = "+";
+  const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
+  const current = () => [screenProject, scopeProject].find(known) ?? null;
+  const wanted = () => (known(fixed) ? fixed : current());
+  const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
+
   function fillProjects() {
-    const known = projects.some((p) => p.id === project) || !project ? projects : [{ id: project, name: T.current }, ...projects];
-    $("project").replaceChildren(...known.map((p) => Object.assign(document.createElement("option"), { value: p.id, textContent: p.name, selected: p.id === project })));
-    $("project").hidden = !known.length;
+    const now = projects.find((p) => p.id === current())?.name;
+    const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
+    folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
+    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
+    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
   }
 
-  let screenProject = null;
+  /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
+  function follow() {
+    clearTimeout(clearing);
+    if (!ready) return Promise.resolve();
+    fillProjects();
+    const next = wanted();
+    if (next) return setProject(next);
+    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    return Promise.resolve();
+  }
+
+  async function choose(value) {
+    if (value === NEW) {
+      fillProjects();
+      try {
+        const { projectId } = await request("ui/agent-vision/add-project", {});
+        if (!projectId) return;
+        projects = sorted((await call("state")).projects);
+        value = projectId;
+      } catch (error) { return toast(error.message, true); }
+    }
+    fixed = value || null;
+    save();
+    await follow();
+  }
+
+  /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
+  function pick(show) {
+    $("pick").hidden = !show;
+    for (const id of ["all", "goHead", "refresh", "list"]) $(id).hidden = show;
+    if (!show) return;
+    const text = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
+    const button = (label, path, value) => {
+      const el = Object.assign(document.createElement("button"), { type: "button", title: path });
+      el.append(text("b", label), text("span", path));
+      el.onclick = () => void choose(value);
+      return el;
+    };
+    $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
+  }
+
   function context(ctx, first) {
     if (typeof ctx.locale === "string") { locale = ctx.locale; T = locale.startsWith("pt") ? PT : EN; }
     for (const id of ["all", "goHead", "refresh"]) { $(id).title = T[id]; $(id).setAttribute("aria-label", T[id]); }
     $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
-    // Ao mudar de conversa, a janela vai para o projeto dela; trocar no seletor vale até a próxima mudança.
-    const next = ctx["agent-vision/screen-project"] ?? null;
-    const moved = next !== screenProject;
-    screenProject = next;
+    screenProject = ctx["agent-vision/screen-project"] ?? null;
+    scopeProject = ctx.projectId ?? null;
     if (first) return;
-    if (moved && next) void setProject(next);
-    else build();
+    void follow();
+    build();
   }
   window.addEventListener("message", (event) => {
     if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
@@ -542,13 +603,11 @@
     draw();
     try {
       const state = await call("state");
-      projects = state.projects.sort((a, b) => a.name.localeCompare(b.name));
+      projects = sorted(state.projects);
       all = state.view.all; closed = new Set(state.view.closed); refreshSecs = state.refresh;
       $("all").setAttribute("aria-pressed", String(all));
-      const known = (id) => id && (!projects.length || projects.some((p) => p.id === id));
-      const first = [screenProject, hostContext?.projectId, state.view.project].find(known) ?? projects[0]?.id;
-      fillProjects();
-      await setProject(first);
+      fixed = state.view.fixed; ready = true;
+      await follow();
       tick();
     } catch (error) { toast(error.message, true); }
   })();

@@ -114,7 +114,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "430185b76ee74d65c5d93a2e6ee9157d8c11fb7a7efbcd9073b45c4caf06a9b6",
+          "sha256": "4bff7092b028412a9e7ebeffea132662a5f246b318ff5e67d7a314299d235125",
           "executable": false
         },
         {
@@ -159,17 +159,17 @@
         },
         {
           "path": "store.ts",
-          "sha256": "7afd549a4a4276da1c37da1e345c6cc6a5bd69e4977f4278d2279affeb782f5d",
+          "sha256": "adfef8d77fbfd5bea7e722794f773cde8666ce478fa340b9c7a43160afb03c7c",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "0233d45cc0e34d90f7f02cdc699e20432c5cfeda799609739d2bc3d32a73ecff",
+          "sha256": "cde438a0247748f97ad9f8769b62a777e9a6fa5c2975be8fdb37a50bdd89307f",
           "executable": false
         },
         {
           "path": "ui/explorer.html",
-          "sha256": "f528638607a2c372866e44a44463fc39f18b5acacd9d75cd14922d555b7b4b29",
+          "sha256": "1b0fa405225c7352940a98ba057369eab43a9af0b87c60ad8146004242636ef0",
           "executable": false
         }
       ],
@@ -177,7 +177,8 @@
         "sha256:396ca33b075ae3d2f8433d1e6c4225eacd3dd924dd01c307fee81b36226addb6",
         "sha256:e928f0867340bdcf552d005d1f06653e0ae11dd08ca416f4519e5b5aa5b11e80",
         "sha256:bead6dbc0fa8a71331581a063f9a89ae0c871e61f5ac9dc201d6c569c7960e82",
-        "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74"
+        "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74",
+        "sha256:97ac2f7ba58c33606e2be2ea4540ff48f9c2627295470b8541fa9c9bfcfd521f"
       ]
     },
     {
@@ -207,7 +208,7 @@
         },
         {
           "path": "README.md",
-          "sha256": "0a5a94f478c690b698adfc54cd977622e82eef7d7266f474253d5f441dfd36bb",
+          "sha256": "e4c392a0def7628331f75ea0ede7a2abbb565d5204274f95762cee242f025918",
           "executable": false
         },
         {
@@ -242,23 +243,24 @@
         },
         {
           "path": "store.ts",
-          "sha256": "4ea04c87b5204b091654da0abf38d8379c57dd5b9dfa3928ae9db1a1ac64c7e5",
+          "sha256": "0630120f8cb253af9091017999db6223648f6df59deb2ee9e7ede70e83f9b294",
           "executable": false
         },
         {
           "path": "tools.ts",
-          "sha256": "08661b5a8dc88983f4df82ef7ee41e4c1a5063a74ebfc07af28d2bb1a09b2566",
+          "sha256": "caa389de45299d0714772f6565a492b0ff407b76273e13f2385906ef06427f99",
           "executable": false
         },
         {
           "path": "ui/git.html",
-          "sha256": "8c131ac29fedef6904c8f424623ead3f4f94f961be11434dceb5adcf65da99c3",
+          "sha256": "1503a2a5913e0716ead77c380e24b6cd9cc27007d3b572a2408c36cff249805b",
           "executable": false
         }
       ],
       "previous": [
         "sha256:910eee0b0baa596b05f17ca73cfb3621771b86bb96806e4b76096daf8482d265",
-        "sha256:dd833954dfae9bb8c2b4aa4d80311571d4b802765fe5a2350a708fe8bcb6e581"
+        "sha256:dd833954dfae9bb8c2b4aa4d80311571d4b802765fe5a2350a708fe8bcb6e581",
+        "sha256:8b0c1b99509721f9713f226dd3d916d5f24377d9d3aa5a56aea926104c5dfcca"
       ]
     },
     {

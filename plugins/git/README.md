@@ -18,6 +18,8 @@ Por padrão o grafo traz a branch atual, a remota dela e a principal. O primeiro
 
 O menu do botão direito copia o hash, a mensagem ou o caminho, e cita na conversa. No teclado: setas, `Enter` e `Shift+F10`.
 
+O seletor do topo escolhe entre o projeto atual e uma pasta fixa, [como no Explorador](../explorer/README.md#qual-pasta-aparece). Cada janela tem a sua escolha.
+
 ## Só leitura
 
 O plugin não faz commit, push, pull nem troca de branch. Use o terminal ou peça ao agent. O motivo está na [ADR 0096](../../docs/contribuir/decisoes/0096-grafo-do-git-por-plugin.md).

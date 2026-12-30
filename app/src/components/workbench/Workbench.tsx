@@ -177,7 +177,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
               aria-pressed={visible}
               onClick={() => {
                 if (restore) toolWindows.setMaximized(id, false);
-                else if (plugin && !visible) plugin.show();
+                else if (plugin) (visible ? plugin.hide : plugin.show)();
                 else toolWindows.toggle(id, { focus: true });
               }}
               className="text-fg hover:bg-muted focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-muted aria-pressed:text-primary relative size-8 border-transparent bg-transparent p-0 shadow-none focus-visible:outline-2 data-dragging:cursor-grabbing data-dragging:opacity-40"

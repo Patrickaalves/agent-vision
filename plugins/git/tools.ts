@@ -6,6 +6,7 @@ export const UI_URI = "ui://git/git.html";
 export const MAX_COMMITS = 2000;
 
 const string = { type: "string" };
+const nullable = { type: ["string", "null"] };
 const boolean = { type: "boolean" };
 
 /** Só da tela (`visibility: ["app"]`): os agents já têm o próprio git. */
@@ -16,7 +17,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 
 export const catalog = (): Tool[] => [
   tool("state", "Projetos e preferências da tela."),
-  tool("save_view", "Guarda as preferências da tela.", { project: string, all: boolean, closed: { type: "array", items: string } }),
+  tool("save_view", "Guarda as preferências da tela.", { fixed: nullable, all: boolean, closed: { type: "array", items: string } }),
   tool("status", "Os arquivos mudados desde o último commit.", { project: string }),
   tool("graph", "O histórico com as trilhas do grafo.", { project: string, all: boolean, limit: { type: "integer" }, known: string }, ["project", "all", "limit"]),
   tool("commit", "A mensagem e os arquivos de um commit.", { project: string, id: string }),
@@ -29,7 +30,7 @@ export class GitView {
   #view: JsonFile<View>;
 
   constructor(dataDir: string) {
-    this.#view = new JsonFile<View>(dataDir, "view.json", { project: null, all: false, closed: [] });
+    this.#view = new JsonFile<View>(dataDir, "view.json", { fixed: null, all: false, closed: [] });
   }
 
   async invoke(ctx: Context, name: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -47,7 +48,7 @@ export class GitView {
       if (typeof value !== "string" || !shape.test(value)) throw new Error(`\`${key}\` inválido`);
       return value;
     };
-    const project = () => id("project", /^[0-9a-f-]{36}$/);
+    const project = (key = "project") => id(key, /^[0-9a-f-]{36}$/);
 
     switch (name) {
       case "state": {
@@ -58,7 +59,7 @@ export class GitView {
       }
       case "save_view": {
         const closed = Array.isArray(args.closed) ? args.closed.filter((part) => part === "changes" || part === "graph") : [];
-        this.#view.save({ project: project(), all: args.all === true, closed });
+        this.#view.save({ fixed: args.fixed === null ? null : project("fixed"), all: args.all === true, closed });
         return {};
       }
       case "status":

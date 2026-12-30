@@ -131,6 +131,8 @@ export interface McpAppHostProps {
   screenProjectId?: string;
   /** Abre um arquivo de um projeto a pedido do painel (`ui/notifications/agent-vision/open-file`). */
   onOpenFile?: (request: OpenFileRequest) => void;
+  /** Pede ao usuário um projeto novo a pedido do painel (`ui/agent-vision/add-project`); `null` se ele desistir. */
+  onAddProject?: () => Promise<string | null>;
   toolInput?: Record<string, unknown>;
   toolResult?: Record<string, unknown>;
   /** Um cartão da conversa: a tarefa dela e por onde a conversa fala com ele antes de mudá-lo de lugar. */
@@ -155,6 +157,7 @@ export function McpAppHost({
   projectId,
   screenProjectId,
   onOpenFile,
+  onAddProject,
   toolInput,
   toolResult,
   taskId,
@@ -317,7 +320,8 @@ export function McpAppHost({
           leaving.current = null;
         }
         if (frame.mounted) setMounted(true);
-        if (typeof frame.error === "string") setFrameError(frame.error.slice(0, 300));
+        // O navegador avisa assim que uma medida ficou para o quadro seguinte, ao arrastar uma divisória: não é erro do app.
+        if (typeof frame.error === "string" && !frame.error.startsWith("ResizeObserver loop")) setFrameError(frame.error.slice(0, 300));
         return;
       }
 
@@ -411,6 +415,13 @@ export function McpAppHost({
         return;
       }
 
+      if (method === "ui/agent-vision/add-project") {
+        // Como abrir um arquivo: só com o usuário no painel. Quem escolhe a pasta é ele, no diálogo do app.
+        if (!onAddProject || !fullBleed || document.activeElement !== frameRef.current) fail(-32000, "só o painel em uso pode pedir um projeto");
+        else void onAddProject().then((added) => reply({ projectId: added }));
+        return;
+      }
+
       if (method === "ui/open-link") {
         const url = typeof params.url === "string" ? params.url : "";
         if (url.length <= 2048 && externalHttpsUrl(url)) {
@@ -430,7 +441,7 @@ export function McpAppHost({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, onOpenFile, sourceId]);
+  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, onOpenFile, onAddProject, sourceId]);
 
   if (resource.isPending) {
     return <p className="p-4 text-sm text-muted-fg">{t("router.loadingScreen")}</p>;

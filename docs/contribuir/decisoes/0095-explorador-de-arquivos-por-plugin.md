@@ -21,7 +21,7 @@ Os plugins não alcançavam arquivos: toda rota deles era só do token mestre.
    e lê o arquivo com a permissão dele.
 4. **Mudar nomes nunca destrói.** Renomear não troca o que existe, excluir vai para a lixeira e, se ela falhar, nada é apagado. Tudo passa
    por `av_core::nofollow`, que não segue links, e recusa o `.git`.
-5. **Uma janela de plugins de cada lado**, escolhida por `side` no manifesto.
+5. **Uma janela de plugins de cada lado**, escolhida por `side` no manifesto. As telas do mesmo lado ficam empilhadas, para ver os arquivos e o git juntos.
 6. **O editor do centro não remonta a tela.** Abrir ou fechar um arquivo mantém o rascunho e a rolagem da conversa.
 7. **A linguagem segue a regra do VS Code** (associação do usuário, nome, extensão, primeira linha), sobre as linguagens que o Monaco registra.
 

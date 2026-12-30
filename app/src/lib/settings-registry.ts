@@ -218,6 +218,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "appearance", topic: "layout", block: "text", impact: "conversation", label: "settings.radius",
   }),
   onOff("toolWindowStripes", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.toolWindowStripes", description: "settings.toolWindowStripesDescription" }),
+  onOff("pluginWindowStack", { section: "appearance", topic: "layout", block: "text", impact: "stripes", label: "settings.pluginWindowStack", description: "settings.pluginWindowStackDescription" }),
   onOff("workbenchTabs", { section: "appearance", topic: "layout", block: "text", impact: "header", label: "settings.workbenchTabs", description: "settings.workbenchTabsDescription" }),
   choice("reduceMotion", MOTIONS, (v, t) => t(v === "system" ? "settings.followSystem" : v === "always" ? "settings.always" : "settings.never"), {
     section: "appearance", topic: "layout", block: "motion", impact: "conversation", label: "settings.reduceMotion",

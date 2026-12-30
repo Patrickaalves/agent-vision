@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Script } from "node:vm";
 import type { Context } from "../av-plugin-sdk.ts";
 import { Icons } from "../icons.ts";
 import { catalog, Explorer, refreshSecs, score } from "../tools.ts";
@@ -114,9 +115,13 @@ test("o erro do daemon chega à tela, e um projeto que não é um id nem sai do 
 test("guarda as pastas abertas de cada projeto; com a lista de projetos negada, segue sem ela", async () => {
   const dir = temp();
   const { ctx } = daemon(() => ({ status: 403, body: { error: "não" } }), { refresh_secs: "10" });
-  await invoke(new Explorer(dir), ctx, "save_view", { project: PROJECT, expanded: ["src"] });
+  await invoke(new Explorer(dir), ctx, "save_view", { project: PROJECT, fixed: PROJECT, expanded: ["src"] });
   const state = await invoke(new Explorer(dir), ctx, "state");
-  assert.deepEqual(state, { projects: [], refresh: 10, theme: "material", view: { project: PROJECT, expanded: { [PROJECT]: ["src"] } } });
+  assert.deepEqual(state, { projects: [], refresh: 10, theme: "material", view: { fixed: PROJECT, expanded: { [PROJECT]: ["src"] } } });
+  // Voltar a seguir o projeto atual sem nenhum na tela não perde as pastas abertas.
+  await invoke(new Explorer(dir), ctx, "save_view", { project: null, fixed: null, expanded: [] });
+  assert.deepEqual((await invoke(new Explorer(dir), ctx, "state")).view, { fixed: null, expanded: { [PROJECT]: ["src"] } });
+  assert.ok((await invoke(new Explorer(dir), ctx, "save_view", { project: null, fixed: "../x", expanded: [] })).error);
   assert.equal(refreshSecs({ refresh_secs: "0" }), 0);
   assert.equal(refreshSecs({}), 3);
 });
@@ -128,9 +133,14 @@ test("sem tema, a árvore vem sem ícone nenhum, e a escolha sobrevive a abrir p
   const icons = async (from: Explorer) => (await invoke(from, ctx, "list", { project: PROJECT, paths: [""], light: false })).dirs[0].entries.map((e: unknown[]) => e[2]);
   assert.deepEqual(await icons(explorer), ["typescript", "folder-src"]);
   await invoke(explorer, ctx, "set_theme", { theme: "none" });
-  await invoke(explorer, ctx, "save_view", { project: PROJECT, expanded: ["src"] });
+  await invoke(explorer, ctx, "save_view", { project: PROJECT, fixed: null, expanded: ["src"] });
   const again = new Explorer(dir);
   assert.deepEqual(await icons(again), ["", ""]);
   assert.equal((await invoke(again, ctx, "state")).theme, "none");
   assert.match((await invoke(again, ctx, "set_theme", { theme: "outro" })).error, /tema/);
+});
+
+test("o script da tela compila", () => {
+  const html = readFileSync(new URL("../ui/explorer.html", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
 });

@@ -8,6 +8,7 @@ const MAX_EXPANDED = 500;
 const INDEX_MS = 10_000;
 
 const string = { type: "string" };
+const nullable = { type: ["string", "null"] };
 const strings = { type: "array", items: string };
 
 /** Só da tela (`visibility: ["app"]`): nenhuma entra no contexto dos agents, que já têm as próprias ferramentas de arquivo. */
@@ -18,7 +19,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 
 export const catalog = (): Tool[] => [
   tool("state", "Projetos, preferências e as pastas abertas da última vez."),
-  tool("save_view", "Guarda as pastas abertas de um projeto.", { project: string, expanded: strings }),
+  tool("save_view", "Guarda a pasta fixada e as pastas abertas de um projeto.", { project: nullable, fixed: nullable, expanded: strings }),
   tool("list", "Lista pastas de um projeto, com o ícone de cada nome.", { project: string, paths: strings, light: { type: "boolean" } }),
   tool("status", "Os arquivos mudados no git.", { project: string }),
   tool("search", "Procura arquivos pelo nome.", { project: string, query: string, light: { type: "boolean" } }),
@@ -57,7 +58,7 @@ export class Explorer {
 
   constructor(dataDir: string) {
     this.#icons = new Icons(dataDir);
-    this.#views = new JsonFile<Views>(dataDir, "views.json", { project: null, expanded: {} });
+    this.#views = new JsonFile<Views>(dataDir, "views.json", { fixed: null, expanded: {} });
   }
 
   async invoke(ctx: Context, name: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -80,8 +81,8 @@ export class Explorer {
       return (value as string[]).slice(0, max);
     };
     /** O id vai no caminho da rota: nada além de um UUID passa. */
-    const project = () => {
-      const id = str("project");
+    const project = (key = "project") => {
+      const id = str(key);
       if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("projeto inválido");
       return id;
     };
@@ -97,11 +98,15 @@ export class Explorer {
         return { projects, view: this.#views.value, theme, refresh: refreshSecs(ctx.config) };
       }
       case "save_view": {
-        const id = project();
+        const fixed = args.fixed === null ? null : project("fixed");
         const expanded = { ...this.#views.value.expanded };
-        delete expanded[id];
-        const kept = Object.entries(expanded).slice(-49);
-        this.#views.save({ ...this.#views.value, project: id, expanded: { ...Object.fromEntries(kept), [id]: list("expanded", MAX_EXPANDED) } });
+        // Sem projeto na tela, só a escolha da pasta mudou.
+        if (args.project !== null) {
+          const id = project();
+          delete expanded[id];
+          expanded[id] = list("expanded", MAX_EXPANDED);
+        }
+        this.#views.save({ ...this.#views.value, fixed, expanded: Object.fromEntries(Object.entries(expanded).slice(-50)) });
         return {};
       }
       case "list": {

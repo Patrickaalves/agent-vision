@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Script } from "node:vm";
 import type { Context } from "../av-plugin-sdk.ts";
 import { layout, type Commit } from "../layout.ts";
 import { catalog, GitView, refreshSecs } from "../tools.ts";
@@ -89,7 +90,12 @@ test("fora do git avisa, e um id que não é hash nem sai do plugin", async () =
 test("guarda as preferências da tela", async () => {
   const dir = temp();
   const { ctx } = daemon(() => ({ status: 403, body: {} }));
-  await invoke(new GitView(dir), ctx, "save_view", { project: PROJECT, all: true, closed: ["changes", "outra"] });
-  assert.deepEqual(await invoke(new GitView(dir), ctx, "state"), { projects: [], view: { project: PROJECT, all: true, closed: ["changes"] }, refresh: 5 });
+  await invoke(new GitView(dir), ctx, "save_view", { fixed: PROJECT, all: true, closed: ["changes", "outra"] });
+  assert.deepEqual(await invoke(new GitView(dir), ctx, "state"), { projects: [], view: { fixed: PROJECT, all: true, closed: ["changes"] }, refresh: 5 });
   assert.deepEqual([refreshSecs({ refresh_secs: "0" }), refreshSecs({ refresh_secs: "15" }), refreshSecs({})], [0, 15, 5]);
+});
+
+test("o script da tela compila", () => {
+  const html = readFileSync(new URL("../ui/git.html", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
 });

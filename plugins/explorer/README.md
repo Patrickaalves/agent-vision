@@ -15,7 +15,15 @@ av plugin enable explorer
 - **Criar, renomear e excluir**: `rotas/api.ts` cria a pasta junto. Excluir pede confirmação e manda para a lixeira do sistema.
 - **Teclado**: setas, `Enter`, `F2` para renomear, `Delete` para excluir e `Shift+F10` para o menu.
 
-A árvore segue o projeto da tela aberta. Para ver outro, escolha no topo.
+## Qual pasta aparece
+
+O seletor do topo da janela decide:
+
+- **Projeto atual** (padrão): segue o projeto da tela ou da conversa aberta. Sem nenhuma, vale o projeto do espaço de trabalho, se ele tiver um só.
+- **Uma pasta da lista**: fica nela enquanto você navega pelo app, inclusive depois de reabrir.
+- **Escolher outra pasta…**: abre o **Adicionar projeto**. A pasta entra na lista de projetos do app, porque o daemon só lê pastas cadastradas.
+
+Com **Projeto atual** e nenhum projeto aberto, como na visão geral com **Todos os projetos**, a janela mostra as pastas para você escolher.
 
 ## Ícones
 

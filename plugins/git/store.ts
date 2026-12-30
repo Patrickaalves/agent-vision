@@ -28,9 +28,9 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** A tela: o último projeto, que branches o grafo mostra e as partes recolhidas. */
+/** A tela: a pasta fixada pelo usuário (`null` segue o projeto atual do app), que branches o grafo mostra e as partes recolhidas. */
 export interface View {
-  project: string | null;
+  fixed: string | null;
   all: boolean;
   closed: string[];
 }

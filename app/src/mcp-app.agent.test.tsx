@@ -120,6 +120,30 @@ describe("McpAppHost", () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
+  it("o painel em uso pede um projeto novo e recebe o que o usuário adicionou, ou nada", async () => {
+    const add = vi.fn().mockResolvedValueOnce("p2").mockResolvedValueOnce(null);
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed onAddProject={add} />);
+    const answers = vi.spyOn(app.frame.contentWindow!, "postMessage");
+    const ask = (id: number) => app.say({ id, method: "ui/agent-vision/add-project", params: {} });
+    ask(1);
+    expect(add).not.toHaveBeenCalled();
+    expect(answers).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1, error: expect.anything() }), "*");
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(app.frame);
+    ask(2);
+    await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 2, result: { projectId: "p2" } }, "*"));
+    ask(3);
+    await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 3, result: { projectId: null } }, "*"));
+  });
+
+  it("o aviso de medida do navegador não aparece como erro do app", async () => {
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed />);
+    const frame = (error: string) => act(() => void window.dispatchEvent(new MessageEvent("message", { source: app.frame.contentWindow, data: { __av_mcp_frame: { error } } })));
+    frame("ResizeObserver loop completed with undelivered notifications.");
+    expect(screen.queryByText(/ResizeObserver/)).toBeNull();
+    frame("SyntaxError: quebrou");
+    expect(screen.getByText(/quebrou/)).toBeTruthy();
+  });
+
   it("um link pedido pelo app só abre com o clique do usuário", async () => {
     const open = vi.spyOn(links, "openExternal").mockResolvedValue(undefined);
     const app = await mounted(() => <McpAppHost kind="connection" sourceId="a" uri="ui://a/b" title="App" />);

@@ -15,9 +15,9 @@ const plugin = (id: string): PluginInfo => ({
   actions: [{ id: "tela", label: `Tela ${id}`, location: "screen", window: true }],
 }) as unknown as PluginInfo;
 
-async function openWindow(toolWindowStripes: boolean) {
+async function openWindow(toolWindowStripes: boolean, more = {}) {
   setupDaemon();
-  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes }));
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes, ...more }));
   vi.spyOn(api, "plugins").mockResolvedValue([plugin("um"), plugin("dois")]);
   vi.spyOn(api, "pluginAction").mockImplementation(async (id) => ({ text: `Conteúdo ${id}`, fields: {} }));
   renderApp();
@@ -51,4 +51,47 @@ test("uma tela com `side: left` abre na janela da esquerda, sem trocar a da dire
   const at = async (text: string) => (await screen.findByText(text)).closest<HTMLElement>("[data-tool-window]")!;
   expect((await at("Conteúdo um")).dataset.toolWindow).toBe("plugins");
   expect((await at("Conteúdo esquerda")).dataset.toolWindow).toBe("pluginsLeft");
+});
+
+const button = (name: string) => document.querySelector<HTMLElement>(`[data-stripe-key="plugins/${name}/tela"]`)!;
+
+test("as telas do mesmo lado empilham: cada botão da faixa abre e fecha a sua", async () => {
+  const view = within(await openWindow(true));
+  fireEvent.click(button("dois"));
+  expect(await view.findByText("Conteúdo dois")).toBeTruthy();
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+  expect(view.getByRole("separator")).toBeTruthy();
+  expect(button("um").getAttribute("aria-pressed")).toBe("true");
+  expect(JSON.parse(localStorage.getItem("av.layout.pluginWindows")!)).toEqual({ plugins: ["um/tela", "dois/tela"] });
+
+  fireEvent.click(button("um"));
+  await waitFor(() => expect(view.queryByText("Conteúdo um")).toBeNull());
+  expect(view.getByText("Conteúdo dois")).toBeTruthy();
+  expect(view.queryByRole("separator")).toBeNull();
+
+  // A última fecha a janela, e ela volta na próxima vez.
+  fireEvent.click(button("dois"));
+  await waitFor(() => expect(screen.queryByText("Conteúdo dois")).toBeNull());
+  act(() => toolWindows.show("plugins"));
+  expect(await screen.findByText("Conteúdo dois")).toBeTruthy();
+  expect(screen.queryByText("Conteúdo um")).toBeNull();
+});
+
+test("abrir a segunda não remonta a primeira, e o cabeçalho fecha uma delas", async () => {
+  const view = within(await openWindow(true));
+  const first = view.getByText("Conteúdo um");
+  fireEvent.click(button("dois"));
+  await view.findByText("Conteúdo dois");
+  expect(view.getByText("Conteúdo um")).toBe(first);
+  fireEvent.click(view.getByRole("button", { name: "Fechar Tela dois" }));
+  await waitFor(() => expect(view.queryByText("Conteúdo dois")).toBeNull());
+  expect(view.getByText("Conteúdo um")).toBe(first);
+});
+
+test("com o empilhamento desligado, abrir uma fecha a outra", async () => {
+  const view = within(await openWindow(true, { pluginWindowStack: false }));
+  fireEvent.click(button("dois"));
+  expect(await view.findByText("Conteúdo dois")).toBeTruthy();
+  expect(view.queryByText("Conteúdo um")).toBeNull();
+  expect(button("um").getAttribute("aria-pressed")).toBe("false");
 });

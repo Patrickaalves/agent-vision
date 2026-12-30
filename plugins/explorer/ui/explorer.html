@@ -57,6 +57,14 @@
   .ex-grid button { height: 34px; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--ui-radius); background: transparent; cursor: pointer; }
   .ex-grid button:hover { background: var(--ui-muted); }
   .ex-grid img { width: 20px; height: 20px; }
+  .ex-pick { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+  .ex-pick h2 { margin: 4px 2px; font-size: 13px; }
+  .ex-pick p { margin: 0 2px 8px; color: var(--ui-muted-foreground); line-height: 1.45; }
+  .ex-pick button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--ui-radius); background: transparent; text-align: start; cursor: pointer; }
+  .ex-pick button:hover { background: var(--ui-muted); }
+  .ex-pick b, .ex-pick span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ex-pick b { font-weight: 500; }
+  .ex-pick span { color: var(--ui-muted-foreground); font-size: 11px; }
   .ex [hidden] { display: none; }
 </style>
 </head>
@@ -70,8 +78,9 @@
     <button class="ex-icon" id="collapse"><svg class="line" viewBox="0 0 24 24"><path d="M8 8V4h12v12h-4M4 8h12v12H4zM7 14h6" /></svg></button>
     <button class="ex-icon" id="more" aria-haspopup="menu"><svg class="line" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></svg></button>
   </div>
-  <div class="ex-search"><input type="search" id="search" autocomplete="off" spellcheck="false" /></div>
+  <div class="ex-search" id="find"><input type="search" id="search" autocomplete="off" spellcheck="false" /></div>
   <div class="ex-tree" id="tree" role="tree" tabindex="0"><div class="ex-space" id="space"></div></div>
+  <div class="ex-pick" id="pick" hidden></div>
   <div class="ex-toast" id="toast" role="status" hidden></div>
 </div>
 <script>
@@ -81,11 +90,11 @@
     project: "Projeto", newFile: "Novo arquivo", newDir: "Nova pasta", refresh: "Atualizar", collapse: "Recolher tudo", search: "Procurar arquivo pelo nome",
     tree: "Arquivos do projeto", open: "Abrir", diff: "Ver o que mudou", external: "Abrir no editor externo", cite: "Citar na conversa", copy: "Copiar caminho",
     copyRel: "Copiar caminho relativo", rename: "Renomear", trash: "Excluir", icon: "Trocar ícone", copied: "Caminho copiado.", copyFail: "Não deu para copiar.",
-    empty: "Pasta vazia.", none: "Nenhum arquivo com esse nome.", loading: "Carregando…", noProject: "Cadastre um projeto para ver os arquivos.",
+    empty: "Pasta vazia.", none: "Nenhum arquivo com esse nome.", loading: "Carregando…", noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta que quer ver.",
     cut: "Só os primeiros itens aparecem.", trashTitle: "Excluir “{0}”?", trashText: "Vai para a lixeira do sistema, de onde dá para recuperar.",
     trashDir: "A pasta e tudo o que há nela vão para a lixeira do sistema, de onde dá para recuperar.", cancel: "Cancelar", trashed: "“{0}” foi para a lixeira.",
     iconTitle: "Trocar ícone", iconFile: "Só arquivos chamados {0}", iconExt: "Todos os .{0}", iconFolder: "Pastas chamadas {0}", iconSearch: "Procurar ícone",
-    iconOwn: "Usar meu SVG", iconReset: "Voltar ao padrão", iconNone: "Nenhum ícone com esse nome.", name: "Nome", badName: "Nome inválido.", current: "Projeto atual",
+    iconOwn: "Usar meu SVG", iconReset: "Voltar ao padrão", iconNone: "Nenhum ícone com esse nome.", name: "Nome", badName: "Nome inválido.", current: "Projeto atual", folders: "Pastas", other: "Escolher outra pasta…", pick: "Qual pasta você quer abrir?", pickText: "Nenhum projeto está aberto no app. Escolha uma pasta aqui, ou abra um projeto ou uma conversa.",
     more: "Mais opções", theme: "Tema de ícones", material: "Material Icon Theme", simple: "Simples (uma cor)", noIcons: "Sem ícones",
     modified: "modificado", added: "novo", untracked: "novo, fora do git", deleted: "excluído", conflicted: "em conflito", changes: "com mudanças",
   };
@@ -93,11 +102,11 @@
     project: "Project", newFile: "New file", newDir: "New folder", refresh: "Refresh", collapse: "Collapse all", search: "Find file by name",
     tree: "Project files", open: "Open", diff: "See changes", external: "Open in external editor", cite: "Mention in conversation", copy: "Copy path",
     copyRel: "Copy relative path", rename: "Rename", trash: "Delete", icon: "Change icon", copied: "Path copied.", copyFail: "Could not copy.",
-    empty: "Empty folder.", none: "No file with that name.", loading: "Loading…", noProject: "Add a project to see its files.",
+    empty: "Empty folder.", none: "No file with that name.", loading: "Loading…", noProject: "No projects yet. Choose the folder you want to see.",
     cut: "Only the first items are shown.", trashTitle: "Delete “{0}”?", trashText: "It goes to the system trash, where you can restore it.",
     trashDir: "The folder and everything in it go to the system trash, where you can restore them.", cancel: "Cancel", trashed: "“{0}” moved to the trash.",
     iconTitle: "Change icon", iconFile: "Only files named {0}", iconExt: "Every .{0}", iconFolder: "Folders named {0}", iconSearch: "Find icon",
-    iconOwn: "Use my SVG", iconReset: "Back to default", iconNone: "No icon with that name.", name: "Name", badName: "Invalid name.", current: "Current project",
+    iconOwn: "Use my SVG", iconReset: "Back to default", iconNone: "No icon with that name.", name: "Name", badName: "Invalid name.", current: "Current project", folders: "Folders", other: "Choose another folder…", pick: "Which folder do you want to open?", pickText: "No project is open in the app. Choose a folder here, or open a project or a conversation.",
     more: "More options", theme: "Icon theme", material: "Material Icon Theme", simple: "Simple (one color)", noIcons: "No icons",
     modified: "modified", added: "added", untracked: "untracked", deleted: "deleted", conflicted: "conflicted", changes: "has changes",
   };
@@ -138,6 +147,7 @@
   const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
   const join = (dir, name) => (dir ? dir + "/" + name : name);
   const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const sorted = (list) => list.sort((a, b) => order.compare(a.name, b.name));
 
   // ---------------- Leitura ----------------
   const SIMPLE = {
@@ -222,10 +232,11 @@
   }
 
   async function setProject(id, keep) {
-    if (!id || (id === project && !keep)) return;
+    if (id) pick(false);
+    if (id === project && !keep) return;
     if (project) saved[project] = [...expanded];
     turn++;
-    project = id; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set(saved[id] ?? []);
+    project = id; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set((id && saved[id]) ?? []);
     selected = null; edit = null; found = null; query = ""; signature = ""; reading = null;
     $("search").value = "";
     fillProjects();
@@ -236,7 +247,7 @@
   let saveTimer;
   function saveView() {
     clearTimeout(saveTimer);
-    const args = { project, expanded: [...expanded] };
+    const args = { project, fixed, expanded: [...expanded] };
     saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 600);
   }
 
@@ -305,7 +316,7 @@
   let noteEl;
   function note() {
     const root = dirs.get("");
-    const text = !project ? T.noProject : found ? (found.files.length ? (found.truncated ? T.cut : "") : T.none)
+    const text = !project ? (ready ? "" : T.loading) : found ? (found.files.length ? (found.truncated ? T.cut : "") : T.none)
       : !root ? T.loading : root.error ? root.error : rows.length === 0 ? T.empty : [...dirs.values()].some((d) => d.truncated) ? T.cut : "";
     noteEl ??= tree.appendChild(Object.assign(document.createElement("div"), { className: "ex-note" }));
     noteEl.hidden = !text; noteEl.textContent = text;
@@ -707,7 +718,7 @@
     if (event.key === "Enter") { const row = rowOf(selected); if (found && row) openFile(row.path, "view"); }
     if (event.key === "Escape") clearSearch();
   });
-  $("project").onchange = (event) => { void setProject(event.target.value).then(saveView); };
+  $("project").onchange = (event) => void choose(event.target.value);
   $("newFile").onclick = () => void startCreate(false);
   $("newDir").onclick = () => void startCreate(true);
   $("refresh").onclick = () => void fresh();
@@ -730,13 +741,65 @@
     } catch (error) { toast(error.message, true); }
   }
 
+  // ---------------- De qual projeto ----------------
+  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
+  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
+  const NEW = "+";
+  const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
+  const current = () => [screenProject, scopeProject].find(known) ?? null;
+  const wanted = () => (known(fixed) ? fixed : current());
+  const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
+
   function fillProjects() {
-    const list = projects.some((p) => p.id === project) || !project ? projects : [{ id: project, name: T.current }, ...projects];
-    $("project").replaceChildren(...list.map((p) => Object.assign(document.createElement("option"), { value: p.id, textContent: p.name, selected: p.id === project })));
-    $("project").hidden = !list.length;
+    const now = projects.find((p) => p.id === current())?.name;
+    const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
+    folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
+    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
+    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
   }
 
-  let screenProject = null;
+  /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
+  function follow() {
+    clearTimeout(clearing);
+    if (!ready) return Promise.resolve();
+    fillProjects();
+    const next = wanted();
+    if (next) return setProject(next);
+    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    return Promise.resolve();
+  }
+
+  async function choose(value) {
+    if (value === NEW) {
+      fillProjects();
+      try {
+        const { projectId } = await request("ui/agent-vision/add-project", {});
+        if (!projectId) return;
+        projects = sorted((await call("state")).projects);
+        value = projectId;
+      } catch (error) { return toast(error.message, true); }
+    }
+    fixed = value || null;
+    saveView();
+    await follow();
+  }
+
+  /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
+  function pick(show) {
+    $("pick").hidden = !show;
+    for (const id of ["newFile", "newDir", "refresh", "collapse", "find", "tree"]) $(id).hidden = show;
+    if (!show) return;
+    const text = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
+    const button = (label, path, value) => {
+      const el = Object.assign(document.createElement("button"), { type: "button", title: path });
+      el.append(text("b", label), text("span", path));
+      el.onclick = () => void choose(value);
+      return el;
+    };
+    $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
+  }
+
   function context(ctx, first) {
     if (typeof ctx.locale === "string") T = ctx.locale.startsWith("pt") ? PT : EN;
     const wasLight = light;
@@ -744,12 +807,10 @@
     for (const id of ["newFile", "newDir", "refresh", "collapse", "more"]) { $(id).title = T[id]; $(id).setAttribute("aria-label", T[id]); }
     $("search").placeholder = T.search; $("search").setAttribute("aria-label", T.search);
     $("project").setAttribute("aria-label", T.project); tree.setAttribute("aria-label", T.tree);
-    // Ao mudar de conversa, o Explorador vai para o projeto dela; trocar no seletor vale até a próxima mudança.
-    const next = ctx["agent-vision/screen-project"] ?? null;
-    const moved = next !== screenProject;
-    screenProject = next;
+    screenProject = ctx["agent-vision/screen-project"] ?? null;
+    scopeProject = ctx.projectId ?? null;
     if (first) return;
-    if (moved && next) void setProject(next);
+    void follow();
     if (light !== wasLight) void fresh();
     else draw();
   }
@@ -785,12 +846,10 @@
     draw();
     try {
       const state = await call("state");
-      projects = state.projects.sort((a, b) => order.compare(a.name, b.name));
+      projects = sorted(state.projects);
       saved = state.view.expanded; refreshSecs = state.refresh; theme = state.theme;
-      const known = (id) => id && (!projects.length || projects.some((p) => p.id === id));
-      const first = [screenProject, hostContext?.projectId, state.view.project].find(known) ?? projects[0]?.id;
-      fillProjects();
-      await setProject(first);
+      fixed = state.view.fixed; ready = true;
+      await follow();
       tick();
     } catch (error) { toast(error.message, true); }
   })();

@@ -28,9 +28,9 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** A tela: as pastas abertas de cada projeto e o tema de ícones. */
+/** A tela: a pasta fixada pelo usuário (`null` segue o projeto atual do app), as pastas abertas de cada projeto e o tema de ícones. */
 export interface Views {
-  project: string | null;
+  fixed: string | null;
   expanded: Record<string, string[]>;
   theme?: string;
 }
