@@ -78,7 +78,7 @@ function applyTheme() {
     colors: {
       "editor.background": bg.hex,
       "editor.foreground": fg.hex,
-      "editorGutter.background": chrome.hex,
+      "editorGutter.background": bg.hex,
       "minimap.background": bg.hex,
       "editorLineNumber.foreground": mutedFg.hex,
       "editorLineNumber.activeForeground": fg.hex,
