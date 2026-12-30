@@ -5,7 +5,7 @@
 <title>Explorador</title>
 <style>
   * { box-sizing: border-box; }
-  .ex { --mod: #895503; --new: #1a7f37; --del: #ad0707; --con: #a3283b; display: flex; flex-direction: column; height: 100%; font-size: 13px; position: relative; }
+  .ex { --mod: #895503; --new: #1a7f37; --del: #ad0707; --con: #a3283b; display: flex; flex-direction: column; height: 100%; font-size: .875rem; position: relative; }
   [data-theme="dark"] .ex { --mod: #e2c08d; --new: #73c991; --del: #e06c5a; --con: #f08a8a; }
   .ex button, .ex input, .ex select { font: inherit; color: inherit; }
   .ex :focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
@@ -19,7 +19,7 @@
   .ex-tree { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
   .ex-tree:focus-visible { outline: none; }
   .ex-space { position: relative; }
-  .ex-row { position: absolute; left: 0; right: 0; height: 22px; display: flex; align-items: center; gap: 5px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
+  .ex-row { position: absolute; left: 0; right: 0; height: var(--row); display: flex; align-items: center; gap: 5px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
   .ex-row:hover { background: color-mix(in srgb, var(--ui-muted) 70%, transparent); }
   .ex-row[aria-selected="true"] { background: var(--ui-muted); }
   .ex-tree:focus-visible .ex-row[aria-selected="true"] { outline: 1px solid var(--ui-primary); outline-offset: -1px; }
@@ -29,24 +29,24 @@
   .ex-row[aria-expanded="true"] .ex-arrow svg { transform: rotate(90deg); }
   .ex-row img, .ex-blank { width: 16px; height: 16px; flex-shrink: 0; }
   .ex-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .ex-dir { overflow: hidden; text-overflow: ellipsis; color: var(--ui-muted-foreground); font-size: 12px; flex: 1; min-width: 0; }
-  .ex-mark { margin-left: auto; padding-left: 6px; font-size: 11px; font-weight: 600; flex-shrink: 0; }
+  .ex-dir { overflow: hidden; text-overflow: ellipsis; color: var(--ui-muted-foreground); font-size: .75rem; flex: 1; min-width: 0; }
+  .ex-mark { margin-left: auto; padding-left: 6px; font-size: .6875rem; font-weight: 600; flex-shrink: 0; }
   .ex-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .7; margin-left: auto; flex-shrink: 0; }
   .g-modified { color: var(--mod); } .g-added, .g-untracked { color: var(--new); } .g-deleted { color: var(--del); } .g-conflicted { color: var(--con); }
-  .ex-row input[type="text"] { height: 20px; padding: 0 4px; border-color: var(--ui-primary); }
+  .ex-row input[type="text"] { height: calc(var(--row) - 2px); padding: 0 4px; border-color: var(--ui-primary); }
   .ex-note { padding: 8px 12px; color: var(--ui-muted-foreground); line-height: 1.45; }
   .ex-toast { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; border-radius: var(--ui-radius); border: 1px solid var(--ui-border); background: var(--ui-background); box-shadow: 0 4px 16px rgb(0 0 0 / .25); line-height: 1.4; }
   .ex-toast.bad { border-color: var(--ui-destructive); }
   .ex-menu { position: absolute; z-index: 5; min-width: 190px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
   .ex-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
   .ex-menu button:hover, .ex-menu button:focus { background: var(--ui-muted); outline: none; }
-  .ex-title { display: block; padding: 5px 10px 3px; font-size: 11px; color: var(--ui-muted-foreground); }
+  .ex-title { display: block; padding: 5px 10px 3px; font-size: .6875rem; color: var(--ui-muted-foreground); }
   .ex-menu [role="menuitemradio"]::before { content: ""; display: inline-block; width: 18px; }
   .ex-menu [aria-checked="true"]::before { content: "✓"; }
   .ex-menu hr { border: 0; border-top: 1px solid var(--ui-border); margin: 4px 0; }
   .ex-over { position: absolute; inset: 0; z-index: 6; background: rgb(0 0 0 / .45); display: grid; place-items: center; padding: 10px; }
   .ex-dialog { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; max-height: 100%; padding: 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); }
-  .ex-dialog h2 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .ex-dialog h2 { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
   .ex-dialog p { margin: 0; color: var(--ui-muted-foreground); line-height: 1.45; overflow-wrap: anywhere; }
   .ex-dialog label { display: flex; gap: 6px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
   .ex-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
@@ -58,13 +58,13 @@
   .ex-grid button:hover { background: var(--ui-muted); }
   .ex-grid img { width: 20px; height: 20px; }
   .ex-pick { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
-  .ex-pick h2 { margin: 4px 2px; font-size: 13px; }
+  .ex-pick h2 { margin: 4px 2px; font-size: .875rem; }
   .ex-pick p { margin: 0 2px 8px; color: var(--ui-muted-foreground); line-height: 1.45; }
   .ex-pick button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--ui-radius); background: transparent; text-align: start; cursor: pointer; }
   .ex-pick button:hover { background: var(--ui-muted); }
   .ex-pick b, .ex-pick span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ex-pick b { font-weight: 500; }
-  .ex-pick span { color: var(--ui-muted-foreground); font-size: 11px; }
+  .ex-pick span { color: var(--ui-muted-foreground); font-size: .6875rem; }
   .ex [hidden] { display: none; }
 </style>
 </head>
@@ -113,7 +113,18 @@
   let T = PT;
   const fmt = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
   const $ = (id) => document.getElementById(id);
-  const ROW = 22, MARK = { modified: "M", added: "A", untracked: "U", deleted: "D", conflicted: "!" };
+  // A linha acompanha a letra do app: 24px no tamanho normal.
+  let ROW = 0;
+  /** Lê o tamanho da letra; `true` se a altura das linhas mudou. */
+  function measure() {
+    const row = Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) * 1.5);
+    if (row === ROW) return false;
+    ROW = row;
+    document.documentElement.style.setProperty("--row", row + "px");
+    return true;
+  }
+  measure();
+  const MARK = { modified: "M", added: "A", untracked: "U", deleted: "D", conflicted: "!" };
   const ARROW = '<svg class="line" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 
   // ---------------- Ponte com o app (JSON-RPC por postMessage) ----------------
@@ -809,6 +820,11 @@
     $("project").setAttribute("aria-label", T.project); tree.setAttribute("aria-label", T.tree);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
+    const top = tree.scrollTop / ROW;
+    if (measure()) {
+      space.style.height = rows.length * ROW + "px";
+      tree.scrollTop = top * ROW;
+    }
     if (first) return;
     void follow();
     if (light !== wasLight) void fresh();

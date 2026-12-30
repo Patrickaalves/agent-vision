@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
+import { frameFontCss } from "@/lib/frame-fonts";
 import { useAppearance } from "@/components/json-render/use-appearance";
 import { ComposeContext } from "@/components/PluginCompose";
 import { cx } from "@/lib/cx";
@@ -67,6 +68,8 @@ function readTheme(appearance: string) {
     tokens,
     scheme: appearance.startsWith("dark") ? ("dark" as const) : ("light" as const),
     font: style.fontFamily,
+    // Um `rem` do plugin vale o mesmo que um do app, e segue o tamanho da fonte das preferências.
+    fontSize: style.fontSize,
   };
 }
 
@@ -219,6 +222,10 @@ export function McpAppHost({
     if (!mounted) return;
     const theme = readTheme(appearance);
     frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { theme } }, "*");
+    let current = true;
+    void frameFontCss(theme.font).then((fontCss) => {
+      if (current) frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { theme: { fontCss } } }, "*");
+    });
     if (initialized) {
       frameRef.current?.contentWindow?.postMessage(
         {
@@ -229,6 +236,9 @@ export function McpAppHost({
         "*",
       );
     }
+    return () => {
+      current = false;
+    };
   }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId]);
 
   // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`. Pelo conteúdo, e não pela identidade: a

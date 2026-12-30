@@ -6,7 +6,7 @@
 <style>
   * { box-sizing: border-box; }
   .g { --mod: #895503; --new: #1a7f37; --del: #ad0707; --con: #a3283b; --c0: #0a69c7; --c1: #8250b5; --c2: #c24e00; --c3: #b57d00; --c4: #c81f6c; --c5: #8a4700; --c6: #2a857b; --c7: #8b4ce0;
-    display: flex; flex-direction: column; height: 100%; font-size: 13px; position: relative; }
+    display: flex; flex-direction: column; height: 100%; font-size: .875rem; position: relative; }
   [data-theme="dark"] .g { --mod: #e2c08d; --new: #73c991; --del: #e06c5a; --con: #f08a8a; --c0: #59a4f9; --c1: #b180d7; --c2: #ea5c00; --c3: #ffb000; --c4: #dc267f; --c5: #b5651d; --c6: #40b0a6; --c7: #b66dff; }
   .g button, .g select { font: inherit; color: inherit; }
   .g :focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
@@ -21,7 +21,7 @@
   .g-list { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
   .g-list:focus-visible { outline: none; }
   .g-space { position: relative; }
-  .g-row { position: absolute; left: 0; right: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
+  .g-row { position: absolute; left: 0; right: 0; height: var(--row); display: flex; align-items: center; gap: 6px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
   .g-row:hover { background: color-mix(in srgb, var(--ui-muted) 70%, transparent); }
   .g-row[aria-selected="true"] { background: var(--ui-muted); }
   .g-list:focus-visible .g-row[aria-selected="true"] { outline: 1px solid var(--ui-primary); outline-offset: -1px; }
@@ -30,12 +30,12 @@
   .g .g-arrow svg { width: 14px; height: 14px; }
   .g-row[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
   .g-count { color: var(--ui-muted-foreground); font-weight: 400; }
-  .g-lanes { flex-shrink: 0; display: block; height: 22px; fill: none; stroke-width: 1.5; }
+  .g-lanes { flex-shrink: 0; display: block; height: var(--row); fill: none; stroke-width: 1.5; }
   .g-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
   .g-row.head .g-name { font-weight: 600; }
-  .g-dim { color: var(--ui-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 4 0; }
-  .g-mark { margin-left: auto; padding-left: 6px; font-size: 11px; font-weight: 600; flex-shrink: 0; }
-  .g-pill { display: inline-flex; align-items: center; gap: 3px; height: 17px; max-width: 45%; padding: 0 7px; border-radius: 9px; font-size: 11px; background: var(--pill, var(--ui-muted)); color: var(--pill-text, var(--ui-foreground)); flex-shrink: 0; }
+  .g-dim { color: var(--ui-muted-foreground); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 4 0; }
+  .g-mark { margin-left: auto; padding-left: 6px; font-size: .6875rem; font-weight: 600; flex-shrink: 0; }
+  .g-pill { display: inline-flex; align-items: center; gap: 3px; height: 1.125rem; max-width: 45%; padding: 0 7px; border-radius: 9px; font-size: .6875rem; background: var(--pill, var(--ui-muted)); color: var(--pill-text, var(--ui-foreground)); flex-shrink: 0; }
   .g-pill.colored { --pill-text: #fff; }
   [data-theme="dark"] .g-pill.colored { --pill-text: #10151c; }
   .g-pill span { overflow: hidden; text-overflow: ellipsis; }
@@ -49,13 +49,13 @@
   .g-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
   .g-menu button:hover, .g-menu button:focus { background: var(--ui-muted); outline: none; }
   .g-pick { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
-  .g-pick h2 { margin: 4px 2px; font-size: 13px; }
+  .g-pick h2 { margin: 4px 2px; font-size: .875rem; }
   .g-pick p { margin: 0 2px 8px; color: var(--ui-muted-foreground); line-height: 1.45; }
   .g-pick button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--ui-radius); background: transparent; text-align: start; cursor: pointer; }
   .g-pick button:hover { background: var(--ui-muted); }
   .g-pick b, .g-pick span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .g-pick b { font-weight: 500; }
-  .g-pick span { color: var(--ui-muted-foreground); font-size: 11px; }
+  .g-pick span { color: var(--ui-muted-foreground); font-size: .6875rem; }
   .g [hidden] { display: none; }
 </style>
 </head>
@@ -98,7 +98,18 @@
   let T = PT, locale = "pt-BR";
   const fmt = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
   const $ = (id) => document.getElementById(id);
-  const ROW = 22, LANE = 11, PAGE = 100, MAX_LANES = 14;
+  // A linha acompanha a letra do app: 24px no tamanho normal.
+  let ROW = 0, MID = 0;
+  /** Lê o tamanho da letra; `true` se a altura das linhas mudou. */
+  function measure() {
+    const row = Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) * 1.5);
+    if (row === ROW) return false;
+    ROW = row; MID = row / 2;
+    document.documentElement.style.setProperty("--row", row + "px");
+    return true;
+  }
+  measure();
+  const LANE = 11, PAGE = 100, MAX_LANES = 14;
   const MARK = { modified: "M", added: "A", untracked: "U", deleted: "D", conflicted: "!", renamed: "R" };
   const ARROW = '<svg class="line" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
   const CLOUD = '<svg class="line" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.500a4.300 4.300 0 0 1-.5 8.500z"/></svg>';
@@ -271,7 +282,6 @@
     for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
     return el;
   };
-  const MID = ROW / 2;
   function trace([from, to, part]) {
     const a = x(from), b = x(to);
     if (part === "top") return a === b ? `M${a} 0V${MID}` : `M${a} 0Q${a} ${MID} ${b} ${MID}`;
@@ -568,6 +578,14 @@
     $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
+    const top = list.scrollTop / ROW;
+    if (measure()) {
+      // As trilhas são desenhadas na altura da linha: refaz todas.
+      for (const el of drawn.values()) el.remove();
+      drawn.clear();
+      space.style.height = rows.length * ROW + "px";
+      list.scrollTop = top * ROW;
+    }
     if (first) return;
     void follow();
     build();

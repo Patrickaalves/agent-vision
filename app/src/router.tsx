@@ -234,7 +234,7 @@ function AppShell() {
             "data-over:bg-primary/10 data-over:rounded-md data-over:outline-2 data-over:outline-dashed data-over:outline-primary",
             settings.workbenchTabs
               ? "shrink-0"
-              : "order-last w-full min-w-0 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto",
+              : "order-last w-full min-w-0 overflow-x-auto lg:order-none lg:w-auto",
           )}
         >
           {DESTINATIONS.map(([to, key, Icon]) => (

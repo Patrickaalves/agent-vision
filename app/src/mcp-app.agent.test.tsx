@@ -179,6 +179,24 @@ describe("McpAppHost", () => {
     document.documentElement.style.removeProperty("--ui-background");
   });
 
+  it("mudar o tamanho da letra do app chega ao iframe aberto", async () => {
+    // Sem `matchMedia`, como no jsdom, o app não acompanha a aparência.
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+    const root = document.documentElement;
+    root.style.fontSize = "16px";
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);
+    act(() => void window.dispatchEvent(new MessageEvent("message", { source: app.frame.contentWindow, data: { __av_mcp_frame: { mounted: true } } })));
+    const sent = vi.spyOn(app.frame.contentWindow!, "postMessage");
+    root.style.fontSize = "18px";
+    root.setAttribute("data-av-font-size", "lg");
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(
+      { __av_mcp_boot: { theme: expect.objectContaining({ fontSize: "18px" }) } }, "*"));
+    root.style.removeProperty("font-size");
+    root.removeAttribute("data-av-font-size");
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("ignora o que vem de outra janela", async () => {
     const call = vi.spyOn(api, "mcpAppCall").mockResolvedValue({ content: [] });
     const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);

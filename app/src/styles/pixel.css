@@ -63,8 +63,6 @@
   --brand-amazon: light-dark(oklch(0.49 0.12 65), oklch(0.8 0.15 72));
   --brand-azure: light-dark(oklch(0.47 0.16 250), oklch(0.75 0.13 245));
   --brand-omp: light-dark(oklch(0.49 0.2 350), oklch(0.76 0.14 350));
-
-  scrollbar-color: var(--ui-input) transparent;
 }
 
 /* Fora de camada: vence o fundo da página (@layer base) e o bg-bg da miniatura nas Configurações. */

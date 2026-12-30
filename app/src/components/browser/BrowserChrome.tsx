@@ -88,7 +88,7 @@ export function BrowserChrome(props: BrowserChromeProps) {
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label={t("nativeBrowser.label")}>
-      <div className="border-line bg-muted/40 flex items-center gap-1 overflow-x-auto border-b px-2 pt-1.5 [scrollbar-width:thin]">
+      <div className="border-line bg-muted/40 flex items-center gap-1 overflow-x-auto border-b px-2 pt-1.5">
         {tabs.map((tab) => (
           <div key={tab.id} className={cx("flex max-w-48 shrink-0 items-center rounded-t-md border border-b-0 text-xs",
             tab.active ? "border-line bg-bg text-fg" : "text-muted-fg border-transparent")}>
