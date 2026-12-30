@@ -18,7 +18,7 @@ import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileLis
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useOnScreen } from "@/hooks/use-on-screen";
 import { cx } from "@/lib/cx";
-import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
+import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
 import { runAction, useActionHandler, useWheelShortcuts, type ActionContext } from "@/lib/actions";
@@ -474,7 +474,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
     <section aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
       <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
-        <TabsList aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
+        <TabsList ref={wheelSideways} aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
           {tabs.map((tab, index) => {
             const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
               const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);

@@ -37,7 +37,7 @@ import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from "
 import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { AGENT_LABEL, isAgentKind, type AgentKind, type Bot, type Project, type Task, type TaskStatus } from "@/api";
 import { StatusDot } from "@/components/StatusBadge";
-import { TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "@/components/TabStrip";
+import { TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "@/components/TabStrip";
 import { useActionHandler } from "@/lib/actions";
 import { cx } from "@/lib/cx";
 import { useBots, useProjects, useTask, useTasks } from "@/lib/daemon";
@@ -457,6 +457,7 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
     barRef.current = el;
     flipRef(el);
     overflowRef(el);
+    wheelSideways(el);
   }, [flipRef, overflowRef]);
 
   useEffect(() => {

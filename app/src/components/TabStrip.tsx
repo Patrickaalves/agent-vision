@@ -18,6 +18,22 @@ export const TAB_BUTTON_CLASS =
 export const TAB_CLOSE_CLASS =
   "text-muted-fg hover:text-fg hover:bg-[var(--av-hover-surface)] absolute end-1 grid size-4 place-items-center rounded-xs opacity-0 transition-opacity group-hover/tab:opacity-100 group-has-[[data-selected]]/tab:opacity-75 group-has-[[aria-selected='true']]/tab:opacity-75 hover:!opacity-100 focus-visible:opacity-100";
 
+function rollSideways(event: WheelEvent) {
+  const el = event.currentTarget as HTMLElement;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  if (el.scrollWidth <= el.clientWidth) return;
+  event.preventDefault();
+  el.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+}
+
+/**
+ * A rodinha rola a faixa para o lado: a do mouse só manda movimento vertical, que ela não tem. Vai no `ref` da faixa.
+ * Direto no elemento porque o `onWheel` do React é passivo, e a tela de fora rolaria junto. Repetir não acumula.
+ */
+export function wheelSideways(el: HTMLElement | null) {
+  el?.addEventListener("wheel", rollSideways, { passive: false });
+}
+
 /** Fecha a aba com o botão do meio e bloqueia o auto-scroll no `mousedown`. */
 export function middleClickClose(onClose: () => void) {
   return {
