@@ -20,3 +20,13 @@ test("a rodinha sozinha sobre um diagrama rola a página; com Ctrl ou na tela ch
   expect(roll("a", { ctrlKey: true })).toBe(1);
   expect(roll("b")).toBe(1);
 });
+
+test("quem está em volta do diagrama recebe a rodinha, para a conversa soltar o fim", () => {
+  document.body.innerHTML = '<main><div><div data-streamdown="mermaid-block"><p id="a"></p></div></div></main>';
+  document.addEventListener("wheel", scrollPage, { capture: true });
+  const around = vi.fn();
+  document.querySelector("main")!.addEventListener("wheel", around);
+  document.getElementById("a")!.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
+  expect(around).toHaveBeenCalledOnce();
+  expect(around.mock.calls[0]![0].deltaY).toBe(-40);
+});

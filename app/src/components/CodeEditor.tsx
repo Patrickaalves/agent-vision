@@ -40,7 +40,9 @@ const analysis = [
   { language: "typescript", defaults: monaco.typescript.typescriptDefaults, start: setupTypeScript },
   { language: "javascript", defaults: monaco.typescript.javascriptDefaults, start: setupJavaScript },
 ].map(({ language, defaults, start }) => {
-  const all = defaults.modeConfiguration;
+  // O Monaco também liga a linguagem sozinho, às vezes depois da primeira edição: o padrão dele fica vazio para sempre, e só
+  // a nossa chamada vê tudo ligado. Com os dois, cada sugestão viria em dobro.
+  const full = Object.create(defaults, { modeConfiguration: { value: defaults.modeConfiguration } }) as typeof defaults;
   defaults.setModeConfiguration({});
   let on = false;
   return {
@@ -48,8 +50,7 @@ const analysis = [
     start: () => {
       if (on) return;
       on = true;
-      defaults.setModeConfiguration(all);
-      start(defaults);
+      start(full);
     },
   };
 });
@@ -416,8 +417,21 @@ export function CodeDiff({ uri, label, zoom, original, modified, ask, ref }: Com
   );
 }
 
-/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. */
+/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. O mesmo arquivo aberto em outro lugar usa o mesmo modelo: ele só sai
+ * quando o último editor o soltar. */
 export function disposeModel(uri: string) {
   views.delete(uri);
-  for (const path of [uri, `${uri}.base`]) monaco.editor.getModel(monaco.Uri.parse(path))?.dispose();
+  for (const path of [uri, `${uri}.base`]) {
+    const model = monaco.editor.getModel(monaco.Uri.parse(path));
+    if (!model) continue;
+    if (!model.isAttachedToEditor()) {
+      model.dispose();
+      continue;
+    }
+    const waiting = model.onDidChangeAttached(() => queueMicrotask(() => {
+      if (model.isDisposed() || model.isAttachedToEditor()) return;
+      waiting.dispose();
+      model.dispose();
+    }));
+  }
 }

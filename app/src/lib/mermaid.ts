@@ -39,7 +39,11 @@ function theme(): MermaidConfig {
 /** A rodinha sozinha sobre um diagrama rola a página, em vez de dar zoom nele. Na tela cheia ela continua dando zoom. */
 export function scrollPage(event: WheelEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-  if (event.target instanceof Element && event.target.closest('[data-streamdown="mermaid-block"]')) event.stopPropagation();
+  const block = event.target instanceof Element && event.target.closest('[data-streamdown="mermaid-block"]');
+  if (!block) return;
+  event.stopPropagation();
+  // Quem está em volta ainda precisa saber: é a rodinha que solta a conversa do fim.
+  block.parentElement?.dispatchEvent(new WheelEvent("wheel", event));
 }
 
 // O Streamdown pede a instância de forma síncrona. Só o render, já na área visível,

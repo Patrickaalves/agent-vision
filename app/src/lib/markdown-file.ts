@@ -1,7 +1,7 @@
 // O que um arquivo Markdown tem de diferente do texto de uma conversa: os links partem da pasta dele, e ele pode ter um
 // cabeçalho YAML.
 
-type Node = { type?: string; url?: string; value?: string; children?: Node[]; data?: { hName: string; hProperties: Record<string, string> } };
+type Node = { type?: string; url?: string; value?: string; identifier?: string; children?: Node[]; data?: { hName: string; hProperties: Record<string, string> } };
 
 /** A âncora de um título, como o GitHub a escreve. */
 export const anchorOf = (title: string) =>
@@ -78,23 +78,53 @@ export function relativeFiles(from: string) {
     const path = resolveFrom(from, url);
     return path === null ? url : `/${path.split("/").map(encodeURIComponent).join("/")}`;
   };
+  const definitions = new Map<string, string>();
+  const define = (node: Node) => {
+    if (node.type === "definition" && node.identifier && node.url !== undefined && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+    node.children?.forEach(define);
+  };
+  /** Os `<a>` do HTML ainda abertos, e se cada um virou `av-file`: a abertura e o fechamento podem vir em nós separados. */
+  const open: boolean[] = [];
+  const htmlLink = (tag: string, attributes: string | undefined) => {
+    if (attributes === undefined) return open.pop() ? "</av-file>" : tag;
+    const url = /(?:^|\s)href=(["'])(.*?)\1/i.exec(attributes)?.[2];
+    const target = url ? linkTo(url.replaceAll("&amp;", "&")) : null;
+    if (!attributes.trimEnd().endsWith("/")) open.push(!!target);
+    if (!target) return tag;
+    const attribute = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+    return `<av-file path="${attribute(target.path)}"${target.line ? ` line="${target.line}"` : ""}>`;
+  };
+  const linkTo = (url: string) => {
+    const path = url.startsWith("#") && url.length > 1 ? decoded(url) : resolveFrom(from, url);
+    const line = /#L(\d+)/.exec(url)?.[1];
+    return path ? { path, ...(line && !path.startsWith("#") ? { line } : {}) } : null;
+  };
   const visit = (node: Node) => {
     for (const child of node.children ?? []) {
+      // `[guia][g]` com `[g]: guia.md` no fim da página: daqui em diante, um link ou uma imagem como os outros.
+      const defined = child.identifier !== undefined && definitions.get(child.identifier);
+      if (defined && (child.type === "linkReference" || child.type === "imageReference")) {
+        child.type = child.type === "linkReference" ? "link" : "image";
+        child.url = defined;
+      }
       if (child.type === "image" && child.url) child.url = rooted(child.url);
       else if (child.type === "html" && child.value) {
         child.value = child.value
           .replace(/(<img\b[^>]*?\ssrc=)(["'])(.*?)\2/gi, (_, start: string, quote: string, url: string) => start + quote + rooted(url) + quote)
           // O Streamdown descarta o `<a>` sem endereço, que só marca um ponto da página.
-          .replace(/<a\s+(?:id|name)=(["'])([^"'<>]*)\1\s*\/?>/gi, '<span id="$2"></span>');
+          .replace(/<a\s+(?:id|name)=(["'])([^"'<>]*)\1\s*\/?>(?:<\/a\s*>)?/gi, '<span id="$2"></span>')
+          .replace(/<a\b([^>]*)>|<\/a\s*>/gi, htmlLink);
       } else if (child.type === "link" && child.url && !child.data) {
-        const path = child.url.startsWith("#") && child.url.length > 1 ? decoded(child.url) : resolveFrom(from, child.url);
-        const line = /#L(\d+)/.exec(child.url)?.[1];
-        if (path) child.data = { hName: "av-file", hProperties: { path, ...(line && !path.startsWith("#") ? { line } : {}) } };
+        const target = linkTo(child.url);
+        if (target) child.data = { hName: "av-file", hProperties: target };
       }
       visit(child);
     }
   };
-  return visit;
+  return (tree: Node) => {
+    define(tree);
+    visit(tree);
+  };
 }
 
 function decoded(anchor: string) {

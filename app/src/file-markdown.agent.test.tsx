@@ -15,8 +15,14 @@ const disk: Record<string, { text: string; revision: string; large?: boolean }> 
   [DOC]: { text: '# Resumo\n\nVeja [as provas](#prova-1), [o outro](outro.md) e **isto**.\n\n![tela](img/a.png)\n\n<a id="prova-1"></a>\n## Prova\n', revision: "r1" },
   "docs/outro.md": { text: "# Outro\n", revision: "r1" },
   "avisos.md": { text: "> [!WARNING]\n> Do **GitHub**.\n\n> Do wiki.\n{.is-info}\n\n> - Em lista.\n\n{.is-danger}\n\n> Só citação.\n\n<details><summary>Legenda</summary>\n\n## Escondido\n\n</details>\n\n[ir](#escondido)\n", revision: "r1" },
+  "refs.md": {
+    text: "# Refs\n\nVeja [o guia][G] e ![capa][c].\n\n<p><a href=\"docs/outro.md#L3\">em bloco</a></p>\n\nE <a href=\"docs/outro.md\">no meio</a>, <a href=\"https://exemplo.com\">fora</a>.\n\n[![mini](a-mini.png)](docs/a.png)\n\n[g]: docs/outro.md\n[c]: capa.png\n",
+    revision: "r1",
+  },
   "grande.log": { text: "linha\n", revision: "r1", large: true },
 };
+
+let client: QueryClient;
 
 function Open() {
   const store = useWorkspaceStore();
@@ -24,6 +30,8 @@ function Open() {
     <button onClick={() => openCenterFile(store, "p1", DOC, "view")}>abrir</button>
     <button onClick={() => openCenterFile(store, "p1", DOC, "view", 3)}>abrir na linha</button>
     <button onClick={() => openCenterFile(store, "p1", "avisos.md", "view")}>abrir avisos</button>
+    <button onClick={() => openCenterFile(store, "p1", "refs.md", "view")}>abrir refs</button>
+    <button onClick={() => openCenterFile(store, "p1", DOC, "diff")}>abrir diff</button>
     <button onClick={() => openCenterFile(store, "p1", "grande.log", "view")}>abrir grande</button>
   </>;
 }
@@ -38,8 +46,9 @@ beforeEach(async () => {
   vi.spyOn(api, "projects").mockResolvedValue([{ id: "p1", name: "app", path: "/dev/app", created_at: "2026-01-01T00:00:00Z" }] as never);
   vi.spyOn(api, "projectChanges").mockResolvedValue(null);
   vi.spyOn(api, "projectFile").mockImplementation(async (_id, path) => disk[path]!);
+  client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <TaskWorkspaceProvider><CenterEditorSplit><Open /></CenterEditorSplit></TaskWorkspaceProvider>
     </QueryClientProvider>,
   );
@@ -142,4 +151,70 @@ test("Configurações grava a rodinha com um modificador só nas ações que a a
   record("Salvar arquivo");
   fireEvent.wheel(document.body, { deltaY: -100, altKey: true });
   expect(change).toHaveBeenCalledOnce();
+});
+
+test("links e imagens por referência e os <a> do HTML partem da pasta do arquivo", async () => {
+  const image = vi.spyOn(api, "projectFileImage").mockRejectedValue(new Error("sem imagem"));
+  for (const name of ["o guia", "em bloco", "no meio"]) {
+    await click("abrir refs");
+    await page("refs.md");
+    await click(name);
+    if (name === "em bloco") expect(await screen.findByRole("textbox", { name: "Ver docs/outro.md" })).toBeTruthy();
+    else expect(await screen.findByRole("tab", { name: /outro\.md/, selected: true })).toBeTruthy();
+  }
+  expect(image).toHaveBeenCalledWith("p1", "capa.png");
+});
+
+test("a miniatura com link para uma imagem amplia a imagem do link, sem abrir uma aba", async () => {
+  URL.createObjectURL = vi.fn(() => "blob:x");
+  URL.revokeObjectURL = vi.fn();
+  const image = vi.spyOn(api, "projectFileImage").mockResolvedValue(new Blob(["x"], { type: "image/png" }) as never);
+  await click("abrir refs");
+  await page("refs.md");
+  await click("Ampliar mini");
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  expect(image).toHaveBeenCalledWith("p1", "docs/a.png");
+  expect(screen.queryByRole("tab", { name: /a\.png/, hidden: true })).toBeNull();
+});
+
+test("Editar a partir do diff mostra o texto, mesmo com a visualização escolhida antes", async () => {
+  vi.spyOn(api, "projectChanges").mockResolvedValue({
+    files: [{ path: DOC, change: "modified", additions: 1, deletions: 0, binary: false, truncated: false, patch: "@@ -1 +1 @@\n+a" }], omitted: 0,
+  } as never);
+  vi.spyOn(api, "projectFileBase").mockResolvedValue("# Antes\n" as never);
+  await click("abrir");
+  await page();
+  await click("Ver código");
+  await click("Visualizar");
+  await page();
+  await click("abrir diff");
+  await click("Editar");
+  expect(await screen.findByRole("textbox", { name: `Editar ${DOC}` })).toBeTruthy();
+});
+
+test("a página volta ao ponto em que estava ao trocar de aba", async () => {
+  // Como no navegador: fora da tela, a rolagem é zero.
+  const kept = new WeakMap<Element, number>();
+  const native = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+  Object.defineProperty(Element.prototype, "scrollTop", {
+    configurable: true,
+    get(this: Element) { return this.isConnected ? kept.get(this) ?? 0 : 0; },
+    set(this: Element, value: number) { kept.set(this, value); },
+  });
+  try {
+    await click("abrir");
+    (await page()).scrollTop = 240;
+    await click("abrir grande");
+    await screen.findByRole("textbox", { name: "Ver grande.log" });
+    await click("abrir");
+    expect((await page()).scrollTop).toBe(240);
+  } finally { Object.defineProperty(Element.prototype, "scrollTop", native); }
+});
+
+test("sem o projeto no app, o editor do centro sai da tela", async () => {
+  await click("abrir");
+  await page();
+  client.setQueryData(["projects"], []);
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Arquivos abertos" })).toBeNull());
+  expect(screen.queryByRole("article")).toBeNull();
 });
