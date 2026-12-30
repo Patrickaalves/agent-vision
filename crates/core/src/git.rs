@@ -9,6 +9,7 @@
 //! sem sobrescrever mudanças locais do projeto) e `remove_worktree`. `recent_commits` liga o histórico às
 //! tarefas pelo `worktree.commit`, e `file_index` lista os arquivos para o `@arquivo` do Delegar.
 
+pub mod graph;
 mod start;
 
 use std::cell::OnceCell;

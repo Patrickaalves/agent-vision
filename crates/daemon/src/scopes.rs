@@ -122,6 +122,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects", "projects:read"),
     ("GET", "/api/projects/{id}/git", "projects:read"),
     ("GET", "/api/projects/{id}/commits", "projects:read"),
+    ("GET", "/api/projects/{id}/history", "projects:read"),
     ("GET", "/api/providers", "projects:read"),
     ("GET", "/api/repos/status", "projects:read"),
     // projects:write
@@ -136,6 +137,8 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects/{id}/files", "files:read"),
     ("GET", "/api/projects/{id}/file-index", "files:read"),
     ("GET", "/api/projects/{id}/file-status", "files:read"),
+    // A mensagem e os nomes dos arquivos do commit, sem o diff.
+    ("GET", "/api/projects/{id}/commits/{commit}", "files:read"),
     // files:write
     ("POST", "/api/projects/{id}/entries", "files:write"),
     ("PUT", "/api/projects/{id}/entries", "files:write"),

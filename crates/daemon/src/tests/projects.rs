@@ -514,6 +514,18 @@ async fn arquivos_do_projeto_por_escopo_listam_nomes_e_mudam_sem_dar_o_conteudo(
     let (_, status) = call_with(&app, Method::GET, &at(sub.id, "file-status"), None, Some(&reader)).await;
     assert_eq!(status["files"][0]["path"], "a.txt");
     assert_eq!(call_with(&app, Method::GET, &at(project.id, "files"), None, Some(&reader)).await.0, StatusCode::OK);
+    // O histórico é do escopo do projeto; os nomes de arquivos de um commit, do de arquivos.
+    let (_, projects) = scoped_token(&app, &["projects:read"]).await;
+    let (_, history) = call_with(&app, Method::GET, &at(project.id, "history"), None, Some(&projects)).await;
+    let commit = history["commits"][0]["id"].as_str().unwrap();
+    assert_eq!((history["head"].as_str(), history["more"].as_bool()), (Some(commit), Some(false)));
+    let again = at(project.id, &format!("history?known={}", history["tips"].as_str().unwrap()));
+    assert!(call_with(&app, Method::GET, &again, None, Some(&projects)).await.1["commits"].is_null());
+    let detail = at(sub.id, &format!("commits/{commit}"));
+    assert_eq!(call_with(&app, Method::GET, &detail, None, Some(&projects)).await.0, StatusCode::FORBIDDEN);
+    let (_, detail) = call_with(&app, Method::GET, &detail, None, Some(&reader)).await;
+    assert_eq!(detail["files"], json!([{ "path": "a.txt", "status": "added" }]));
+    assert_eq!(call_with(&app, Method::GET, &at(project.id, "commits/HEAD"), None, Some(&reader)).await.0, StatusCode::BAD_REQUEST);
     // O conteúdo não vem com o escopo de nomes.
     for rest in ["file?path=sub/a.txt", "base?path=sub/a.txt", "changes"] {
         assert_eq!(call_with(&app, Method::GET, &at(project.id, rest), None, Some(&reader)).await.0, StatusCode::FORBIDDEN, "{rest}");

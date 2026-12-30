@@ -60,10 +60,10 @@ mestre).
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
-| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/api/repos/status`, `/api/providers` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
-| `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status` |
+| `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status`, `/commits/{commit}` |
 | `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
@@ -330,6 +330,8 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
+| GET | `/api/projects/{id}/commits/{commit}` | Um commit, pelo hash inteiro: `{id, parents, message, author, email, time, files: [{path, status}], truncated}`. Os arquivos são os que mudaram desde o primeiro pai, dentro da pasta do projeto e sem o texto; `status` pode ser também `renamed`. |
+| GET | `/api/projects/{id}/history` | O histórico como grafo, do mais novo ao mais velho: `{tips, branch, head, upstream, base, commits, more}` (`null` fora do git). Cada commit traz `parents` e `refs` (`{name, kind}`, com `kind` `branch`, `remote` ou `tag`). Parte da branch atual, da remota dela (`upstream`) e da principal do remoto (`base`); `?all=true` parte de todas. `limit` vai de 1 a 2.000 (padrão 100). Com `known=<tips>` da resposta anterior, `commits` vem `null` se nada mudou. |
 | GET | `/api/projects/{id}/base?path=` | Texto do arquivo no HEAD do projeto (`null` se não existia). |
 | GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
 | GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |

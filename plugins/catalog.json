@@ -181,6 +181,87 @@
       ]
     },
     {
+      "id": "git",
+      "name": "Git",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "As mudanças do projeto e o grafo dos commits e branches, com os arquivos de cada commit. Só leitura.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "git",
+        "graph",
+        "grafo",
+        "commits",
+        "branches",
+        "mcp-apps"
+      ],
+      "path": "plugins/git",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "0a5a94f478c690b698adfc54cd977622e82eef7d7266f474253d5f441dfd36bb",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "layout.ts",
+          "sha256": "9f9d945e15165e5a5b67f5d13b355d831cb3935915ae48602d3fbcc601a39b6a",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "05cf706f5ce3ced889e91d2c4e43ea1a941890e62a438a460d6de3a150af91bb",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "c724a5cf1dcc5c3b4bbc898045549e0717220d8cb8d5b84925aa12ea0c1b1692",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "6b68ead1a2709738d74c3939698b9a1959a73cb89ce1cdefa521c331c5e0fcd5",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "26c391c927bdb76696eed67214f95a3173b4999660ce6fd8ab8f7254fd7e7ff6",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "4ea04c87b5204b091654da0abf38d8379c57dd5b9dfa3928ae9db1a1ac64c7e5",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "08661b5a8dc88983f4df82ef7ee41e4c1a5063a74ebfc07af28d2bb1a09b2566",
+          "executable": false
+        },
+        {
+          "path": "ui/git.html",
+          "sha256": "8c131ac29fedef6904c8f424623ead3f4f94f961be11434dceb5adcf65da99c3",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:910eee0b0baa596b05f17ca73cfb3621771b86bb96806e4b76096daf8482d265",
+        "sha256:dd833954dfae9bb8c2b4aa4d80311571d4b802765fe5a2350a708fe8bcb6e581"
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",

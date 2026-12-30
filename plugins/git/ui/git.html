@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Git</title>
+<style>
+  * { box-sizing: border-box; }
+  .g { --mod: #895503; --new: #1a7f37; --del: #ad0707; --con: #a3283b; --c0: #0a69c7; --c1: #8250b5; --c2: #c24e00; --c3: #b57d00; --c4: #c81f6c; --c5: #8a4700; --c6: #2a857b; --c7: #8b4ce0;
+    display: flex; flex-direction: column; height: 100%; font-size: 13px; position: relative; }
+  [data-theme="dark"] .g { --mod: #e2c08d; --new: #73c991; --del: #e06c5a; --con: #f08a8a; --c0: #59a4f9; --c1: #b180d7; --c2: #ea5c00; --c3: #ffb000; --c4: #dc267f; --c5: #b5651d; --c6: #40b0a6; --c7: #b66dff; }
+  .g button, .g select { font: inherit; color: inherit; }
+  .g :focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+  .g-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 4px 8px; }
+  .g-head select { flex: 1; min-width: 0; border: 0; background: var(--ui-background); font-weight: 600; padding: 4px 0; text-overflow: ellipsis; }
+  .g-icon { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--ui-radius); background: transparent; flex-shrink: 0; cursor: pointer; }
+  .g-icon:hover, .g-icon[aria-pressed="true"] { background: var(--ui-muted); }
+  .g svg.line { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .g-branch { display: flex; align-items: center; gap: 6px; padding: 0 10px 6px; color: var(--ui-muted-foreground); white-space: nowrap; min-width: 0; }
+  .g-branch b { color: var(--ui-foreground); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .g-branch span { flex-shrink: 0; }
+  .g-list { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
+  .g-list:focus-visible { outline: none; }
+  .g-space { position: relative; }
+  .g-row { position: absolute; left: 0; right: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
+  .g-row:hover { background: color-mix(in srgb, var(--ui-muted) 70%, transparent); }
+  .g-row[aria-selected="true"] { background: var(--ui-muted); }
+  .g-list:focus-visible .g-row[aria-selected="true"] { outline: 1px solid var(--ui-primary); outline-offset: -1px; }
+  .g-title { font-weight: 600; padding-left: 4px; border-top: 1px solid var(--ui-border); background: var(--ui-background); }
+  .g-arrow { width: 16px; height: 16px; display: grid; place-items: center; color: var(--ui-muted-foreground); flex-shrink: 0; }
+  .g .g-arrow svg { width: 14px; height: 14px; }
+  .g-row[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
+  .g-count { color: var(--ui-muted-foreground); font-weight: 400; }
+  .g-lanes { flex-shrink: 0; display: block; height: 22px; fill: none; stroke-width: 1.5; }
+  .g-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+  .g-row.head .g-name { font-weight: 600; }
+  .g-dim { color: var(--ui-muted-foreground); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 4 0; }
+  .g-mark { margin-left: auto; padding-left: 6px; font-size: 11px; font-weight: 600; flex-shrink: 0; }
+  .g-pill { display: inline-flex; align-items: center; gap: 3px; height: 17px; max-width: 45%; padding: 0 7px; border-radius: 9px; font-size: 11px; background: var(--pill, var(--ui-muted)); color: var(--pill-text, var(--ui-foreground)); flex-shrink: 0; }
+  .g-pill.colored { --pill-text: #fff; }
+  [data-theme="dark"] .g-pill.colored { --pill-text: #10151c; }
+  .g-pill span { overflow: hidden; text-overflow: ellipsis; }
+  .g .g-pill svg.line { width: 12px; height: 12px; stroke-width: 2; }
+  .s-modified, .s-renamed { color: var(--mod); } .s-added, .s-untracked { color: var(--new); } .s-deleted { color: var(--del); } .s-conflicted { color: var(--con); }
+  .s-deleted.g-name { text-decoration: line-through; }
+  .g-note { padding: 8px 12px; color: var(--ui-muted-foreground); line-height: 1.45; }
+  .g-toast { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; border-radius: var(--ui-radius); border: 1px solid var(--ui-border); background: var(--ui-background); box-shadow: 0 4px 16px rgb(0 0 0 / .25); line-height: 1.4; }
+  .g-toast.bad { border-color: var(--ui-destructive); }
+  .g-menu { position: absolute; z-index: 5; min-width: 190px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
+  .g-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
+  .g-menu button:hover, .g-menu button:focus { background: var(--ui-muted); outline: none; }
+  .g [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="g" id="g">
+  <div class="g-head">
+    <select id="project"></select>
+    <button class="g-icon" id="all"><svg class="line" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="8" r="2" /><path d="M6 7v10M18 10c0 4-12 2-12 7" /></svg></button>
+    <button class="g-icon" id="goHead"><svg class="line" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2.5" /></svg></button>
+    <button class="g-icon" id="refresh"><svg class="line" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" /></svg></button>
+  </div>
+  <div class="g-branch" id="branch" hidden></div>
+  <div class="g-list" id="list" role="tree" tabindex="0"><div class="g-space" id="space"></div></div>
+  <div class="g-toast" id="toast" role="status" hidden></div>
+</div>
+<script>
+(() => {
+  "use strict";
+  const PT = {
+    project: "Projeto", all: "Mostrar todas as branches", goHead: "Ir para o commit atual", refresh: "Atualizar", list: "Mudanças e histórico do git",
+    changes: "Mudanças", graph: "Grafo", clean: "Nada mudou desde o último commit.", more: "Carregar mais commits", loading: "Carregando…",
+    noProject: "Cadastre um projeto para ver o histórico.", noGit: "Este projeto não está num repositório git.", noCommits: "Ainda não há commits.",
+    diff: "Ver o que mudou", open: "Abrir o arquivo", external: "Abrir no editor externo", cite: "Citar na conversa", copyHash: "Copiar o hash",
+    copyMessage: "Copiar a mensagem", copyPath: "Copiar caminho relativo", copied: "Copiado.", copyFail: "Não deu para copiar.", current: "Projeto atual",
+    detached: "HEAD solto", ahead: "{0} para enviar", behind: "{0} para receber", noFiles: "Nenhum arquivo desta pasta mudou.", cut: "Só os primeiros arquivos aparecem.",
+    gone: "Esse arquivo não existe mais.", modified: "modificado", added: "novo", untracked: "novo, fora do git", deleted: "excluído", conflicted: "em conflito", renamed: "renomeado",
+    citeCommit: "Commit {0}: {1}",
+  };
+  const EN = {
+    project: "Project", all: "Show every branch", goHead: "Go to current commit", refresh: "Refresh", list: "Git changes and history",
+    changes: "Changes", graph: "Graph", clean: "Nothing changed since the last commit.", more: "Load more commits", loading: "Loading…",
+    noProject: "Add a project to see its history.", noGit: "This project is not in a git repository.", noCommits: "No commits yet.",
+    diff: "See changes", open: "Open file", external: "Open in external editor", cite: "Mention in conversation", copyHash: "Copy hash",
+    copyMessage: "Copy message", copyPath: "Copy relative path", copied: "Copied.", copyFail: "Could not copy.", current: "Current project",
+    detached: "detached HEAD", ahead: "{0} to push", behind: "{0} to pull", noFiles: "No file in this folder changed.", cut: "Only the first files are shown.",
+    gone: "That file no longer exists.", modified: "modified", added: "added", untracked: "untracked", deleted: "deleted", conflicted: "conflicted", renamed: "renamed",
+    citeCommit: "Commit {0}: {1}",
+  };
+  let T = PT, locale = "pt-BR";
+  const fmt = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
+  const $ = (id) => document.getElementById(id);
+  const ROW = 22, LANE = 11, PAGE = 100, MAX_LANES = 14;
+  const MARK = { modified: "M", added: "A", untracked: "U", deleted: "D", conflicted: "!", renamed: "R" };
+  const ARROW = '<svg class="line" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+  const CLOUD = '<svg class="line" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.500a4.300 4.300 0 0 1-.5 8.500z"/></svg>';
+  const TAG = '<svg class="line" viewBox="0 0 24 24"><path d="M4 4h8l8 8-8 8-8-8zM8.500 8.500h.01"/></svg>';
+
+  // ---------------- Ponte com o app (JSON-RPC por postMessage) ----------------
+  const waiting = new Map();
+  let nextId = 1;
+  const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    waiting.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  async function call(name, args = {}) {
+    const result = await request("tools/call", { name, arguments: args });
+    const text = result?.content?.[0]?.text ?? "";
+    if (result?.isError) throw new Error(text);
+    return JSON.parse(text);
+  }
+  const openFile = (path, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode } });
+  const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
+
+  // ---------------- Estado ----------------
+  let projects = [], project = null, refreshSecs = 5, all = false, closed = new Set();
+  let files = null, graph = null, limit = PAGE, failure = "";
+  /** Commit aberto → o detalhe dele, ou `null` enquanto carrega. */
+  let opened = new Map();
+  let rows = [], selected = null, turn = 0, signature = "";
+
+  // ---------------- Leitura ----------------
+  let reading = null;
+  /** Uma leitura por vez: o relógio não empilha pedidos num disco lento. */
+  function reload(force = false) {
+    if (!project) return Promise.resolve();
+    if (reading) return reading;
+    const at = turn;
+    const mine = (async () => {
+      try {
+        const wanted = limit;
+        const [status, history] = await Promise.all([
+          call("status", { project }),
+          call("graph", { project, all, limit: wanted, ...(graph?.tips && !force && { known: graph.tips }) }),
+        ]);
+        if (at !== turn) return;
+        failure = "";
+        const next = JSON.stringify(status);
+        const changed = next !== signature || !history.same;
+        signature = next;
+        files = status.files;
+        if (!history.same) graph = history;
+        if (changed) build();
+      } catch (error) {
+        if (at !== turn) return;
+        if (!graph) { failure = error.message; build(); } else toast(error.message, true);
+      } finally { if (reading === mine) reading = null; }
+    })();
+    return (reading = mine);
+  }
+  /** Depois de trocar o que se pede: a leitura em curso é do pedido antigo. */
+  async function again() { await reading; await reload(true); }
+
+  async function setProject(id) {
+    if (!id || id === project) return;
+    turn++; reading = null;
+    project = id; files = null; graph = null; limit = PAGE; opened = new Map(); selected = null; signature = "";
+    $("list").scrollTop = 0;
+    fillProjects();
+    build();
+    await reload();
+  }
+  let saveTimer;
+  function save() {
+    clearTimeout(saveTimer);
+    const args = { project, all, closed: [...closed] };
+    saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 400);
+  }
+
+  // ---------------- Linhas ----------------
+  const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
+  const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+  function build() {
+    rows = [];
+    branchLine();
+    $("goHead").disabled = !graph?.head;
+    if (project && graph?.git && files) {
+      rows.push({ key: "changes", type: "title", label: T.changes, count: files.length, open: !closed.has("changes") });
+      if (!closed.has("changes")) {
+        if (!files.length) rows.push({ key: "clean", type: "text", text: T.clean });
+        for (const file of files) rows.push({ key: "f:" + file.path, type: "change", ...file });
+      }
+      rows.push({ key: "graph", type: "title", label: T.graph, open: !closed.has("graph") });
+      if (!closed.has("graph")) {
+        if (!graph.commits.length) rows.push({ key: "none", type: "text", text: T.noCommits });
+        for (const commit of graph.commits) {
+          rows.push({ key: commit.id, type: "commit", commit, open: opened.has(commit.id) });
+          if (opened.has(commit.id)) detail(commit, opened.get(commit.id));
+        }
+        if (graph.more) rows.push({ key: "more", type: "more", text: T.more });
+      }
+    }
+    draw();
+  }
+  function detail(commit, info) {
+    const push = (row) => rows.push({ key: `${commit.id}/${row.type}/${row.path ?? row.text}/${rows.length}`, commit, ...row });
+    if (!info) return push({ type: "info", text: T.loading });
+    const when = new Date(info.time).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+    push({ type: "info", text: `${info.author} • ${when} • ${commit.id.slice(0, 7)}` });
+    for (const line of info.message.split("\n").slice(1).filter((line) => line.trim()).slice(0, 12)) push({ type: "info", text: line });
+    for (const file of info.files) push({ type: "file", ...file });
+    if (!info.files.length) push({ type: "info", text: T.noFiles });
+    if (info.truncated) push({ type: "info", text: T.cut });
+  }
+
+  function branchLine() {
+    const el = $("branch");
+    el.hidden = !graph?.git;
+    if (!graph?.git) return;
+    const parts = [Object.assign(document.createElement("b"), { textContent: graph.branch ?? T.detached })];
+    for (const [count, sign, say] of [[graph.ahead, "↑", T.ahead], [graph.behind, "↓", T.behind]]) {
+      if (count) parts.push(Object.assign(document.createElement("span"), { textContent: sign + count, title: fmt(say, count) }));
+    }
+    el.title = graph.upstream ? `${graph.branch} → ${graph.upstream}` : graph.branch ?? "";
+    el.replaceChildren(...parts);
+  }
+
+  const list = $("list"), space = $("space");
+  function range() {
+    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 8);
+    return [first, Math.min(rows.length, first + Math.ceil((list.clientHeight || 600) / ROW) + 16)];
+  }
+  const drawn = new Map();
+  /** Só as linhas à vista existem no DOM: um histórico de mil commits pesa como um de vinte. */
+  function draw() {
+    space.style.height = rows.length * ROW + "px";
+    const [first, last] = range();
+    const keep = new Set();
+    for (let i = first; i < last; i++) {
+      const row = rows[i];
+      keep.add(row.key);
+      let el = drawn.get(row.key);
+      const look = JSON.stringify([row, row.key === selected]);
+      if (!el || el.look !== look) {
+        const fresh = element(row);
+        if (el) el.replaceWith(fresh); else space.append(fresh);
+        el = fresh; el.look = look; drawn.set(row.key, el);
+      }
+      el.style.top = i * ROW + "px";
+      el.id = "row-" + i;
+      el.setAttribute("aria-posinset", String(i + 1));
+      el.setAttribute("aria-setsize", String(rows.length));
+    }
+    for (const [key, el] of drawn) if (!keep.has(key)) { el.remove(); drawn.delete(key); }
+    const at = rows.findIndex((row) => row.key === selected);
+    if (at >= first && at < last) list.setAttribute("aria-activedescendant", "row-" + at); else list.removeAttribute("aria-activedescendant");
+    note();
+  }
+  let noteEl;
+  function note() {
+    const text = !project ? T.noProject : failure ? failure : !graph ? T.loading : !graph.git ? T.noGit : "";
+    noteEl ??= list.appendChild(Object.assign(document.createElement("div"), { className: "g-note" }));
+    noteEl.hidden = !text; noteEl.textContent = text;
+  }
+
+  // ---------------- Desenho das trilhas ----------------
+  const x = (column) => 11 + column * LANE;
+  const svg = (name, attrs) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    return el;
+  };
+  const MID = ROW / 2;
+  function trace([from, to, part]) {
+    const a = x(from), b = x(to);
+    if (part === "top") return a === b ? `M${a} 0V${MID}` : `M${a} 0Q${a} ${MID} ${b} ${MID}`;
+    if (part === "bottom") return a === b ? `M${a} ${MID}V${ROW}` : `M${a} ${MID}Q${b} ${MID} ${b} ${ROW}`;
+    return a === b ? `M${a} 0V${ROW}` : `M${a} 0C${a} ${MID} ${b} ${MID} ${b} ${ROW}`;
+  }
+  function lanes(columns, lines, dot) {
+    const width = x(Math.min(MAX_LANES, Math.max(1, columns)) - 1) + 8;
+    const el = svg("svg", { class: "g-lanes", width, height: ROW, "aria-hidden": "true" });
+    for (const line of lines) el.append(svg("path", { d: trace(line), stroke: `var(--c${line[3]})` }));
+    if (dot) {
+      const color = `var(--c${dot.color})`, at = { cx: x(dot.column), cy: MID };
+      // O fundo do anel tapa a trilha que passa por baixo dele.
+      if (dot.kind === "commit") el.append(svg("circle", { ...at, r: 4, fill: color }));
+      else el.append(svg("circle", { ...at, r: dot.kind === "head" ? 5 : 4.5, fill: "var(--ui-background)", stroke: color, "stroke-width": dot.kind === "head" ? 2.5 : 1.5 }),
+        ...(dot.kind === "merge" ? [svg("circle", { ...at, r: 2, fill: color })] : []));
+    }
+    return el;
+  }
+
+  // ---------------- Elementos ----------------
+  const span = (className, text) => Object.assign(document.createElement("span"), { className, textContent: text });
+  function pill(ref, commit) {
+    const color = ref.kind === "branch" && ref.name === graph.branch ? 0 : ref.kind === "remote" && ref.name === graph.upstream ? 1
+      : ref.kind === "remote" && ref.name === graph.base ? 2 : null;
+    const el = span("g-pill" + (color === null ? "" : " colored"), "");
+    if (color !== null) el.style.setProperty("--pill", `var(--c${color})`);
+    if (ref.kind !== "branch") el.innerHTML = ref.kind === "tag" ? TAG : CLOUD;
+    el.append(span("", ref.name));
+    el.title = commit.refs.map((r) => r.name).join("\n");
+    return el;
+  }
+  function pills(commit) {
+    const refs = commit.refs ?? [];
+    const weight = (ref) => (ref.kind === "branch" ? (ref.name === graph.branch ? 0 : 2) : ref.kind === "remote" ? (ref.name === graph.base ? 1 : 3) : 4);
+    const sorted = [...refs].sort((a, b) => weight(a) - weight(b));
+    const out = sorted.slice(0, 1).map((ref) => pill(ref, commit));
+    if (sorted.length > 1) out.push(Object.assign(span("g-pill", "+" + (sorted.length - 1)), { title: sorted.map((r) => r.name).join("\n") }));
+    return out;
+  }
+
+  function element(row) {
+    const el = document.createElement("div");
+    el.className = "g-row";
+    el.dataset.key = row.key;
+    el.setAttribute("role", "treeitem");
+    el.setAttribute("aria-level", row.type === "title" ? "1" : row.type === "info" || row.type === "file" ? "3" : "2");
+    el.setAttribute("aria-selected", String(row.key === selected));
+    if (row.open !== undefined) el.setAttribute("aria-expanded", String(row.open));
+    if (row.type === "title") {
+      el.classList.add("g-title");
+      const arrow = span("g-arrow", ""); arrow.innerHTML = ARROW;
+      el.append(arrow, span("", row.label));
+      if (row.count) el.append(span("g-count", String(row.count)));
+    } else if (row.type === "commit") {
+      const { commit } = row;
+      if (commit.kind === "head") el.classList.add("head");
+      el.append(lanes(Math.max(commit.column + 1, commit.below.length, ...commit.lines.map(([from]) => from + 1)), commit.lines, commit));
+      el.append(span("g-name", commit.summary), span("g-dim", commit.author), ...pills(commit));
+      const refs = (commit.refs ?? []).map((r) => r.name).join(", ");
+      const when = new Date(commit.time).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+      el.setAttribute("aria-label", [commit.summary, commit.author, refs].filter(Boolean).join(", "));
+      el.title = `${commit.summary}\n${commit.author} • ${when} • ${commit.id.slice(0, 7)}${refs ? "\n" + refs : ""}`;
+    } else if (row.type === "change" || row.type === "file") {
+      if (row.type === "file") el.append(below(row.commit)); else el.style.paddingLeft = "24px";
+      el.append(span("g-name s-" + row.status, nameOf(row.path)), span("g-dim", parentOf(row.path)), span("g-mark s-" + row.status, MARK[row.status]));
+      el.setAttribute("aria-label", `${row.path}, ${T[row.status]}`);
+      el.title = `${row.path} • ${T[row.status]}`;
+    } else {
+      if (row.commit) el.append(below(row.commit)); else el.style.paddingLeft = "24px";
+      el.append(span(row.type === "more" ? "g-name" : "g-dim", row.text));
+      el.title = row.text;
+    }
+    return el;
+  }
+  /** As trilhas que passam ao lado do detalhe de um commit aberto. */
+  const below = (commit) => lanes(commit.below.length, commit.below.map((color, i) => [i, i, "through", color]));
+
+  let toastTimer;
+  function toast(text, bad) {
+    const el = $("toast");
+    el.textContent = text; el.classList.toggle("bad", !!bad); el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, bad ? 6000 : 2500);
+  }
+
+  // ---------------- Ações ----------------
+  function select(key, reveal) {
+    selected = key;
+    const at = rows.findIndex((row) => row.key === key);
+    if (reveal && at >= 0) {
+      if (at * ROW < list.scrollTop) list.scrollTop = at * ROW;
+      else if ((at + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (at + 1) * ROW - list.clientHeight;
+    }
+    draw();
+  }
+  async function toggle(row) {
+    if (row.type === "title") {
+      if (closed.has(row.key)) closed.delete(row.key); else closed.add(row.key);
+      build(); save();
+      return;
+    }
+    const { id } = row.commit;
+    if (opened.delete(id)) return build();
+    opened.set(id, null);
+    build();
+    const at = turn;
+    try {
+      const info = await call("commit", { project, id });
+      if (at === turn && opened.has(id)) { opened.set(id, info); build(); }
+    } catch (error) { if (at === turn) { opened.delete(id); build(); toast(error.message, true); } }
+  }
+  function activate(row) {
+    if (row.type === "title" || row.type === "commit") void toggle(row);
+    else if (row.type === "change") openFile(row.path, "diff");
+    else if (row.type === "file") { if (row.status === "deleted") toast(T.gone); else openFile(row.path, "view"); }
+    else if (row.type === "more") { limit += PAGE * 2; void again(); }
+  }
+  async function goHead() {
+    closed.delete("graph");
+    build();
+    if (graph?.head) select(graph.head, true);
+    list.focus();
+  }
+  async function copy(text) {
+    // O iframe isolado não tem `navigator.clipboard`.
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand("copy");
+    area.remove();
+    list.focus();
+    toast(done ? T.copied : T.copyFail, !done);
+  }
+
+  let closeMenu = () => {};
+  function menu(items, left, top) {
+    closeMenu();
+    const el = Object.assign(document.createElement("div"), { className: "g-menu" });
+    el.setAttribute("role", "menu");
+    for (const [label, run] of items) {
+      const entry = Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick: () => { closeMenu(); run(); } });
+      entry.setAttribute("role", "menuitem");
+      el.append(entry);
+    }
+    const host = $("g");
+    host.append(el);
+    el.style.left = Math.max(4, Math.min(left, host.clientWidth - el.offsetWidth - 4)) + "px";
+    el.style.top = Math.max(4, Math.min(top, host.clientHeight - el.offsetHeight - 4)) + "px";
+    const entries = [...el.children];
+    entries[0].focus();
+    el.onkeydown = (event) => {
+      event.stopPropagation();
+      const at = entries.indexOf(document.activeElement);
+      if (event.key === "ArrowDown") entries[(at + 1) % entries.length].focus();
+      else if (event.key === "ArrowUp") entries[(at - 1 + entries.length) % entries.length].focus();
+      else if (event.key === "Escape" || event.key === "Tab") { closeMenu(); list.focus(); }
+      else return;
+      event.preventDefault();
+    };
+    const outside = (event) => { if (!el.contains(event.target)) closeMenu(); };
+    const blur = () => closeMenu();
+    closeMenu = () => {
+      el.remove();
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("blur", blur);
+      closeMenu = () => {};
+    };
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", blur);
+  }
+  function rowMenu(row, left, top) {
+    if (row?.type === "commit" || row?.type === "info") {
+      const { id, summary } = row.commit;
+      menu([[T.copyHash, () => copy(id)], [T.copyMessage, () => copy(opened.get(id)?.message ?? summary)], [T.cite, () => cite(fmt(T.citeCommit, id.slice(0, 10), summary))]], left, top);
+    } else if (row?.type === "change" || row?.type === "file") {
+      const items = row.type === "change" ? [[T.diff, () => openFile(row.path, "diff")]] : [];
+      if (row.status !== "deleted") items.push([T.open, () => openFile(row.path, "view")], [T.external, () => openFile(row.path, "external")]);
+      items.push([T.cite, () => cite(row.path)], [T.copyPath, () => copy(row.path)]);
+      menu(items, left, top);
+    }
+  }
+
+  // ---------------- Eventos ----------------
+  list.addEventListener("scroll", draw, { passive: true });
+  new ResizeObserver(draw).observe(list);
+  const hit = (event) => rows.find((row) => row.key === event.target.closest("[data-key]")?.dataset.key);
+  list.addEventListener("click", (event) => {
+    const row = hit(event);
+    if (!row) return;
+    list.focus();
+    selected = row.key;
+    activate(row);
+    draw();
+  });
+  list.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const row = hit(event), box = $("g").getBoundingClientRect();
+    if (!row) return;
+    select(row.key);
+    rowMenu(row, event.clientX - box.left, event.clientY - box.top);
+  });
+  list.addEventListener("keydown", (event) => {
+    const at = rows.findIndex((row) => row.key === selected), row = rows[at];
+    const go = (i) => { const next = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (next) select(next.key, true); };
+    const page = Math.max(1, Math.floor(list.clientHeight / ROW) - 1);
+    const keyMenu = () => rowMenu(row, 24, list.offsetTop + at * ROW - list.scrollTop + ROW);
+    const keys = {
+      ArrowDown: () => go(at + 1), ArrowUp: () => go(at < 0 ? 0 : at - 1), Home: () => go(0), End: () => go(rows.length - 1),
+      PageDown: () => go(at + page), PageUp: () => go(at - page),
+      ArrowRight: () => row?.open === false ? toggle(row) : go(at + 1),
+      ArrowLeft: () => row?.open ? toggle(row) : row?.commit && select(row.commit.id, true),
+      Enter: () => row && activate(row), " ": () => row && activate(row), ContextMenu: keyMenu,
+    };
+    const run = event.key === "F10" && event.shiftKey ? keyMenu : !event.ctrlKey && !event.metaKey && !event.altKey ? keys[event.key] : null;
+    if (!run) return;
+    event.preventDefault();
+    run();
+  });
+  $("project").onchange = (event) => { void setProject(event.target.value); save(); };
+  $("refresh").onclick = () => void again();
+  $("goHead").onclick = () => void goHead();
+  $("all").onclick = () => {
+    all = !all; limit = PAGE;
+    $("all").setAttribute("aria-pressed", String(all));
+    save();
+    void again();
+  };
+
+  function fillProjects() {
+    const known = projects.some((p) => p.id === project) || !project ? projects : [{ id: project, name: T.current }, ...projects];
+    $("project").replaceChildren(...known.map((p) => Object.assign(document.createElement("option"), { value: p.id, textContent: p.name, selected: p.id === project })));
+    $("project").hidden = !known.length;
+  }
+
+  let screenProject = null;
+  function context(ctx, first) {
+    if (typeof ctx.locale === "string") { locale = ctx.locale; T = locale.startsWith("pt") ? PT : EN; }
+    for (const id of ["all", "goHead", "refresh"]) { $(id).title = T[id]; $(id).setAttribute("aria-label", T[id]); }
+    $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
+    // Ao mudar de conversa, a janela vai para o projeto dela; trocar no seletor vale até a próxima mudança.
+    const next = ctx["agent-vision/screen-project"] ?? null;
+    const moved = next !== screenProject;
+    screenProject = next;
+    if (first) return;
+    if (moved && next) void setProject(next);
+    else build();
+  }
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
+    const { id, method, params, result, error } = event.data;
+    if (method === "ui/notifications/host-context-changed") return context(params ?? {}, false);
+    if (method === "ui/resource-teardown") return post({ id, result: {} });
+    const pending = !method && waiting.get(id);
+    if (!pending) return;
+    waiting.delete(id);
+    if (error) pending.reject(new Error(error.message)); else pending.resolve(result);
+  });
+
+  let clock, took = 0;
+  function tick() {
+    clearTimeout(clock);
+    if (!refreshSecs) return;
+    // Num repositório enorme a leitura demora: a próxima espera dez vezes o que ela levou.
+    clock = setTimeout(async () => {
+      const start = performance.now();
+      if (!document.hidden) await reload();
+      took = performance.now() - start;
+      tick();
+    }, Math.max(refreshSecs * 1000, took * 10));
+  }
+
+  (async () => {
+    const { hostContext } = await request("ui/initialize", { protocolVersion: "2025-11-21", appInfo: { name: "git", version: "0.1.0" }, appCapabilities: {} });
+    context(hostContext ?? {}, true);
+    post({ method: "ui/notifications/initialized" });
+    draw();
+    try {
+      const state = await call("state");
+      projects = state.projects.sort((a, b) => a.name.localeCompare(b.name));
+      all = state.view.all; closed = new Set(state.view.closed); refreshSecs = state.refresh;
+      $("all").setAttribute("aria-pressed", String(all));
+      const known = (id) => id && (!projects.length || projects.some((p) => p.id === id));
+      const first = [screenProject, hostContext?.projectId, state.view.project].find(known) ?? projects[0]?.id;
+      fillProjects();
+      await setProject(first);
+      tick();
+    } catch (error) { toast(error.message, true); }
+  })();
+})();
+</script>
+</body>
+</html>

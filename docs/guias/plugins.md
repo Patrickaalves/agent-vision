@@ -43,7 +43,7 @@ preset também o recebem.
 
 ## Catálogo oficial
 
-Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais e o [Excalidraw](../../plugins/excalidraw/README.md) para desenhar quadros junto com os agents, e o [Explorador de arquivos](../../plugins/explorer/README.md) para navegar e organizar os arquivos dos projetos. Instalar deixa o plugin desligado. Quando o app traz outra versão de um pacote oficial que você não modificou, o daemon o troca ao subir, com a pasta `data/` e a configuração no lugar; a aprovação continua se ele pede o mesmo. Um pacote modificado fica como está. Para rodar, revise as permissões e ligue o plugin.
+Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos no daemon. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais e o [Excalidraw](../../plugins/excalidraw/README.md) para desenhar quadros junto com os agents, o [Explorador de arquivos](../../plugins/explorer/README.md) para navegar e organizar os arquivos dos projetos e o [Git](../../plugins/git/README.md) para ver as mudanças e o grafo dos commits. Instalar deixa o plugin desligado. Quando o app traz outra versão de um pacote oficial que você não modificou, o daemon o troca ao subir, com a pasta `data/` e a configuração no lugar; a aprovação continua se ele pede o mesmo. Um pacote modificado fica como está. Para rodar, revise as permissões e ligue o plugin.
 
 ### Integrar uma tela ao app
 

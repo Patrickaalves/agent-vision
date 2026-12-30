@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarIcon, GlobeIcon, ListChecksIcon, NotebookIcon, TimerIcon, type LucideIcon, PencilRulerIcon, PuzzleIcon, FilesIcon } from "lucide-react";
+import { CalendarIcon, GlobeIcon, ListChecksIcon, NotebookIcon, TimerIcon, type LucideIcon, PencilRulerIcon, PuzzleIcon, FilesIcon, GitBranchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { api, type PluginAction } from "@/api";
 import { usePlugins } from "@/lib/plugins";
@@ -14,7 +14,7 @@ import type { PluginNavItem } from "./PluginNav";
 
 export const pluginIcons = {
   list_checks: ListChecksIcon, notebook: NotebookIcon, timer: TimerIcon, calendar: CalendarIcon, puzzle: PuzzleIcon, globe: GlobeIcon,
-  pencil_ruler: PencilRulerIcon, files: FilesIcon,
+  pencil_ruler: PencilRulerIcon, files: FilesIcon, git_branch: GitBranchIcon,
 };
 /** A janela de ferramentas em que a tela aparece: a da direita ou a da esquerda (`side` no manifesto). */
 export type PluginWindowId = "plugins" | "pluginsLeft";

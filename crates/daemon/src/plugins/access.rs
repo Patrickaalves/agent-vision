@@ -41,7 +41,8 @@ impl Extensions {
             .strip_prefix("/api/projects/")
             .and_then(|s| s.split_once('/'))
         {
-            if !matches!(resource, "health" | "git" | "commits") {
+            let commit = resource.strip_prefix("commits/").is_some_and(|id| !id.contains('/'));
+            if !commit && !matches!(resource, "health" | "git" | "commits" | "history") {
                 return false;
             }
             return key
@@ -106,6 +107,10 @@ fn ponte_restrita_nao_lista_nem_grava_em_outros_projetos() {
         assert!(policy.permits_bridge(&m, &json!({"method":method,"path":format!("/api/projects/{key}/{resource}")})), "{resource}");
         let other = format!("/api/projects/{}/{resource}", Uuid::new_v4());
         assert!(!policy.permits_bridge(&m, &json!({"method":method,"path":other})), "{resource}");
+    }
+    for resource in ["history", "commits/0123456789abcdef0123456789abcdef01234567"] {
+        assert!(policy.permits_bridge(&m, &json!({"method":"GET","path":format!("/api/projects/{key}/{resource}")})), "{resource}");
+        assert!(!policy.permits_bridge(&m, &json!({"method":"GET","path":format!("/api/projects/{}/{resource}", Uuid::new_v4())})), "{resource}");
     }
     assert!(!policy.permits_bridge(&m, &json!({"method":"GET","path":format!("/api/projects/{key}/file")})));
     assert!(

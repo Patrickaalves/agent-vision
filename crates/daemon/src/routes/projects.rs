@@ -13,6 +13,7 @@ use super::jobs::accepted;
 use super::services::{lifecycle, service_error};
 use super::{ApiResult, BaseQuery, blocking, respond};
 use crate::AppState;
+use av_core::git::graph::Scope;
 use av_core::git_remote::Source;
 use crate::project_context::ContextRequest;
 use crate::scopes::Caller;
@@ -33,6 +34,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/projects/{id}/git", get(project_git))
         .route("/api/projects/{id}/changes", get(project_changes))
         .route("/api/projects/{id}/commits", get(project_commits))
+        .route("/api/projects/{id}/commits/{commit}", get(project_commit))
+        .route("/api/projects/{id}/history", get(project_history))
         .route("/api/projects/{id}/pause", post(pause_project))
         .route("/api/projects/{id}/check", put(project_check))
         .route("/api/projects/{id}/file-index", get(project_file_index))
@@ -280,6 +283,24 @@ struct CommitsQuery {
 
 async fn project_commits(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<CommitsQuery>) -> Response {
     respond(s.manager.project_commits(id, q.limit.unwrap_or(30)).await)
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    limit: Option<usize>,
+    #[serde(default)]
+    all: bool,
+    /// O `tips` da última resposta: se nada mudou, ela volta sem os commits.
+    known: Option<String>,
+}
+
+async fn project_history(State(s): State<AppState>, Path(id): Path<Uuid>, Query(q): Query<HistoryQuery>) -> Response {
+    let scope = if q.all { Scope::All } else { Scope::Current };
+    respond(s.manager.project_history(id, scope, q.limit.unwrap_or(100), q.known).await)
+}
+
+async fn project_commit(State(s): State<AppState>, Path((id, commit)): Path<(Uuid, String)>) -> Response {
+    respond(s.manager.project_commit(id, commit).await)
 }
 
 #[derive(Deserialize)]
