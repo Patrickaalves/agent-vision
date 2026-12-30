@@ -3,7 +3,7 @@ import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
@@ -21,11 +21,13 @@ import { cx } from "@/lib/cx";
 import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
-import { runAction, useActionHandler } from "@/lib/actions";
+import { runAction, useActionHandler, useWheelShortcuts, type ActionContext } from "@/lib/actions";
 import { draftKey, dropDraft, getDraft, setDraft, setEditing, useDraft, useEditing, useHasDraft } from "@/lib/file-drafts";
 import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
+import { zoomBy } from "@/lib/file-zoom";
+import { preloadEditor } from "@/lib/preload-editor";
 import { useUserSettings } from "@/lib/settings-context";
 import {
   FILES_SCOPE, closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
@@ -41,6 +43,7 @@ import { PlainButton } from "@/components/PlainButton";
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
+const FileMarkdown = lazy(() => import("./FileMarkdown"));
 const CodeDiff = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeDiff })));
 
 /** De onde vêm os arquivos: a pasta (ou worktree) de uma tarefa ou a pasta de um projeto. */
@@ -79,14 +82,14 @@ const REREAD_MS = 4000;
 
 /**
  * Leitura do disco: relê ao reabrir (`staleTime` 0). À vista (`seen`), relê também de tempos em tempos quando nada avisa
- * da mudança (`blind`) ou para sair de uma falha. O que nunca abriu (binário, grande demais) não entra no intervalo,
+ * da mudança (`blind`) ou para sair de uma falha. Um arquivo grande só ao reabrir. O que nunca abriu (binário, grande demais) não entra no intervalo,
  * para não alternar entre o erro e "carregando".
  */
 const diskRead = (seen: boolean, blind: boolean) => ({
   retry: false,
   staleTime: 0,
   refetchInterval: ({ state }: { state: { data: unknown; status: string } }) =>
-    seen && state.data !== undefined && (blind || state.status === "error") ? REREAD_MS : false,
+    seen && state.data !== undefined && !(state.data as Partial<TaskFile> | null)?.large && (blind || state.status === "error") ? REREAD_MS : false,
 } as const);
 
 /** Relê as consultas em uso que começam por `keys` quando `signature` varia. */
@@ -287,6 +290,8 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
   const { changes, workspace: { filesOpen, tab, active }, update } = files;
   const review = "query" in changes ? changes.query : null;
   const open = (path: string, mode: FileTab["mode"]) => update((state) => openFile(state, path, mode));
+
+  useEffect(() => { if (filesOpen) preloadEditor(); }, [filesOpen]);
 
   if (!filesOpen) return <aside id="task-files" hidden />;
 
@@ -601,12 +606,34 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   });
   useRereadOn(change && JSON.stringify([change.change, change.additions, change.deletions, change.patch]), queryKey, baseKey);
   const content = query.data;
-  const { editFiles } = useUserSettings();
+  const { editFiles, markdownPreview } = useUserSettings();
   const wantsEdit = useEditing(key) || editFiles;
-  const editable = available && !deleted && !outside && !change?.binary;
+  const large = !!content?.large && !draft;
+  const editable = available && !deleted && !outside && !change?.binary && !large;
   const editing = editable && (wantsEdit || !!draft);
   const gone = !!draft && isStatus(query.error, 404);
   const stale = !!draft && !gone && !!content && content.revision !== draft.revision;
+  const panel = useRef<HTMLDivElement>(null);
+  const shown = draft?.text ?? content?.text;
+  const markdown = /\.(md|markdown)$/i.test(path) && mode === "view" && !large && !stale && shown !== undefined;
+  // Aberto numa linha (uma busca, um stack trace) ou para editar, o que se quer é o código.
+  const preview = markdown && (tab.preview ?? (markdownPreview && !tab.goto && !editing));
+  const setTab = (change: (file: FileTab) => FileTab) => update((state) => ({
+    ...state, files: state.files.map((file) => (file.path === path ? change(file) : file)),
+  }));
+  const setPreview = (on: boolean) => setTab((file) => ({ ...file, preview: on }));
+  const zoom = tab.zoom ?? 100;
+  const zoomTo = (steps: number) => setTab(({ zoom: now, ...file }) => {
+    const next = steps ? zoomBy(now, steps) : 100;
+    return next === 100 ? file : { ...file, zoom: next };
+  });
+  // Com arquivos abertos em dois lugares, vale o que está sob o mouse ou com o foco.
+  const here = ({ wheel }: ActionContext) =>
+    !!panel.current?.contains(wheel ? wheel.target as Node : document.activeElement);
+  useActionHandler("files.zoomIn", () => zoomTo(1), undefined, undefined, here);
+  useActionHandler("files.zoomOut", () => zoomTo(-1), undefined, undefined, here);
+  useActionHandler("files.zoomReset", () => zoomTo(0), undefined, undefined, here);
+  useWheelShortcuts(panel);
   const [confirming, setConfirming] = useState(false);
   const save = useMutation({
     mutationFn: () => saveDraft(client, scope, path, gone),
@@ -614,7 +641,6 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     onError: (error) => { if (isStatus(error, 409)) void query.refetch(); },
   });
   const canSave = editing && !!draft && !stale && !save.isPending;
-  const panel = useRef<HTMLDivElement>(null);
   useActionHandler("files.save", () => { if (canSave) save.mutate(); }, () => editing, undefined,
     () => !!document.activeElement?.closest(`[data-scope="${FILES_SCOPE}"]`)?.contains(panel.current));
   // O editor não mostra a marca de ordem de bytes; quem a tinha continua com ela.
@@ -650,7 +676,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   let body: ReactNode;
   if (mode === "diff" && edit?.patch) {
     body = (
-      <div className="h-full overflow-auto">
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
         <p className="text-muted-fg border-line border-b px-3 py-1.5 text-xs">{t("taskFiles.editedHint")}</p>
         <FilePatch text={edit.patch} />
       </div>
@@ -662,7 +688,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   } else if (mode === "diff" && change && (!richDiff || base.isError)) {
     // Worktree encerrada (sem arquivo no disco) ou original ilegível: fica o patch do git.
     body = (
-      <div className="h-full overflow-auto">
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
         <FilePatch text={change.patch} />
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
@@ -674,6 +700,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
+        zoom={zoom}
         original={base.data ?? ""}
         modified={deleted ? "" : content!.text}
         ask={ask}
@@ -682,23 +709,27 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   } else if (!available && !content) {
     // Worktree encerrada: a leitura do disco nem roda, e o editor ficaria carregando para sempre.
     body = change ? (
-      <div className="h-full overflow-auto">
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
         <FilePatch text={change.patch} />
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
     ) : <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
   } else if (stale) {
-    body = <CodeDiff ref={editor} uri={modelUri(scope, path)} label={label} original={content.text} modified={draft.text} ask={ask} />;
+    body = <CodeDiff ref={editor} uri={modelUri(scope, path)} label={label} zoom={zoom} original={content.text} modified={draft.text} ask={ask} />;
   } else {
-    const text = draft?.text ?? content?.text;
-    body = text === undefined ? <Loading error={query.error} /> : (
+    body = preview ? (
+      <FileMarkdown scope={scope} path={path} text={shown} zoom={zoom} label={t("taskFiles.previewOf", { path })}
+        open={(target, line) => update((state) => openFile(state, target, "view", line))} />
+    ) : shown === undefined ? <Loading error={query.error} /> : (
       <CodeEditor
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
+        zoom={zoom}
         goto={tab.goto}
-        value={text.replace(/^\uFEFF/, "")}
+        value={shown.replace(/^\uFEFF/, "")}
         file
+        light={large}
         onChange={editing ? type : undefined}
         ask={ask}
       />
@@ -718,8 +749,14 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
           <Button onClick={() => openCenterFile(store, edit.elsewhere!.project.id, edit.elsewhere!.path, "view")}>{t("taskFiles.view")}</Button>
         )}
         {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
+        {large && mode === "view" && <span className="text-muted-fg text-xs">{t("taskFiles.large")}</span>}
+        {zoom !== 100 && (
+          <Button aria-label={t("taskFiles.zoomReset", { zoom })} title={t("taskFiles.zoomReset", { zoom })}
+            onClick={() => zoomTo(0)}>{zoom}%</Button>
+        )}
+        {markdown && <Button onClick={() => setPreview(!preview)}>{t(preview ? "taskFiles.source" : "taskFiles.preview")}</Button>}
         {editable && !editing && (
-          <Button onClick={() => { setEditing(key, true); setMode("view"); }}>{t("taskFiles.edit")}</Button>
+          <Button onClick={() => { setEditing(key, true); setMode("view"); if (markdown) setPreview(false); }}>{t("taskFiles.edit")}</Button>
         )}
         {editing && mode === "view" && (
           <Button disabled={!canSave} title={isApple() ? "⌘S" : "Ctrl+S"} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
@@ -751,7 +788,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
       {available && !deleted && !gone && content && query.isError && (
         <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{query.error.message}</p>
       )}
-      <div ref={panel} className="relative min-h-0 flex-1">
+      <div ref={panel} className="relative min-h-0 flex-1" style={{ "--av-file-zoom": zoom / 100 } as CSSProperties}>
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>

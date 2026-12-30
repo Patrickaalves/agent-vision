@@ -102,11 +102,14 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 
 ## Arquivo aberto
 
-Escopo `files`. Vale com o foco num arquivo em edição, no app. Ver [Editar um arquivo](../guias/arquivos-da-tarefa.md#editar-um-arquivo).
+Escopo `files`. Valem com o foco num arquivo aberto no app, e a rodinha (`Scroll`), com o mouse sobre ele. Salvar é só para um arquivo [em edição](../guias/arquivos-da-tarefa.md#editar-um-arquivo).
 
 | Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
 |---|---|---|---|---|---|
 | Salvar arquivo | `Ctrl+S` | Exibição | campo de texto, editor | sim | `files.save` |
+| Aumentar o texto do arquivo | `Ctrl+Scroll ↑` ou `Ctrl+=` | Exibição | campo de texto, editor | sim | `files.zoomIn` |
+| Diminuir o texto do arquivo | `Ctrl+Scroll ↓` ou `Ctrl+-` | Exibição | campo de texto, editor | sim | `files.zoomOut` |
+| Texto do arquivo no tamanho normal | `Ctrl+0` | Exibição | campo de texto, editor | sim | `files.zoomReset` |
 
 ## Terminal
 

@@ -37,7 +37,8 @@ Ele só é carregado quando o primeiro arquivo abre.
   ainda sem alterações, diff grande demais), o app relê a cada 4 segundos, só com o arquivo à vista.
 - Se uma nova leitura falhar, o erro aparece acima do último texto lido.
 - **Abrir no editor**, no menu do arquivo, abre a pasta da tarefa ou do projeto no editor externo.
-- O editor abre arquivos de texto UTF-8 de até 256 KiB.
+- O editor abre arquivos de texto UTF-8 de até 5 MiB. Acima de 256 KiB, só para ler e sem cores.
+- Em leitura, um arquivo TypeScript ou JavaScript tem só as cores. Dicas e erros de sintaxe aparecem ao editar.
 - **Referenciar no chat** insere o caminho e, quando houver uma seleção no editor, o intervalo de linhas na
   próxima mensagem.
 
@@ -55,6 +56,28 @@ marca o que falta salvar, e **Parar de editar** volta à leitura. Para abrir tud
 - Links, arquivos só leitura e os maiores que 256 KiB não podem ser editados aqui. Nem o diff: volte a **Ver arquivo**.
 
 Editar a pasta de uma tarefa em andamento mexe nos mesmos arquivos que o agent. Ele pode sobrescrever o que você salvou.
+
+### Ver um Markdown formatado
+
+Um arquivo `.md` abre como página, com tabelas, diagramas Mermaid e blocos de código. **Ver código** mostra o texto como foi escrito, e
+**Visualizar** volta à página. Durante a edição, a página mostra o que você já digitou, mesmo sem salvar.
+
+- Um link para outro arquivo do projeto abre numa aba, e um link `#seção` rola até ela.
+- As imagens do projeto aparecem. Uma imagem de fora não é baixada: fica um cartão com o link.
+- Os destaques coloridos do GitHub (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) e do Wiki.js (`{.is-info}`, `{.is-success}`,
+  `{.is-warning}`, `{.is-danger}` na linha depois da citação) aparecem com a cor e o ícone de cada tipo.
+- Um bloco `<details>` abre e fecha pelo título.
+- Aberto numa linha, por uma pesquisa por exemplo, o arquivo mostra o código.
+
+Para abrir sempre no código, desligue [**Abrir Markdown formatado**](../referencia/configuracoes-do-app.md#editor).
+
+### Tamanho do texto
+
+Segure `Ctrl` e gire a rodinha sobre o arquivo para aumentar ou diminuir o texto, de 50% a 300%. Vale para o código, o diff e o Markdown
+formatado, e só para aquele arquivo: o tamanho fica guardado enquanto a aba existir. O botão com a porcentagem volta ao normal.
+
+`Ctrl+=`, `Ctrl+-` e `Ctrl+0` fazem o mesmo pelo teclado, com o foco no arquivo. As teclas e o gesto da rodinha
+[podem ser trocados](app/atalhos-e-paleta.md#mudar-as-teclas).
 
 ### Linguagem do arquivo
 

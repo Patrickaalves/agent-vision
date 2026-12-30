@@ -1,6 +1,7 @@
 /**
  * Teclas como texto: um acorde é `mod+shift+k`, `g`, `arrowdown` ou `?` (`mod` é Ctrl, ou ⌘ no
- * macOS); um atalho é uma sequência de acordes separados por espaço (`g h`). Tudo aqui é puro.
+ * macOS); um atalho é uma sequência de acordes separados por espaço (`g h`). A rodinha do mouse entra como tecla
+ * (`mod+wheelup`), sempre com um modificador. Tudo aqui é puro.
  */
 export type Chord = string;
 
@@ -35,6 +36,16 @@ export function chordOf(event: KeyLike): Chord | null {
   return parts.join("+");
 }
 
+type WheelLike = Pick<WheelEvent, "deltaX" | "deltaY" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+
+/** A rodinha com um modificador; sozinha ela só rola. A pinça do touchpad chega como Ctrl. */
+export function wheelChordOf(event: WheelLike): Chord | null {
+  // Com Shift, o navegador entrega a rodinha na horizontal.
+  const delta = event.deltaY || event.deltaX;
+  const mods = [(event.ctrlKey || event.metaKey) && "mod", event.altKey && "alt", event.shiftKey && "shift"].filter(Boolean);
+  return delta && mods.length ? [...mods, delta < 0 ? "wheelup" : "wheeldown"].join("+") : null;
+}
+
 /** Põe os modificadores na ordem certa e em minúsculas: `Shift+Mod+K` vira `mod+shift+k`. */
 export function normalizeChord(text: string): Chord {
   const [parts, name] = splitChord(text.trim().toLowerCase());
@@ -53,7 +64,7 @@ export function parseBinding(binding: string): Chord[] {
   return binding.trim().split(/\s+/).filter(Boolean).map(normalizeChord);
 }
 
-export const isModified = (chord: Chord) => chord.startsWith("mod+") || chord.startsWith("alt+") || /^f\d+$/.test(chord);
+export const isModified = (chord: Chord) => chord.startsWith("mod+") || chord.startsWith("alt+") || /^f\d+$|wheel(?:up|down)$/.test(chord);
 
 const KEY_LABEL: Record<string, string> = {
   arrowdown: "↓",
@@ -66,6 +77,8 @@ const KEY_LABEL: Record<string, string> = {
   backspace: "Backspace",
   tab: "Tab",
   delete: "Del",
+  wheelup: "Scroll ↑",
+  wheeldown: "Scroll ↓",
 };
 
 export function formatChord(chord: Chord, apple: boolean): string {

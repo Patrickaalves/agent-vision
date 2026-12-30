@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { useActionCatalog, type ActionCategory, type ActionDef } from "@/lib/actions";
-import { bindingsFor, chordOf, findConflicts, isModified, keysOf, type Chord, type Keymap } from "@/lib/keymap";
+import { bindingsFor, chordOf, findConflicts, isModified, keysOf, wheelChordOf, type Chord, type Keymap } from "@/lib/keymap";
 import { BindingList } from "./ActionKeys";
 
 const CATEGORIES: ActionCategory[] = ["go", "view", "window", "tasks", "services", "terminal", "help", "board"];
@@ -117,6 +117,23 @@ function KeymapRow({ def, label, keymap, conflicts, onChange }: {
     }
   };
 
+  const latestCommit = useRef(commit);
+  latestCommit.current = commit;
+  // Gravando, a rodinha com um modificador também vale, nas ações que a aceitam. O `onWheel` do React não impede a rolagem.
+  useEffect(() => {
+    if (!recording || !def.wheel) return;
+    const onWheel = (event: WheelEvent) => {
+      const chord = wheelChordOf(event);
+      if (!chord) return;
+      event.preventDefault();
+      event.stopPropagation();
+      chords.current = [chord];
+      latestCommit.current();
+    };
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => window.removeEventListener("wheel", onWheel, { capture: true });
+  }, [recording, def.wheel]);
+
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -139,7 +156,7 @@ function KeymapRow({ def, label, keymap, conflicts, onChange }: {
         onBlur={() => recording && commit()}
         className="h-auto px-2 py-1 text-xs"
       >
-        {recording ? t("keymap.recording") : t("keymap.change")}
+        {recording ? t(def.wheel ? "keymap.recordingWheel" : "keymap.recording") : t("keymap.change")}
       </Button>
       {keys.length > 0 && (
         <Button aria-label={t("keymap.remove", { action: label })} onClick={() => set([])} className="h-auto px-2 py-1 text-xs">

@@ -459,6 +459,7 @@ export const SETTINGS: readonly SettingDef[] = [
     section: "tools", topic: "editor", block: "editor", impact: "editor", label: "settings.editorSplit", description: "settings.editorSplitDescription",
   }),
   onOff("editFiles", { section: "tools", topic: "editor", block: "editor", label: "settings.editFiles", description: "settings.editFilesDescription" }),
+  onOff("markdownPreview", { section: "tools", topic: "editor", block: "editor", label: "settings.markdownPreview", description: "settings.markdownPreviewDescription" }),
   {
     id: "fileAssociations", kind: "custom", keys: ["fileAssociations"], layout: "inline", section: "tools", topic: "editor", block: "editor",
     label: "settings.fileAssociations", description: "settings.fileAssociationsDescription",

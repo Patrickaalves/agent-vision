@@ -1,13 +1,15 @@
 import type { ActionTarget } from "./action-target";
 import i18n from "@/lib/i18n";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   GLOBAL_SCOPE,
   bindingsFor,
   chordOf,
   isModified,
+  keysOf,
   matchBindings,
+  wheelChordOf,
   type Binding,
   type Chord,
   type Keymap,
@@ -35,6 +37,8 @@ export interface ActionContext {
   navigate: (to: string, search?: Record<string, string>) => void;
   /** A tecla que disparou, quando veio do teclado. */
   event?: KeyboardEvent;
+  /** O giro que disparou, quando veio da rodinha. */
+  wheel?: WheelEvent;
   payload?: unknown;
 }
 
@@ -61,6 +65,8 @@ export interface ActionDef {
   keywords?: string[];
   /** Atalhos padrão; o usuário muda em Configurações → Atalhos. */
   keys?: string[];
+  /** Aceita a rodinha do mouse com um modificador. Quem trata liga `useWheelShortcuts` na área em que ela vale. */
+  wheel?: boolean;
   scope?: Scope;
   /** Com o foco num campo, no editor ou no terminal, o atalho só vale se estiver aqui. */
   allowIn?: TargetKind[];
@@ -89,7 +95,7 @@ export interface ActionDef {
 }
 
 const catalog = new Map<string, ActionDef>();
-type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean; mine?: () => boolean };
+type Handler = { run: ActionHandler; enabled?: (ctx: ActionContext) => boolean; visible?: (ctx: ActionContext) => boolean; mine?: (ctx: ActionContext) => boolean };
 const handlers = new Map<string, Handler[]>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -156,7 +162,7 @@ export function useResolvedAction(id: string, target: ActionTarget, surface: "bu
  * tem o foco, com a tela dividida.
  */
 export function useActionHandler(id: string | null, run: ActionHandler, enabled?: (ctx: ActionContext) => boolean,
-  visible?: (ctx: ActionContext) => boolean, mine?: () => boolean) {
+  visible?: (ctx: ActionContext) => boolean, mine?: (ctx: ActionContext) => boolean) {
   const latest = useRef({ run, enabled, visible, mine });
   latest.current = { run, enabled, visible, mine };
   const hasEnabled = !!enabled;
@@ -167,7 +173,7 @@ export function useActionHandler(id: string | null, run: ActionHandler, enabled?
       run: (ctx: ActionContext) => latest.current.run(ctx),
       enabled: hasEnabled ? (ctx: ActionContext) => latest.current.enabled?.(ctx) ?? true : undefined,
       visible: hasVisible ? (ctx: ActionContext) => latest.current.visible?.(ctx) ?? true : undefined,
-      mine: () => latest.current.mine?.() ?? false,
+      mine: (ctx: ActionContext) => latest.current.mine?.(ctx) ?? false,
     };
     const stack = handlers.get(id) ?? [];
     handlers.set(id, [...stack, entry]);
@@ -221,7 +227,7 @@ function evaluate(def: ActionDef, ctx: ActionContext) {
   if (def.contextual && ctx.payload == null) return;
   if (def.visible && !def.visible(ctx)) return;
   const stack = handlers.get(def.id);
-  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? stack?.findLast((entry) => entry.mine?.()) ?? stack?.at(-1);
+  const handler: Handler | undefined = def.forTarget?.(ctx.payload) ?? stack?.findLast((entry) => entry.mine?.(ctx)) ?? stack?.at(-1);
   // Quem trata também pode esconder: só ele sabe, por exemplo, se há com o que comparar.
   if (handler?.visible && !handler.visible(ctx)) return;
   const run = handler?.run ?? def.run;
@@ -340,9 +346,9 @@ export function createDispatcher(getConfig: () => ShortcutConfig) {
     return false;
   };
 
-  return (event: KeyboardEvent, phase: "capture" | "bubble") => {
-    const chord = chordOf(event);
-    if (!chord || event.isComposing) return;
+  return (event: KeyboardEvent | WheelEvent, phase: "capture" | "bubble") => {
+    const chord = event instanceof WheelEvent ? wheelChordOf(event) : chordOf(event);
+    if (!chord || ("isComposing" in event && event.isComposing)) return;
     const modified = isModified(chord);
     if ((phase === "capture") !== modified) return;
     if (phase === "bubble" && event.defaultPrevented) return;
@@ -357,7 +363,7 @@ export function createDispatcher(getConfig: () => ShortcutConfig) {
     )) return;
     const modal = !!document.querySelector(MODAL);
     if (!modified && document.querySelector(POPUP)) return;
-    const ctx = actionContext({ surface: "shortcut", event, scopes: scopesFrom(target, route.pathname) });
+    const ctx = actionContext({ surface: "shortcut", ...(event instanceof WheelEvent ? { wheel: event } : { event }), scopes: scopesFrom(target, route.pathname) });
 
     const now = event.timeStamp || Date.now();
     const prefix = !modified && pending.length > 0 && now - since <= SEQUENCE_TIMEOUT ? pending : [];
@@ -391,4 +397,37 @@ export function useShortcutDispatcher() {
       window.removeEventListener("keydown", bubble);
     };
   }, []);
+}
+
+/** Quanto rolar por passo, em pixels: menos que um dente da rodinha, e o bastante para a pinça do touchpad não disparar. */
+const NOTCH = 50;
+
+/**
+ * Os atalhos com a rodinha dentro de `box`. Fica na área, e não na janela: um ouvinte que pode impedir a rolagem deixaria
+ * o app todo mais lento para rolar.
+ */
+export function useWheelShortcuts(box: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const dispatch = createDispatcher(() => shortcutConfig);
+    let rolled = 0;
+    const listen = (event: WheelEvent) => {
+      const chord = wheelChordOf(event);
+      const { keymap, enabled } = shortcutConfig;
+      if (!chord || !enabled || !actionCatalog().some((def) => def.wheel && keysOf(def, keymap).includes(chord))) return;
+      // Também nos passos pequenos: senão o navegador amplia a página inteira, e o editor rola.
+      event.preventDefault();
+      event.stopPropagation();
+      const delta = event.deltaY || event.deltaX;
+      if (Math.sign(delta) !== Math.sign(rolled)) rolled = 0;
+      rolled += event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : Math.sign(delta) * NOTCH;
+      if (Math.abs(rolled) < NOTCH) return;
+      rolled = 0;
+      dispatch(event, "capture");
+    };
+    // Na descida e sem `passive`: o Monaco trata a rodinha antes de ela subir.
+    el.addEventListener("wheel", listen, { passive: false, capture: true });
+    return () => el.removeEventListener("wheel", listen, { capture: true });
+  }, [box]);
 }

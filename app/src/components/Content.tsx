@@ -33,7 +33,8 @@ type MdastNode = {
 
 /** A tag em que um link para arquivo vira: passa pelo sanitizador só com estes atributos. */
 const FILE_TAG = "av-file";
-const allowedTags = { [FILE_TAG]: ["path", "line"] };
+// `av-callout` é o bloco de destaque de um arquivo Markdown (`lib/markdown-file.ts`).
+const allowedTags = { [FILE_TAG]: ["path", "line"], "av-callout": ["kind"] };
 const fileComponents: Components = { [FILE_TAG]: FileLink };
 
 function localImagePathFromFileUrl(url: string): string | null {

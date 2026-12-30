@@ -53,6 +53,8 @@ import {
   WandSparklesIcon,
   XIcon,
   WorkflowIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from "lucide-react";
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
@@ -606,6 +608,15 @@ export const APP_ACTIONS: ActionDef[] = [
     scope: FILES_SCOPE,
     allowIn: ["input", "editor"],
   },
+  ...(
+    [
+      ["files.zoomIn", "taskFiles.zoomIn", ["mod+wheelup", "mod+="], ZoomInIcon],
+      ["files.zoomOut", "taskFiles.zoomOut", ["mod+wheeldown", "mod+-"], ZoomOutIcon],
+      ["files.zoomReset", "taskFiles.zoomNormal", ["mod+0"], undefined],
+    ] as const
+  ).map(([id, title, keys, icon]): ActionDef => ({
+    id, title, icon, category: "view", keys: [...keys], wheel: true, scope: FILES_SCOPE, allowIn: ["input", "editor"],
+  })),
   {
     id: "terminal.clear",
     title: "terminal.clear",

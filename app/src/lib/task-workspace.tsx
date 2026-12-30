@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Task } from "@/api";
+import { zoomBy } from "@/lib/file-zoom";
 import { loadUserSettings } from "@/lib/user-settings";
 
 export type FileMode = "diff" | "view";
@@ -9,6 +10,10 @@ export interface FileTab {
   mode: FileMode;
   /** Linha a mostrar ao abrir (link de stack trace); `at` muda a cada pedido, para repetir a mesma linha. */
   goto?: { line: number; at: number };
+  /** Markdown formatado ou o código dele; sem escolha, vale a preferência. */
+  preview?: boolean;
+  /** Tamanho do texto deste arquivo, em porcentagem do normal. */
+  zoom?: number;
 }
 
 export interface Workspace {
@@ -41,12 +46,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 function readItem(raw: unknown): StoredWorkspace | null {
   if (!isRecord(raw)) return null;
-  // Só caminho e modo voltam do armazenamento: a linha pedida vale para aquela abertura.
+  // Só caminho, modo, a escolha do Markdown e o tamanho voltam do armazenamento: a linha pedida vale para aquela abertura.
   const files = (Array.isArray(raw.files) ? raw.files : [])
     .filter(
       (file): file is FileTab => isRecord(file) && typeof file.path === "string" && (file.mode === "diff" || file.mode === "view"),
     )
-    .map(({ path, mode }) => ({ path, mode }));
+    .map(({ path, mode, preview, zoom }) => ({
+      path, mode, ...(typeof preview === "boolean" && { preview }), ...(typeof zoom === "number" && Number.isFinite(zoom) && { zoom: zoomBy(zoom) }),
+    }));
   const unique = files.filter((file, index) => files.findIndex((other) => other.path === file.path) === index);
   const active = typeof raw.active === "string" && unique.some((file) => file.path === raw.active) ? raw.active : null;
   return {
@@ -262,7 +269,8 @@ export function openCenterFile(store: WorkspaceStore, projectId: string, path: s
 export function openFile(state: Workspace, path: string, mode: FileMode, line?: number): Workspace {
   const tab: FileTab = line && line > 0 ? { path, mode, goto: { line, at: Date.now() } } : { path, mode };
   const files = state.files.some((file) => file.path === path)
-    ? state.files.map((file) => (file.path === path ? tab : file))
+    // A linha pedida é do código: a escolha de ver o Markdown formatado não vale para ela.
+    ? state.files.map((file) => (file.path === path ? { ...tab, ...(file.zoom && { zoom: file.zoom }), ...(!tab.goto && file.preview !== undefined && { preview: file.preview }) } : file))
     : [...state.files, tab];
   return { ...state, files, active: path };
 }

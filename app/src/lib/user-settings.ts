@@ -316,6 +316,8 @@ export type UserSettings = {
   openFiles: boolean;
   /** O arquivo já abre pronto para editar, sem passar pelo botão Editar. */
   editFiles: boolean;
+  /** Um `.md` abre formatado, e não o código dele. */
+  markdownPreview: boolean;
   editorSplit: EditorSplit;
   /** Que linguagem usar em cada nome de arquivo (`*.inc: php, Procfile: yaml`), antes da detecção. */
   fileAssociations: string;
@@ -510,6 +512,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   costDisplay: "equivalent",
   openFiles: false,
   editFiles: false,
+  markdownPreview: true,
   editorSplit: "horizontal",
   fileAssociations: "",
   keyboardShortcuts: true,
@@ -716,6 +719,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     costDisplay: oneOf(COST_DISPLAYS, values.costDisplay, d.costDisplay),
     openFiles: bool(values.openFiles, d.openFiles),
     editFiles: bool(values.editFiles, d.editFiles),
+    markdownPreview: bool(values.markdownPreview, d.markdownPreview),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     keymap: readKeymap(values.keymap),

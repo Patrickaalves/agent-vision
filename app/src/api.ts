@@ -528,6 +528,8 @@ export interface TaskFile {
   text: string;
   /** Identifica esta versão do arquivo; volta ao gravar, para não passar por cima da mudança de outro programa. */
   revision: string;
+  /** Grande demais para gravar: abre só para ler. */
+  large?: boolean;
 }
 
 /** Sem `revision`, o arquivo é criado e não pode existir. */
@@ -1417,6 +1419,12 @@ async function avatarBlob(id: string): Promise<Blob> {
 }
 
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
+async function fileImage(path: string): Promise<Blob> {
+  const resp = await send(base() + path, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 async function attachmentBlob(id: string, name: string): Promise<Blob> {
   const resp = await send(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1893,11 +1901,9 @@ export const api = {
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
   taskRemoteImage,
-  taskFileImage: async (id: string, path: string, attachments = false): Promise<Blob> => {
-    const resp = await send(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
-    if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
-    return resp.blob();
-  },
+  taskFileImage: (id: string, path: string, attachments = false) =>
+    fileImage(`/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`),
+  projectFileImage: (id: string, path: string) => fileImage(`/projects/${id}/file-image?${new URLSearchParams({ path })}`),
   /** Estados para os quais o item pode ir, com o atual marcado. */
   workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItemState[]>(

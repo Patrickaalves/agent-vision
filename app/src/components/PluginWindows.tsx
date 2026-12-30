@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { preloadEditor } from "@/lib/preload-editor";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { CalendarIcon, GlobeIcon, ListChecksIcon, NotebookIcon, TimerIcon, type LucideIcon, PencilRulerIcon, PuzzleIcon, FilesIcon, GitBranchIcon, SearchIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
@@ -63,7 +64,7 @@ function WindowSwitch({ windows, isOpen, toggle }: { windows: PluginScreenEntry[
 /** O que está gravado pode ter sido mexido à mão ou vir de outra versão. */
 const chosenAt = (stored: Partial<Record<PluginWindowId, string[]>> | null, id: PluginWindowId) => (Array.isArray(stored?.[id]) ? stored[id] : []);
 
-export type PluginScreenEntry = PluginAction & { Icon: LucideIcon; plugin: string; key: string; title: string; nav: PluginNavItem };
+export type PluginScreenEntry = PluginAction & { Icon: LucideIcon; plugin: string; /** Alcança arquivos: dela se abre o editor. */ files: boolean; key: string; title: string; nav: PluginNavItem };
 
 /**
  * Uma posição de cada lado do workbench, usada pelas telas autorizadas daquele lado. Abrir uma troca a que estava ali; duas só
@@ -85,7 +86,7 @@ export function usePluginWindows({ pluginNav, toolWindowStripes }: UserSettings,
         // Igual ao padrão, não é escolha: some da preferência.
         updateSettings({ pluginNav: on === byDefault ? others : { ...others, [key]: on } });
       };
-      return { ...a, Icon, plugin: plugin.id, key, title: plugin.id + " · " + a.label,
+      return { ...a, Icon, plugin: plugin.id, files: !!plugin.approved?.scopes.some((scope) => scope.startsWith("files:")), key, title: plugin.id + " · " + a.label,
         nav: { label: a.label, icon: Icon, onTop: pluginNav[key] ?? byDefault, setOnTop } };
     })), [data, pluginNav, toolWindowStripes, updateSettings]);
   const layout = useLayout();
@@ -96,6 +97,8 @@ export function usePluginWindows({ pluginNav, toolWindowStripes }: UserSettings,
     const open = own.filter((a) => chosen.includes(a.key));
     return { own, open: open.length ? open : own.slice(0, 1) };
   };
+  const browsing = (["plugins", "pluginsLeft"] as const).some((id) => isVisible(layout, id) && at(id).open.some((a) => a.files));
+  useEffect(() => { if (browsing) preloadEditor(); }, [browsing]);
   const show = (a: PluginScreenEntry) => {
     const id = windowOf(a);
     // Já escolhida, sozinha ou junto de outra: a janela volta como estava.
