@@ -147,9 +147,17 @@
   const openFile = (path, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode } });
   const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
 
+  /** O caminho inteiro: a conversa que o recebe pode ser de outro projeto. */
+  function fullPath(path) {
+    const root = projects.find((p) => p.id === project)?.path;
+    if (!root) return path;
+    const windows = /^[A-Za-z]:|^\\\\/.test(root);
+    return root.replace(/[\\/]$/, "") + (windows ? "\\" + path.replaceAll("/", "\\") : "/" + path);
+  }
+
   // ---------------- Estado ----------------
   let projects = [], project = null, refreshSecs = 5, all = false, closed = new Set();
-  let files = null, graph = null, limit = PAGE, failure = "";
+  let files = null, filesCut = false, graph = null, limit = PAGE, failure = "";
   /** Commit aberto → o detalhe dele, ou `null` enquanto carrega. */
   let opened = new Map();
   let rows = [], selected = null, turn = 0, signature = "";
@@ -173,7 +181,7 @@
         const next = JSON.stringify(status);
         const changed = next !== signature || !history.same;
         signature = next;
-        files = status.files;
+        files = status.files; filesCut = !!status.truncated;
         if (!history.same) graph = history;
         if (changed) build();
       } catch (error) {
@@ -215,6 +223,7 @@
       if (!closed.has("changes")) {
         if (!files.length) rows.push({ key: "clean", type: "text", text: T.clean });
         for (const file of files) rows.push({ key: "f:" + file.path, type: "change", ...file });
+        if (filesCut) rows.push({ key: "cut", type: "text", text: T.cut });
       }
       rows.push({ key: "graph", type: "title", label: T.graph, open: !closed.has("graph") });
       if (!closed.has("graph")) {
@@ -475,7 +484,7 @@
     } else if (row?.type === "change" || row?.type === "file") {
       const items = row.type === "change" ? [[T.diff, () => openFile(row.path, "diff")]] : [];
       if (row.status !== "deleted") items.push([T.open, () => openFile(row.path, "view")], [T.external, () => openFile(row.path, "external")]);
-      items.push([T.cite, () => cite(row.path)], [T.copyPath, () => copy(row.path)]);
+      items.push([T.cite, () => cite(fullPath(row.path))], [T.copyPath, () => copy(row.path)]);
       menu(items, left, top);
     }
   }

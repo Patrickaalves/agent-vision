@@ -99,3 +99,13 @@ test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/git.html", import.meta.url), "utf8");
   assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
 });
+
+test("com milhares de arquivos mudados, a resposta cabe numa linha do protocolo e diz que foi cortada", async () => {
+  const files = Array.from({ length: 30_000 }, (_, i) => ({ path: `src/uma/pasta/qualquer/arquivo-${i}.ts`, status: "modified" }));
+  const api = async () => ({ status: 200, body: { git: true, truncated: false, files } });
+  const ctx = { config: {}, api, get: api } as unknown as Context;
+  const result = await new GitView(temp()).invoke(ctx, "status", { project: PROJECT });
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) < 1024 * 1024);
+  const status = JSON.parse(result.content[0]!.text as string);
+  assert.ok(status.truncated && status.files.length > 5_000 && status.files.length < files.length);
+});

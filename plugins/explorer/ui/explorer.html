@@ -265,7 +265,7 @@
     if (project) saved[project] = [...expanded];
     turn++;
     project = id; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set((id && saved[id]) ?? []);
-    selected = null; edit = null; found = null; query = ""; signature = ""; reading = null;
+    selected = null; edit = null; found = null; query = ""; signature = ""; reading = null; failure = "";
     $("search").value = "";
     fillProjects();
     build();
@@ -507,7 +507,11 @@
   }
   const forgetDirs = (path) => { for (const key of [...dirs.keys()]) if (key === path || key.startsWith(path + "/")) dirs.delete(key); };
   /** Relê depois de uma mudança nossa: uma leitura já em curso pode ser de antes dela. */
-  async function fresh() { await reading; signature = ""; await reload(); }
+  async function fresh() {
+    await reading; signature = ""; await reload();
+    // A lista da busca não vem da árvore: sem repetir, o arquivo renomeado ou excluído continua nela.
+    if (query) await search(true);
+  }
 
   function askTrash(row) {
     dialog(fmt(T.trashTitle, row.name), (box, close) => {
@@ -643,7 +647,6 @@
           await call("set_icon", { kind: target[0], key: target[1], icon, svg });
           close();
           await fresh();
-          if (query) await search();
         } catch (error) { toast(error.message, true); }
       };
       for (const choice of choices) {
@@ -682,12 +685,15 @@
 
   // ---------------- Busca ----------------
   let searchTimer;
-  async function search() {
+  /** `keep`: a mesma busca, refeita. A seleção e a rolagem ficam onde estavam. */
+  async function search(keep) {
     const wanted = query, mine = turn;
     try {
       const reply = await call("search", { project, query: wanted, light });
       if (wanted !== query || mine !== turn) return;
-      found = reply; selected = reply.files[0]?.[0] ?? null; tree.scrollTop = 0;
+      found = reply;
+      if (!keep || !reply.files.some(([path]) => path === selected)) selected = reply.files[0]?.[0] ?? null;
+      if (!keep) tree.scrollTop = 0;
       build();
     } catch (error) { toast(error.message, true); }
   }
@@ -740,7 +746,7 @@
     query = event.target.value.trim();
     clearTimeout(searchTimer);
     if (!query) { clearSearch(); return; }
-    searchTimer = setTimeout(search, 120);
+    searchTimer = setTimeout(() => void search(), 120);
   });
   $("search").addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") { event.preventDefault(); tree.focus(); draw(); }
@@ -766,7 +772,6 @@
       await call("set_theme", { theme: next });
       theme = next;
       await fresh();
-      if (query) await search();
     } catch (error) { toast(error.message, true); }
   }
 

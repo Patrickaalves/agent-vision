@@ -35,7 +35,7 @@ export class GitView {
 
   async invoke(ctx: Context, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     try {
-      return text(JSON.stringify(await this.#run(ctx, name, args)));
+      return answer(await this.#run(ctx, name, args));
     } catch (error) {
       return toolError(error instanceof Error ? error.message : String(error));
     }
@@ -63,7 +63,7 @@ export class GitView {
         return {};
       }
       case "status":
-        return ok(await ctx.get(`/api/projects/${project()}/file-status`));
+        return listed(await ctx.get(`/api/projects/${project()}/file-status`));
       case "graph": {
         const limit = Math.min(MAX_COMMITS, Math.max(1, Math.floor(Number(args.limit)) || 100));
         const known = typeof args.known === "string" && args.known ? { known: args.known } : {};
@@ -81,11 +81,31 @@ export class GitView {
         };
       }
       case "commit":
-        return ok(await ctx.get(`/api/projects/${project()}/commits/${id("id", /^[0-9a-f]{40}$/)}`));
+        return listed(await ctx.get(`/api/projects/${project()}/commits/${id("id", /^[0-9a-f]{40}$/)}`));
       default:
         throw new Error("Ferramenta desconhecida.");
     }
   }
+}
+
+/** O daemon descarta uma linha acima de 1 MiB sem responder. O texto vai escapado duas vezes: aqui e no protocolo. */
+const MAX_REPLY = 900 * 1024;
+const weight = (value: unknown) => Buffer.byteLength(JSON.stringify(JSON.stringify(value)));
+
+/** Os primeiros itens que cabem na resposta, e se algum ficou de fora. */
+export function fitting<T>(items: T[], room = MAX_REPLY): { items: T[]; cut: boolean; room: number } {
+  for (const [at, item] of items.entries()) {
+    const next = room - weight(item);
+    if (next < 0) return { items: items.slice(0, at), cut: true, room };
+    room = next;
+  }
+  return { items, cut: false, room };
+}
+
+/** A resposta em texto. A que ainda assim não cabe vira um erro: a tela não fica esperando até o prazo. */
+function answer(value: unknown): ToolResult {
+  if (weight(value) > MAX_REPLY + 64 * 1024) throw new Error("A resposta é grande demais para mostrar.");
+  return text(JSON.stringify(value));
 }
 
 export const refreshSecs = (config: Config) => ({ "0": 0, "15": 15 })[String(config.refresh_secs)] ?? 5;
@@ -94,4 +114,12 @@ function ok(reply: ApiResponse): unknown {
   if (reply.status === 200) return reply.body;
   const error = (reply.body as { error?: unknown } | null)?.error;
   throw new Error(typeof error === "string" ? error : `O agent-vision respondeu ${reply.status}.`);
+}
+
+/** Uma lista de arquivos, cortada no que cabe. */
+function listed(reply: ApiResponse): unknown {
+  const body = ok(reply) as { files?: unknown[]; truncated?: boolean } | null;
+  if (!body?.files) return body;
+  const { items, cut } = fitting(body.files);
+  return { ...body, files: items, truncated: body.truncated || cut };
 }
