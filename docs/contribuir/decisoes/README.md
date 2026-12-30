@@ -136,3 +136,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0094](0094-pai-e-irmas-no-meio-do-turno.md) | Quem delega muda o rumo no meio do turno, e as irmãs se avisam | 2026-12-30 |
 | [0095](0095-explorador-de-arquivos-por-plugin.md) | Explorador de arquivos por plugin, com escopos só de nomes | 2026-12-30 |
 | [0096](0096-grafo-do-git-por-plugin.md) | Grafo do git por plugin, só de leitura | 2026-12-30 |
+| [0097](0097-pesquisa-por-plugin-e-edicao-de-arquivos.md) | Pesquisa por plugin e a volta da edição de arquivos | 2026-12-30 |

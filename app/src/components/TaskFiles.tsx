@@ -4,27 +4,31 @@ import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
+import {
+  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
-import { api, type Project, type Task, type TaskFileListing, type TaskReview } from "@/api";
+import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskFileSave, type TaskReview } from "@/api";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useOnScreen } from "@/hooks/use-on-screen";
 import { cx } from "@/lib/cx";
 import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
-import { runAction } from "@/lib/actions";
-import { useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
+import { runAction, useActionHandler } from "@/lib/actions";
+import { draftKey, dropDraft, getDraft, setDraft, setEditing, useDraft, useEditing, useHasDraft } from "@/lib/file-drafts";
+import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
 import { useUserSettings } from "@/lib/settings-context";
 import {
-  closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
+  FILES_SCOPE, closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
   type FileTab, type Workspace, type WorkspaceUpdate,
 } from "@/lib/task-workspace";
 import { getActiveCompose } from "@/lib/mcp-apps";
@@ -47,9 +51,29 @@ const fileApi = {
     scope.kind === "task" ? api.taskFiles(scope.id, path) : api.projectFiles(scope.id, path),
   read: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFile(scope.id, path) : api.projectFile(scope.id, path),
+  save: (scope: FileScope, path: string, file: TaskFileSave) =>
+    scope.kind === "task" ? api.saveTaskFile(scope.id, path, file) : api.saveProjectFile(scope.id, path, file),
   base: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFileBase(scope.id, path) : api.projectFileBase(scope.id, path),
 };
+
+const fileKey = (scope: FileScope, path: string) => [`${scope.kind}-file`, scope.id, path];
+const isStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status;
+
+/** Grava a edição de um arquivo. Com `create`, ele saiu do disco e é criado de novo. */
+async function saveDraft(client: QueryClient, scope: FileScope, path: string, create = false) {
+  const key = draftKey(scope, path);
+  const draft = getDraft(key);
+  if (!draft) return;
+  const { revision } = await fileApi.save(scope, path, create ? { text: draft.text } : draft);
+  // Uma leitura começada antes de gravar traria o texto antigo.
+  await client.cancelQueries({ queryKey: fileKey(scope, path) });
+  client.setQueryData<TaskFile>(fileKey(scope, path), { text: draft.text, revision });
+  // O que foi digitado enquanto gravava continua por salvar, agora sobre a versão nova.
+  const now = getDraft(key);
+  setDraft(key, now && now.text !== draft.text ? { ...now, revision } : undefined);
+  void client.invalidateQueries({ queryKey: scope.kind === "task" ? keys.review(scope.id) : keys.changes(scope.id) });
+}
 
 const REREAD_MS = 4000;
 
@@ -428,15 +452,21 @@ function OpenFiles({ files }: { files: FilesContext }) {
   const { t } = useTranslation();
   const { scope, workspace: { files: tabs, active }, update } = files;
   const current = tabs.find((tab) => tab.path === active) ?? tabs[0];
-  const close = (path: string) => {
+  const dirty = useHasDraft(scope);
+  /** Abas com alterações por salvar que o usuário pediu para fechar. */
+  const [asking, setAsking] = useState<string[]>([]);
+  const discard = (path: string) => {
+    dropDraft(draftKey(scope, path));
     update((state) => closeFile(state, path));
     void import("./CodeEditor").then((m) => m.disposeModel(modelUri(scope, path)), () => {});
   };
   const closeMany = (paths: string[]) => {
-    for (const path of paths) close(path);
+    for (const path of paths) if (!dirty(path)) discard(path);
+    setAsking(paths.filter(dirty));
   };
+  const close = (path: string) => closeMany([path]);
   return (
-    <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
+    <section aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
       <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
         <TabsList aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
@@ -462,6 +492,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
                   >
                     <FileIcon aria-hidden className="size-3.5 shrink-0" />
                     <span className="truncate">{name}</span>
+                    {dirty(tab.path) && <span role="img" aria-label={t("taskFiles.unsaved")} title={t("taskFiles.unsaved")} className="bg-primary rounded-pill size-2 shrink-0" />}
                     {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
                   </TabsTab>
                   <PlainButton
@@ -483,7 +514,52 @@ function OpenFiles({ files }: { files: FilesContext }) {
         </TabsList>
         {current && <OpenFile key={current.path} files={files} tab={current} />}
       </Tabs>
+      <CloseDraftsDialog files={files} paths={asking} onClose={() => setAsking([])} onDiscard={discard} />
     </section>
+  );
+}
+
+/** Fechar uma aba com alterações por salvar: salvar, descartar ou voltar. */
+function CloseDraftsDialog({ files, paths, onClose, onDiscard }: {
+  files: FilesContext; paths: string[]; onClose: () => void; onDiscard: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const path of paths) {
+        try {
+          await saveDraft(client, files.scope, path);
+        } catch (error) {
+          throw isStatus(error, 409) ? new Error(t("taskFiles.conflictClosing", { path })) : error;
+        }
+        onDiscard(path);
+      }
+    },
+    onSuccess: onClose,
+  });
+  const close = () => {
+    save.reset();
+    onClose();
+  };
+  return (
+    <AlertDialog open={paths.length > 0} onOpenChange={(open) => { if (!open) close(); }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.closeDraftTitle")}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm break-words">
+          {t("taskFiles.closeDraftDescription", { paths: paths.join(", ") })}
+        </AlertDialogDescription>
+        {save.isError && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+          <Button className="text-failed" onClick={() => { paths.forEach(onDiscard); close(); }}>{t("taskFiles.discard")}</Button>
+          {files.available && (
+            <Button className="bg-primary text-primary-fg border-primary" disabled={save.isPending} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
+          )}
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -498,7 +574,11 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const edit = change ? undefined : files.edited?.find((file) => file.path === path);
   const outside = edit?.outside ?? isAbsolute(path);
   const store = useWorkspaceStore();
-  const deleted = change?.change === "deleted";
+  const key = draftKey(scope, path);
+  const draft = useDraft(key);
+  const client = useQueryClient();
+  // Apagado com uma edição por salvar: ela continua à vista, e salvar cria o arquivo de novo.
+  const deleted = change?.change === "deleted" && !draft;
   // Apagado com a aba aberta: não há mais o que ver, só o que saiu.
   const mode = deleted || outside ? "diff" : tab.mode;
   const [ref, seen] = useOnScreen<HTMLDivElement>();
@@ -506,7 +586,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   // que pode ser um ignorado pelo git, ou patch cortado), a mudança só aparece relendo.
   const patched = !!change && !change.truncated;
   const blind = !patched || withoutChanges(files.changes);
-  const queryKey = [`${scope.kind}-file`, scope.id, path];
+  const queryKey = fileKey(scope, path);
   const query = useQuery({
     queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted && !outside, ...diskRead(seen, blind),
   });
@@ -521,6 +601,33 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   });
   useRereadOn(change && JSON.stringify([change.change, change.additions, change.deletions, change.patch]), queryKey, baseKey);
   const content = query.data;
+  const { editFiles } = useUserSettings();
+  const wantsEdit = useEditing(key) || editFiles;
+  const editable = available && !deleted && !outside && !change?.binary;
+  const editing = editable && (wantsEdit || !!draft);
+  const gone = !!draft && isStatus(query.error, 404);
+  const stale = !!draft && !gone && !!content && content.revision !== draft.revision;
+  const [confirming, setConfirming] = useState(false);
+  const save = useMutation({
+    mutationFn: () => saveDraft(client, scope, path, gone),
+    // No conflito, a nova leitura mostra as duas versões.
+    onError: (error) => { if (isStatus(error, 409)) void query.refetch(); },
+  });
+  const canSave = editing && !!draft && !stale && !save.isPending;
+  const panel = useRef<HTMLDivElement>(null);
+  useActionHandler("files.save", () => { if (canSave) save.mutate(); }, () => editing, undefined,
+    () => !!document.activeElement?.closest(`[data-scope="${FILES_SCOPE}"]`)?.contains(panel.current));
+  // O editor não mostra a marca de ordem de bytes; quem a tinha continua com ela.
+  const bom = content?.text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const type = (next: string) => {
+    if (!content && !draft) return;
+    const text = bom + next;
+    const saved = content && (!draft || draft.revision === content.revision) ? content.text : undefined;
+    // O editor iguala as quebras de linha misturadas ao abrir: isso sozinho não é uma edição.
+    const same = saved !== undefined && text.replaceAll("\r\n", "\n") === saved.replaceAll("\r\n", "\n");
+    setDraft(key, same ? undefined : { text, revision: draft?.revision ?? content!.revision });
+    if (save.isSuccess || save.isError) save.reset();
+  };
   const onReference = files.onReference;
   const reference = onReference && (() => {
     const lines = editor.current?.selectedLines();
@@ -535,7 +642,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     runAction("tasks.delegate", { kind: "prefill", prompt, cwd: target.cwd } satisfies DelegatePrefill);
   });
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
-  const label = t("taskFiles.editor", { path });
+  const label = t(editing && mode === "view" ? "taskFiles.editing" : "taskFiles.editor", { path });
 
   const fileTarget = { ...fileActions(files, path), open: () => setMode(mode), reference, ask: askAgent };
   const ask = askAgent && { label: t("taskFiles.ask"), run: targetAction(fileTarget, "ask").run };
@@ -580,14 +687,19 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
     ) : <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
+  } else if (stale) {
+    body = <CodeDiff ref={editor} uri={modelUri(scope, path)} label={label} original={content.text} modified={draft.text} ask={ask} />;
   } else {
-    body = !content ? <Loading error={query.error} /> : (
+    const text = draft?.text ?? content?.text;
+    body = text === undefined ? <Loading error={query.error} /> : (
       <CodeEditor
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
         goto={tab.goto}
-        value={content.text}
+        value={text.replace(/^\uFEFF/, "")}
+        file
+        onChange={editing ? type : undefined}
         ask={ask}
       />
     );
@@ -605,6 +717,16 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         {edit?.elsewhere && (
           <Button onClick={() => openCenterFile(store, edit.elsewhere!.project.id, edit.elsewhere!.path, "view")}>{t("taskFiles.view")}</Button>
         )}
+        {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
+        {editable && !editing && (
+          <Button onClick={() => { setEditing(key, true); setMode("view"); }}>{t("taskFiles.edit")}</Button>
+        )}
+        {editing && mode === "view" && (
+          <Button disabled={!canSave} title={isApple() ? "⌘S" : "Ctrl+S"} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
+        )}
+        {editing && mode === "view" && (draft
+          ? !stale && <Button onClick={() => setConfirming(true)}>{t("taskFiles.discard")}</Button>
+          : !editFiles && <Button onClick={() => setEditing(key, false)}>{t("taskFiles.stopEditing")}</Button>)}
         {change && mode === "view" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
         {available && mode === "diff" && change && !deleted && !change.binary && (
           <Button {...targetAction(fileTarget, "view").button}>{t("taskFiles.view")}</Button>
@@ -617,12 +739,32 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         )}
       </div></ActionMenu>
       {/* A nova leitura falhou: o texto abaixo é o da última que deu certo. */}
-      {available && !deleted && content && query.isError && (
+      {save.isError && !stale && !gone && <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{save.error.message}</p>}
+      {gone && <p role="alert" className="border-line shrink-0 border-b px-3 py-1.5 text-sm">{t("taskFiles.gone")}</p>}
+      {stale && (
+        <div role="alert" className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
+          <p className="min-w-60 flex-1">{t("taskFiles.conflict")}</p>
+          <Button onClick={() => setDraft(key, undefined)}>{t("taskFiles.useDisk")}</Button>
+          <Button onClick={() => setDraft(key, { ...draft, revision: content.revision })}>{t("taskFiles.keepEdit")}</Button>
+        </div>
+      )}
+      {available && !deleted && !gone && content && query.isError && (
         <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{query.error.message}</p>
       )}
-      <div className="relative min-h-0 flex-1">
+      <div ref={panel} className="relative min-h-0 flex-1">
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.discardTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm break-words">{t("taskFiles.discardDescription", { path })}</AlertDialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+            <Button className="text-failed" onClick={() => { dropDraft(key); setConfirming(false); }}>{t("taskFiles.discard")}</Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </TabsPanel>
   );
 }

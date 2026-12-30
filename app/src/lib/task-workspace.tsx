@@ -23,6 +23,8 @@ export interface Workspace {
 export type WorkspaceUpdate = (change: (previous: Workspace) => Workspace) => void;
 
 export const WORKSPACE_KEY = "av.workspace";
+/** O foco está num arquivo aberto (`data-scope`), para os atalhos do editor. */
+export const FILES_SCOPE = "files";
 const WRITE_DELAY = 400;
 
 export interface StoredWorkspace extends Workspace {

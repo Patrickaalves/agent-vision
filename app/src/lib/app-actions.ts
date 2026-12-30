@@ -43,6 +43,7 @@ import {
   PuzzleIcon,
   RadioIcon,
   RotateCcwIcon,
+  SaveIcon,
   SearchIcon,
   ServerIcon,
   SettingsIcon,
@@ -58,6 +59,7 @@ import { defineActions, runAction, type ActionContext, type ActionDef } from "@/
 import { panel } from "@/lib/bottom-panel";
 import { TERMINAL_SCOPE, terminalAt } from "@/lib/terminal-target";
 import { toolWindows } from "@/lib/tool-windows";
+import { FILES_SCOPE } from "@/lib/task-workspace";
 import { TASK_ACTIONS } from "@/lib/actions/tasks";
 import { SESSION_ACTIONS } from "@/lib/actions/sessions";
 import { PROJECT_ACTIONS, projectOfTarget } from "@/lib/actions/projects";
@@ -593,6 +595,16 @@ export const APP_ACTIONS: ActionDef[] = [
       if (!terminal) return false;
       terminal.find();
     },
+  },
+  {
+    // Só com um arquivo em edição (`TaskFiles` trata); fora disso, a tecla segue para a página.
+    id: "files.save",
+    title: "taskFiles.save",
+    icon: SaveIcon,
+    category: "view",
+    keys: ["mod+s"],
+    scope: FILES_SCOPE,
+    allowIn: ["input", "editor"],
   },
   {
     id: "terminal.clear",

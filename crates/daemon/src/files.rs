@@ -1,7 +1,8 @@
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 use av_core::model::WorktreeState;
 use axum::Json;
@@ -17,6 +18,12 @@ use crate::routes::{error, manager_error};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_ENTRIES: usize = 2000;
+/// O arquivo novo antes de tomar o lugar do atual; se o daemon cair no meio, ele sobra na pasta.
+const TEMP_PREFIX: &str = ".av-save-";
+/// Uma gravação por vez: entre conferir a revisão e trocar o arquivo, só outro programa ainda pode mexer.
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
+pub(crate) mod search;
 
 #[derive(Deserialize)]
 pub(crate) struct FileQuery {
@@ -39,6 +46,16 @@ struct Listing {
 #[derive(Debug, Serialize)]
 struct Document {
     text: String,
+    /// Identifica esta versão do arquivo; quem grava devolve a que leu.
+    revision: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Save {
+    text: String,
+    /// A versão em que a edição se baseou. Sem ela, o arquivo não pode existir.
+    revision: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +76,8 @@ enum FileError {
     Special,
     #[error("não deu para mover para a lixeira: {0}")]
     Trash(String),
+    #[error("{0}")]
+    Search(String),
 }
 
 impl From<io::Error> for FileError {
@@ -94,6 +113,13 @@ pub(crate) async fn read(
     Query(query): Query<FileQuery>,
 ) -> Response {
     run(state, Scope::Task, id, move |root| read_path(root, &query.path)).await
+}
+
+/// Grava um arquivo de texto da tarefa. Exclusiva do token mestre, como a leitura.
+pub(crate) async fn save(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Query(query): Query<FileQuery>, Json(body): Json<Save>,
+) -> Response {
+    run(state, Scope::Task, id, move |root| save_text(root, &query.path, body)).await
 }
 
 #[derive(Deserialize)]
@@ -149,6 +175,13 @@ pub(crate) async fn project_read(
     Query(query): Query<FileQuery>,
 ) -> Response {
     run(state, Scope::Project, id, move |root| read_path(root, &query.path)).await
+}
+
+/// Grava um arquivo de texto do projeto. Exclusiva do token mestre, como a leitura.
+pub(crate) async fn project_save(
+    State(state): State<AppState>, RoutePath(id): RoutePath<Uuid>, Query(query): Query<FileQuery>, Json(body): Json<Save>,
+) -> Response {
+    run(state, Scope::Project, id, move |root| save_text(root, &query.path, body)).await
 }
 
 #[derive(Deserialize)]
@@ -283,7 +316,7 @@ async fn run_response(
         Ok(Ok(value)) => value,
         Ok(Err(err)) => {
             let status = match &err {
-                FileError::Path | FileError::Special => StatusCode::BAD_REQUEST,
+                FileError::Path | FileError::Special | FileError::Search(_) => StatusCode::BAD_REQUEST,
                 FileError::Exists => StatusCode::CONFLICT,
                 FileError::Trash(_) => StatusCode::INTERNAL_SERVER_ERROR,
                 FileError::Text | FileError::Image => StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -335,7 +368,7 @@ fn list_dir(root: &Path, path: &str) -> Result<Listing, FileError> {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if nofollow::is_git(OsStr::new(name)) {
+        if nofollow::is_git(OsStr::new(name)) || name.starts_with(TEMP_PREFIX) {
             continue;
         }
         if !matches!(kind, Kind::File | Kind::Dir) {
@@ -383,22 +416,24 @@ fn revision(meta: &std::fs::Metadata) -> String {
 }
 
 fn read_text(dir: &Dir, name: &OsStr) -> Result<Document, FileError> {
-    let mut file = open_file(dir, name)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > MAX_TEXT as u64 {
-        return Err(FileError::Text);
-    }
-    let version = revision(&meta);
-    let mut bytes = Vec::new();
-    (&mut file).take(MAX_TEXT as u64 + 1).read_to_end(&mut bytes)?;
+    let (bytes, revision) = read_bytes(dir, name, MAX_TEXT)?;
     if bytes.len() > MAX_TEXT || bytes.contains(&0) {
         return Err(FileError::Text);
     }
     let text = String::from_utf8(bytes).map_err(|_| FileError::Text)?;
+    Ok(Document { text, revision })
+}
+
+/// O conteúdo e a revisão dele. Acima de `limit`, devolve um byte a mais que ele, para quem chama perceber.
+fn read_bytes(dir: &Dir, name: &OsStr, limit: usize) -> Result<(Vec<u8>, String), FileError> {
+    let mut file = open_file(dir, name)?;
+    let version = revision(&file.metadata()?);
+    let mut bytes = Vec::new();
+    (&mut file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if revision(&file.metadata()?) != version || current_revision(dir, name)? != version {
         return Err(FileError::Conflict);
     }
-    Ok(Document { text })
+    Ok((bytes, version))
 }
 
 fn current_revision(dir: &Dir, name: &OsStr) -> Result<String, FileError> {
@@ -407,6 +442,61 @@ fn current_revision(dir: &Dir, name: &OsStr) -> Result<String, FileError> {
         Err(FileError::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(FileError::Conflict),
         Err(err) => Err(err),
     }
+}
+
+fn save_text(root: &Path, path: &str, body: Save) -> Result<serde_json::Value, FileError> {
+    if body.text.len() > MAX_TEXT || body.text.contains('\0') {
+        return Err(FileError::Text);
+    }
+    let (dir, name) = parent(root, path)?;
+    let revision = match body.revision {
+        Some(revision) => {
+            // O que o editor não abre, ele também não grava por cima.
+            if read_text(&dir, name)?.revision != revision {
+                return Err(FileError::Conflict);
+            }
+            write_bytes(&dir, name, body.text.as_bytes(), &revision)?
+        }
+        None => {
+            // Uma gravação que falha não deixa um arquivo pela metade no lugar.
+            dir.create_file(name)?;
+            let empty = current_revision(&dir, name)?;
+            let written = write_bytes(&dir, name, body.text.as_bytes(), &empty);
+            // No conflito, o que está ali já é de outro programa.
+            if !matches!(written, Ok(_) | Err(FileError::Conflict)) {
+                let _ = dir.remove_file(name);
+            }
+            written?
+        }
+    };
+    Ok(serde_json::json!({ "revision": revision }))
+}
+
+/// Troca o conteúdo de um arquivo que ainda está na versão `expected` e devolve a nova. O texto vai inteiro para um arquivo
+/// ao lado, que toma o lugar do atual de uma vez: quem lê vê o antigo ou o novo, nunca metade.
+fn write_bytes(dir: &Dir, name: &OsStr, bytes: &[u8], expected: &str) -> Result<String, FileError> {
+    let _one = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    dir.check_writable(name)?;
+    let meta = open_file(dir, name)?.metadata()?;
+    let temp = format!("{TEMP_PREFIX}{}", Uuid::new_v4());
+    let temp = OsStr::new(&temp);
+    let mut file = dir.create_new(temp)?;
+    let written = (|| {
+        file.write_all(bytes)?;
+        Dir::copy_permissions(&file, &meta)?;
+        file.sync_all()?;
+        if current_revision(dir, name)? != expected {
+            return Err(FileError::Conflict);
+        }
+        // No Windows, um arquivo aberto não pode ser trocado de nome.
+        drop(file);
+        dir.replace(temp, name)?;
+        current_revision(dir, name)
+    })();
+    if written.is_err() {
+        let _ = dir.remove_file(temp);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -497,4 +587,58 @@ mod tests {
         assert!(matches!(read_image(root.path(), "icone.png"), Err(FileError::Image)));
     }
 
+    #[test]
+    fn grava_so_por_cima_da_versao_lida_e_mantem_as_permissoes() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("codigo.sh");
+        std::fs::write(&path, "primeiro").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let save = |name: &str, text: &str, revision: Option<String>| save_text(root.path(), name, Save { text: text.into(), revision });
+        let read = read_path(root.path(), "codigo.sh").unwrap().revision;
+
+        let saved = save("codigo.sh", "segundo", Some(read.clone())).unwrap();
+        let now = read_path(root.path(), "codigo.sh").unwrap();
+        assert_eq!((now.text.as_str(), &now.revision), ("segundo", &saved["revision"].as_str().unwrap().to_owned()));
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o755);
+
+        // A versão lida antes já não vale, nem a de antes de outro programa mexer.
+        assert!(matches!(save("codigo.sh", "x", Some(read)), Err(FileError::Conflict)));
+        std::fs::write(&path, "outro programa").unwrap();
+        assert!(matches!(save("codigo.sh", "x", Some(now.revision)), Err(FileError::Conflict)));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "outro programa");
+
+        // Sem revisão, só cria: o que existe não é trocado.
+        assert!(matches!(save("codigo.sh", "x", None), Err(FileError::Exists)));
+        save("novo.txt", "criado", None).unwrap();
+        assert_eq!(read_path(root.path(), "novo.txt").unwrap().text, "criado");
+        for bad in ["../fora", ".git/config", "/etc/passwd", ""] {
+            assert!(save(bad, "x", None).is_err(), "{bad}");
+        }
+        assert!(matches!(save("grande", &"a".repeat(MAX_TEXT + 1), None), Err(FileError::Text)));
+        // Nenhum temporário ficou para trás.
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nao_grava_num_link_nem_num_arquivo_so_leitura() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(outside.path(), "fora").unwrap();
+        assert!(av_fake_cli::symlink(outside.path(), &root.path().join("link")));
+        let revision = Some(revision(&std::fs::metadata(outside.path()).unwrap()));
+        assert!(save_text(root.path(), "link", Save { text: "x".into(), revision }).is_err());
+        assert_eq!(std::fs::read_to_string(outside.path()).unwrap(), "fora");
+
+        let path = root.path().join("fixo");
+        std::fs::write(&path, "a").unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o444)).unwrap();
+        // O root grava em qualquer arquivo.
+        if std::fs::OpenOptions::new().write(true).open(&path).is_err() {
+            let revision = Some(read_path(root.path(), "fixo").unwrap().revision);
+            assert!(matches!(save_text(root.path(), "fixo", Save { text: "x".into(), revision }), Err(FileError::Io(_))));
+        }
+    }
 }

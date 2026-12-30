@@ -526,7 +526,12 @@ export interface TaskFileListing {
 
 export interface TaskFile {
   text: string;
+  /** Identifica esta versão do arquivo; volta ao gravar, para não passar por cima da mudança de outro programa. */
+  revision: string;
 }
+
+/** Sem `revision`, o arquivo é criado e não pode existir. */
+export type TaskFileSave = Pick<TaskFile, "text"> & Partial<Pick<TaskFile, "revision">>;
 
 /** O que `POST /tasks/{id}/annotate` aceita; campos ausentes não mudam. */
 export interface AnnotateBody {
@@ -953,7 +958,7 @@ export interface PluginAction {
   navigation?: boolean;
   /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
   native_browser?: boolean;
-  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler" | "files" | "git_branch";
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler" | "files" | "git_branch" | "search";
   /** Aceito, mas sem lugar próprio no app: a tela que só tem ele aparece no menu do topo. */
   sidebar?: boolean;
   badge?: boolean;
@@ -1989,6 +1994,8 @@ export const api = {
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>
     request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
+  saveTaskFile: (id: string, path: string, file: TaskFileSave) =>
+    request<Pick<TaskFile, "revision">>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`, { method: "PUT", body: JSON.stringify(file) }),
   /** O que mudou na pasta do projeto desde o HEAD; `null` fora de um repositório git. */
   projectChanges: (id: string) => request<TaskReview | null>(`/projects/${id}/changes`),
   /** Conteúdo do arquivo no HEAD do projeto (`null` se não existia), para o diff do editor. */
@@ -2010,6 +2017,8 @@ export const api = {
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
   projectFile: (id: string, path: string) =>
     request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`),
+  saveProjectFile: (id: string, path: string, file: TaskFileSave) =>
+    request<Pick<TaskFile, "revision">>(`/projects/${id}/file?path=${encodeURIComponent(path)}`, { method: "PUT", body: JSON.stringify(file) }),
   /** Sessões locais das CLIs dentro dos projetos cadastrados. */
   sessions: () => request<SessionList>("/sessions"),
   sessionStats: () => request<SessionStats[]>("/sessions/stats"),

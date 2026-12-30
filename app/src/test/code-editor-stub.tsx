@@ -46,7 +46,7 @@ function Field({ label, value, ask, onChange, ref }: Omit<Common, "uri"> & { val
   );
 }
 
-export function CodeEditor({ uri: _uri, ...props }: Common & { value: string; onChange?: (value: string) => void }) {
+export function CodeEditor({ uri: _uri, file: _file, ...props }: Common & { value: string; file?: boolean; onChange?: (value: string) => void }) {
   return <Field {...props} />;
 }
 

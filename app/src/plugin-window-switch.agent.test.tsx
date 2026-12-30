@@ -55,21 +55,38 @@ test("uma tela com `side: left` abre na janela da esquerda, sem trocar a da dire
 
 const button = (name: string) => document.querySelector<HTMLElement>(`[data-stripe-key="plugins/${name}/tela"]`)!;
 
-test("as telas do mesmo lado empilham: cada botão da faixa abre e fecha a sua", async () => {
+/** Arrasta o botão de `name` até o ponto e solta; o clique do fim do arraste vem junto, como no navegador. */
+function drag(name: string, x: number, y: number) {
+  const box = (left: number, top: number, right: number, bottom: number) => new DOMRect(left, top, right - left, bottom - top);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("av-workbench")) return box(0, 100, 1080, 900);
+    if (this.dataset.toolWindow === "plugins") return box(500, 100, 1040, 900);
+    if (this.dataset.stripe) return this.dataset.stripe === "left" ? box(0, 100, 40, 900) : box(1040, 100, 1080, 900);
+    return box(0, 0, 0, 0);
+  });
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0 };
+  const from = button(name);
+  from.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(from, { ...mouse, clientX: 1060, clientY: 120 });
+  fireEvent.pointerMove(from, { ...mouse, clientX: x, clientY: y });
+  // Sem a camada, o iframe do plugin engole o ponteiro.
+  expect(document.querySelector("[data-drag-shield]")).not.toBeNull();
+  const joining = !!document.querySelector("[data-drop-join]");
+  fireEvent.pointerUp(from, { ...mouse, clientX: x, clientY: y });
+  fireEvent.click(from, { detail: 1 });
+  return joining;
+}
+const saved = () => JSON.parse(localStorage.getItem("av.layout.pluginWindows")!);
+
+test("clicar no botão de outra tela troca a que estava aberta", async () => {
   const view = within(await openWindow(true));
   fireEvent.click(button("dois"));
   expect(await view.findByText("Conteúdo dois")).toBeTruthy();
-  expect(view.getByText("Conteúdo um")).toBeTruthy();
-  expect(view.getByRole("separator")).toBeTruthy();
-  expect(button("um").getAttribute("aria-pressed")).toBe("true");
-  expect(JSON.parse(localStorage.getItem("av.layout.pluginWindows")!)).toEqual({ plugins: ["um/tela", "dois/tela"] });
-
-  fireEvent.click(button("um"));
-  await waitFor(() => expect(view.queryByText("Conteúdo um")).toBeNull());
-  expect(view.getByText("Conteúdo dois")).toBeTruthy();
+  expect(view.queryByText("Conteúdo um")).toBeNull();
   expect(view.queryByRole("separator")).toBeNull();
+  expect(button("um").getAttribute("aria-pressed")).toBe("false");
 
-  // A última fecha a janela, e ela volta na próxima vez.
+  // De novo no mesmo botão, fecha a janela; ela volta com a mesma tela.
   fireEvent.click(button("dois"));
   await waitFor(() => expect(screen.queryByText("Conteúdo dois")).toBeNull());
   act(() => toolWindows.show("plugins"));
@@ -77,21 +94,43 @@ test("as telas do mesmo lado empilham: cada botão da faixa abre e fecha a sua",
   expect(screen.queryByText("Conteúdo um")).toBeNull();
 });
 
-test("abrir a segunda não remonta a primeira, e o cabeçalho fecha uma delas", async () => {
+test("arrastar o botão para cima da janela aberta junta as duas, sem remontar a primeira, até uma ser fechada", async () => {
   const view = within(await openWindow(true));
   const first = view.getByText("Conteúdo um");
+  // Em cima da janela, mas longe da borda da tela.
+  expect(drag("dois", 560, 400)).toBe(true);
+  expect(await view.findByText("Conteúdo dois")).toBeTruthy();
+  expect(view.getByText("Conteúdo um")).toBe(first);
+  expect(view.getByRole("separator")).toBeTruthy();
+  expect(saved()).toEqual({ plugins: ["um/tela", "dois/tela"] });
+  expect(document.querySelector("[data-drop-join], [data-drag-preview], [data-drag-shield]")).toBeNull();
+
+  // Escondida e reaberta por um dos botões, a dupla volta.
+  act(() => toolWindows.hide("plugins"));
+  await waitFor(() => expect(screen.queryByText("Conteúdo um")).toBeNull());
   fireEvent.click(button("dois"));
-  await view.findByText("Conteúdo dois");
-  expect(view.getByText("Conteúdo um")).toBe(first);
-  fireEvent.click(view.getByRole("button", { name: "Fechar Tela dois" }));
-  await waitFor(() => expect(view.queryByText("Conteúdo dois")).toBeNull());
-  expect(view.getByText("Conteúdo um")).toBe(first);
+  const back = within((await screen.findByText("Conteúdo dois")).closest<HTMLElement>("[data-tool-window]")!);
+  expect(await back.findByText("Conteúdo um")).toBeTruthy();
+
+  fireEvent.click(back.getByRole("button", { name: "Fechar Tela dois" }));
+  await waitFor(() => expect(back.queryByText("Conteúdo dois")).toBeNull());
+  expect(back.getByText("Conteúdo um")).toBeTruthy();
+  fireEvent.click(button("dois"));
+  expect(await back.findByText("Conteúdo dois")).toBeTruthy();
+  expect(back.queryByText("Conteúdo um")).toBeNull();
 });
 
-test("com o empilhamento desligado, abrir uma fecha a outra", async () => {
-  const view = within(await openWindow(true, { pluginWindowStack: false }));
-  fireEvent.click(button("dois"));
+test("soltar fora da janela não junta nada", async () => {
+  const view = within(await openWindow(true));
+  expect(drag("dois", 420, 400)).toBe(false);
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+  expect(screen.queryByText("Conteúdo dois")).toBeNull();
+});
+
+test("o botão direito junta as telas sem arrastar", async () => {
+  const view = within(await openWindow(true));
+  fireEvent.contextMenu(button("dois"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mostrar junto com a que está aberta" }));
   expect(await view.findByText("Conteúdo dois")).toBeTruthy();
-  expect(view.queryByText("Conteúdo um")).toBeNull();
-  expect(button("um").getAttribute("aria-pressed")).toBe("false");
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
 });

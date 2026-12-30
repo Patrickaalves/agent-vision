@@ -1,7 +1,7 @@
 # Arquivos da tarefa
 
-Na tela da tarefa, o painel **Arquivos** mostra o que a tarefa mudou e abre os arquivos em modo de leitura ao lado
-da conversa. Esta página cobre o painel, o editor, o **Pedir ao agent** e o que fica guardado entre
+Na tela da tarefa, o painel **Arquivos** mostra o que a tarefa mudou e abre os arquivos ao lado da conversa, para ler
+ou editar. Esta página cobre o painel, o editor, o **Pedir ao agent** e o que fica guardado entre
 aberturas do app.
 
 ## Painel Arquivos
@@ -36,10 +36,25 @@ Ele só é carregado quando o primeiro arquivo abre.
   página fica onde estava. Se a lista não mostra a mudança (pasta sem git ou compartilhada, arquivo ignorado pelo git ou
   ainda sem alterações, diff grande demais), o app relê a cada 4 segundos, só com o arquivo à vista.
 - Se uma nova leitura falhar, o erro aparece acima do último texto lido.
-- Para editar, use **Abrir no editor** no menu do arquivo. A pasta aberta é a da tarefa ou do projeto.
+- **Abrir no editor**, no menu do arquivo, abre a pasta da tarefa ou do projeto no editor externo.
 - O editor abre arquivos de texto UTF-8 de até 256 KiB.
 - **Referenciar no chat** insere o caminho e, quando houver uma seleção no editor, o intervalo de linhas na
   próxima mensagem.
+
+### Editar um arquivo
+
+O arquivo abre em modo de leitura. Clique em **Editar**, mude o texto e salve com `Ctrl+S` (`⌘S` no macOS) ou **Salvar**. Um ponto na aba
+marca o que falta salvar, e **Parar de editar** volta à leitura. Para abrir tudo já editável, ligue
+[**Abrir arquivos prontos para editar**](../referencia/configuracoes-do-app.md#editor).
+
+- **O arquivo mudou no disco enquanto você editava** (o agent mexeu nele, por exemplo): nada é sobrescrito. As duas versões aparecem lado
+  a lado, a do disco à esquerda, e você escolhe **Usar a versão do disco** ou **Manter a minha**. Manter a sua ainda pede **Salvar**.
+- **O arquivo foi excluído**: a edição continua na tela, e salvar cria o arquivo de novo.
+- Sem nada digitado, o arquivo em edição continua acompanhando o disco.
+- Fechar a aba com alterações pergunta se é para salvar ou descartar. Trocar de aba, recarregar ou fechar o app mantém a edição.
+- Links, arquivos só leitura e os maiores que 256 KiB não podem ser editados aqui. Nem o diff: volte a **Ver arquivo**.
+
+Editar a pasta de uma tarefa em andamento mexe nos mesmos arquivos que o agent. Ele pode sobrescrever o que você salvou.
 
 ### Linguagem do arquivo
 
@@ -53,6 +68,10 @@ linguagem do VS Code, que o app não roda.
 
 Para navegar por qualquer projeto sem abrir uma tarefa, ligue o plugin
 [Explorador de arquivos](../../plugins/explorer/README.md). Ele abre os arquivos no editor do centro, ao lado da tela em que você está.
+
+## Pesquisar no projeto
+
+Para achar e substituir texto em todos os arquivos, como no Search do VS Code, ligue o plugin [Pesquisar](../../plugins/search/README.md).
 
 ## Pedir ao agent
 
@@ -69,11 +88,8 @@ Sem seleção vai a linha do cursor. Trechos acima de 200 linhas são cortados, 
 ## O que fica guardado
 
 O app guarda as abas e a mensagem ainda não enviada das 40 tarefas ou projetos mais recentes
-em `av.workspace`. Ao reabrir uma aba, o app lê o arquivo do disco.
-
-**Antes de atualizar**, abra os arquivos com alterações pendentes na versão anterior e copie o
-conteúdo para arquivos separados. Confira as cópias antes de fechar o app. A nova versão não
-recupera rascunhos de código e pode sobrescrever o armazenamento das abas.
+em `av.workspace`. Ao reabrir uma aba, o app lê o arquivo do disco. As edições por salvar ficam em `av.drafts`, neste
+navegador ou app: elas não chegam ao daemon nem ao agent até você salvar.
 
 ## Fechar o app
 

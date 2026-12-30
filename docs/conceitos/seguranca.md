@@ -117,6 +117,10 @@ daemon para garantir isso.
 - **Nomes de arquivos não são o conteúdo.** `files:read` lista pastas, nomes e o estado no git; `files:write` cria um arquivo vazio
   ou uma pasta, renomeia, move e manda para a lixeira. Nenhum dos dois lê ou grava texto, segue links, sai da pasta do projeto,
   toca no `.git` ou troca o que já existe ([ADR 0095](../contribuir/decisoes/0095-explorador-de-arquivos-por-plugin.md)).
+- **A pesquisa é a exceção que alcança o conteúdo.** `files:search` devolve as linhas encontradas nos arquivos de um projeto, e uma expressão
+  ampla encontra todas: aprove como quem deixa ler o código. `files:replace` troca o texto de uma pesquisa. Os dois ignoram o que o git
+  ignora, como um `.env` no `.gitignore`, e um segredo commitado continua ao alcance deles
+  ([ADR 0097](../contribuir/decisoes/0097-pesquisa-por-plugin-e-edicao-de-arquivos.md)).
 - **Escolher conexões e skills também é só do mestre**: o escopo de tarefas, projetos ou presets não serve de
   atalho. Com outro token, `POST /api/tasks` com `connections` ou `skills`, `PUT /api/projects/{id}` com
   essas listas, e criar ou mudar um preset trocando essas listas (ou mandando `mcp_servers`, que vira

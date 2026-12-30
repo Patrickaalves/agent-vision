@@ -266,6 +266,81 @@
       ]
     },
     {
+      "id": "search",
+      "name": "Pesquisar",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Pesquisa e substitui texto nos arquivos do projeto, como o Search do VS Code.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "search",
+        "pesquisar",
+        "buscar",
+        "substituir",
+        "replace",
+        "mcp-apps"
+      ],
+      "path": "plugins/search",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "f4e60b10590c7693fee3fe1e5e2b62740d1da81e98fbe9b582821bcd72ce6881",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "cbc1ad79e89ee8aed9a1489276cab0844e2d844f3340388c016c61906e04c0cf",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "db3529e3cae648dba8001022e3b730781e179a4c6cedd64dd532417bbeecf85e",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "42fc136398ced323c2a77b40fceed66658e2a152aabed155ed7b63cf8f562442",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "8a8d76f1a16f117f9548928e42092d9ea5a09bc6d42a3da90a8e2a8f91227a5a",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "0ff89401ab874ed5f43f82cd3d92367d30feba7a0cd4d906c1988422abd96b5a",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "184beb2dc81eefa124379080eb756f8eb24493b23c943b0eb64a55f7dd52c3b7",
+          "executable": false
+        },
+        {
+          "path": "ui/search.html",
+          "sha256": "e5760c09fe0996724e39a8c1befbf502182d873cefebe026e50fd9c587f714a7",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:db39d5398b3a8b34125383031df1dfada6a2fac5f71df904b1bf6c897422e96b"
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",

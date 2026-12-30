@@ -130,9 +130,9 @@ function useLatest<T>(value: T) {
  * O wrapper troca o texto só de leitura com `setValue`, que volta ao topo e perde a seleção. Quando o arquivo é relido
  * com a aba aberta, guarda a posição antes (efeito de layout) e a devolve depois (o efeito do filho roda primeiro).
  */
-function useKeepView(editor: { current: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null }, on: boolean, ...texts: string[]) {
+function useKeepView(editor: { current: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null }, on: () => boolean, ...texts: string[]) {
   const view = useRef<ReturnType<monaco.editor.IStandaloneDiffEditor["saveViewState"]> | monaco.editor.ICodeEditorViewState>(null);
-  useLayoutEffect(() => { view.current = on ? editor.current?.saveViewState() ?? null : null; }, texts);
+  useLayoutEffect(() => { view.current = on() ? editor.current?.saveViewState() ?? null : null; }, texts);
   useEffect(() => { if (view.current) editor.current?.restoreViewState(view.current as never); }, texts);
 }
 
@@ -186,10 +186,12 @@ export interface CodeMarker {
 
 const MARKER_SEVERITY = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, hint: monaco.MarkerSeverity.Hint };
 
-export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, ref }: Common & {
+export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, file, ref }: Common & {
   value: string;
   /** Com ele, o texto é editável; sem ele, só leitura. */
   onChange?: (value: string) => void;
+  /** Um arquivo do disco: editar não muda o minimapa nem o recuo dele. */
+  file?: boolean;
   markers?: readonly CodeMarker[];
   /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
   goto?: { line: number; at: number };
@@ -199,7 +201,8 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const asking = useLatest(ask);
   const latest = useLatest(value);
-  useKeepView(editor, !onChange, value);
+  // Ao digitar, o texto recebido já é o do editor: devolver a posição atrapalharia o cursor.
+  useKeepView(editor, () => editor.current?.getValue() !== value, value);
   useEffect(() => {
     if (!mounted || !goto) return;
     const line = Math.min(goto.line, mounted.getModel()?.getLineCount() ?? goto.line);
@@ -231,7 +234,7 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
       theme={THEME}
       keepCurrentModel
       loading={null}
-      options={{ ...baseOptions(), readOnly: !onChange, ariaLabel: label, ...(onChange ? { tabSize: 2, minimap: { enabled: false } } : {}) }}
+      options={{ ...baseOptions(), readOnly: !onChange, ariaLabel: label, ...(onChange && !file ? { tabSize: 2, minimap: { enabled: false } } : {}) }}
       onChange={(next) => onChange?.(next ?? "")}
       onMount={(instance) => {
         editor.current = instance;
@@ -250,7 +253,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const asking = useLatest(ask);
   const latest = useLatest(modified);
-  useKeepView(editor, true, original, modified);
+  useKeepView(editor, () => true, original, modified);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
     snippet: () => snippetOf(editor.current?.getModifiedEditor() ?? null),

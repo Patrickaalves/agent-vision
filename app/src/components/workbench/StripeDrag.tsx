@@ -19,6 +19,8 @@ export interface StripeItem {
   icon: LucideIcon;
   /** Abre a janela; um plugin escolhe também a tela dele. */
   show: () => void;
+  /** Junta a tela de um plugin às que já estão na janela aberta. */
+  join?: () => void;
   /** A tela de um plugin também pode ir para o menu do topo. */
   nav?: PluginNavItem;
 }
@@ -30,10 +32,12 @@ interface Dragging {
   drop: ToolWindowDrop | null;
   /** Vai para o menu do topo, se solto agora. */
   top: boolean;
+  /** Divide a janela aberta com a tela que está lá, se solto agora. */
+  join: boolean;
 }
 
 let dragging: Dragging | null = null;
-let geometry: (DropGeometry & { ids: Record<Anchor, string[]> }) | null = null;
+let geometry: (DropGeometry & { ids: Record<Anchor, string[]>; own: DOMRect | null }) | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -78,6 +82,7 @@ function measure(workbench: HTMLElement, id: string): typeof geometry {
     rightStripe: right.left,
     middles,
     ids,
+    own: workbench.querySelector(`[data-tool-window="${id}"]`)?.getBoundingClientRect() ?? null,
     split: ((group("left")?.getBoundingClientRect().bottom ?? left.top) + (group("bottom")?.getBoundingClientRect().top ?? left.bottom)) / 2,
   };
 }
@@ -85,11 +90,19 @@ function measure(workbench: HTMLElement, id: string): typeof geometry {
 /** Os eventos de uma faixa. `items` são os botões que ela mostra, pela chave de cada um. */
 export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
   const toTop = (item: StripeItem, point: DragPoint) => !!item.nav && !item.nav.onTop && overHeader(point);
+  // Sobre a janela aberta, ou na borda da tela em que ela já está: é o mesmo alvo.
+  const joins = (item: StripeItem, { x, y }: DragPoint, drop: ToolWindowDrop | null) => {
+    const own = geometry?.own;
+    if (!item.join || !own || (drop && drop.index !== null)) return false;
+    return (x >= own.left && x <= own.right && y >= own.top && y <= own.bottom) || drop?.anchor === toolWindows.get().windows[item.id]?.anchor;
+  };
   const at = (item: StripeItem, point: DragPoint) => {
     const { x, y } = point;
     const top = toTop(item, point);
     showPluginNavDrop(top ? point : null);
-    set({ item, x, y, top, drop: top ? null : geometry && dropAt(x, y, geometry) });
+    const drop = top ? null : geometry && dropAt(x, y, geometry);
+    const join = !top && joins(item, point, drop);
+    set({ item, x, y, top, join, drop: join ? null : drop });
   };
   const clear = () => {
     geometry = null;
@@ -114,8 +127,10 @@ export function useStripeDrag(items: { current: Map<string, StripeItem> }) {
       }
       const { x, y } = point;
       const drop = geometry && dropAt(x, y, geometry);
+      const join = joins(item, point, drop);
       const next = drop && drop.index !== null ? geometry!.ids[drop.anchor][drop.index] : undefined;
       clear();
+      if (join) return item.join!();
       if (!drop) return;
       const layout = toolWindows.get();
       const window = layout.windows[item.id];
@@ -140,11 +155,18 @@ export function StripeDragOverlay() {
   const { t } = useTranslation();
   const state = useSyncExternalStore(subscribe, () => dragging);
   if (!state) return null;
-  const { item: { icon: Icon, id, label }, drop, top, x, y } = state;
+  const { item: { icon: Icon, id, label }, drop, top, join, x, y } = state;
   const size = TOOL_WINDOWS.find((spec) => spec.id === id)?.size ?? 300;
-  const name = top ? t("plugins.nav.dropOn") : drop && t(`toolWindow.anchor.${drop.anchor}`);
+  const name = top ? t("plugins.nav.dropOn") : join ? t("toolWindow.join") : drop && t(`toolWindow.anchor.${drop.anchor}`);
+  const own = join ? geometry?.own : null;
   return (
     <>
+      {/* Cobre os iframes dos plugins: o ponteiro sobre eles seria do iframe, e o arraste travaria na borda. */}
+      <div aria-hidden data-drag-shield="" className="fixed inset-0 z-40" />
+      {own && geometry && (
+        <div aria-hidden data-drop-join="" className={cx(DROP_PREVIEW, "absolute")}
+          style={{ left: own.left - geometry.area.left, top: own.top - geometry.area.top, width: own.width, height: own.height }} />
+      )}
       {drop?.index === null && (
         <div
           aria-hidden

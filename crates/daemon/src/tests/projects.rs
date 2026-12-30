@@ -121,7 +121,7 @@ async fn estado_dos_repositorios_recupera_de_falha_geral_sem_refresh() {
 }
 
 #[tokio::test]
-async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
+async fn arquivos_do_projeto_e_da_worktree_isolada_nao_se_misturam() {
     let tmp = tempfile::tempdir().unwrap();
     let root = av_core::paths::canonicalize(tmp.path()).unwrap();
     let project = root.join("projeto");
@@ -141,11 +141,16 @@ async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
     let app = router(manager, &Config::for_tests());
     for (scope, expected) in [(format!("projects/{id}"), "projeto"), (format!("tasks/{}", task.id), "tarefa")] {
         let uri = format!("/api/{scope}/file?path=texto");
-        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::METHOD_NOT_ALLOWED);
+        // Sem a revisão lida, gravar só cria: o arquivo que já existe fica como está.
+        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::CONFLICT);
         let (status, body) = call(&app, Method::GET, &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body, json!({"text":expected}));
+        assert_eq!(body["text"], expected);
+        let novo = json!({"text": format!("{expected} novo"), "revision": body["revision"]});
+        assert_eq!(call(&app, Method::PUT, &uri, Some(novo)).await.0, StatusCode::OK);
     }
+    assert_eq!(std::fs::read_to_string(project.join("texto")).unwrap(), "projeto novo");
+    assert_eq!(std::fs::read_to_string(wt.join("texto")).unwrap(), "tarefa novo");
 }
 
 #[tokio::test]
@@ -530,4 +535,50 @@ async fn arquivos_do_projeto_por_escopo_listam_nomes_e_mudam_sem_dar_o_conteudo(
     for rest in ["file?path=sub/a.txt", "base?path=sub/a.txt", "changes"] {
         assert_eq!(call_with(&app, Method::GET, &at(project.id, rest), None, Some(&reader)).await.0, StatusCode::FORBIDDEN, "{rest}");
     }
+}
+
+#[tokio::test]
+async fn gravar_e_so_do_mestre_e_a_pesquisa_tem_escopos_proprios() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(dir.path().join(".env"), "SENHA=velho").unwrap();
+    std::fs::write(dir.path().join("a.txt"), "velho\noutro velho\n").unwrap();
+    drop(repo);
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let at = |rest: &str| format!("/api/projects/{}/{rest}", project.id);
+    let (_, searcher) = scoped_token(&app, &["files:search", "files:write"]).await;
+    let (_, replacer) = scoped_token(&app, &["files:replace"]).await;
+
+    // O texto inteiro: só o mestre, e só por cima da versão que leu.
+    let file = at("file?path=a.txt");
+    let (_, read) = call(&app, Method::GET, &file, None).await;
+    let body = json!({ "text": "velho\n", "revision": read["revision"] });
+    assert_eq!(call_with(&app, Method::PUT, &file, Some(body.clone()), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    let (status, saved) = call(&app, Method::PUT, &file, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(saved["revision"], read["revision"]);
+    assert_eq!(call(&app, Method::PUT, &file, Some(body)).await.0, StatusCode::CONFLICT);
+
+    // A pesquisa não chega ao que o git ignora, e a troca pede o outro escopo.
+    let query = json!({ "text": "velho" });
+    let search = json!({ "search": query });
+    assert_eq!(call_with(&app, Method::POST, &at("search"), Some(search.clone()), Some(&replacer)).await.0, StatusCode::FORBIDDEN);
+    let (_, found) = call_with(&app, Method::POST, &at("search"), Some(search), Some(&searcher)).await;
+    assert_eq!(found["files"].as_array().unwrap().len(), 1);
+    assert_eq!(found["files"][0]["matches"][0], json!({ "line": 1, "before": "", "hit": "velho", "after": "" }));
+    let target = |path: &str| json!({
+        "search": query, "replacement": { "text": "novo" },
+        "files": [{ "path": path, "revision": found["files"][0]["revision"], "matches": [0] }],
+    });
+    assert_eq!(call_with(&app, Method::POST, &at("replace"), Some(target("a.txt")), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(target("a.txt")), Some(&replacer)).await;
+    assert_eq!(done, json!({ "files": 1, "matches": 1, "failed": [] }));
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(target(".env")), Some(&replacer)).await;
+    assert_eq!(done["failed"][0]["path"], ".env");
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "novo\n");
+    let bad = json!({ "search": { "text": "(", "regex": true } });
+    assert_eq!(call_with(&app, Method::POST, &at("search"), Some(bad), Some(&searcher)).await.0, StatusCode::BAD_REQUEST);
 }

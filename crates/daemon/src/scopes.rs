@@ -12,7 +12,8 @@
 //!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
 //!
 //! Dos arquivos de um projeto, os escopos dão só os nomes: `files:read` lista, e `files:write` cria vazio, renomeia e manda
-//! para a lixeira (ADR 0095). Ler ou gravar o conteúdo continua só do mestre.
+//! para a lixeira (ADR 0095). O conteúdo só sai e só muda por uma pesquisa, com escopos próprios: `files:search` devolve as linhas
+//! encontradas, e `files:replace` troca o texto delas (ADR 0097). Abrir ou gravar um arquivo inteiro continua só do mestre.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -38,6 +39,8 @@ pub const ALL: &[(&str, &str)] = &[
     ("projects:clone", "Clonar projetos dos servidores de AV_CLONE_HOSTS com o login do git da máquina e buscar as novidades deles"),
     ("files:read", "Ver os nomes dos arquivos e pastas dos projetos e quais mudaram no git, sem o conteúdo"),
     ("files:write", "Criar arquivos vazios e pastas, renomear, mover e mandar para a lixeira nos projetos"),
+    ("files:search", "Pesquisar no texto dos arquivos dos projetos e ler as linhas encontradas, menos nos que o git ignora"),
+    ("files:replace", "Trocar texto dentro dos arquivos dos projetos, a partir de uma pesquisa"),
     ("presets:read", "Ler presets e modelos de tarefa"),
     ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
     ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
@@ -143,6 +146,9 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/projects/{id}/entries", "files:write"),
     ("PUT", "/api/projects/{id}/entries", "files:write"),
     ("POST", "/api/projects/{id}/entries/trash", "files:write"),
+    // files:search e files:replace: o único caminho até o conteúdo (ADR 0097). São `POST` só pelo tamanho do pedido.
+    ("POST", "/api/projects/{id}/search", "files:search"),
+    ("POST", "/api/projects/{id}/replace", "files:replace"),
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),

@@ -100,6 +100,14 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
 | Alternar a autonomia da próxima mensagem entre total e somente leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
 
+## Arquivo aberto
+
+Escopo `files`. Vale com o foco num arquivo em edição, no app. Ver [Editar um arquivo](../guias/arquivos-da-tarefa.md#editar-um-arquivo).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Salvar arquivo | `Ctrl+S` | Exibição | campo de texto, editor | sim | `files.save` |
+
 ## Terminal
 
 Escopo `terminal`. Valem com o foco num terminal (a tela dele ou a aba do painel) e agem nele. Copiar, colar e quebrar linha estão em [Terminais](../guias/app/terminais.md#atalhos-no-terminal).

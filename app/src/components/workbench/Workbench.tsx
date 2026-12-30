@@ -5,6 +5,7 @@ import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, 
 import { useTranslation } from "react-i18next";
 import { BookOpenIcon, PuzzleIcon, ActivityIcon, ClipboardListIcon, FileDiffIcon, FolderTreeIcon, ServerIcon, SparklesIcon, PanelBottomIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
+import { MenuItem } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { useActionKeysLabel } from "@/components/ActionKeys";
@@ -154,6 +155,7 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
       label: plugin?.nav.label ?? t(ui.label),
       icon: plugin?.icon ?? ui.icon,
       show: plugin?.show ?? (() => toolWindows.show(id, { focus: true })),
+      join: plugin?.join,
       nav: plugin?.nav,
     });
     return () => void map.delete(key);
@@ -165,7 +167,11 @@ function StripeButton({ id, layout, anchor, plugin, items }: { plugin?: PluginSt
   const restore = id === "console" && layout.maximized === id;
   const hint = id !== "console" ? label : restore ? t("panel.restoreHint") : visible ? t("panel.hide") : t("panel.openHint");
   return (
-    <ToolWindowMenu id={id} extra={plugin && <PluginNavMenuItem item={plugin.nav} />}>
+    <ToolWindowMenu id={id} extra={plugin && <>
+      {/* O mesmo que arrastar para cima da janela, para o teclado e o toque. */}
+      {plugin.join && <MenuItem onSelect={plugin.join}>{t("toolWindow.join")}</MenuItem>}
+      <PluginNavMenuItem item={plugin.nav} />
+    </>}>
       <Tooltip delay={300}>
         <TooltipTrigger
           render={

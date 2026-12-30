@@ -419,6 +419,7 @@ dependencies = [
  "keyring",
  "libc",
  "portable-pty",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

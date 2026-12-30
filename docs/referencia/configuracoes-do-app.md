@@ -83,7 +83,6 @@ Para manter colunas alinhadas no terminal, prefira uma das fontes Mono.
 | **Identificação da CLI** | Ao lado do nome, Sobreposto ao avatar, Oculto | Ao lado do nome | para bots e presets, mostra a CLI depois do nome no chat, na segunda linha da lateral, nos metadados do quadro e em um selo no mural. A sobreposição usa o ícone oficial no canto inferior direito. Ocultar mantém o avatar principal. |
 | **Estado no rosto** | Ligado, Desligado | Desligado | anel na cor do estado em volta do rosto no cabeçalho, no chat e no mural, que pulsa enquanto a tarefa roda (para com **Reduzir animações**). Só com os rostos ligados |
 | **Barras das janelas de ferramentas** | Ligado, Desligado | Ligado | faixas com os botões das [janelas de ferramentas](../guias/app/README.md#janelas-de-ferramentas) nas bordas, mais a documentação; desligadas, **Atividade**, **Chats e terminais** e a documentação vão para o cabeçalho |
-| **Empilhar as janelas de plugins** | Ligado, Desligado | Ligado | as telas de plugins do mesmo lado ficam [uma sobre a outra](../guias/plugins.md#integrar-uma-tela-ao-app); desligado, abrir uma fecha a outra |
 
 O tema **Anime** combina rosa e índigo com retícula de mangá no cabeçalho e sombras marcadas nos
 painéis.
@@ -277,6 +276,7 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+| **Abrir arquivos prontos para editar** | Ligado, Desligado | Desligado | dispensa o botão **Editar**; nada é gravado até você salvar ([Editar um arquivo](../guias/arquivos-da-tarefa.md#editar-um-arquivo)) |
 | **Linguagem por nome de arquivo** | `nome: linguagem`, separados por vírgula | vazio | que linguagem colore cada arquivo, antes da detecção automática, como o `files.associations` do VS Code. Exemplo: `*.inc: php, Jenkinsfile: java` |
 
 ### Navegador
@@ -499,7 +499,7 @@ de processo (processo principal, interface/renderer, GPU e auxiliares do CEF), s
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
-`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.drafts`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

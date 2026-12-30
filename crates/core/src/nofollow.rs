@@ -1,4 +1,4 @@
-//! Pastas abertas sem seguir links, para ler e mudar nomes dentro de uma raiz
+//! Pastas abertas sem seguir links, para ler, gravar e mudar nomes dentro de uma raiz
 //! que um agent pode estar mexendo ao mesmo tempo.
 //!
 //! Quem usa: a leitura dos perfis de serviço (`service_profiles::ProjectFiles`) e os arquivos do
@@ -16,9 +16,7 @@
 //!   pastas acima da raiz não são conferidas (no Unix, um link ali já recusa a raiz).
 
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-#[cfg(windows)]
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::io;
 use std::path::Path;
 
@@ -54,6 +52,7 @@ pub use imp::Dir;
 #[cfg(unix)]
 mod imp {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Component;
 
     use rustix::fd::OwnedFd;
@@ -170,6 +169,36 @@ mod imp {
                 }
                 other => Ok(other?),
             }
+        }
+
+        /// Erro se o usuário do daemon não pode gravar no nome. Trocar um arquivo só depende da pasta, então isto é conferido antes.
+        pub fn check_writable(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::accessat(&self.0, name, fs::Access::WRITE_OK, AtFlags::SYMLINK_NOFOLLOW)?)
+        }
+
+        /// Cria um arquivo para gravar, só do dono. `AlreadyExists` se o nome já está em uso.
+        pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
+            check_name(name)?;
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            Ok(File::from(fs::openat(&self.0, name, flags, Mode::RUSR | Mode::WUSR)?))
+        }
+
+        /// Dá a `file` as permissões (`rwx` de dono, grupo e outros) de `like`.
+        pub fn copy_permissions(file: &File, like: &Metadata) -> io::Result<()> {
+            file.set_permissions(std::fs::Permissions::from_mode(like.permissions().mode() & 0o777))
+        }
+
+        /// Põe `from` no lugar de `to`, os dois nesta pasta, de uma vez só.
+        pub fn replace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+            check_name(from)?;
+            check_name(to)?;
+            Ok(fs::renameat(&self.0, from, &self.0, to)?)
+        }
+
+        pub fn remove_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::unlinkat(&self.0, name, AtFlags::empty())?)
         }
     }
 }
@@ -318,6 +347,38 @@ mod imp {
                 return Err(io::ErrorKind::AlreadyExists.into());
             }
             std::fs::rename(from, dest)
+        }
+
+        /// Erro se o arquivo está marcado só leitura.
+        pub fn check_writable(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            if std::fs::symlink_metadata(self.path.join(name))?.permissions().readonly() {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "arquivo só leitura"));
+            }
+            Ok(())
+        }
+
+        /// Cria um arquivo para gravar. `AlreadyExists` se o nome já está em uso.
+        pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
+            check_name(name)?;
+            File::options().write(true).create_new(true).open(self.path.join(name))
+        }
+
+        /// No Windows não há bits de permissão a copiar; o arquivo novo herda a ACL da pasta.
+        pub fn copy_permissions(_file: &File, _like: &Metadata) -> io::Result<()> {
+            Ok(())
+        }
+
+        /// Põe `from` no lugar de `to`, os dois nesta pasta (`MoveFileEx` com substituição).
+        pub fn replace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+            check_name(from)?;
+            check_name(to)?;
+            std::fs::rename(self.path.join(from), self.path.join(to))
+        }
+
+        pub fn remove_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            std::fs::remove_file(self.path.join(name))
         }
     }
 }

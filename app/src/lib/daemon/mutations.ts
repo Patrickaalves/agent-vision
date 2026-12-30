@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, isSettled, type AgentKind, type AnnotateBody, type ContinueSessionInput, type ConversationLink, type IntegrationProvider, type Task, type TaskSummary, type MessageOptions, type PermissionAnswer, type TaskSubmission } from "@/api";
 import { refreshTaskCommands } from "@/lib/command-results";
 import { clearDraft, taskDraftScope } from "@/lib/drafts";
+import { forgetDrafts } from "@/lib/file-drafts";
 import { forgetWorkspace } from "@/lib/task-workspace";
 import { CONVERSATION_META } from "@/lib/project-conversation";
 import { CHAT_SUBTASKS, USER_CHATS, isChatSubtask } from "@/lib/chats";
@@ -356,6 +357,7 @@ export function useDeleteTask() {
     onSuccess: (_, id) => {
       removeTask(qc, id);
       forgetWorkspace(id);
+      forgetDrafts({ kind: "task", id });
       clearDraft(taskDraftScope(id));
     },
   });
