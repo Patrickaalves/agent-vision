@@ -380,7 +380,7 @@ lidas, e sempre só leitura.
 | POST | `/api/sessions/{agent}/{id}/continue` | Continua uma sessão local (de um projeto cadastrado) como tarefa do daemon `{prompt, autonomy?, model?, effort?, role?, chat?, to?, attachments?}`, retomando a sessão no primeiro turno, com o nome dela e, em `meta`, `handoff.agent` e `handoff.session`. `chat: true` abre um chat em vez de uma tarefa. O nome que passa de 120 caracteres é encurtado. Chamar de novo para a mesma sessão abre outra tarefa: quem evita a segunda é o app. `attachments` são nomes de `POST /api/attachments`, só com o token mestre. `to` é outra CLI: em vez de retomar, abre uma tarefa nela com o histórico da sessão nas instruções (pedido original, arquivos tocados e últimas mensagens, até 20 mil caracteres, entre `<data>`); ver [ADR 0049](../contribuir/decisoes/0049-continuar-com-outro-agent.md). |
 | GET | `/api/sessions/{agent}/{id}/comms` | Comunicação da sessão. Formato [abaixo](#comunicação). |
 | GET | `/api/tasks/{id}/comms` | A mesma visão para uma tarefa do av (pai, subtarefas da árvore de delegação e as entregas entre elas). |
-| GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated}`, até 500 nós. |
+| GET | `/api/comms/tree?agent=&id=` ou `?task=` | Árvore inteira do nó (sobe até a raiz e desce pelos filhos): `{root, nodes: [{node, parent, label, depth}], messages, truncated, reviews?}`, até 500 nós. `reviews`, só numa árvore de tarefas, traz as revisões com veredito: `[{reviewer, task, approved, findings}]`, com os ids de quem revisou e da tarefa revisada e o número de problemas. |
 | GET | `/api/comms/pending?days=` | Mensagens entre agents dos últimos N dias (padrão 7) que falharam, não chegaram ou chegaram e não foram lidas, da mais nova à mais velha (`status` `failed`, `sent` ou `delivered`). |
 
 As sessões do Claude Code em `/api/sessions`, `/api/sessions/search` (campo `session`),
@@ -409,6 +409,8 @@ Uma sessão que recebeu um evento pode aparecer antes da indexação do históri
 - `parents` e `children` são ligações `{parent, child, kind, confidence, label, agent_type, prompt, created_at}`.
 - `messages` traz `{id, from, from_name, to, to_name, body, content, status, confidence, handback, sent_at, delivered_at, read_at}`,
   com `status` `failed`/`sent`/`delivered`/`read` e `confidence` `exact`/`inferred`/`unresolved`.
+- `tag`, só numa tarefa, diz o papel da mensagem: `instruction`, `question`, `notice`, `urgent_notice`, `finding`, `user` (do
+  usuário para a tarefa, com `from` nulo) ou `reply` (da tarefa para o usuário, com `to` nulo).
 - A [entrega de subtarefas](../conceitos/ciclo-da-tarefa.md#entregas-de-subtarefas) não conta como mensagem do usuário:
   numa tarefa, é o relatório final (`handback`) da subtarefa para quem a invocou; no histórico de uma sessão sem
   tarefa, um aviso de `agent-vision` reconhecido só pelo começo do texto (`from` nulo, `unresolved`).

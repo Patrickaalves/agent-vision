@@ -352,13 +352,31 @@ impl Manager {
         Ok(view)
     }
 
-    /// O que as tarefas da árvore disseram umas às outras: entregas, instruções, relatórios e avisos.
+    /// O que as tarefas da árvore disseram umas às outras (entregas, instruções, relatórios e avisos) e ao usuário.
     fn delivery_messages(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::AgentMessage>> {
         let (events, deliveries) = self.inner.store.delivery_log(tree)?;
         let delivered = crate::comms::delivery_messages(tree, &events, &deliveries);
         let (turns, notes) = self.inner.store.invocation_log(tree)?;
         let invoked = crate::comms::invocation_messages(&turns, &deliveries, &notes);
-        Ok(crate::comms::merge_task_messages(delivered, invoked))
+        let mut messages = crate::comms::merge_task_messages(delivered, invoked);
+        messages.extend(crate::comms::user_messages(&turns, &deliveries));
+        messages.sort_by_key(|m| m.sent_at);
+        Ok(messages)
+    }
+
+    /// As revisões entre tarefas da árvore que já têm veredito.
+    fn comms_reviews(&self, tree: &[crate::model::Task]) -> Result<Vec<crate::comms::CommsReview>> {
+        let mut out = Vec::new();
+        for reviewer in tree {
+            let Some(task) = Self::reviewed_task(reviewer).filter(|id| *id != reviewer.id && tree.iter().any(|t| t.id == *id)) else { continue };
+            if !Self::uses_review_form(reviewer) {
+                continue;
+            }
+            if let (Some(approved), form) = self.review_verdict(reviewer)? {
+                out.push(crate::comms::CommsReview { reviewer: reviewer.id, task, approved, findings: form.map_or(0, |f| f.findings.len()) });
+            }
+        }
+        Ok(out)
     }
 
     /// Árvore inteira de um nó (da raiz para baixo), com o título das sessões nos nós.
@@ -371,6 +389,7 @@ impl Manager {
                 for task in &tasks {
                     crate::comms::add_subagents_to_tree(&mut tree, task.id, task.spec.agent, &self.cli_subagents(task.id)?);
                 }
+                tree.reviews = self.comms_reviews(&tasks)?;
                 Ok(tree)
             }
             NodeRef::Session { agent, id } => {

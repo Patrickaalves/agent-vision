@@ -1,4 +1,4 @@
-import { cloneElement, useMemo, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { cloneElement, lazy, Suspense, useId, useMemo, useState, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   ArrowUpRightIcon,
   CheckCheckIcon,
+  CheckIcon,
   ChevronDownIcon,
   CircleXIcon,
   EyeIcon,
@@ -14,12 +15,15 @@ import {
   LockIcon,
   MessagesSquareIcon,
   SendIcon,
+  ShieldQuestionIcon,
   ShuffleIcon,
+  SquareArrowOutUpRightIcon,
+  UserIcon,
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@ui-sdk/react/avatar";
 import { Button } from "@ui-sdk/react/button";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
-import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
+import { Tree, TreeGroup, TreeItem, TreeItemCheckbox, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { AGENT_LABEL, type AgentKind, type AgentLink, type AgentMessage, type NodeRef, type Task } from "@/api";
 import { TaskCli, TaskFace } from "./TaskFace";
 import { AGENT_BRAND } from "@/lib/brands";
@@ -28,9 +32,12 @@ import {
   subagentOwners,
   continuesPrevious,
   direction,
+  filterByAgents,
   initials,
   participantColor,
-  participantKey,
+  receiverKey,
+  senderKey,
+  USER_KEY,
   participantNames,
   messageTime,
   nodeAgent,
@@ -50,10 +57,16 @@ import { usePersistentState } from "@/hooks/use-persistent-state";
 import { count, dateTime, shortId } from "@/lib/format";
 import { useProjectSessions } from "@/lib/sessions";
 import { useUserSettings } from "@/lib/settings-context";
-import { BrandDot } from "./StatusBadge";
+import { CommsLanes, laneLabels } from "./CommsLanes";
+import { needsUser } from "./WaitReason";
+import { Markdown } from "./Content";
+import { BrandDot, StatusDot } from "./StatusBadge";
 
-/** Quais mensagens a aba lista: só as deste nó ou as de toda a árvore (lembrado em `av.commsScope`). */
-type MessageScope = "node" | "tree";
+/** Como a aba mostra as mensagens: o fio ou o diagrama de raias (lembrado em `av.commsLayout`). */
+type MessageLayout = "list" | "lanes" | "flow";
+
+// O React Flow só carrega para quem abre o fluxo.
+const CommsFlow = lazy(() => import("./CommsFlow"));
 
 /** Como mostrar um nó: título da sessão (da lista local) e agent das tarefas conhecidas. */
 interface Names {
@@ -63,7 +76,7 @@ interface Names {
   /** A tarefa do nó, quando ela está na árvore: o avatar vira o rosto dela (`TaskFace`). */
   task: (node: NodeRef) => Task | null;
   /** O link de um nó. O subagente da CLI de uma tarefa abre na tela dela; as outras sessões, na delas. */
-  link: (node: NodeRef) => ReactElement<{ className?: string; title?: string; children?: ReactNode }>;
+  link: (node: NodeRef) => ReactElement<{ className?: string; title?: string; children?: ReactNode; onClick?: (event: MouseEvent) => void }>;
 }
 
 /**
@@ -81,7 +94,9 @@ export function CommsPanel({ node, taskAgents, tasks }: {
   const tree = useCommsTree(node);
   const sessions = useProjectSessions().data?.sessions;
   const { commsShowInferred } = useUserSettings();
-  const [scope, setScope] = usePersistentState<MessageScope>("av.commsScope", "node");
+  // Os agents marcados na árvore, com o nó em que foram marcados: abrir outra tarefa recomeça.
+  const [marked, setMarked] = useState<{ node: string; keys: string[] } | null>(null);
+  const [chosen, setLayout] = usePersistentState<MessageLayout | null>("av.commsLayout", null);
 
   const owners = useMemo(() => subagentOwners(tree.data), [tree.data]);
 
@@ -115,14 +130,31 @@ export function CommsPanel({ node, taskAgents, tasks }: {
   const { parents, children } = view.data;
   const root = tree.data ? buildCommsTree(tree.data) : null;
   const showTree = !!root && treeSize(root) > 1;
-  // A árvore só traz mensagens das sessões; numa árvore de tarefas não há o que alternar.
-  const canScope = showTree && (tree.data?.messages.length ?? 0) > 0;
-  const wholeTree = canScope && scope === "tree";
-  const all = sortMessages(wholeTree ? tree.data!.messages : view.data.messages);
-  const messages = commsShowInferred ? all : all.filter((m) => m.confidence !== "inferred");
-  const hidden = all.length - messages.length;
+  // Quem está na árvore já aparece nela, com link: aqui só fica quem ela não mostra (o filho ainda não indexado).
+  const inTree = new Set(showTree ? tree.data!.nodes.map((n) => nodeKey(n.node)) : []);
+  const loose = tree.isPending ? [] : children.filter((link) => !link.child || !inTree.has(nodeKey(link.child)));
+  const all = sortMessages(showTree ? tree.data!.messages : view.data.messages);
+  const known = commsShowInferred ? all : all.filter((m) => m.confidence !== "inferred");
+  const hidden = all.length - known.length;
+  // Sem escolha guardada, uma tarefa que delegou ou foi delegada abre no fluxo; o resto, na lista.
+  // Sem mensagens não há fluxo a desenhar, e a lista ainda mostra os agents.
+  const layout = known.length === 0 ? "list" : chosen ?? (node.kind === "task" && [...parents, ...children].some((link) => link.kind === "delegate") ? "flow" : "list");
+  // A raiz abre com tudo; um agent do meio da árvore, com o que é dele. O fluxo é sempre o da árvore inteira.
+  const here = nodeKey(node);
+  const picked = new Set(!showTree || layout === "flow" ? [] : marked?.node === here ? marked.keys : root.key === here ? [] : [here]);
+  const messages = filterByAgents(known, picked);
+  const filter = showTree && layout !== "flow" && (
+    <AgentFilter
+      root={root}
+      truncated={tree.data!.truncated}
+      names={names}
+      user={known.filter((m) => senderKey(m) === USER_KEY || receiverKey(m) === USER_KEY).length}
+      picked={picked}
+      onChange={(keys) => setMarked({ node: here, keys })}
+    />
+  );
 
-  if (parents.length === 0 && children.length === 0 && all.length === 0 && !showTree) {
+  if (parents.length === 0 && children.length === 0 && !showTree && all.every((m) => m.tag === "user" || m.tag === "reply")) {
     return (
       <div className="border-line text-muted-fg flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center text-sm">
         <MessagesSquareIcon aria-hidden className="size-5" />
@@ -134,27 +166,26 @@ export function CommsPanel({ node, taskAgents, tasks }: {
 
   return (
     <div className="flex flex-col gap-6">
-      <section aria-labelledby="comms-parents" className="flex flex-col gap-2">
-        <h3 id="comms-parents" className="text-sm font-semibold">{t("comms.parents")}</h3>
-        {parents.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t("comms.noParent")}</p>
-        ) : (
+      {/* O fluxo já mostra quem chamou; sem pai, não há o que dizer. */}
+      {parents.length > 0 && layout !== "flow" && (
+        <section aria-labelledby="comms-parents" className="flex flex-col gap-2">
+          <h3 id="comms-parents" className="text-sm font-semibold">{t("comms.parents")}</h3>
           <ul className="flex flex-col gap-1.5">
             {parents.map((link) => (
               <LinkRow key={nodeKey(link.parent)} link={link} other={link.parent} names={names} />
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
-      {children.length > 0 && (
+      {loose.length > 0 && (
         <section aria-labelledby="comms-children" className="flex flex-col gap-2">
           <h3 id="comms-children" className="flex items-baseline gap-2 text-sm font-semibold">
             {t("comms.children")}
-            <span className="text-muted-fg font-normal tabular-nums">{count(children.length)}</span>
+            <span className="text-muted-fg font-normal tabular-nums">{count(loose.length)}</span>
           </h3>
           <ul className="flex flex-col gap-1.5">
-            {children.map((link, i) => (
+            {loose.map((link, i) => (
               <LinkRow
                 key={link.child ? nodeKey(link.child) : `${link.created_at ?? ""}:${link.label ?? ""}:${i}`}
                 link={link}
@@ -166,9 +197,7 @@ export function CommsPanel({ node, taskAgents, tasks }: {
         </section>
       )}
 
-      {showTree && (
-        <CommsTreeSection root={root} truncated={tree.data!.truncated} names={names} />
-      )}
+      {filter}
 
       <section aria-labelledby="comms-messages" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -176,21 +205,28 @@ export function CommsPanel({ node, taskAgents, tasks }: {
             {t("comms.messages")}
             {messages.length > 0 && <span className="text-muted-fg font-normal tabular-nums">{count(messages.length)}</span>}
           </h3>
-          {canScope && (
+          {known.length > 0 && (
             <SegmentedControl
-              aria-label={t("comms.scope")}
-              value={wholeTree ? "tree" : "node"}
-              onValueChange={(value) => value && setScope(value as MessageScope)}
+              aria-label={t("comms.layout")}
+              value={layout}
+              onValueChange={(value) => value && setLayout(value as MessageLayout)}
               className="ms-auto text-xs"
             >
               <SegmentedControlIndicator />
-              <SegmentedControlItem value="node">{t("comms.scope.node")}</SegmentedControlItem>
-              <SegmentedControlItem value="tree">{t("comms.scope.tree")}</SegmentedControlItem>
+              <SegmentedControlItem value="list">{t("comms.layout.list")}</SegmentedControlItem>
+              <SegmentedControlItem value="flow">{t("comms.layout.flow")}</SegmentedControlItem>
+              <SegmentedControlItem value="lanes">{t("comms.layout.lanes")}</SegmentedControlItem>
             </SegmentedControl>
           )}
         </div>
         {messages.length === 0 ? (
-          <p className="text-muted-fg text-sm">{t(wholeTree ? "comms.noTreeMessages" : "comms.noMessages")}</p>
+          <p className="text-muted-fg text-sm">{t(picked.size > 1 ? "comms.noTreeMessages" : "comms.noMessages")}</p>
+        ) : layout === "flow" ? (
+          <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg text-sm">{t("comms.loading")}</p>}>
+            <CommsFlow messages={messages} names={names} root={root} reviews={tree.data?.reviews} thread={(list) => <ChatThread messages={list} names={names} />} />
+          </Suspense>
+        ) : layout === "lanes" ? (
+          <CommsLanes messages={messages} names={names} root={root} filter={filter} />
         ) : (
           <ChatThread messages={messages} names={names} />
         )}
@@ -353,17 +389,18 @@ function ChatThread({ messages, names }: { messages: AgentMessage[]; names: Name
 }
 
 /** Nome do participante no chat: o curto (`delta`), com o título da sessão ao lado quando diferente. */
-function Speaker({ node, name, names, short }: {
+function Speaker({ user, node, name, names, short }: {
+  user: boolean;
   node: NodeRef | null;
   name: string | null;
   names: Names;
   short: Map<string, string>;
 }) {
   const { t } = useTranslation();
-  const chat = (node && short.get(nodeKey(node))) || name;
+  const chat = (node && (names.task(node)?.role || short.get(nodeKey(node)))) || name;
   const title = node ? names.title(node) : null;
   const current = sameNode(node, names.current);
-  const main = current ? t("comms.thisNode") : chat || title || (node ? t(node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(node.id) }) : t("comms.unknown"));
+  const main = user ? t("comms.you") : current ? t("comms.thisNode") : chat || title || (node ? t(node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(node.id) }) : t("comms.unknown"));
   const extra = !current && title && title !== main ? title : null;
   const text = (
     <>
@@ -373,7 +410,28 @@ function Speaker({ node, name, names, short }: {
   );
   const className = "inline-flex min-w-0 items-baseline gap-0 truncate";
   if (!node || current) return <span className={className}>{text}</span>;
-  return cloneElement(names.link(node), { className, title: extra ?? main }, text);
+  return cloneElement(names.link(node), { className, title: extra ?? (node.kind === "task" ? `${main} · ${shortId(node.id)}` : main) }, text);
+}
+
+/** A partir daqui a mensagem começa recolhida, com o botão para ver o resto. */
+const isLong = (text: string) => text.length > 400 || text.split("\n").length > 8;
+
+function MessageBody({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const long = isLong(text);
+  return (
+    <>
+      <div className={cx("min-w-0", long && !open && "max-h-36 overflow-hidden mask-b-from-70%")}>
+        <Markdown text={text} className="min-w-0 wrap-anywhere" />
+      </div>
+      {long && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="self-start text-xs underline">
+          {t(open ? "comms.less" : "comms.more")}
+        </button>
+      )}
+    </>
+  );
 }
 
 function MessageItem({ message, names, short, continued }: {
@@ -388,10 +446,9 @@ function MessageItem({ message, names, short, continued }: {
   const at = messageTime(message);
   const mine = dir === "sent";
   // A cor segue o nome curto (`delta`), o mesmo que a aba Conversa usa; sem nome, a chave do nó.
-  const colorOf = (node: NodeRef | null, name: string | null) =>
-    (node && short.get(nodeKey(node))) || name || participantKey(node, name);
-  const from = colorOf(message.from, message.from_name);
-  const to = colorOf(message.to, message.to_name);
+  const colorOf = (key: string, node: NodeRef | null, name: string | null) => (node && short.get(nodeKey(node))) || name || key;
+  const from = colorOf(senderKey(message), message.from, message.from_name);
+  const to = colorOf(receiverKey(message), message.to, message.to_name);
   const fromShort = (message.from && short.get(nodeKey(message.from))) || message.from_name;
   const avatarName = fromShort || (message.from && names.title(message.from)) || "";
   const faces = useUserSettings().agentFaces;
@@ -410,7 +467,7 @@ function MessageItem({ message, names, short, continued }: {
               className="flex size-8 items-center justify-center rounded-pill text-xs leading-none font-semibold text-on-chat"
               style={{ background: "var(--chat)" }}
             >
-              <span aria-hidden="true">{initials(avatarName)}</span>
+              {senderKey(message) === USER_KEY ? <UserIcon aria-hidden className="size-4" /> : <span aria-hidden="true">{initials(avatarName)}</span>}
             </AvatarFallback>
           </Avatar>
         )}
@@ -418,12 +475,12 @@ function MessageItem({ message, names, short, continued }: {
       <div className={cx("flex max-w-[85%] min-w-0 flex-col gap-1", mine && "items-end")}>
         <div className={cx("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm", mine && "flex-row-reverse", continued && "sr-only")}>
           <span className="inline-flex min-w-0 items-baseline gap-1.5">
-            <Speaker node={message.from} name={message.from_name} names={names} short={short} />
+            <Speaker user={senderKey(message) === USER_KEY} node={message.from} name={message.from_name} names={names} short={short} />
             {faceTask && <TaskCli task={faceTask} variant="icon" />}
             <ArrowRightIcon aria-hidden className="text-muted-fg size-3 shrink-0 self-center" />
             <span className="sr-only"> {t("comms.to")} </span>
             <span style={chatColor(to)} className="inline-flex min-w-0">
-              <Speaker node={message.to} name={message.to_name} names={names} short={short} />
+              <Speaker user={receiverKey(message) === USER_KEY} node={message.to} name={message.to_name} names={names} short={short} />
             </span>
           </span>
           <span className="text-muted-fg inline-flex items-center gap-1 text-xs">
@@ -453,9 +510,7 @@ function MessageItem({ message, names, short, continued }: {
           {message.content === "encrypted" ? (
             <EncryptedNote />
           ) : message.body ? (
-            <p className="line-clamp-6 text-sm whitespace-pre-wrap wrap-break-word" title={message.body.length > 400 ? message.body : undefined}>
-              {message.body}
-            </p>
+            <MessageBody text={message.body} />
           ) : (
             <p className="text-muted-fg text-xs">{t("comms.missing")}</p>
           )}
@@ -469,67 +524,122 @@ function MessageItem({ message, names, short, continued }: {
   );
 }
 
-function CommsTreeSection({ root, truncated, names }: { root: CommsTreeItem; truncated: boolean; names: Names }) {
+/** A caixa de marcar; o estado vem do `data-checked` que a árvore põe. */
+function FilterBox() {
+  return (
+    <TreeItemCheckbox className="group/box border-muted-fg data-checked:border-primary data-checked:bg-primary text-primary-fg inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm border">
+      <CheckIcon aria-hidden strokeWidth={3} className="hidden size-3! group-data-checked/box:block" />
+    </TreeItemCheckbox>
+  );
+}
+
+/**
+ * Os agents da árvore como filtro das mensagens: marcar um mostra as dele, e marcar mais, as trocadas entre eles. O nome é
+ * o papel; o pedido fica na dica. Abrir a tarefa ou a sessão é no ícone do fim da linha.
+ */
+function AgentFilter({ root, truncated, names, user, picked, onChange }: {
+  root: CommsTreeItem;
+  truncated: boolean;
+  names: Names;
+  /** Quantas mensagens o usuário mandou ou recebeu; com 0, ele não aparece. */
+  user: number;
+  picked: ReadonlySet<string>;
+  onChange: (keys: string[]) => void;
+}) {
   const { t } = useTranslation();
+  const id = useId();
   const branches = useMemo(() => treeBranches(root), [root]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string) => onChange(picked.has(key) ? [...picked].filter((other) => other !== key) : [...picked, key]);
   return (
-    <section aria-labelledby="comms-tree" className="flex flex-col gap-2">
-      <h3 id="comms-tree" className="flex items-baseline gap-2 text-sm font-semibold">
-        {t("comms.tree")}
-        <span className="text-muted-fg font-normal tabular-nums">{count(treeSize(root))}</span>
-      </h3>
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <div className="flex min-h-6 items-baseline gap-2">
+        <h3 id={id} className="flex items-baseline gap-2 text-sm font-semibold">
+          {t("comms.tree")}
+          <span className="text-muted-fg font-normal tabular-nums">{count(treeSize(root))}</span>
+        </h3>
+        {picked.size > 0
+          ? <button type="button" onClick={() => onChange([])} className="ms-auto text-xs underline">{t("comms.lanes.showAll")}</button>
+          : <span className="text-muted-fg ms-auto text-xs">{t("comms.filterHint")}</span>}
+      </div>
       {truncated && <p className="text-queued text-xs">{t("comms.treeTruncated")}</p>}
       <div className="border-line max-h-80 overflow-y-auto rounded-lg border p-1">
         <Tree
-          aria-label={t("comms.tree")}
+          aria-label={t("comms.filter")}
           mode="none"
+          checkable
+          checkStrategy="independent"
+          checked={[...picked]}
+          onCheckedChange={(keys) => onChange(keys)}
+          onAction={toggle}
+          expandOnPress={false}
           current={nodeKey(names.current)}
           expanded={branches.filter((key) => !collapsed.has(key))}
           onExpandedChange={(next) => setCollapsed(new Set(branches.filter((key) => !next.includes(key))))}
           className="max-w-none"
         >
-          <CommsTreeNodeItem item={root} names={names} />
+          {user > 0 && (
+            <TreeItem value={USER_KEY} label={t("comms.you")}>
+              <TreeItemLabel className="min-w-0 text-sm has-data-checked:bg-primary/10" style={chatColor(USER_KEY)}>
+                <FilterBox />
+                <UserIcon aria-hidden className="size-4 shrink-0 text-[var(--chat)]" />
+                <span className="min-w-0 flex-1 truncate">{t("comms.you")}</span>
+                <span className="text-muted-fg me-10 inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: user })}>
+                  <MessagesSquareIcon aria-hidden className="size-3" />
+                  {count(user)}
+                </span>
+              </TreeItemLabel>
+            </TreeItem>
+          )}
+          <AgentFilterItem item={root} names={names} />
         </Tree>
       </div>
     </section>
   );
 }
 
-function CommsTreeNodeItem({ item, names }: { item: CommsTreeItem; names: Names }) {
+function AgentFilterItem({ item, names }: { item: CommsTreeItem; names: Names }) {
   const { t } = useTranslation();
-  const current = sameNode(item.node, names.current);
   const agent = names.agent(item.node);
-  const text = names.title(item.node) || item.label
-    || t(item.node.kind === "task" ? "comms.task" : "comms.session", { id: shortId(item.node.id) });
+  const task = names.task(item.node);
+  const [label] = laneLabels([{ key: item.key, node: item.node, name: names.title(item.node) || item.label }], names, t);
   const branch = item.children.length > 0;
-  const target = names.link(item.node);
+  const open = t("comms.open", { name: label });
   return (
-    <TreeItem value={item.key} label={text}>
-      <TreeItemLabel className="min-w-0 text-sm" title={text} render={current ? undefined : target}>
+    <TreeItem value={item.key} label={label}>
+      <TreeItemLabel className="min-w-0 text-sm has-data-checked:bg-primary/10" title={(task?.prompt ?? item.label ?? label).slice(0, 300)}>
         {branch && (
           <TreeItemIndicator>
             <ChevronDownIcon aria-hidden />
           </TreeItemIndicator>
         )}
+        <FilterBox />
         {agent ? <BrandDot brand={AGENT_BRAND[agent]} /> : <span aria-hidden className="bg-muted-fg size-2 shrink-0 rounded-pill" />}
+        <span className="min-w-0 truncate">{label}</span>
         {agent && <span className="text-muted-fg shrink-0 text-xs">{AGENT_LABEL[agent]}</span>}
-        <span className="min-w-0 flex-1 truncate">{text}</span>
-        {current && (
-          <span className="text-muted-fg text-xs">
-            {t(item.node.kind === "task" ? "task.tree.current" : "comms.currentSession")}
+        <span className="ms-auto flex shrink-0 items-center gap-2">
+          {item.messages > 0 && (
+            <span className="text-muted-fg inline-flex items-center gap-1 text-xs tabular-nums" title={t("comms.treeMessages", { count: item.messages })}>
+              <MessagesSquareIcon aria-hidden className="size-3" />
+              {count(item.messages)}
+            </span>
+          )}
+          {task && (needsUser(task)
+            ? <span title={t("wait.permission")}><ShieldQuestionIcon aria-hidden className="text-waiting size-3.5" /><span className="sr-only">{t("wait.permission")}</span></span>
+            : <span title={t(`task.status.${task.status}`)}><StatusDot status={task.status} /><span className="sr-only">{t(`task.status.${task.status}`)}</span></span>)}
+          <span className="flex size-4 items-center">
+            {!sameNode(item.node, names.current) && cloneElement(names.link(item.node), {
+              className: "text-muted-fg hover:text-fg",
+              title: open,
+              // O clique na linha filtra; aqui, só abre.
+              onClick: (event: MouseEvent) => event.stopPropagation(),
+            }, <SquareArrowOutUpRightIcon aria-hidden className="size-3.5" />, <span className="sr-only">{open}</span>)}
           </span>
-        )}
-        {item.messages > 0 && (
-          <span className="text-muted-fg inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
-            <MessagesSquareIcon aria-hidden className="size-3" />
-            {t("comms.treeMessages", { count: item.messages })}
-          </span>
-        )}
+        </span>
       </TreeItemLabel>
       {branch && (
         <TreeGroup>
-          {item.children.map((child) => <CommsTreeNodeItem key={child.key} item={child} names={names} />)}
+          {item.children.map((child) => <AgentFilterItem key={child.key} item={child} names={names} />)}
         </TreeGroup>
       )}
     </TreeItem>

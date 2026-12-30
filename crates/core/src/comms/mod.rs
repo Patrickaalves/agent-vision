@@ -379,6 +379,10 @@ pub enum MessageTag {
     UrgentNotice,
     /// Achado de `report_finding`.
     Finding,
+    /// O usuário escreveu à tarefa (`from` vazio).
+    User,
+    /// A tarefa respondeu ao usuário (`to` vazio).
+    Reply,
 }
 
 /// Mensagem entre agents resolvida.
@@ -939,6 +943,79 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
     out
 }
 
+/// O fim de um turno invocado: o evento, o texto e se ele falhou.
+type InvokedReport<'a> = (&'a TaskEvent, Option<String>, bool);
+
+/// O turno que a entrega `d` abriu na filha: a instrução e o relatório, quando houve.
+fn invoked_turn<'a>(events: &'a [TaskEvent], d: &Delivery) -> (Option<&'a TaskEvent>, Option<InvokedReport<'a>>) {
+    // `closed`: o turno acabou. No meio dele também chegam mensagens e entregas (ADRs 0073, 0093 e 0094).
+    let (mut opened, mut result, mut closed) = (None, None, false);
+    for event in events.iter().filter(|e| e.task_id == d.child && e.ts >= d.created_at) {
+        let opens = matches!(
+            event.kind,
+            EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Terminal { open: true }
+        );
+        match (&event.kind, opened.is_some()) {
+            (EventKind::UserMessage { .. }, false) => opened = Some(event),
+            (EventKind::Status { .. }, false) => break,
+            (EventKind::Terminal { open: true }, _) => break,
+            (_, _) if opens && (closed || result.is_some()) => break,
+            (EventKind::Status { status, .. }, true) => closed = *status != crate::TaskStatus::Running,
+            (EventKind::Result { text, is_error, .. }, true) => result = Some((event, text.clone(), *is_error)),
+            _ => {}
+        }
+    }
+    (opened, result)
+}
+
+/// Um texto que o próprio daemon mandou no lugar do usuário: retomada, aviso ou o resultado de uma ação aprovada.
+fn by_daemon(text: &str) -> bool {
+    text == crate::manager::RESUME_MESSAGE || text.starts_with(DELIVERY_PREFIX) || text.starts_with("[agent-vision] ")
+}
+
+/// O que o usuário mandou às tarefas da árvore e o que elas responderam a ele, em qualquer uma: é do usuário a mensagem
+/// que não abriu um turno invocado nem veio de outra tarefa, e vai para ele a resposta que não é relatório para o pai.
+/// O log não diz quando foi um bot, um agendamento ou a API que escreveu: esses também contam como o usuário.
+pub fn user_messages(events: &[TaskEvent], deliveries: &[Delivery]) -> Vec<AgentMessage> {
+    let invoked: HashSet<(Uuid, u64)> = deliveries
+        .iter()
+        .flat_map(|d| {
+            let (opened, result) = invoked_turn(events, d);
+            [opened, result.map(|(event, ..)| event)]
+        })
+        .flatten()
+        .map(|e| (e.task_id, e.seq))
+        .collect();
+    events
+        .iter()
+        .filter(|e| !invoked.contains(&(e.task_id, e.seq)))
+        .filter_map(|e| {
+            let task = Some(NodeRef::Task { id: e.task_id });
+            let (from, to, text, tag) = match &e.kind {
+                EventKind::UserMessage { text, from: None, .. } if !by_daemon(text) => (None, task, text, MessageTag::User),
+                EventKind::Result { text: Some(text), .. } => (task, None, text, MessageTag::Reply),
+                _ => return None,
+            };
+            Some(AgentMessage {
+                id: format!("user:{}:{}", e.task_id, e.seq),
+                from,
+                from_name: None,
+                to,
+                to_name: None,
+                body: Some(clip(text)),
+                content: ContentState::Text,
+                status: MessageStatus::Read,
+                confidence: Confidence::Exact,
+                handback: false,
+                tag: Some(tag),
+                sent_at: Some(e.ts),
+                delivered_at: Some(e.ts),
+                read_at: Some(e.ts),
+            })
+        })
+        .collect()
+}
+
 /// O que as tarefas de uma árvore disseram umas às outras fora dos turnos de entrega (ADR 0026), pelo log das
 /// filhas, pelas linhas de `task_deliveries` e pelos avisos:
 /// - cada invocação (`delegate` ou `send`) é a instrução do pai (o texto que abriu aquele turno da filha);
@@ -959,23 +1036,7 @@ pub fn delivery_messages(tree: &[Task], events: &[TaskEvent], deliveries: &[Deli
 pub fn invocation_messages(events: &[TaskEvent], deliveries: &[Delivery], notes: &[TaskNote]) -> Vec<AgentMessage> {
     let mut out = Vec::new();
     for d in deliveries {
-        // `closed`: o turno acabou. No meio dele também chegam mensagens e entregas (ADRs 0073, 0093 e 0094).
-        let (mut opened, mut result, mut closed) = (None, None, false);
-        for event in events.iter().filter(|e| e.task_id == d.child && e.ts >= d.created_at) {
-            let opens = matches!(
-                event.kind,
-                EventKind::UserMessage { .. } | EventKind::Delivery { .. } | EventKind::Terminal { open: true }
-            );
-            match (&event.kind, opened.is_some()) {
-                (EventKind::UserMessage { .. }, false) => opened = Some(event),
-                (EventKind::Status { .. }, false) => break,
-                (EventKind::Terminal { open: true }, _) => break,
-                (_, _) if opens && (closed || result.is_some()) => break,
-                (EventKind::Status { status, .. }, true) => closed = *status != crate::TaskStatus::Running,
-                (EventKind::Result { text, is_error, .. }, true) => result = Some((event, text.clone(), *is_error)),
-                _ => {}
-            }
-        }
+        let (opened, result) = invoked_turn(events, d);
         let message = |id: String, from: Uuid, to: Uuid, body: Option<String>, at: DateTime<Utc>| AgentMessage {
             id,
             from: Some(NodeRef::Task { id: from }),
@@ -1097,6 +1158,22 @@ pub struct CommsTree {
     pub messages: Vec<AgentMessage>,
     /// A árvore passou de [`MAX_TREE_NODES`] e veio cortada.
     pub truncated: bool,
+    /// As revisões entre tarefas da árvore que já deram um resultado, da mais antiga à mais nova.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<CommsReview>>")]
+    pub reviews: Vec<CommsReview>,
+}
+
+/// O resultado de uma revisão dentro da árvore, no último turno de quem revisou.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct CommsReview {
+    pub reviewer: Uuid,
+    /// A tarefa revisada.
+    pub task: Uuid,
+    pub approved: bool,
+    /// Quantos problemas a ficha traz; 0 também quando a revisão só deixou o veredito na resposta.
+    pub findings: usize,
 }
 
 /// Árvore de uma sessão: sobe pelos pais e desce pelos filhos, com as mensagens trocadas dentro dela.
@@ -1136,7 +1213,7 @@ pub fn session_tree(source: &impl CommsSource, agent: AgentKind, id: &str) -> an
     }
     let mut messages: Vec<AgentMessage> = messages.into_values().collect();
     messages.sort_by_key(|m| m.sent_at.or(m.delivered_at));
-    Ok(CommsTree { root: session(agent, &root), nodes, messages, truncated })
+    Ok(CommsTree { root: session(agent, &root), nodes, messages, truncated, reviews: Vec::new() })
 }
 
 /// Árvore de uma tarefa do av, a partir da árvore de delegação inteira.
@@ -1158,7 +1235,7 @@ pub fn task_tree(tree: &[Task], messages: Vec<AgentMessage>) -> Option<CommsTree
         });
         queue.extend(tree.iter().filter(|t| t.parent_id == Some(task.id)).map(|c| (c, depth + 1)));
     }
-    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages, truncated })
+    Some(CommsTree { root: NodeRef::Task { id: root.id }, nodes, messages, truncated, reviews: Vec::new() })
 }
 
 #[cfg(test)]
@@ -1628,6 +1705,16 @@ mod tests {
             ("delivery".into(), Some(MessageTag::Question), false, Some("Pergunta: qual porta?".into())),
             ("invoke".into(), Some(MessageTag::Instruction), false, Some("sexta".into())),
             ("delivery".into(), None, true, Some("Pergunta: e agora?".into())),
+        ]);
+        assert!([DELIVERY_PREFIX, "[agent-vision] O usuário aprovou: x.", crate::manager::RESUME_MESSAGE].iter().all(|text| by_daemon(text)));
+        // O resto é conversa com o usuário: o que ele escreveu no terminal e no app, e as respostas.
+        let talk: Vec<_> = user_messages(&events, &deliveries).into_iter().map(|m| (m.tag, m.from.is_none(), m.body.unwrap())).collect();
+        assert_eq!(talk, [
+            (Some(MessageTag::User), true, "no terminal".to_owned()),
+            (Some(MessageTag::User), true, "de novo".to_owned()),
+            (Some(MessageTag::Reply), false, "do terminal".to_owned()),
+            (Some(MessageTag::User), true, "do usuário".to_owned()),
+            (Some(MessageTag::Reply), false, "Pergunta: falhou?".to_owned()),
         ]);
     }
 
