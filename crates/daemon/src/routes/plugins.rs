@@ -167,6 +167,8 @@ fn plugin_error(e: PluginError) -> Response {
         PluginError::ManifestInvalid(_)
         | PluginError::ApprovalMismatch
         | PluginError::NotEnabled(_)
+        | PluginError::NotFromStore(_)
+        | PluginError::Revoked(_)
         | PluginError::AlreadyInstalled(_) => StatusCode::CONFLICT,
         PluginError::Io(message) => {
             tracing::error!("plugins: {message}");
@@ -186,6 +188,9 @@ async fn list(State(s): State<AppState>) -> ApiResult<Json<Vec<PluginInfo>>> {
 }
 
 async fn enable(State(s): State<AppState>, Path(id): Path<String>, Json(body): Json<EnableRequest>) -> ApiResult<Json<PluginInfo>> {
+    if let Some(why) = s.packages.revoked_plugin(&id).await {
+        return Err(PluginError::Revoked(why).into());
+    }
     change(&s, move |registry, manager| registry.enable(manager, &id, body)).await
 }
 

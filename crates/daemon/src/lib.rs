@@ -311,9 +311,9 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     {
         // Os pacotes oficiais que o usuário não mexeu acompanham a versão do app.
-        let (registry, manager) = (state.plugins.clone(), state.manager.clone());
+        let (registry, manager, packages) = (state.plugins.clone(), state.manager.clone(), state.packages.clone());
         let ready = tokio::task::spawn_blocking(move || {
-            registry.update_unchanged_official(&manager);
+            registry.update_unchanged_official(&manager, &packages.plugins_from_store());
             registry.adopt_old_settings(&manager);
         });
         if let Err(e) = ready.await {
@@ -585,6 +585,7 @@ pub(crate) fn router_parts(
     let connections = std::sync::Arc::new(connections);
     plugin_hosts.vault.set(vault.clone()).ok();
     services.set_vault(vault.clone());
+    let store_plugins = packages::Plugins { registry: registry.clone(), manager: manager.clone(), hosts: plugin_hosts.clone() };
     let state = AppState {
         integrations: manager.integrations(),
         code: std::sync::Arc::default(),
@@ -624,7 +625,7 @@ pub(crate) fn router_parts(
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours, vault.clone(), plugin_hosts.clone())),
         updates: update::Updates::from_env(&config.db_path),
-        packages: packages::Packages::from_env(&config.db_path),
+        packages: packages::Packages::from_env(&config.db_path, store_plugins),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),

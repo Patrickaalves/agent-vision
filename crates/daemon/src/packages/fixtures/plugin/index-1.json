@@ -1,0 +1,56 @@
+{
+  "contract": 1,
+  "sequence": 1,
+  "generated_at": "2026-12-31T01:00:00Z",
+  "packages": [
+    {
+      "id": "todo-plugin",
+      "name": {
+        "pt": "Todo",
+        "en": "Todo"
+      },
+      "summary": {
+        "pt": "Teste",
+        "en": "Test"
+      },
+      "author": "teste",
+      "license": "MIT",
+      "types": [
+        "plugin"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/todo-plugin-1.0.0/todo-plugin-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "2033bae5a69a1e8e782ca7b6128292fe78016e90dfd2c18177d2fd184393b694"
+        }
+      ],
+      "items": [
+        {
+          "type": "plugin",
+          "id": "todo",
+          "path": "plugin",
+          "asks": {
+            "network": false,
+            "scopes": [],
+            "max_autonomy": null,
+            "command": [
+              "/usr/bin/python3",
+              "../main.py"
+            ]
+          },
+          "offers": {
+            "tools": true,
+            "events": false,
+            "screens": [],
+            "icon": null
+          }
+        }
+      ]
+    }
+  ],
+  "revoked": []
+}

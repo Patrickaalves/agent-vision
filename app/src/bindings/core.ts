@@ -1481,13 +1481,21 @@ source: string, };
  */
 export type InstalledPackage = { id: string, version: string, 
 /**
- * O SHA-256 do pacote de onde ele veio.
+ * O SHA-256 do pacote de onde ele veio. Vazio num plugin que veio com o app, antes de a loja o entregar.
  */
 sha256: string, name: Localized, summary: Localized, author: string, license: string, items: Array<PackageItem>, installed_at: string, 
 /**
  * O que o catálogo diz desta versão agora. Nunca gravado.
  */
-revoked?: Revocation | null, };
+revoked?: Revocation | null, 
+/**
+ * Só de plugin: o resumo da pasta dele como a loja a deixou.
+ */
+digest?: string | null, 
+/**
+ * Só de plugin: a pasta não está mais como a loja a deixou, e por isso ela não o atualiza. Nunca gravado.
+ */
+modified?: boolean, };
 
 /**
  * Uma fonte de itens disponível para um projeto, para a UI.
@@ -1588,7 +1596,11 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, };
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+/**
+ * O que precisa estar instalado no computador, em palavras.
+ */
+needs?: Localized | null, };
 
 /**
  * Os textos nos idiomas do app. Sem o texto em português, vale o inglês.
@@ -2009,7 +2021,11 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, });
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+/**
+ * O que precisa estar instalado no computador, em palavras.
+ */
+needs?: Localized | null, });
 
 /**
  * Qual pacote o usuário viu ao clicar. Se o catálogo mudou desde então, o daemon recusa.
@@ -2193,6 +2209,15 @@ export type PlannedWorkSyncDirection = "inbound" | "outbound" | "both";
 export type PlannedWorkSyncMode = "manual" | "automatic";
 
 /**
+ * O que o plugin pede. Um pedido que esta versão não conhece tira o pacote da lista: não dá para mostrar o que não se entende.
+ */
+export type PluginAsks = { network: boolean, 
+/**
+ * Escopos da API, em ordem e sem repetir.
+ */
+scopes: Array<string>, max_autonomy: Autonomy | null, command: Array<string>, };
+
+/**
  * Um plugin: o estado das últimas 24 horas e as contagens guardadas.
  */
 export type PluginDiagnostic = { name: string, versions: Array<string>, health: PluginHealth, 
@@ -2213,6 +2238,27 @@ export type PluginLimit = { host: string,
  * O grupo de pedidos que divide o limite, no nome que o serviço dá; vazio se ele não diz.
  */
 resource: string, limit: number, remaining: number, reset_at: string | null, seen_at: string, };
+
+/**
+ * O que ele acrescenta ao app. Serve só para a tela.
+ */
+export type PluginOffers = { 
+/**
+ * Ferramentas para os agents.
+ */
+tools: boolean, 
+/**
+ * Recebe as mudanças das tarefas.
+ */
+events: boolean, 
+/**
+ * O nome de cada tela.
+ */
+screens: Array<string>, 
+/**
+ * O ícone da primeira tela, com o nome que o manifesto usa.
+ */
+icon: string | null, };
 
 export type PluginOriginCount = { origin: PluginUsageOrigin, calls: number, };
 
@@ -3281,7 +3327,7 @@ needs_app: string | null,
  */
 installed: string | null, 
 /**
- * Há uma versão maior que a instalada, e ela serve neste app.
+ * Há uma versão maior que a instalada, ela serve neste app e a loja pode trocar a daqui.
  */
 update: boolean, };
 

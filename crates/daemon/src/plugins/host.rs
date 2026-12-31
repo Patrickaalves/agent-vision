@@ -675,6 +675,22 @@ impl Hosts {
         self.sync().await;
     }
 
+    /// Para o plugin, faz a mudança na pasta dele e reconcilia. Com o processo parado, ninguém escreve na `data/` durante a troca, e no
+    /// Windows os arquivos não estão abertos.
+    pub(crate) async fn while_stopped<T: Send + 'static>(self: &Arc<Self>, id: &str, change: impl FnOnce() -> T + Send + 'static) -> Result<T, tokio::task::JoinError> {
+        let out = {
+            let _guard = self.sync_lock.lock().await;
+            let host = self.hosts.lock().unwrap().remove(id);
+            if let Some(host) = host {
+                host.log.host("a loja vai trocar os arquivos: encerrando");
+                self.stop_host(&host).await;
+            }
+            tokio::task::spawn_blocking(change).await
+        };
+        self.sync().await;
+        out
+    }
+
     /// Encerra todos os plugins (desligamento do daemon). Depois disso, nada sobe mais.
     pub async fn shutdown(&self) {
         self.closing.store(true, Ordering::SeqCst);

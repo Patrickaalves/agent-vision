@@ -1,4 +1,4 @@
-//! Pacotes da loja no daemon (ADR 0099): busca o catálogo, confere o que baixa e guarda o que está instalado. As regras do que vale
+//! Pacotes da loja no daemon (ADR 0099 e, para plugins, 0100): busca o catálogo, confere o que baixa e guarda o que está instalado. As regras do que vale
 //! ficam em `av_core::packages`; as rotas, em `routes/store.rs`.
 //!
 //! # Regras
@@ -10,9 +10,14 @@
 //! - **O pedido diz o que a pessoa viu** (`PackageRef`): se o catálogo mudou desde então, a resposta é `409`.
 //! - **A pasta é o registro.** Um pacote instalado é `<dados>/packages/<id>/`, com o `package.json` e as imagens em `files/`. Ela é montada
 //!   ao lado e só então toma o lugar da anterior, então nunca há instalação pela metade. O que o app usa continua ali sem rede.
+//! - **Um plugin vai para a pasta dos plugins**, pelas mãos do registro deles ([`plugins`]). Aqui fica só o `package.json`, com o resumo da
+//!   pasta como a loja a deixou.
 //! - Todas as rotas são só do token mestre (sem linha em `scopes.rs`): nem plugin nem tarefa instala um pacote.
 
 mod archive;
+mod plugins;
+
+pub(crate) use plugins::Plugins;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -117,20 +122,26 @@ pub(crate) struct Packages {
     source: Source,
     app: semver::Version,
     fetch: Fetch,
+    /// Quem cuida dos plugins. `None` nos testes que só têm aparência.
+    plugins: Option<Plugins>,
     known: tokio::sync::Mutex<Known>,
     /// Uma instalação ou remoção por vez.
     changing: tokio::sync::Mutex<()>,
 }
 
 impl Packages {
-    pub(crate) fn from_env(db: &Path) -> Arc<Self> {
-        let fetch: Fetch = Arc::new(|url, max| Box::pin(async move { crate::update::fetch(&url, max, TIMEOUT, |_, _| {}).await }));
+    pub(crate) fn from_env(db: &Path, plugins: Plugins) -> Arc<Self> {
+        let fetch: Fetch = Arc::new(|url, max| {
+            // O prazo é do pedido inteiro: um pacote grande numa conexão lenta (100 kB/s) ainda cabe nele.
+            let timeout = TIMEOUT + Duration::from_secs(max as u64 / 100_000);
+            Box::pin(async move { crate::update::fetch(&url, max, timeout, |_, _| {}).await })
+        });
         let app = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("a versão do workspace");
-        Arc::new(Self::new(crate::token::sibling(db, "packages"), Source::from_env(), app, fetch))
+        Arc::new(Self::new(crate::token::sibling(db, "packages"), Source::from_env(), app, fetch, Some(plugins)))
     }
 
-    fn new(dir: Option<PathBuf>, source: Source, app: semver::Version, fetch: Fetch) -> Self {
-        Self { dir, source, app, fetch, known: Default::default(), changing: Default::default() }
+    fn new(dir: Option<PathBuf>, source: Source, app: semver::Version, fetch: Fetch, plugins: Option<Plugins>) -> Self {
+        Self { dir, source, app, fetch, plugins, known: Default::default(), changing: Default::default() }
     }
 
     fn dir(&self) -> Result<PathBuf> {
@@ -193,8 +204,10 @@ impl Packages {
     }
 
     pub(crate) async fn view(&self, refresh: bool) -> Result<StoreView> {
+        drop(self.catalog(refresh).await);
         let installed = self.installed().await?;
-        let known = self.catalog(refresh).await;
+        self.turn_off_revoked(&installed).await;
+        let known = self.known.lock().await;
         let packages = known.catalog.as_ref().map(|catalog| packages::store_packages(&catalog.packages, &catalog.revoked, &installed, &self.app));
         Ok(StoreView {
             state: self.source.state(),
@@ -222,7 +235,7 @@ impl Packages {
         }
     }
 
-    /// Baixa o pacote e confere tudo, sem gravar nada.
+    /// Baixa o pacote e confere tudo, sem gravar nada. Devolve só os arquivos que algum item usa.
     async fn receive(&self, package: &CatalogPackage) -> Result<Files> {
         let latest = package.latest();
         let size = usize::try_from(latest.size).map_err(|_| StoreError::Refused("pacote grande demais".into()))?;
@@ -234,6 +247,9 @@ impl Packages {
                 return Err(StoreError::Refused("o pacote recebido não é o do catálogo (SHA-256 diferente): nada foi instalado".into()));
             }
             let mut files = archive::read(&bytes, &id).map_err(StoreError::Refused)?;
+            if let Some(plugin) = packages::plugin_of(&items) {
+                return plugins::files(plugin, files).map_err(StoreError::Refused);
+            }
             let used = packages::images(&items, &files).map_err(|e| StoreError::Refused(e.to_string()))?;
             files.retain(|path, _| used.contains_key(path));
             Ok(files)
@@ -244,6 +260,9 @@ impl Packages {
     /// O conteúdo de um pacote da loja, para o app mostrar antes de instalar.
     pub(crate) async fn try_out(&self, wanted: &PackageRef) -> Result<PackageContent> {
         let package = self.wanted(wanted).await?;
+        if packages::plugin_of(&package.items).is_some() {
+            return Err(StoreError::Conflict("um plugin não tem prévia: ele só roda depois de instalado e aprovado".into()));
+        }
         let files = self.receive(&package).await?;
         content(InstalledPackage::new(&package, Utc::now()), &files)
     }
@@ -253,6 +272,9 @@ impl Packages {
         let dir = self.dir()?;
         let package = self.wanted(wanted).await?;
         let files = self.receive(&package).await?;
+        if let Some(plugin) = packages::plugin_of(&package.items) {
+            return self.install_plugin(&dir, &package, plugin, files).await;
+        }
         let record = InstalledPackage::new(&package, Utc::now());
         let saved = record.clone();
         blocking(move || save_package(&dir, &saved, &files)).await?;
@@ -262,6 +284,11 @@ impl Packages {
     pub(crate) async fn remove(&self, id: &str) -> Result<()> {
         let _one = self.changing.lock().await;
         let dir = self.dir()?;
+        if let Some(found) = self.installed().await?.iter().find(|package| package.id == id)
+            && let Some(plugin) = packages::plugin_of(&found.items)
+        {
+            return self.remove_plugin(&dir, id, &plugin.id).await;
+        }
         let id = id.to_owned();
         blocking(move || {
             if !packages::valid_id(&id) || !dir.join(&id).is_dir() {
@@ -275,9 +302,17 @@ impl Packages {
     /// Os pacotes instalados, com o que o catálogo guardado diz de cada versão. Não vai à rede.
     pub(crate) async fn installed(&self) -> Result<Vec<InstalledPackage>> {
         let Some(dir) = self.dir.clone() else { return Ok(Vec::new()) };
-        let mut found = blocking(move || list(&dir)).await?;
         let mut known = self.known.lock().await;
         self.stored(&mut known).await;
+        let (plugins, catalog) = (self.plugins.clone(), known.catalog.clone());
+        let mut found = blocking(move || {
+            let found = list(&dir)?;
+            Ok(match plugins {
+                Some(plugins) => plugins.on_disk(found, catalog.as_ref().map(|catalog| catalog.packages.as_slice()).unwrap_or_default()),
+                None => found,
+            })
+        })
+        .await?;
         if let Some(catalog) = &known.catalog {
             for package in &mut found {
                 package.revoked = semver::Version::parse(&package.version).ok().and_then(|version| packages::revocation(&catalog.revoked, &package.id, &version));
@@ -370,7 +405,7 @@ fn read_record(folder: &Path) -> Option<InstalledPackage> {
     let record: InstalledPackage = serde_json::from_slice(&std::fs::read(folder.join(RECORD_FILE)).ok()?).ok()?;
     let same = folder.file_name().is_some_and(|name| name == record.id.as_str());
     match record.check() {
-        Ok(()) if same => Some(InstalledPackage { revoked: None, ..record }),
+        Ok(()) if same => Some(InstalledPackage { revoked: None, modified: false, ..record }),
         checked => {
             tracing::warn!("loja: o pacote em {} foi ignorado: {}", folder.display(), checked.err().unwrap_or_else(|| "o nome da pasta é outro".into()));
             None

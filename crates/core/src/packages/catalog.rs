@@ -88,13 +88,13 @@ impl CatalogPackage {
                 fields.insert("name".into(), value["name"].clone());
             }
             let item: PackageItem = serde_json::from_value(item).map_err(|e| e.to_string())?;
-            item.check()?;
             if package.items.iter().any(|other| other.id == item.id) {
                 return Err(format!("item repetido: {}", item.id));
             }
             package.items.push(item);
         }
-        if package.items.is_empty() { Err("pacote sem itens".into()) } else { Ok(package) }
+        super::check_items(&package.items)?;
+        Ok(package)
     }
 }
 
@@ -227,6 +227,32 @@ mod tests {
             let mut value = index();
             *value.pointer_mut(path).unwrap() = wrong;
             assert_eq!(parse(&value).unwrap().packages.len(), 2, "{path}");
+        }
+    }
+
+    #[test]
+    fn um_plugin_vem_sozinho_e_so_com_pedidos_que_o_app_entende() {
+        let plugin = json!({
+            "type": "plugin", "id": "todo", "path": "plugin",
+            "asks": { "network": false, "scopes": ["events:read", "tasks:read"], "max_autonomy": null, "command": ["/usr/bin/node", "../main.ts"] },
+            "offers": { "tools": true, "screens": ["Meus TODOs"], "icon": "list_checks", "novidade": 1 },
+        });
+        let read = |change: &dyn Fn(&mut Value)| {
+            let mut value = index();
+            value["packages"][0]["items"] = json!([plugin.clone()]);
+            change(&mut value["packages"][0]["items"]);
+            parse(&value).unwrap().packages.len()
+        };
+        assert_eq!(read(&|_| {}), 3);
+        for (what, change) in [
+            ("com outro item", &(|items: &mut Value| items.as_array_mut().unwrap().push(index()["packages"][1]["items"][0].clone())) as &dyn Fn(&mut Value)),
+            ("pedido novo", &|items| items[0]["asks"]["camera"] = json!(true)),
+            ("sem comando", &|items| items[0]["asks"]["command"] = json!([])),
+            ("escopos fora de ordem", &|items| items[0]["asks"]["scopes"] = json!(["tasks:read", "events:read"])),
+            ("sem pasta", &|items| items[0]["path"] = json!("")),
+            ("pasta para fora", &|items| items[0]["path"] = json!("../x")),
+        ] {
+            assert_eq!(read(change), 2, "{what}");
         }
     }
 
