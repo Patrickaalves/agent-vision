@@ -267,6 +267,9 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   da máquina. As notas das versões vêm da lista pública de releases (`api.github.com`), quando você as abre ou procura uma versão,
   e são tratadas como texto de fora. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
   ([Atualizar](../guias/app/atualizar.md)).
+- **Loja** (`crates/daemon/src/packages/`): o catálogo público e os pacotes do agent-vision-store, só quando você abre a [Loja](../guias/app/loja.md) ou
+  quando há algo instalado para procurar versão nova. O pedido não leva dado seu nem da máquina. O catálogo só vale com a assinatura do projeto, e
+  o pacote, com o SHA-256 que está nele.
 
 - **[Provedores](../referencia/provedores.md):** o plugin de uma integração pede a requisição e o daemon a faz (`http/request`), só nos
   domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou, nos outros. A credencial é posta pelo daemon e o
@@ -342,6 +345,9 @@ configurou:
 O sandbox vale para código de fora. O GitHub e o Azure DevOps já vêm com o app, compilados junto com o daemon: têm a mesma origem dele,
 rodam no mesmo processo e não pedem aprovação. Eles usam o mesmo contrato dos outros plugins, sem acesso ao token do serviço nem ao
 conteúdo dos arquivos que um pull request publica (decisão [0071](../contribuir/decisoes/0071-provedores-por-capacidade.md)).
+
+O plugin que chega pela [Loja](../guias/app/loja.md#plugins) é código de fora como qualquer outro: roda no sandbox e só depois da sua aprovação. A
+assinatura diz de onde ele veio, e não o que ele pode fazer (decisão [0100](../contribuir/decisoes/0100-plugins-pela-loja.md)).
 
 **Windows.** O modo de confiança inicia o plugin com as permissões da conta que roda o daemon.
 O plugin pode ler credenciais, modificar arquivos, iniciar programas e acessar a rede, mesmo com

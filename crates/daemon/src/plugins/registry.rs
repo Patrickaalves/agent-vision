@@ -290,6 +290,12 @@ pub enum PluginError {
     /// O pedido não vale para um plugin que já vem com o app (400).
     #[error("o plugin {0} já vem com o app: só dá para ligar, desligar e configurar")]
     Embedded(String),
+    /// A loja só troca a pasta que ela mesma, ou o app, instalou (409).
+    #[error("a pasta do plugin {0} não está como a loja a instalou, e por isso nada foi trocado")]
+    NotFromStore(String),
+    /// A loja retirou a versão instalada (409).
+    #[error("a loja tirou este plugin do ar: {0}")]
+    Revoked(String),
     /// O pedido só vale para um plugin ligado e aprovado (409).
     #[error("o plugin {0} não está ligado (ou precisa de nova aprovação)")]
     NotEnabled(String),
@@ -309,6 +315,8 @@ impl PluginError {
             PluginError::NotEnabled(_) => "plugin_not_enabled",
             PluginError::AlreadyInstalled(_) => "plugin_already_installed",
             PluginError::Embedded(_) => "plugin_embedded",
+            PluginError::NotFromStore(_) => "plugin_not_from_store",
+            PluginError::Revoked(_) => "plugin_revoked",
             PluginError::Io(_) => "internal",
             PluginError::Manager(e) => e.code(),
         }
@@ -353,22 +361,87 @@ impl Registry {
         // Já instalado antes do manifesto: a resposta não depende de o programa do plugin existir nesta máquina.
         if std::fs::symlink_metadata(&target).is_ok() {
             let old = digest_of(&target).is_some_and(|d| super::catalog::was_official(id, &d));
-            return if old { self.update_official(manager, id, &source, &target) } else { Err(PluginError::AlreadyInstalled(clip(id, 64))) };
+            return if old { self.replace(manager, id, &source, &target, false) } else { Err(PluginError::AlreadyInstalled(clip(id, 64))) };
         }
         if self.manifest(&source)?.id != id {
             return Err(PluginError::Invalid("id inválido".into()));
         }
-        let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
-        // Grava o estado só depois de a pasta estar no lugar: se a troca falhar, a aprovação antiga fica.
-        std::fs::rename(source, &target).map_err(|e| PluginError::Io(e.to_string()))?;
-        manager.save_setting(&setting_key(id), &stored)?;
-        Ok(self.info(id.to_owned(), &target, &stored))
+        self.place(manager, id, &source, &target)
     }
 
-    /// Troca o pacote instalado pelo que o app traz, com a `data/`, a configuração e as permissões adicionais. A aprovação
-    /// passa ao conteúdo novo só se o manifesto pede o mesmo: o pacote é do próprio app, e o que mudou é o código dele.
+    /// Põe no lugar um pacote novo, desligado.
+    fn place(&self, manager: &Manager, id: &str, source: &Path, target: &Path) -> Result<PluginInfo, PluginError> {
+        let stored = Stored { config: load_stored(manager, id)?.config, ..Default::default() };
+        // Grava o estado só depois de a pasta estar no lugar: se a troca falhar, a aprovação antiga fica.
+        std::fs::rename(source, target).map_err(|e| PluginError::Io(e.to_string()))?;
+        manager.save_setting(&setting_key(id), &stored)?;
+        Ok(self.info(id.to_owned(), target, &stored))
+    }
+
+    /// Instala ou atualiza um plugin da loja (ADR 0100). `files` já passou pela assinatura do catálogo; aqui confere que o manifesto é o
+    /// que a tela mostrou. Um novo entra desligado. Um que já está só é trocado se a pasta está como a loja (`known`) ou o app a
+    /// deixou, e a aprovação passa adiante pela regra de [`Self::replace`].
+    pub(crate) fn install_from_store(
+        &self,
+        manager: &Manager,
+        id: &str,
+        version: &str,
+        files: &std::collections::BTreeMap<String, Vec<u8>>,
+        asks: &av_core::packages::plugin::PluginAsks,
+        known: Option<&str>,
+    ) -> Result<PluginInfo, PluginError> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        if embedded::get(id).is_some() {
+            return Err(PluginError::Embedded(clip(id, 64)));
+        }
+        if !manifest::valid_id(id) {
+            return Err(PluginError::Invalid(format!("id inválido: {}", clip(id, 64))));
+        }
+        let dir = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?;
+        let staging = super::dev::Staging::new(dir, "av-store").map_err(PluginError::Io)?;
+        let (source, target) = (staging.root.join(id), dir.join(id));
+        for (path, bytes) in files {
+            let file = source.join(path);
+            std::fs::create_dir_all(file.parent().unwrap_or(&source)).and_then(|()| std::fs::write(&file, bytes)).map_err(|e| PluginError::Io(format!("{path}: {e}")))?;
+        }
+        let new = self.manifest(&source)?;
+        let same = new.permissions.network == asks.network && new.permissions.scopes == asks.scopes && new.permissions.max_autonomy == asks.max_autonomy && new.command == asks.command;
+        if !same || new.version != version {
+            return Err(PluginError::Invalid("o plugin não é o que a loja mostrou: nada foi instalado".into()));
+        }
+        if std::fs::symlink_metadata(&target).is_err() {
+            return self.place(manager, id, &source, &target);
+        }
+        let current = digest_of(&target);
+        // O mesmo conteúdo (instalado pelo app, ou de uma tentativa que parou antes do registro da loja): não há o que trocar.
+        if current.is_some() && current == digest_of(&source) {
+            return self.get(manager, id);
+        }
+        if !current.is_some_and(|digest| known == Some(digest.as_str()) || super::catalog::is_official(id, &digest)) {
+            return Err(PluginError::NotFromStore(clip(id, 64)));
+        }
+        self.replace(manager, id, &source, &target, true)
+    }
+
+    /// Como está a pasta de um plugin que a loja oferece: a versão do manifesto e o resumo. `None` se ela não existe.
+    pub(crate) fn on_disk(&self, id: &str) -> Option<(String, Option<String>)> {
+        let folder = self.folder(id).ok()?;
+        Some((manifest::version(&folder).unwrap_or_default(), digest_of(&folder)))
+    }
+
+    /// Desliga e apaga a pasta, com a `data/`. A configuração fica no banco, como no `av plugin rm`. Quem chama já parou o processo.
+    pub(crate) fn remove(&self, manager: &Manager, id: &str) -> Result<(), PluginError> {
+        self.disable(manager, id)?;
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?;
+        super::dev::remove_installed(dir, id).map(|_| ()).map_err(PluginError::Io)
+    }
+
+    /// Troca um pacote oficial instalado por outra versão, com a `data/`, a configuração e as permissões adicionais. A aprovação passa ao
+    /// conteúdo novo só se o manifesto pede o mesmo: o pacote é do mesmo autor, e o que mudou é o código dele. `downloaded`: a versão
+    /// veio da loja, e um plugin que roda sem sandbox (Windows) espera a pessoa confiar nela de novo.
     /// Quem chama já conferiu que a pasta é um pacote oficial de antes: a que o usuário fez ou mexeu nunca é trocada.
-    fn update_official(&self, manager: &Manager, id: &str, source: &Path, target: &Path) -> Result<PluginInfo, PluginError> {
+    fn replace(&self, manager: &Manager, id: &str, source: &Path, target: &Path, downloaded: bool) -> Result<PluginInfo, PluginError> {
         let io = |e: std::io::Error| PluginError::Io(e.to_string());
         let mut stored = load_stored(manager, id)?;
         let manifest = self.manifest(source)?;
@@ -392,7 +465,10 @@ impl Registry {
         }
         // Só arquivos do pacote antigo: o estado do plugin já está no lugar novo.
         let _ = std::fs::remove_dir_all(&old);
-        if approved && same {
+        if downloaded && stored.windows_trusted {
+            stored.windows_trusted = false;
+            stored.approved = None;
+        } else if approved && same {
             stored.approved = Some(Approval { digest: digest_of(target), ..approval_of(&manifest) });
             // Quais ações valem é escolha do usuário; o nome, o ícone e o lugar de cada uma vêm do pacote. A que ele mudou à mão fica.
             for action in stored.extensions.actions.iter_mut().filter(|a| before.contains(a)) {
@@ -407,9 +483,9 @@ impl Registry {
     }
 
     /// Atualiza, na subida do daemon, os pacotes oficiais que estavam como uma versão anterior do app os instalou. O que o
-    /// usuário mexeu fica como está, sem trocar nada.
-    pub fn update_unchanged_official(&self, manager: &Manager) {
-        self.update_official_where(manager, super::catalog::was_official);
+    /// usuário mexeu fica como está, sem trocar nada, e o que a loja instalou (`from_store`) é ela que atualiza.
+    pub fn update_unchanged_official(&self, manager: &Manager, from_store: &[String]) {
+        self.update_official_where(manager, |id, digest| !from_store.iter().any(|other| other == id) && super::catalog::was_official(id, digest));
     }
 
     fn update_official_where(&self, manager: &Manager, was_official: impl Fn(&str, &str) -> bool) {
@@ -420,7 +496,7 @@ impl Registry {
             if !target.is_dir() || !digest_of(&target).is_some_and(|d| was_official(id, &d)) {
                 continue;
             }
-            let updated = super::catalog::stage(dir, id).and_then(|staging| self.update_official(manager, id, &staging.root.join(id), &target));
+            let updated = super::catalog::stage(dir, id).and_then(|staging| self.replace(manager, id, &staging.root.join(id), &target, false));
             match updated {
                 Ok(_) => tracing::info!(plugin = id, "pacote oficial atualizado para o desta versão do app"),
                 Err(e) => tracing::warn!(plugin = id, "não deu para atualizar o pacote oficial: {e}"),
@@ -1395,7 +1471,7 @@ max_autonomy = "full"
         let stored = Stored { enabled: true, extensions, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
         m.save_setting(&setting_key("todo"), &stored).unwrap();
         // Conteúdo que nenhuma versão distribuiu é do usuário: não é trocado, nem na subida nem ao instalar.
-        registry.update_unchanged_official(&m);
+        registry.update_unchanged_official(&m, &[]);
         assert_eq!(digest_of(&dir).unwrap(), old);
         assert!(matches!(registry.install_official(&m, "todo"), Err(PluginError::AlreadyInstalled(_))));
 

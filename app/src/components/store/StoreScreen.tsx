@@ -10,7 +10,7 @@ import { AreaPage } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
 import { dateTime } from "@/lib/format";
 import { PACKAGE_TYPES } from "@/lib/package-id";
-import { localized, packagesInUse, packageType, packageViews, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
+import { localized, packagesInUse, packageType, packageViews, pluginItem, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
 import { useUserSettings } from "@/lib/settings-context";
 import type { StoreSearch, StoreType } from "@/router-search";
 import { OfficialPlugins } from "./OfficialPlugins";
@@ -56,6 +56,7 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
   const words = search.trim().toLowerCase();
   const matches = (pkg: PackageView) => (type === "all" || packageType(pkg) === type)
     && `${localized(pkg.name, i18n.language)} ${localized(pkg.summary, i18n.language)} ${pkg.author} ${pkg.id}`.toLowerCase().includes(words);
+  const offered = new Set(all.flatMap((pkg) => (pkg.listed ? pluginItem(pkg)?.id ?? [] : [])));
   const listed = all.filter((pkg) => pkg.listed && matches(pkg));
   const here = all.filter((pkg) => pkg.installed);
   const open = item === undefined ? undefined : all.find((pkg) => pkg.id === item);
@@ -83,18 +84,17 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label={t("store.filter")} value={type} onValueChange={(value) => value && onNavigate({ tab, type: value as StoreType })} className="flex-wrap text-sm">
               <SegmentedControlIndicator />
-              {(["all", ...PACKAGE_TYPES, "plugin"] as const).map((value) => <SegmentedControlItem key={value} value={value}>{t(`store.types.${value}`)}</SegmentedControlItem>)}
+              {(["all", ...PACKAGE_TYPES] as const).map((value) => <SegmentedControlItem key={value} value={value}>{t(`store.types.${value}`)}</SegmentedControlItem>)}
             </SegmentedControl>
             <Input type="search" aria-label={t("store.search")} placeholder={t("store.search")} value={search} onChange={(event) => setSearch(event.target.value)} className="w-64 max-w-full" />
           </div>
-          {type !== "plugin" && <>
-            {store.data && <Status store={store.data} />}
-            {store.isError ? <p role="alert" className="text-failed text-sm">{store.error.message}</p>
-              : store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
-              : listed.length > 0 ? <PackageGrid label={t("store.tab.discover")} list={listed} onOpen={show} />
-              : all.some((pkg) => pkg.listed) && <p className="text-muted-fg text-sm">{t("store.noMatch")}</p>}
-          </>}
-          {(type === "all" || type === "plugin") && <OfficialPlugins search={search} />}
+          {store.data && <Status store={store.data} />}
+          {store.isError ? <p role="alert" className="text-failed text-sm">{store.error.message}</p>
+            : store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
+            : listed.length > 0 ? <PackageGrid label={t("store.tab.discover")} list={listed} onOpen={show} />
+            : all.some((pkg) => pkg.listed) && <p className="text-muted-fg text-sm">{t("store.noMatch")}</p>}
+          {/* Enquanto a loja não responde, não dá para saber quais plugins do app ela também oferece. */}
+          {(type === "all" || type === "plugin") && !store.isPending && <OfficialPlugins search={search} offered={offered} />}
         </TabsPanel>
         <TabsPanel value="installed" className="flex flex-col gap-4">
           {updates > 0 && <p role="status" className="text-sm">{t("store.updates", { count: updates })}</p>}

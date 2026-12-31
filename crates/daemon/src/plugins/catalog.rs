@@ -87,30 +87,31 @@ pub(crate) fn was_official(id: &str, digest: &str) -> bool {
     previous.chain(CATALOG["retired"][id].as_array().into_iter().flatten()).any(|d| d == digest)
 }
 
-/// O resumo do pacote que este app traz, igual ao da pasta instalada ([`super::digest`]).
-#[cfg(test)]
+/// O conteúdo é o de um pacote que o app instala, nesta versão ou numa anterior.
+pub(crate) fn is_official(id: &str, digest: &str) -> bool {
+    was_official(id, digest) || self::digest(id).is_some_and(|current| current == digest)
+}
+
+/// O resumo do pacote que este app traz, igual ao da pasta instalada ([`super::digest`]), calculado do que o catálogo diz de cada arquivo.
 pub(crate) fn digest(id: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
+    let plugin = CATALOG["plugins"].as_array()?.iter().find(|p| p["id"] == id)?;
     // Na ordem de uma varredura: cada pasta antes do que tem dentro.
-    let mut entries = std::collections::BTreeMap::<Vec<&str>, Option<(&[u8], bool)>>::new();
-    for &(_, path, bytes, executable) in FILES.iter().filter(|f| f.0 == id) {
-        let parts: Vec<&str> = path.split('/').collect();
+    let mut entries = std::collections::BTreeMap::<Vec<&str>, Option<(&str, bool)>>::new();
+    for file in plugin["files"].as_array()? {
+        let parts: Vec<&str> = file["path"].as_str()?.split('/').collect();
         for depth in 1..parts.len() {
             entries.insert(parts[..depth].to_vec(), None);
         }
-        entries.insert(parts, Some((bytes, executable)));
-    }
-    if entries.is_empty() {
-        return None;
+        entries.insert(parts, Some((file["sha256"].as_str()?, file["executable"].as_bool()?)));
     }
     let mut hash = Sha256::new();
     for (path, file) in entries {
         let mut payload = Vec::new();
-        if let Some((bytes, executable)) = file {
+        if let Some((sha256, executable)) = file {
             // Fora do Unix a pasta não guarda o bit de execução.
-            let raw = if bytes.starts_with(&[0x1f, 0x8b]) { gunzip(bytes).unwrap() } else { bytes.to_vec() };
             payload.push(u8::from(executable && cfg!(unix)));
-            payload.extend_from_slice(&Sha256::digest(&raw));
+            payload.extend((0..sha256.len()).step_by(2).map(|at| u8::from_str_radix(&sha256[at..at + 2], 16).unwrap_or_default()));
         }
         super::digest::record(&mut hash, if file.is_some() { b'F' } else { b'D' }, &path.join("/"), &payload);
     }

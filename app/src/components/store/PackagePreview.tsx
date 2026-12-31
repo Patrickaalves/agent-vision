@@ -1,15 +1,16 @@
 // As miniaturas da loja: o pacote desenhado com as peças de verdade, em vez de uma imagem à parte que pode envelhecer.
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { ImageOffIcon, PackageIcon } from "lucide-react";
+import { ImageOffIcon, PackageIcon, PuzzleIcon } from "lucide-react";
 import type { PackageItem } from "@/api";
 import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { PieceArt, PieceAt } from "@/components/live-wall/world/PieceArt";
+import { pluginIcons } from "@/components/PluginWindows";
 import { cx } from "@/lib/cx";
 import type { CompanionMood } from "@/lib/companion";
 import { packageItemId } from "@/lib/package-id";
 import { themeStyle, type ThemeColors } from "@/lib/package-themes";
-import { usePackagePreview, type LoadedArt, type PackageView } from "@/lib/packages";
+import { pluginItem, usePackagePreview, type LoadedArt, type PackageView } from "@/lib/packages";
 import type { MascotSheet, Skin } from "@/lib/skins";
 
 /** O app em miniatura com as cores do tema, num dos dois modos. */
@@ -98,6 +99,12 @@ const Missing = () => <span className="bg-muted text-muted-fg grid size-full pla
 export function PackagePreview({ pkg, large = false }: { pkg: PackageView; large?: boolean }) {
   const { t } = useTranslation();
   const { data, isError, isFetching } = usePackagePreview(pkg, large);
+  const plugin = pluginItem(pkg);
+  // Um plugin não tem prévia: ela rodaria o código dele. Fica o ícone que ele usa no app.
+  if (plugin) {
+    const Icon = pluginIcons[plugin.offers.icon as keyof typeof pluginIcons] ?? PuzzleIcon;
+    return <span className={cx("bg-muted text-muted-fg grid w-full place-items-center", large ? "h-28" : "h-36")}><Icon aria-hidden className="size-12" strokeWidth={1.25} /></span>;
+  }
   return (
     <span className={cx("block w-full overflow-hidden", large ? "h-64" : "h-36")}>
       {data ? <ItemPreview pkg={pkg.id} item={pkg.items[0]!} art={data} large={large} />

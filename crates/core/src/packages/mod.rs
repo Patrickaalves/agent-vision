@@ -2,7 +2,8 @@
 //! rotas são do daemon (`av_daemon::packages`); aqui não há rede.
 //!
 //! - [`catalog`]: o `index.json` assinado do repositório `agent-vision-store`, com as versões e as revogadas.
-//! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo e mascote), a única classe que existe hoje.
+//! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo e mascote).
+//! - [`plugin`]: o plugin, que executa código. Vem sozinho no pacote, vai para a pasta dos plugins e entra desligado (ADR 0100).
 //!
 //! # Regras
 //!
@@ -13,6 +14,7 @@
 
 pub mod catalog;
 pub mod look;
+pub mod plugin;
 
 use std::collections::BTreeMap;
 
@@ -74,6 +76,16 @@ pub enum ItemKind {
         #[ts(type = "unknown")]
         spec: look::MascotSpec,
     },
+    /// Um plugin. O `id` do item é o dele, e `path` é a pasta dos arquivos dele no pacote.
+    Plugin {
+        path: String,
+        asks: plugin::PluginAsks,
+        #[serde(default)]
+        offers: plugin::PluginOffers,
+        /// O que precisa estar instalado no computador, em palavras.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        needs: Option<Localized>,
+    },
 }
 
 impl PackageItem {
@@ -85,18 +97,36 @@ impl PackageItem {
             ItemKind::Theme { colors } => look::check_theme(colors),
             ItemKind::Skin { path, spec } => folder(path).and_then(|()| spec.check()),
             ItemKind::Mascot { path, spec } => folder(path).and_then(|()| spec.check()),
+            ItemKind::Plugin { path, .. } if path.is_empty() => Err("falta a pasta do plugin".into()),
+            ItemKind::Plugin { path, asks, offers, .. } => folder(path).and_then(|()| asks.check()).and_then(|()| offers.check()),
         }
         .map_err(|why| format!("{}: {why}", self.id))
     }
 
-    /// As imagens que o item usa, pelo caminho no pacote.
+    /// As imagens que o item usa, pelo caminho no pacote. Os arquivos de um plugin não passam por aqui.
     pub fn files(&self) -> Vec<String> {
         match &self.kind {
-            ItemKind::Theme { .. } => Vec::new(),
+            ItemKind::Theme { .. } | ItemKind::Plugin { .. } => Vec::new(),
             ItemKind::Skin { path, spec } => spec.arts().into_iter().map(|art| join(path, art)).collect(),
             ItemKind::Mascot { path, spec } => vec![join(path, &spec.art)],
         }
     }
+}
+
+/// Confere os itens de um pacote. Um plugin vem sozinho: a loja pergunta e guarda coisas diferentes de um item que só tem dado.
+fn check_items(items: &[PackageItem]) -> Result<(), String> {
+    if items.is_empty() {
+        return Err("pacote sem itens".into());
+    }
+    if items.len() > 1 && plugin_of(items).is_some() {
+        return Err("um plugin vem sozinho no pacote".into());
+    }
+    items.iter().try_for_each(PackageItem::check)
+}
+
+/// O plugin que o pacote traz.
+pub fn plugin_of(items: &[PackageItem]) -> Option<&PackageItem> {
+    items.iter().find(|item| matches!(item.kind, ItemKind::Plugin { .. }))
 }
 
 fn join(folder: &str, file: &str) -> String {
@@ -113,7 +143,7 @@ fn folder(path: &str) -> Result<(), String> {
 pub struct InstalledPackage {
     pub id: String,
     pub version: String,
-    /// O SHA-256 do pacote de onde ele veio.
+    /// O SHA-256 do pacote de onde ele veio. Vazio num plugin que veio com o app, antes de a loja o entregar.
     pub sha256: String,
     pub name: Localized,
     pub summary: Localized,
@@ -124,21 +154,27 @@ pub struct InstalledPackage {
     /// O que o catálogo diz desta versão agora. Nunca gravado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revoked: Option<Revocation>,
+    /// Só de plugin: o resumo da pasta dele como a loja a deixou.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+    /// Só de plugin: a pasta não está mais como a loja a deixou, e por isso ela não o atualiza. Nunca gravado.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modified: bool,
 }
 
 impl InstalledPackage {
     pub fn new(package: &CatalogPackage, installed_at: DateTime<Utc>) -> Self {
         let CatalogPackage { id, name, summary, author, license, items, .. } = package.clone();
         let latest = package.latest();
-        Self { id, version: latest.version.to_string(), sha256: latest.sha256.clone(), name, summary, author, license, items, installed_at, revoked: None }
+        Self { id, version: latest.version.to_string(), sha256: latest.sha256.clone(), name, summary, author, license, items, installed_at, revoked: None, digest: None, modified: false }
     }
 
     /// Relido do disco, o registro passa pelas mesmas conferências do catálogo.
     pub fn check(&self) -> Result<(), String> {
-        if !valid_id(&self.id) || Version::parse(&self.version).is_err() || self.items.is_empty() {
+        if !valid_id(&self.id) || Version::parse(&self.version).is_err() {
             return Err("registro inválido".into());
         }
-        self.items.iter().try_for_each(PackageItem::check)
+        check_items(&self.items)
     }
 }
 
@@ -201,7 +237,7 @@ pub struct StorePackage {
     pub needs_app: Option<String>,
     /// A versão instalada aqui.
     pub installed: Option<String>,
-    /// Há uma versão maior que a instalada, e ela serve neste app.
+    /// Há uma versão maior que a instalada, ela serve neste app e a loja pode trocar a daqui.
     pub update: bool,
 }
 
@@ -241,7 +277,8 @@ pub fn store_packages(packages: &[CatalogPackage], revoked: &[Revoked], installe
         if revocation(revoked, &package.id, &latest.version).is_some_and(|found| found.action == RevokedAction::Disable) {
             continue;
         }
-        let here = installed.iter().find(|have| have.id == package.id).map(|have| have.version.clone());
+        let have = installed.iter().find(|have| have.id == package.id);
+        let here = have.map(|have| have.version.clone());
         // Um beta da versão pedida já traz o que o pacote usa.
         let serves = (app.major, app.minor, app.patch) >= (latest.min_app.major, latest.min_app.minor, latest.min_app.patch);
         out.push(StorePackage {
@@ -255,7 +292,7 @@ pub fn store_packages(packages: &[CatalogPackage], revoked: &[Revoked], installe
             license: package.license.clone(),
             items: package.items.clone(),
             needs_app: (!serves).then(|| latest.min_app.to_string()),
-            update: serves && here.as_deref().and_then(|here| Version::parse(here).ok()).is_some_and(|here| here < latest.version),
+            update: serves && !have.is_some_and(|have| have.modified) && here.as_deref().and_then(|here| Version::parse(here).ok()).is_some_and(|here| here < latest.version),
             installed: here,
         });
     }

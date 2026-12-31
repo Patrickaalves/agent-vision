@@ -377,6 +377,16 @@ impl Permissions {
     }
 }
 
+/// Só a versão do manifesto. Não depende de o programa do plugin existir nesta máquina, como [`load`].
+pub(crate) fn version(dir: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Versioned {
+        version: String,
+    }
+    let text = read_limited(&dir.join(MANIFEST_FILE), MAX_MANIFEST_BYTES).ok()?;
+    toml::from_str::<Versioned>(&text).ok().map(|found| found.version).filter(|version| version.len() <= MAX_VERSION)
+}
+
 /// Lê e confere `<dir>/plugin.toml`. `is_known_scope` diz quais escopos da API existem.
 pub fn load(dir: &Path, is_known_scope: &dyn Fn(&str) -> bool) -> Result<Manifest, String> {
     let folder = dir

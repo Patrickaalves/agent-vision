@@ -54,7 +54,7 @@ impl Shop {
             let found = net.lock().unwrap().get(&url).cloned();
             Box::pin(async move { found.filter(|bytes| bytes.len() <= max).ok_or_else(|| anyhow::anyhow!("sem rede")) })
         });
-        Packages::new(Some(self.dir.path().join("packages")), source, semver::Version::parse(app).unwrap(), fetch)
+        Packages::new(Some(self.dir.path().join("packages")), source, semver::Version::parse(app).unwrap(), fetch, None)
     }
 
     fn folder(&self) -> Vec<String> {

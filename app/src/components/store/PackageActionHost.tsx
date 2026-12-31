@@ -1,17 +1,22 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
+import { api } from "@/api";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { packageTargetOf, type PackageTarget } from "@/lib/actions/packages";
+import { runAction } from "@/lib/actions";
 import { packageOf } from "@/lib/package-id";
-import { localized, patchFor, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
+import { localized, patchFor, pluginItem, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
+import { PLUGINS_KEY } from "@/lib/plugins";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 
 /** Quem executa as ações de um pacote da loja (`lib/actions/packages.ts`), montado uma vez no shell. */
 export function PackageActionHost() {
   const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
   const update = useUpdateUserSettings();
   const shell = usePackageShell();
   const install = useInstallPackage();
@@ -23,13 +28,20 @@ export function PackageActionHost() {
   const use = (pkg: PackageView) => update(patchFor(pkg.id, pkg.items));
   const get = async (pkg: PackageView) => {
     await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256 });
+    const item = pluginItem(pkg);
+    if (item) return approve(item.id, !pkg.installed);
     // A prévia do mesmo pacote já cumpriu o papel dela.
     if (shell.trial?.id === pkg.id) shell.stop();
+  };
+  // Instalar não liga: a aprovação vem em seguida, e fechá-la deixa o plugin desligado. Numa atualização, só se ele pede algo diferente.
+  const approve = async (id: string, fresh: boolean) => {
+    const plugin = (await qc.fetchQuery({ queryKey: PLUGINS_KEY, queryFn: api.plugins })).find((other) => other.id === id);
+    if (plugin && (fresh ? plugin.status === "disabled" : plugin.status === "needs_approval")) runAction("plugins.approve", { kind: "plugin", plugin });
   };
   useTargetHandler("packages.try", packageTargetOf, ({ pkg }) => attempt(pkg, () => shell.start(pkg)), free);
   useTargetHandler("packages.install", packageTargetOf, ({ pkg }) => attempt(pkg, async () => {
     await get(pkg);
-    toast.success(t("store.installed", { name: localized(pkg.name, i18n.language) }), { action: { label: t("store.useNow"), onAction: () => use(pkg) } });
+    if (!pluginItem(pkg)) toast.success(t("store.installed", { name: localized(pkg.name, i18n.language) }), { action: { label: t("store.useNow"), onAction: () => use(pkg) } });
   }), free);
   useTargetHandler("packages.update", packageTargetOf, ({ pkg }) => attempt(pkg, () => get(pkg)), free);
   useTargetHandler("packages.use", packageTargetOf, ({ pkg }) => use(pkg), free);
@@ -56,7 +68,7 @@ function RemovePackage({ pkg, close }: { pkg: PackageView; close: () => void }) 
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">{[pkg.used && t("store.removeUsed"), t(pkg.listed ? "store.removeListed" : "store.removeUnlisted")].filter(Boolean).join(" ")}</AlertDialogDescription>
+        <AlertDialogDescription className="text-muted-fg text-sm">{[pkg.used && t("store.removeUsed"), pluginItem(pkg) && t("store.removePlugin"), t(pkg.listed ? "store.removeListed" : "store.removeUnlisted")].filter(Boolean).join(" ")}</AlertDialogDescription>
         {remove.isError && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("store.cancel")}</AlertDialogClose>

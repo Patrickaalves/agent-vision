@@ -64,7 +64,7 @@ export function tableSearchFromFilters(f: TableFilters): TaskTableSearch {
 export const validateTaskTableSearch = (search: Record<string, unknown>): TaskTableSearch =>
   tableSearchFromFilters(tableFiltersFromSearch(search));
 
-export type StoreType = PackageType | "all" | "plugin";
+export type StoreType = PackageType | "all";
 /** A aba, o tipo e o pacote abertos em `#/store`. Descobrir e tudo são o padrão, e não entram na URL. */
 export interface StoreSearch {
   tab?: "discover" | "installed";
@@ -73,7 +73,7 @@ export interface StoreSearch {
 }
 
 export function validateStoreSearch({ tab, type, item }: Record<string, unknown>): StoreSearch {
-  const kind = [...PACKAGE_TYPES, "plugin" as const].find((value) => value === type);
+  const kind = PACKAGE_TYPES.find((value) => value === type);
   return {
     ...(tab === "installed" && { tab }),
     ...(kind && { type: kind }),

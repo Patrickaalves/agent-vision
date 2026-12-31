@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, ApiError, type InstalledPackage, type PackageItem, type StorePackage, type StoreView } from "@/api";
+import { api, ApiError, type InstalledPackage, type PackageItem, type PluginInfo, type StorePackage, type StoreView } from "@/api";
 import { THEME_VARS } from "@/lib/package-themes";
 import { createAppRouter } from "@/router";
 import { check, openTab, resetSettingsTest, run, saved, setupDaemon } from "@/test/settings-app";
@@ -148,6 +148,73 @@ test("o Mundo espera o visual da loja chegar, e mostra o do app se ele falhar", 
   expect(document.querySelector(".av-world-water")).toBeNull();
   fail(new Error("pasta apagada"));
   await waitFor(() => expect(document.querySelector(".av-world-water")).toBeTruthy());
+});
+
+const asks = { network: false, scopes: ["tasks:read"], max_autonomy: null, command: ["/usr/bin/node", "../main.ts"] };
+const todo: StorePackage = {
+  ...about, ...listed, id: "todo-plugin", sha256: "t1", name: both("My TODO"), summary: both("As suas pendências."),
+  items: [{ id: "todo", name: both("My TODO"), type: "plugin", path: "plugin", asks, offers: { tools: true, events: false, screens: ["Meus TODOs"], icon: "list_checks" }, needs: both("Node.js 22.18 ou mais novo") }],
+};
+const plugin = (status: PluginInfo["status"]): PluginInfo => ({
+  id: "todo", status, enabled: status !== "disabled", dir: "/plugins/todo", has_settings: false, embedded: false, digest: "sha256:abc", content_changed: false, changes: [], actions: [], runtime: "not_started",
+  manifest: { id: "todo", name: "My TODO", version: "1.0.0", api: 1, command: asks.command, contributes: { tools: true, events: false }, permissions: { network: false, scopes: asks.scopes } },
+} as unknown as PluginInfo);
+
+test("um plugin mostra o que pede antes de baixar, e a aprovação abre logo depois de instalar", async () => {
+  store = view([todo]);
+  open();
+  const item = await card("My TODO");
+  expect(item.textContent).toContain("Sem rede · 1 permissão na API");
+  expect(within(item).queryByRole("button", { name: "Experimentar" })).toBeNull();
+  press(item, "Ver My TODO de perto");
+  const dialog = await screen.findByRole("dialog", { name: "My TODO" });
+  const wants = within(within(dialog).getByRole("region", { name: "O que ele pede" }));
+  for (const text of ["Node.js 22.18 ou mais novo", "Desligada", "/usr/bin/node ../main.ts"]) expect(wants.getByText(text)).toBeTruthy();
+  expect(wants.getByText(/telas no app \(Meus TODOs\); ferramentas que os agents podem chamar/)).toBeTruthy();
+  expect(api.tryPackage).not.toHaveBeenCalled();
+
+  vi.mocked(api.plugins).mockResolvedValue([plugin("disabled")]);
+  press(dialog, "Instalar");
+  expect(await screen.findByRole("dialog", { name: /Ligar .*My TODO|My TODO.*\?/ })).toBeTruthy();
+  expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t1" });
+});
+
+test("um plugin instalado liga e desliga pela loja, e removê-lo avisa que os dados vão junto", async () => {
+  here = [asInstalled(todo)];
+  store = view([todo]);
+  vi.mocked(api.plugins).mockResolvedValue([plugin("enabled")]);
+  open("/store?tab=installed");
+  const item = await card("My TODO");
+  await within(item).findByRole("button", { name: "Desligar" });
+  expect(within(item).getByText("Ligado")).toBeTruthy();
+  expect(within(item).queryByRole("button", { name: "Usar" })).toBeNull();
+  press(item, "Remover");
+  expect((await screen.findByRole("alertdialog", { name: "Remover My TODO?" })).textContent).toContain("Os dados que ele guardou também são apagados.");
+});
+
+test("a atualização automática não vale para plugin, e uma que pede algo novo abre a aprovação", async () => {
+  here = [asInstalled(todo)];
+  store = view([{ ...todo, version: "1.1.0", sha256: "t2", update: true }]);
+  vi.mocked(api.plugins).mockResolvedValue([plugin("needs_approval")]);
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", storeAutoUpdate: true }));
+  open("/store?tab=installed");
+  const item = await card("My TODO");
+  await screen.findByText("1 pacote tem versão nova.");
+  expect(api.installPackage).not.toHaveBeenCalled();
+  press(item, "Atualizar");
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t2" }));
+  expect(await screen.findByRole("dialog", { name: /My TODO/ })).toBeTruthy();
+});
+
+test("o plugin que a loja oferece não se repete entre os do app, e o mexido à mão diz por que não atualiza", async () => {
+  vi.mocked(api.pluginCatalog).mockResolvedValue({ version: 1, plugins: ["todo", "outro"].map((id) => ({ id, name: `Oficial ${id}`, version: "1.0.0", description: "", runtime: "" })) });
+  here = [{ ...asInstalled(todo), modified: true }];
+  store = view([todo]);
+  vi.mocked(api.plugins).mockResolvedValue([plugin("disabled")]);
+  open("/store?type=plugin");
+  expect(await screen.findByRole("listitem", { name: "Oficial outro" })).toBeTruthy();
+  expect(screen.queryByRole("listitem", { name: "Oficial todo" })).toBeNull();
+  expect((await card("My TODO")).textContent).toContain("Os arquivos deste plugin foram mudados neste computador, então a loja não o atualiza.");
 });
 
 test("o filtro e a busca acham por tipo e por palavra, e os plugins oficiais ficam na mesma tela", async () => {
