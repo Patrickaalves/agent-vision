@@ -180,6 +180,22 @@ test("minimizar o cartão deixa a faixa com o que espera, vale ao voltar, e uma 
   expect((await toggle()).getAttribute("aria-expanded")).toBe("true");
 });
 
+test("com o plano em execução, minimizar deixa a faixa com o nome e o andamento, e expandir o traz de volta", async () => {
+  const done = { ...proposal, state: "done" as const, decided_by: "user" as const, result: JSON.stringify({ id: chat.id, work_id: item.id, project: "Loja" }) };
+  vi.spyOn(api, "assistantActions").mockResolvedValue([done]);
+  vi.spyOn(api, "planState").mockResolvedValue(planState(item));
+  renderApp(`/chat/${chat.id}`);
+  const plan = within(await screen.findByRole("region", { name: "Plano desta conversa" }));
+  expect(await plan.findByRole("button", { name: "Pausar plano" })).toBeTruthy();
+  const toggle = plan.getByRole("button", { name: /^Plano desta conversa.*Minimizar$/ });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(plan.queryByRole("button", { name: "Pausar plano" })).toBeNull());
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toMatch(/· Login.*Expandir$/);
+  fireEvent.click(toggle);
+  expect(await plan.findByRole("button", { name: "Pausar plano" })).toBeTruthy();
+});
+
 test("sem proposta, a mensagem preparada pede plan_propose, e a central leva à conversa", async () => {
   vi.spyOn(api, "assistantActions").mockResolvedValue([]);
   renderApp("/orchestration");

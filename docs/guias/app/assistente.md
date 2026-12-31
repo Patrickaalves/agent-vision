@@ -161,6 +161,9 @@ preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá 
 esperam você e qual é o plano; **Ver e decidir** abre o cartão de novo. Nada é aprovado nem recusado por ali, e o que você já aceitou ou
 estava editando fica como estava.
 
+Com o plano em execução, **Minimizar** deixa na faixa o nome dele, quantas tarefas foram aceitas e quantas decisões precisam de você;
+**Expandir** o traz de volta.
+
 A escolha vale por conversa e continua ao reabrir o app. Um pedido novo, ou a mesma proposta refeita pelo agent, abre o cartão sozinho.
 
 ## Do pedido ao plano
