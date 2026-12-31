@@ -20,7 +20,7 @@ e a pasta de workflows.
 - **O que a pessoa mudou é dela.** Se o resumo do texto é outro, a atualização mantém o dela, a não ser que ela peça a troca. O que ela apagou não volta. CLI,
   modelo, credencial e onde cada coisa vale nunca são trocados.
 - **Servidor MCP só com `https` ou versão exata** (`npx -y pacote@1.2.3`, `uvx pacote==1.2.3`). Uma versão nova do mesmo comando mantém a conexão ligada. Se mudar
-  o comando, o endereço ou para onde vai a chave, ela volta desligada.
+  o comando, o endereço ou para onde vai a chave, ou se o pacote liberar mais uma ferramenta ou tratar outra como leitura, ela volta desligada.
 - **O preset diz o nível do modelo, e não a CLI** ([0051](0051-niveis-de-modelo.md)). O workflow também, e só tem passo de agent, confirmação e junção: os outros
   executariam algo sem um agent no meio. Ele não cita preset nem skill pelo nome, que aqui podem ser outros.
 - **Um pacote tem uma classe só** (aparência, o que instrui, servidor MCP ou plugin), porque a loja pergunta coisas diferentes de cada uma.

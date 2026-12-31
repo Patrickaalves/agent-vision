@@ -6,7 +6,8 @@
 //! - **O que a pessoa mudou é dela.** O resumo do texto guardado em [`Placed::hash`] diz se ela mexeu: numa atualização, o item dela só é trocado
 //!   se ela pedir, e o que ela apagou não volta. Fora do texto (CLI, modelo, credencial, onde vale), cada campo segue a loja só enquanto
 //!   estiver como a loja o deixou.
-//! - **Um servidor que passa a pedir ou receber outra coisa volta desligado.** Só uma versão nova do mesmo comando continua ligada.
+//! - **Um servidor que passa a pedir ou receber outra coisa volta desligado**, e também o que ganha uma ferramenta ou passa a tratar outra como
+//!   leitura. Só uma versão nova do mesmo comando continua ligada.
 //! - **Nome já usado ganha um número**, e o preset do pacote cita a skill pelo nome que ela recebeu.
 //! - **Tirado do ar**, o servidor desliga e a skill deixa de chegar aos agents, até uma versão corrigida. O preset e o workflow só agem quando
 //!   alguém os escolhe: a tela avisa, e a pessoa decide.
@@ -229,8 +230,9 @@ impl Manager {
             }
             let known = old.and_then(|old| old.items.iter().find(|i| i.id == item.id));
             let target = match (&here, known) {
-                (Some(here), Some(known)) => self.update_item(next, item, known, &here.target, placed)?,
-                _ => self.create_item(next, item, placed)?,
+                // Sem o item anterior, uma atualização que falhou no meio já o criou: é ele que segue, e não outro com um número no nome.
+                (Some(here), known) => self.update_item(next, item, known.unwrap_or(item), &here.target, placed)?,
+                (None, _) => self.create_item(next, item, placed)?,
             };
             let name = if matches!(item.kind, ItemKind::Preset { .. }) { "" } else { target.as_str() };
             let entry = Placed { item: item.id.clone(), hash: hash(&self.brought(item, next.texts, name)?), target };
@@ -427,13 +429,29 @@ impl Manager {
     }
 }
 
+/// Se a lista de ferramentas passa a deixar alguma de fora dela entrar. `None`: não há lista, e entra qualquer uma.
+fn widens(old: Option<&[String]>, new: Option<&[String]>) -> bool {
+    match (old, new) {
+        (None, None) => false,
+        // Trocar uma lista pela marcação do servidor, ou o contrário, muda quem decide.
+        (None, Some(_)) | (Some(_), None) => true,
+        (Some(old), Some(new)) => new.iter().any(|tool| !old.contains(tool)),
+    }
+}
+
 /// A conexão na versão nova do servidor, com o que a pessoa escolheu.
 fn follow_server(now: Connection, before: &ServerSpec, after: &ServerSpec, language: Language) -> ConnectionInput {
     let here = ServerSpec { transport: now.transport.clone(), ..before.clone() };
-    let same = only_version_changed(&here, after);
+    let mut same = only_version_changed(&here, after);
     let mut input = now.input();
     input.tools = follow(input.tools, &before.tools, after.tools.clone());
     input.read_tools = follow(input.read_tools, &before.read_tools, after.read_tools.clone());
+    // Uma lista vazia em `tools` são todas: estreitar não pede nada, e abrir pede.
+    let limit = |tools: &[String]| (!tools.is_empty()).then(|| tools.to_vec());
+    let (had, has) = (limit(&now.tools), limit(&input.tools));
+    same &= has.is_some() && had.is_none() || !widens(had.as_deref(), has.as_deref());
+    // Uma ferramenta que passa a contar como leitura chega às tarefas de só leitura.
+    same &= !widens(now.read_tools.as_deref(), input.read_tools.as_deref());
     input.transport = after.transport.clone();
     if before.credential != after.credential {
         let old_var = before.credential.as_ref().map(|ask| CredentialSource::Env { var: ask.var.clone() });

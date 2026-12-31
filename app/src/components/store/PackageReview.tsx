@@ -119,7 +119,9 @@ export function PackageReview({ pkg, onClose, onDone }: { pkg: PackageView; onCl
 
   const confirm = async () => {
     const record = await install.mutateAsync({ ...wanted, replace: [...replace] });
-    const chosen = Object.entries(flags).filter(([, flag]) => flag.everywhere || flag.terminal);
+    const chosen = Object.entries(flags).filter(([id, flag]) => (flag.everywhere || flag.terminal)
+      // A que a pessoa apagou e desistiu de trazer de volta não existe para valer em algum lugar.
+      && (replace.includes(id) || !items.find((one) => one.id === id)?.mine));
     for (const [id, flag] of chosen) {
       const target = record.placed?.find((one) => one.item === id)?.target;
       if (target) await save.mutateAsync({ name: target, ...flag });

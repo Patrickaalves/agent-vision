@@ -268,3 +268,44 @@ fn tirado_do_ar_desliga_e_nao_chega_a_ninguem_ate_a_versao_corrigida() {
     desk.m.block_package(&here, None).unwrap();
     assert_eq!(desk.m.skills().unwrap().len(), 1);
 }
+
+#[test]
+fn servidor_que_ganha_ferramenta_ou_leitura_volta_desligado() {
+    let version = |version: &str, tools: Value, read: Value| {
+        let mut item = json!({ "id": "um", "name": { "pt": "Um", "en": "One" }, "type": "connection", "server": { "transport": stdio(&format!("um@{version}")), "tools": tools } });
+        if !read.is_null() {
+            item["server"]["read_tools"] = read;
+        }
+        (package("um-mcp", version, json!([item])), BTreeMap::new())
+    };
+    for (why, tools, read, on) in [
+        ("igual", json!(["ler", "criar"]), json!(["ler"]), true),
+        ("uma a menos", json!(["ler"]), json!(["ler"]), true),
+        ("uma a mais", json!(["ler", "criar", "apagar"]), json!(["ler"]), false),
+        ("todas", json!([]), json!(["ler"]), false),
+        ("criar vira leitura", json!(["ler", "criar"]), json!(["ler", "criar"]), false),
+        ("quem diz é o servidor", json!(["ler", "criar"]), Value::Null, false),
+    ] {
+        let mut desk = Desk::new();
+        desk.put(&version("1.0.0", json!(["ler", "criar"]), json!(["ler"])), &[]);
+        let input = ConnectionInput { enabled: true, ..desk.m.connection("um").unwrap().input() };
+        desk.m.save_connection(Some("um"), input).unwrap();
+        desk.put(&version("1.1.0", tools, read), &[]);
+        assert_eq!(desk.m.connection("um").unwrap().enabled, on, "{why}");
+    }
+}
+
+#[test]
+fn tentar_de_novo_depois_de_falhar_no_meio_nao_duplica_o_item_novo() {
+    let mut desk = Desk::new();
+    let (full, texts) = guide("1.1.0", SKILL, "Escreva.", YAML);
+    let first = InstalledPackage { version: "1.0.0".into(), items: full.items.iter().filter(|item| item.id == "adr").cloned().collect(), ..full.clone() };
+    desk.put(&(first.clone(), texts.clone()), &[]);
+    desk.put(&(full.clone(), texts.clone()), &[]);
+    // A falha guarda o pacote anterior com o que já foi criado.
+    let placed = desk.here.take().unwrap().placed;
+    desk.here = Some(InstalledPackage { placed, ..first });
+    desk.put(&(full, texts), &[]);
+    assert_eq!(desk.m.workflows().unwrap().len(), 1);
+    assert_eq!(desk.m.presets().unwrap().iter().filter(|p| p.name.starts_with("Autor de ADR")).count(), 1);
+}

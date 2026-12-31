@@ -41,7 +41,7 @@ const targetText = (t: TFunction, target: NonNullable<ServerItem["server"]["cred
 /** O servidor, por inteiro: o que roda ou para onde vai, o que ele recebe e o que oferece. */
 export function ServerFacts({ item: { server, needs } }: { item: ServerItem }) {
   const { t, i18n } = useTranslation();
-  const { transport, credential, tools } = server;
+  const { transport, credential, tools, read_tools: readTools } = server;
   const env = transport.kind === "stdio" ? Object.entries(transport.env ?? {}).map(([key, value]) => `${key}=${value}`) : [];
   const rows: [string, ReactNode][] = [
     ...(needs ? [[t("store.needs"), localized(needs, i18n.language)] as [string, ReactNode]] : []),
@@ -53,6 +53,8 @@ export function ServerFacts({ item: { server, needs } }: { item: ServerItem }) {
       </span>
     ) : t("store.server.noKey")],
     ...(tools && tools.length > 0 ? [[t("store.server.tools"), tools.join(", ")] as [string, ReactNode]] : []),
+    // É o que uma tarefa de só leitura pode chamar: quem decide é o pacote, e não o servidor.
+    ...(readTools ? [[t("store.server.readTools"), readTools.join(", ") || t("store.server.noReadTools")] as [string, ReactNode]] : []),
   ];
   return <Facts rows={rows} />;
 }

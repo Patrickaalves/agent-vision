@@ -74,7 +74,8 @@ Se você já tem algo com o mesmo nome, o que chega ganha um número, como `cont
 **Atualizar** mostra o que muda, linha por linha. O que você editou continua seu: a leitura avisa, e só troca se você marcar **Trocar pelo da loja**. O que você apagou não
 volta, a não ser que você marque **Criar de novo**. A CLI, o modelo, a chave e onde cada coisa vale ficam como você deixou.
 
-Um servidor continua ligado se só a versão dele mudou. Se mudou o comando, o endereço ou para onde vai a chave, ele volta desligado, para você conferir.
+Um servidor continua ligado se só a versão dele mudou. Se mudou o comando, o endereço ou para onde vai a chave, ou se ele ganhou uma
+ferramenta ou passou a tratar outra como leitura, ele volta desligado, para você conferir.
 
 **Remover** apaga o que está como a loja deixou, e tira dos projetos e presets que o usavam. O que você editou fica, e passa a ser só seu.
 
