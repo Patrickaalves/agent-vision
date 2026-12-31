@@ -1,5 +1,5 @@
 import type { AgentKind, TaskStatus } from "@/api";
-import { PACKAGE_TYPES, type PackageType } from "@/lib/package-id";
+import { storeGroup, type StoreGroup } from "@/lib/package-id";
 import { TABLE_AGENTS, TABLE_PERIODS, TABLE_STATUSES, type TableFilters, type TablePeriod } from "@/lib/task-table";
 
 export const FILTERS = ["active", "yours", "all", "failed"] as const;
@@ -64,19 +64,21 @@ export function tableSearchFromFilters(f: TableFilters): TaskTableSearch {
 export const validateTaskTableSearch = (search: Record<string, unknown>): TaskTableSearch =>
   tableSearchFromFilters(tableFiltersFromSearch(search));
 
-export type StoreType = PackageType | "all";
-/** A aba, o tipo e o pacote abertos em `#/store`. Descobrir e tudo são o padrão, e não entram na URL. */
+export type StoreType = StoreGroup | "all";
+/** O que está aberto em `#/store`: a aba, o tipo e, por cima, uma coleção ou um pacote. Descobrir e tudo são o padrão, e não entram na URL. */
 export interface StoreSearch {
-  tab?: "discover" | "installed";
+  tab?: "discover" | "collections" | "installed";
   type?: StoreType;
+  collection?: string;
   item?: string;
 }
 
-export function validateStoreSearch({ tab, type, item }: Record<string, unknown>): StoreSearch {
-  const kind = PACKAGE_TYPES.find((value) => value === type);
+export function validateStoreSearch({ tab, type, collection, item }: Record<string, unknown>): StoreSearch {
+  const kind = storeGroup(type);
   return {
-    ...(tab === "installed" && { tab }),
+    ...((tab === "installed" || tab === "collections") && { tab }),
     ...(kind && { type: kind }),
+    ...(typeof collection === "string" && collection && { collection }),
     ...(typeof item === "string" && item && { item }),
   };
 }

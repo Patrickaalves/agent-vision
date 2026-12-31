@@ -73,7 +73,7 @@ export function SkillsPanel() {
           <h3 id="skills-title" className="text-sm font-medium">{t("skills.title")}</h3>
           <p className="text-muted-fg text-sm">{t("skills.description")}</p>
           {dir && <p className="text-muted-fg text-xs break-all">{t("skills.dir", { dir })}</p>}
-          <StoreLink type="skill" label={t("store.moreSkills")} />
+          <StoreLink type="guide" label={t("store.moreSkills")} />
         </div>
         <div className="flex shrink-0 gap-2">
           <Button onClick={() => setImporting(true)}>

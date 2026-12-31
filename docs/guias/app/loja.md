@@ -5,7 +5,7 @@ title_en: Store
 category: automation
 order: 15
 icon: Store
-keywords: [loja, store, tema, temas, visual, mascote, plugin, plugins, mcp, servidor, skill, skills, preset, workflow, pacote, instalar, marketplace, themes, mascots]
+keywords: [loja, store, coleção, coleções, kit, novidades, collections, tema, temas, visual, mascote, plugin, plugins, mcp, servidor, skill, skills, preset, workflow, pacote, instalar, marketplace, themes, mascots]
 routes: ["/store"]
 ---
 
@@ -27,14 +27,38 @@ A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esp
 Os três primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
 os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-e-workflows).
 
+## Achar o que serve para você
+
+**Descobrir** abre com os destaques, as coleções, o que chegou por último e, embaixo, a loja inteira. Os botões do alto deixam só um tipo, e a busca procura pelo
+nome, pelo resumo e pelo autor.
+
+Clique na imagem de um pacote para abrir a página dele: para que serve, os prints, um exemplo do resultado, o que ele pede e o que cada versão mudou. Num
+plugin, **Aparece em** diz em que lugares do app ele entra, como uma faixa na conversa ou uma página nas Configurações. **Voltar** leva para onde você estava.
+
+A loja não mostra estrelas nem número de downloads: não há um servidor nosso para contar.
+
+### Coleções
+
+Uma coleção junta pacotes que funcionam bem juntos, como o **Kit de revisão**. A página dela diz por que cada um está ali.
+
+1. Desmarque o que você não quer. O que já está instalado fica marcado e não muda.
+2. Clique em **Instalar**. A leitura mostra, de uma vez, os textos que os agents vão seguir, o que vai rodar no seu computador e os servidores.
+3. Confirme. Os pacotes entram um por um, do mesmo jeito que entrariam sozinhos, e a lista seguinte tem o botão do que falta em cada um: ligar o plugin, escolher onde a
+   skill vale. Dá para deixar para depois.
+
+Se um não entrar, os outros ficam, e o botão tenta de novo só os que faltam. Uma coleção que só muda a aparência tem **Experimentar** no lugar de **Instalar**, e mostra tudo
+junto no app.
+
+Depois de instalada, a coleção não prende nada: cada pacote se atualiza e se remove sozinho.
+
 ## Experimentar antes de ficar com um
 
 1. Em **Descobrir**, clique em **Experimentar** no pacote. O app inteiro muda na hora, e uma faixa no alto diz **Nada foi instalado**.
 2. Ande pelo app como sempre. Num visual do Mundo, **Ver no Mundo** leva direto até lá. Num mascote, ele aparece na própria faixa.
 3. Clique em **Manter** para instalar e passar a usar, ou em **Desfazer** para voltar ao que era.
 
-Fechar o app durante a prévia também desfaz. **Instalar**, no cartão, guarda o pacote sem pôr em uso; o aviso que aparece tem o botão
-**Usar agora**. Clique na imagem do pacote para ver de perto, com o autor, a licença e o tamanho.
+Fechar o app durante a prévia também desfaz. **Instalar**, na página do pacote, guarda sem pôr em uso; o aviso que aparece tem o botão
+**Usar agora**.
 
 Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de você aprovar.
 
@@ -43,11 +67,11 @@ Um plugin não tem **Experimentar**, porque isso rodaria o código dele antes de
 1. Clique na imagem do plugin. **O que ele pede** mostra, antes de baixar, se ele usa a rede, que permissões quer na API, o comando que executa e o que
    precisa estar no seu computador, como o Node.js.
 2. Clique em **Instalar**. Ele entra desligado, e a aprovação abre em seguida.
-3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua no cartão.
+3. Confira e ligue. Se fechar a aprovação, ele fica instalado e desligado, e **Ligar** continua em **Instalados** e na página dele.
 
-Depois, o cartão mostra se ele está ligado, com **Desligar** e **Configurar**, que leva às Configurações, onde ficam as opções e os logs.
+Ali também aparece se ele está ligado, com **Desligar** e **Configurar**, que leva às Configurações, onde ficam as opções e os logs.
 
-- **Atualizar** mantém os dados e a configuração. O plugin só pede aprovação de novo se a versão nova quiser algo a mais. No Windows, onde ele roda
+- **Atualizar** conta antes o que mudou e se ele passa a pedir algo a mais. Os dados e a configuração ficam. O plugin só pede aprovação de novo se a versão nova quiser algo a mais. No Windows, onde ele roda
   sem sandbox, cada versão pede. **Atualizar sozinho** não vale para plugins.
 - **Remover** apaga também os dados que ele guardou, como as pendências do My TODO. A configuração fica, para o caso de você instalar de novo.
 - Se você mudou os arquivos dele à mão, a loja avisa e não atualiza, para não apagar o que você fez.
@@ -71,7 +95,7 @@ Se você já tem algo com o mesmo nome, o que chega ganha um número, como `cont
 
 ### Quando sai uma versão nova
 
-**Atualizar** mostra o que muda, linha por linha. O que você editou continua seu: a leitura avisa, e só troca se você marcar **Trocar pelo da loja**. O que você apagou não
+**Atualizar** conta o que mudou e mostra a diferença no texto, linha por linha. O que você editou continua seu: a leitura avisa, e só troca se você marcar **Trocar pelo da loja**. O que você apagou não
 volta, a não ser que você marque **Criar de novo**. A CLI, o modelo, a chave e onde cada coisa vale ficam como você deixou.
 
 Um servidor continua ligado se só a versão dele mudou. Se mudou o comando, o endereço ou para onde vai a chave, ou se ele ganhou uma
@@ -81,7 +105,7 @@ ferramenta ou passou a tratar outra como leitura, ele volta desligado, para voc�
 
 ## O que está instalado
 
-**Instalados** mostra o que está neste computador, com ou sem internet. **Usar** troca para o pacote, e a lixeira remove. Se ele estiver em
+**Instalados** lista o que está neste computador, com ou sem internet. **Usar** troca para o pacote, e a lixeira remove. Se ele estiver em
 uso, o app volta ao padrão: o tema Carbono, o visual Ilha ou nenhum companheiro.
 
 O que você instala aparece também junto das opções do app: os temas em **Configurações → Aparência → Tema e cor**, os visuais em **Visual do
@@ -90,7 +114,7 @@ CLI só.
 
 ### Versões novas
 
-Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo que você instalou, e **Atualizar** aparece no cartão. Em
+Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo que você instalou, e **Atualizar** aparece em **Instalados**. Em
 **Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais e mascotes.
 
 ## Quando algo não dá certo
@@ -117,6 +141,7 @@ texto, e a loja recusa um que tenha caractere invisível. Um servidor MCP só en
 cada pacote antes de gravar. O pedido ao GitHub não leva nada sobre você nem sobre os seus projetos, e só sai quando você abre a Loja ou quando há
 algo instalado para procurar versão nova. As decisões estão na
 [ADR 0099](../../contribuir/decisoes/0099-loja-com-catalogo-assinado.md), para plugins, na
-[ADR 0100](../../contribuir/decisoes/0100-plugins-pela-loja.md) e, para o que vira algo seu, na
-[ADR 0101](../../contribuir/decisoes/0101-a-loja-entrega-e-o-dono-guarda.md). O endereço do catálogo muda com
+[ADR 0100](../../contribuir/decisoes/0100-plugins-pela-loja.md), para o que vira algo seu, na
+[ADR 0101](../../contribuir/decisoes/0101-a-loja-entrega-e-o-dono-guarda.md) e, para as páginas e coleções, na
+[ADR 0102](../../contribuir/decisoes/0102-a-vitrine-fica-fora-do-pacote.md). O endereço do catálogo muda com
 [`AV_STORE_URL`](../../referencia/ambiente.md).

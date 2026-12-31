@@ -14,6 +14,8 @@
 //!   pasta como a loja a deixou.
 //! - **O que vira algo do usuário fica com quem já cuida dele** ([`library`]): a conexão, a biblioteca de skills, os presets e os workflows.
 //!   Aqui fica o `package.json`, com o que foi criado e o resumo de cada texto.
+//! - **A imagem da vitrine é baixada quando a tela a pede**, e só a que o catálogo cita. Ela confere pelo SHA-256, fica em `.media/` e sai
+//!   dali quando um catálogo novo não a cita mais.
 //! - Todas as rotas são só do token mestre (sem linha em `scopes.rs`): nem plugin nem tarefa instala um pacote.
 
 mod archive;
@@ -23,13 +25,14 @@ mod plugins;
 pub(crate) use library::Library;
 pub(crate) use plugins::Plugins;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use av_core::packages::catalog::{self, Catalog, CatalogPackage, MAX_INDEX_BYTES, MAX_SIGNATURE_BYTES};
 use av_core::packages::library::Texts;
+use av_core::packages::showcase::{shown_collections, shown_featured};
 use av_core::packages::{self, InstalledPackage, PackageContent, PackageFile, PackageInstall, PackageRef, StoreState, StoreView};
 use base64::Engine;
 use chrono::{DateTime, Utc};
@@ -45,6 +48,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const CATALOG_FILE: &str = "catalog.json";
 const RECORD_FILE: &str = "package.json";
 const FILES: &str = "files";
+const MEDIA: &str = ".media";
 
 /// Baixa um endereço até um tamanho. Trocado nos testes.
 type Fetch = Arc<dyn Fn(String, usize) -> BoxFuture<'static, anyhow::Result<Vec<u8>>> + Send + Sync>;
@@ -201,10 +205,15 @@ impl Packages {
         known.checked = Some((Instant::now(), Utc::now()));
         match self.download(&url, known.catalog.as_ref().map(|catalog| catalog.sequence)).await {
             Ok((stored, catalog)) => {
+                let images: HashSet<String> = catalog.images().map(|(sha256, _)| sha256.to_owned()).collect();
                 known.catalog = Some(Arc::new(catalog));
                 known.error = None;
                 if let Some(dir) = self.dir.clone() {
-                    let saved = tokio::task::spawn_blocking(move || save_catalog(&dir, &stored)).await;
+                    let saved = tokio::task::spawn_blocking(move || {
+                        forget_images(&dir, &images);
+                        save_catalog(&dir, &stored)
+                    })
+                    .await;
                     if let Ok(Err(e)) = saved {
                         tracing::warn!("loja: o catálogo não foi guardado: {e}");
                     }
@@ -224,10 +233,12 @@ impl Packages {
         self.turn_off_revoked(&installed).await;
         self.block_revoked(&installed).await;
         let known = self.known.lock().await;
-        let packages = known.catalog.as_ref().map(|catalog| packages::store_packages(&catalog.packages, &catalog.revoked, &installed, &self.app));
+        let packages = known.catalog.as_ref().map(|catalog| packages::store_packages(&catalog.packages, &catalog.revoked, &installed, &self.app)).unwrap_or_default();
         Ok(StoreView {
             state: self.source.state(),
-            packages: packages.unwrap_or_default(),
+            collections: known.catalog.as_ref().map(|catalog| shown_collections(&catalog.collections, &packages)).unwrap_or_default(),
+            featured: known.catalog.as_ref().map(|catalog| shown_featured(&catalog.featured, &packages)).unwrap_or_default(),
+            packages,
             generated_at: known.catalog.as_ref().map(|catalog| catalog.generated_at),
             checked_at: known.checked.map(|(_, at)| at),
             error: known.error.clone(),
@@ -258,8 +269,7 @@ impl Packages {
         let bytes = (self.fetch)(latest.url.clone(), size).await.map_err(|e| StoreError::Network(format!("não deu para baixar o pacote: {e:#}")))?;
         let (id, wanted, items) = (package.id.clone(), latest.sha256.clone(), package.items.clone());
         let read = move || {
-            let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-            if got != wanted {
+            if digest(&bytes) != wanted {
                 return Err(StoreError::Refused("o pacote recebido não é o do catálogo (SHA-256 diferente): nada foi instalado".into()));
             }
             let mut files = archive::read(&bytes, &id).map_err(StoreError::Refused)?;
@@ -274,6 +284,40 @@ impl Packages {
             Ok(Received { files, texts: BTreeMap::new() })
         };
         tokio::task::spawn_blocking(read).await.map_err(|e| StoreError::Disk(e.to_string()))?
+    }
+
+    /// Uma imagem da vitrine: a do disco, se ela confere, ou a da loja.
+    pub(crate) async fn media(&self, sha256: &str) -> Result<Vec<u8>> {
+        let size = {
+            let mut known = self.known.lock().await;
+            self.stored(&mut known).await;
+            known.catalog.as_ref().and_then(|catalog| catalog.images().find(|(known, _)| *known == sha256).map(|(_, size)| size))
+        };
+        // Só passa daqui um resumo que está no catálogo, então ele serve de nome de arquivo.
+        let size = size.ok_or_else(|| StoreError::NotFound(sha256.to_owned()))?;
+        let path = self.dir.as_ref().map(|dir| dir.join(MEDIA).join(sha256));
+        if let Some(path) = path.clone() {
+            let (wanted, read) = (sha256.to_owned(), move || std::fs::read(path));
+            if let Ok(Ok(bytes)) = tokio::task::spawn_blocking(read).await
+                && digest(&bytes) == wanted
+            {
+                return Ok(bytes);
+            }
+        }
+        let base = self.source.url.as_deref().and_then(|url| url.rsplit_once('/')).ok_or_else(|| StoreError::Network("a loja está desligada".into()))?.0;
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let bytes = (self.fetch)(format!("{base}/media/{sha256}.webp"), size).await.map_err(|e| StoreError::Network(format!("não deu para baixar a imagem: {e:#}")))?;
+        if digest(&bytes) != sha256 || av_core::images::mime(&bytes, av_core::images::Svg::Refuse) != Some("image/webp") {
+            return Err(StoreError::Refused("a imagem recebida não é a do catálogo".into()));
+        }
+        if let Some(path) = path {
+            let copy = bytes.clone();
+            let saved = tokio::task::spawn_blocking(move || save_image(&path, &copy)).await;
+            if let Ok(Err(e)) = saved {
+                tracing::warn!("loja: a imagem não foi guardada: {e}");
+            }
+        }
+        Ok(bytes)
     }
 
     /// O conteúdo de um pacote da loja, para o app mostrar antes de instalar.
@@ -380,6 +424,27 @@ fn content(package: InstalledPackage, files: &Files) -> Result<PackageContent> {
         })
         .collect();
     Ok(PackageContent { id: package.id, version: package.version, items: package.items, files })
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn save_image(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path.parent().unwrap_or(path);
+    std::fs::create_dir_all(dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    std::io::Write::write_all(&mut temp, bytes)?;
+    temp.persist(path).map(|_| ()).map_err(|e| e.error)
+}
+
+/// Apaga as imagens que o catálogo novo não cita mais.
+fn forget_images(dir: &Path, used: &HashSet<String>) {
+    for entry in std::fs::read_dir(dir.join(MEDIA)).into_iter().flatten().flatten() {
+        if !entry.file_name().to_str().is_some_and(|name| used.contains(name)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Troca o arquivo de uma vez.

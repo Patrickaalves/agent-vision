@@ -8,7 +8,7 @@ import { createAppRouter } from "@/router";
 import { resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
 const both = (pt: string, en = pt) => ({ pt, en });
-const about = { version: "1.0.0", author: "agent-vision", license: "MIT", size: 9_000, needs_app: null, installed: null, update: false };
+const about = { version: "1.0.0", author: "agent-vision", license: "MIT", size: 9_000, needs_app: null, installed: null, update: false, page: null };
 const server: PackageItem = {
   id: "um", name: both("Um"), type: "connection",
   server: { transport: { kind: "stdio", command: ["npx", "-y", "um@1.0.0"] }, credential: { var: "UM_KEY", target: { to: "env", var: "UM_KEY" }, optional: false, help: both("Crie em um.com/chaves.") } },
@@ -34,7 +34,7 @@ beforeEach(() => {
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
   store = [mcp, kit];
   here = [];
-  vi.spyOn(api, "store").mockImplementation(async () => ({ state: "ready", packages: store, generated_at: "2026-12-31T00:00:00Z", checked_at: null, error: null }));
+  vi.spyOn(api, "store").mockImplementation(async () => ({ state: "ready", packages: store, collections: [], featured: [], generated_at: "2026-12-31T00:00:00Z", checked_at: null, error: null }));
   vi.spyOn(api, "packages").mockImplementation(async () => here);
   vi.spyOn(api, "plugins").mockResolvedValue([]);
   vi.spyOn(api, "connections").mockImplementation(async () => (here.some((pkg) => pkg.id === "um-mcp") ? [connection] : []));
@@ -62,7 +62,6 @@ test("o servidor MCP mostra o comando e a chave, entra desligado e abre a conex√
   plan = [planned("um", { files: [{ path: "", before: null, after: "npx -y um@1.0.0" }] })];
   open();
   const found = await card("Um MCP");
-  expect(within(found).getByText("Roda neste computador, com o npx")).toBeTruthy();
   expect(within(found).queryByRole("button", { name: "Experimentar" })).toBeNull();
   press(found, "Instalar");
   const review = await screen.findByRole("dialog", { name: "Instalar Um MCP?" });
@@ -75,6 +74,7 @@ test("o servidor MCP mostra o comando e a chave, entra desligado e abre a conex√
   await screen.findByRole("note");
   expect(api.installPackage).toHaveBeenCalledWith({ id: "um-mcp", sha256: "m1", language: "pt", replace: [] });
   expect(within(await card("Um MCP")).getByText("Desligado")).toBeTruthy();
+  expect(within(await card("Um MCP")).getByText("Instalado")).toBeTruthy();
 });
 
 test("a skill mostra o texto inteiro e s√≥ vale onde a pessoa marcar", async () => {
@@ -135,8 +135,8 @@ test("o filtro s√≥ tem os tipos que a loja traz", async () => {
   open();
   await card("Um MCP");
   const filter = screen.getByRole("radiogroup", { name: "O que mostrar" });
-  expect(within(filter).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Tudo", "Servidores MCP", "Skills", "Presets"]);
-  fireEvent.click(within(filter).getByRole("radio", { name: "Presets" }));
+  expect(within(filter).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Tudo", "Servidores MCP", "Skills e presets"]);
+  fireEvent.click(within(filter).getByRole("radio", { name: "Skills e presets" }));
   await waitFor(() => expect(screen.queryByRole("listitem", { name: "Um MCP" })).toBeNull());
   expect(await card("Decis√µes")).toBeTruthy();
 });

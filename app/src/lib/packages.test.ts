@@ -12,7 +12,7 @@ const colors: ThemeColors = Object.fromEntries(Object.keys(THEME_VARS).map((key)
 const theme: PackageItem = { id: "snow", name, type: "theme", colors: colors as never };
 const about = { version: "1.0.0", sha256: "a", name, summary: name, author: "ana", license: "MIT" };
 const installed: InstalledPackage = { ...about, id: "snow-theme", items: [theme], installed_at: "2026-12-30T00:00:00Z" };
-const listed: StorePackage = { ...about, id: "snow-theme", size: 10, items: [theme], needs_app: null, installed: "1.0.0", update: false };
+const listed: StorePackage = { ...about, id: "snow-theme", size: 10, items: [theme], needs_app: null, page: null, installed: "1.0.0", update: false };
 
 beforeEach(() => {
   let n = 0;

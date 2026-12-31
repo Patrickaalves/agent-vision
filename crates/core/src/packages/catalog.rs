@@ -12,6 +12,7 @@ use semver::{Version, VersionReq};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::showcase::{Collection, Featured, PackagePage, read_list};
 use super::{Localized, PackageError, PackageItem, RevokedAction, valid_id};
 
 /// O catálogo oficial. A assinatura fica ao lado, com `.minisig`.
@@ -33,6 +34,8 @@ pub struct Catalog {
     pub generated_at: DateTime<Utc>,
     pub packages: Vec<CatalogPackage>,
     pub revoked: Vec<Revoked>,
+    pub collections: Vec<Collection>,
+    pub featured: Vec<Featured>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,6 +49,8 @@ pub struct CatalogPackage {
     versions: Vec<CatalogVersion>,
     #[serde(default, skip_deserializing)]
     pub items: Vec<PackageItem>,
+    #[serde(default, skip_deserializing)]
+    pub page: Option<PackagePage>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -95,6 +100,9 @@ impl CatalogPackage {
             package.items.push(item);
         }
         super::check_items(&package.items)?;
+        if let Some(page) = value.get("page") {
+            package.page = PackagePage::read(page).inspect_err(|why| tracing::info!("loja: {} sem a página: {why}", package.id)).ok();
+        }
         Ok(package)
     }
 }
@@ -116,6 +124,10 @@ impl Catalog {
             packages: Vec<Value>,
             #[serde(default)]
             revoked: Vec<Value>,
+            #[serde(default)]
+            collections: Value,
+            #[serde(default)]
+            featured: Value,
         }
         #[derive(Deserialize)]
         struct Contract {
@@ -137,11 +149,17 @@ impl Catalog {
             .collect();
         // Uma revogação que esta versão não lê não pode sumir em silêncio.
         let revoked = index.revoked.into_iter().map(serde_json::from_value).collect::<Result<_, _>>().map_err(invalid)?;
-        Ok(Self { sequence: index.sequence, generated_at: index.generated_at, packages, revoked })
+        let (collections, featured) = (read_list(&index.collections, Collection::check), read_list(&index.featured, Featured::check));
+        Ok(Self { sequence: index.sequence, generated_at: index.generated_at, packages, revoked, collections, featured })
     }
 
     pub fn package(&self, id: &str) -> Option<&CatalogPackage> {
         self.packages.iter().find(|package| package.id == id)
+    }
+
+    /// As imagens da vitrine: o SHA-256 e o tamanho de cada uma.
+    pub fn images(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.packages.iter().filter_map(|package| package.page.as_ref()).flat_map(PackagePage::images).map(|image| (image.sha256.as_str(), image.size))
     }
 }
 
@@ -164,6 +182,7 @@ fn verify(bytes: &[u8], signature: &str, keys: &[&str]) -> Result<(), PackageErr
 mod tests {
     use serde_json::json;
 
+    use super::super::showcase::{shown_collections, shown_featured};
     use super::super::{InstalledPackage, revocation, store_packages};
     use super::*;
 
@@ -252,7 +271,7 @@ mod tests {
         let plugin = json!({
             "type": "plugin", "id": "todo", "path": "plugin",
             "asks": { "network": false, "scopes": ["events:read", "tasks:read"], "max_autonomy": null, "command": ["/usr/bin/node", "../main.ts"] },
-            "offers": { "tools": true, "screens": ["Meus TODOs"], "icon": "list_checks", "novidade": 1 },
+            "offers": { "tools": true, "screens": ["Meus TODOs"], "places": ["chat_banner", "lugar_de_amanha"], "icon": "list_checks", "novidade": 1 },
         });
         let read = |change: &dyn Fn(&mut Value)| {
             let mut value = index();
@@ -268,9 +287,37 @@ mod tests {
             ("escopos fora de ordem", &|items| items[0]["asks"]["scopes"] = json!(["tasks:read", "events:read"])),
             ("sem pasta", &|items| items[0]["path"] = json!("")),
             ("pasta para fora", &|items| items[0]["path"] = json!("../x")),
+            ("lugar que não é um nome", &|items| items[0]["offers"]["places"] = json!(["<b>"])),
         ] {
             assert_eq!(read(change), 2, "{what}");
         }
+    }
+
+    /// A vitrine só informa: um problema nela não tira nada da loja, e a coleção só cita o que a loja mostra.
+    #[test]
+    fn um_problema_na_vitrine_nao_tira_o_pacote() {
+        let both = |text: &str| json!({ "pt": text, "en": text });
+        let image = json!({ "sha256": "b".repeat(64), "size": 10 });
+        let shot = json!({ "light": image, "dark": image, "alt": both("A tela") });
+        let entry = |id: &str| json!({ "id": id, "why": both("Combina.") });
+        let mut value = index();
+        value["packages"][0]["page"] = json!({ "about": both("Para que serve"), "shots": [shot] });
+        value["packages"][1]["page"] = json!({ "about": "sem os dois idiomas" });
+        value["collections"] = json!([
+            { "id": "cores", "name": both("Cores"), "summary": both("Três terras"), "about": both("Combinam."), "packages": [entry("desert-theme"), entry("pines-theme"), entry("sumiu")] },
+            { "id": "sozinha", "name": both("Uma"), "summary": both("Só um"), "about": both("Um."), "packages": [entry("snow-theme"), entry("sumiu")] },
+            { "id": "../fora", "name": both("Ruim"), "summary": both("Ruim"), "about": both("Ruim"), "packages": [] },
+        ]);
+        value["featured"] = json!([{ "id": "snow-theme", "title": both("Neve no app") }, { "id": "sumiu" }, 3]);
+        let catalog = parse(&value).unwrap();
+        let shown = store_packages(&catalog.packages, &catalog.revoked, &[], &Version::parse("9.0.0").unwrap());
+        assert_eq!(shown.iter().map(|package| package.page.is_some()).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(catalog.images().count(), 2);
+        let collections = shown_collections(&catalog.collections, &shown);
+        assert_eq!(collections.iter().map(|one| (one.id.as_str(), one.packages.len())).collect::<Vec<_>>(), [("cores", 2)]);
+        assert_eq!(shown_featured(&catalog.featured, &shown).iter().map(|one| one.id.as_str()).collect::<Vec<_>>(), ["snow-theme"]);
+        value["collections"] = json!("de outro jeito");
+        assert!(parse(&value).unwrap().collections.is_empty());
     }
 
     #[test]

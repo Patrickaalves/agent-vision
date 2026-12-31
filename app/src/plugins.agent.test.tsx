@@ -517,7 +517,7 @@ test("as Configurações levam aos plugins da loja", async () => {
   setupDaemon();
   vi.spyOn(api, "plugins").mockResolvedValue([]);
   vi.spyOn(api, "packages").mockResolvedValue([]);
-  const store = vi.spyOn(api, "store").mockResolvedValue({ state: "ready", packages: [], generated_at: null, checked_at: null, error: null });
+  const store = vi.spyOn(api, "store").mockResolvedValue({ state: "ready", packages: [], collections: [], featured: [], generated_at: null, checked_at: null, error: null });
   const view = within(await openPlugins());
   fireEvent.click(await view.findByRole("link", { name: "Plugins na loja" }));
   expect((await screen.findByRole("radio", { name: "Plugins" })).getAttribute("aria-checked")).toBe("true");

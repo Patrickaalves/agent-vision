@@ -769,6 +769,17 @@ export type CodeRepo = { name: string, display_name: string, status: string | nu
 card_stale: boolean, commit: string | null, indexed_at: string | null, default_branch: string | null, files: number, };
 
 /**
+ * Pacotes que funcionam bem juntos.
+ */
+export type Collection = { id: string, name: Localized, summary: Localized, about: Localized, packages: Array<CollectionPackage>, };
+
+export type CollectionPackage = { id: string, 
+/**
+ * Por que ele está ali.
+ */
+why: Localized, };
+
+/**
  * Um comando de barra ou uma skill, para o menu do campo da conversa.
  */
 export type CommandDetail = { name: string, skill: boolean, 
@@ -1399,6 +1410,11 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
  */
 export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
 
+/**
+ * Um pacote em destaque. Sem título e texto, valem o nome e o resumo dele.
+ */
+export type Featured = { id: string, title: Localized | null, text: Localized | null, };
+
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
 
 export type FileDiff = { path: string, 
@@ -1414,6 +1430,12 @@ truncated: boolean,
  * Diff unificado do arquivo; vazio para binários.
  */
 patch: string, };
+
+export type FlowStep = { name: Localized, 
+/**
+ * O passo que decide.
+ */
+strong: boolean, };
 
 /**
  * De onde veio a linha.
@@ -2081,6 +2103,23 @@ id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: 
 needs?: Localized | null, } | { "type": "connection", server: ServerSpec, needs?: Localized | null, } | { "type": "skill", path: string, files: Array<string>, } | { "type": "preset", preset: PresetSpec, } | { "type": "workflow", path: string, access: Autonomy, });
 
 /**
+ * A página de um pacote.
+ */
+export type PackagePage = { 
+/**
+ * Para que serve.
+ */
+about: Localized, uses: Array<Localized>, example: PageExample | null, 
+/**
+ * Sem ela, o app desenha a dele.
+ */
+cover: PageCover | null, shots: Array<PageShot>, 
+/**
+ * Da versão mais nova para a mais antiga.
+ */
+changes: Array<PageChange>, };
+
+/**
  * O que instalar ou atualizar um pacote faz aqui, para a pessoa ler antes.
  */
 export type PackagePlan = { id: string, version: string, items: Array<PlannedItem>, };
@@ -2089,6 +2128,39 @@ export type PackagePlan = { id: string, version: string, items: Array<PlannedIte
  * Qual pacote o usuário viu ao clicar. Se o catálogo mudou desde então, o daemon recusa.
  */
 export type PackageRef = { id: string, sha256: string, };
+
+/**
+ * O que uma versão mudou.
+ */
+export type PageChange = { version: string, 
+/**
+ * `AAAA-MM-DD`.
+ */
+date: string, notes: Array<Localized>, };
+
+/**
+ * A capa. As que não são imagem o app desenha com as cores dele.
+ */
+export type PageCover = { "kind": "image", image: PageShot, } | { "kind": "text", before: Localized, title: Localized, text: Localized, } | { "kind": "document", title: Localized, note: Localized, heading: Localized, text: Localized, } | { "kind": "question", ask: Localized, tool: string, answer: Localized, } | { "kind": "flow", steps: Array<Array<FlowStep>>, };
+
+/**
+ * Um pedido e o que sai dele.
+ */
+export type PageExample = { ask: Localized, 
+/**
+ * Pode ter mais de uma linha.
+ */
+answer: Localized, };
+
+/**
+ * Uma imagem, que se pede ao daemon pelo SHA-256 (`GET /api/store/media/{sha256}`).
+ */
+export type PageImage = { sha256: string, size: number, };
+
+/**
+ * A mesma tela nos dois modos do app.
+ */
+export type PageShot = { light: PageImage, dark: PageImage, alt: Localized, };
 
 /**
  * Um painel que o usuário respondeu.
@@ -2356,6 +2428,10 @@ events: boolean,
  * O nome de cada tela.
  */
 screens: Array<string>, 
+/**
+ * Os outros lugares do app em que ele aparece, com o nome que o manifesto usa (`chat_banner`, `settings_section`…).
+ */
+places: Array<string>, 
 /**
  * O ícone da primeira tela, com o nome que o manifesto usa.
  */
@@ -3460,7 +3536,7 @@ installed: string | null,
 /**
  * Há uma versão maior que a instalada, ela serve neste app e a loja pode trocar a daqui.
  */
-update: boolean, };
+update: boolean, page: PackagePage | null, };
 
 export type StoreState = "ready" | "off" | "unpublished";
 
@@ -3468,6 +3544,14 @@ export type StoreState = "ready" | "off" | "unpublished";
  * O que `GET /api/store` devolve.
  */
 export type StoreView = { state: StoreState, packages: Array<StorePackage>, 
+/**
+ * Só com pacotes de `packages`. Falta na resposta de um daemon anterior à vitrine, que o `av` mais novo também lê.
+ */
+collections: Array<Collection>, 
+/**
+ * O primeiro é o maior.
+ */
+featured: Array<Featured>, 
 /**
  * Quando o catálogo em uso foi publicado.
  */

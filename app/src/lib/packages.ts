@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageInstall, type PackageItem, type PackageRef, type StorePackage, type StoreView } from "@/api";
+import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageInstall, type PackageItem, type PackagePage, type PackageRef, type StorePackage, type StoreView } from "@/api";
 import type { PackageArt, PackageChoice } from "@/lib/package-art";
 import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
@@ -58,6 +58,11 @@ export function useInstallPackage() {
     onError: (error) => { if (error instanceof ApiError && error.status === 409) void qc.invalidateQueries({ queryKey: STORE_KEY }); },
   });
 }
+
+/** O que instalar faria aqui, com os textos inteiros. Lido de novo a cada vez: a pessoa pode ter mudado algo. */
+export const packagePlanQuery = (wanted: Omit<PackageInstall, "replace">) => ({
+  queryKey: ["package-plan", wanted], queryFn: () => api.planPackage({ ...wanted, replace: [] }), retry: false, staleTime: 0, gcTime: 0,
+});
 
 export function useRemovePackage() {
   const qc = useQueryClient();
@@ -167,6 +172,8 @@ export interface PackageView {
   listed: boolean;
   /** Alguma preferência aponta para ele. */
   used: boolean;
+  /** O que a loja conta dele. */
+  page: PackagePage | null;
 }
 
 export function packageViews(store: readonly StorePackage[], installed: readonly InstalledPackage[], used: ReadonlySet<string>): PackageView[] {
@@ -174,7 +181,7 @@ export function packageViews(store: readonly StorePackage[], installed: readonly
   const listed = store.map((pkg): PackageView => ({ ...pkg, needsApp: pkg.needs_app, installed: here.get(pkg.id) ?? null, listed: true, used: used.has(pkg.id) }));
   const known = new Set(store.map((pkg) => pkg.id));
   const others = installed.filter((pkg) => !known.has(pkg.id))
-    .map((pkg): PackageView => ({ ...pkg, size: null, needsApp: null, installed: pkg, update: false, listed: false, used: used.has(pkg.id) }));
+    .map((pkg): PackageView => ({ ...pkg, size: null, needsApp: null, installed: pkg, update: false, listed: false, used: used.has(pkg.id), page: null }));
   return [...listed, ...others];
 }
 
@@ -191,18 +198,21 @@ export const packageClass = (pkg: Pick<PackageView, "items">) => classOf(package
 export type ServerItem = Extract<PackageItem, { type: "connection" }>;
 export const serverItem = ({ items }: Pick<PackageView, "items">): ServerItem | undefined => items.find((item) => item.type === "connection");
 
-export interface Trial {
+export interface TrialPart {
   id: string;
   sha256: string;
   name: Localized;
   items: PackageItem[];
   art: LoadedArt;
 }
+/** O que está em prévia: um pacote, ou os de uma coleção juntos. */
+export type Trial = readonly TrialPart[];
+export const trialPatch = (trial: Trial): Partial<UserSettings> => Object.assign({}, ...trial.map(({ id, items }) => patchFor(id, items)));
 
 export interface PackageShell {
   trial: Trial | null;
-  /** Mostra um pacote no app inteiro, sem instalar nem gravar nada. */
-  start: (pkg: PackageView) => Promise<void>;
+  /** Mostra os pacotes no app inteiro, sem instalar nem gravar nada. */
+  start: (list: readonly PackageView[]) => Promise<void>;
   stop: () => void;
 }
 export const PackageShellContext = createContext<PackageShell>({ trial: null, start: async () => {}, stop: () => {} });
@@ -227,7 +237,7 @@ export function usePackageLook(saved: UserSettings) {
   const settings = useMemo(() => {
     const known = active && new Set<string>(active.flatMap((pkg) => pkg.items.map((item) => packageItemId(pkg.id, item.id))));
     // Antes de a lista chegar não dá para saber: fica como está, com o tema que o script de abertura pôs.
-    const patch = { ...(known && patchWithout(saved, (id) => !known.has(id))), ...(trial && patchFor(trial.id, trial.items)) };
+    const patch = { ...(known && patchWithout(saved, (id) => !known.has(id))), ...(trial && trialPatch(trial)) };
     return Object.keys(patch).length > 0 ? { ...saved, ...patch } : saved;
   }, [saved, active, trial]);
 
@@ -246,7 +256,7 @@ export function usePackageLook(saved: UserSettings) {
 
   const themes = useMemo(() => (active ?? []).flatMap((pkg) => themesOf(pkg.id, pkg.items)), [active]);
   const art = useMemo((): PackageArt => {
-    const all = trial ? [...loaded, trial.art] : loaded;
+    const all = trial ? [...loaded, ...trial.map((part) => part.art)] : loaded;
     const choices = (type: "skin" | "mascot"): PackageChoice[] =>
       (active ?? []).flatMap((pkg) => pkg.items.filter((item) => item.type === type).map((item) => ({ id: packageItemId(pkg.id, item.id), name: item.name })));
     return {
@@ -262,15 +272,14 @@ export function usePackageLook(saved: UserSettings) {
 
   useLayoutEffect(() => {
     if (!list && !trial) return;
-    applyPackageThemes(themeCss(trial ? [...themes, ...themesOf(trial.id, trial.items)] : themes));
+    applyPackageThemes(themeCss(trial ? [...themes, ...trial.flatMap((part) => themesOf(part.id, part.items))] : themes));
   }, [list, themes, trial]);
   useEffect(() => {
     if (list) saveBootTheme(themes.find((theme) => theme.id === saved.preset) ?? null);
   }, [list, themes, saved.preset]);
 
-  const start = useCallback(async (pkg: PackageView) => {
-    const art = await qc.fetchQuery(previewQuery(pkg));
-    setTrial({ id: pkg.id, sha256: pkg.sha256, name: pkg.name, items: pkg.items, art });
+  const start = useCallback(async (list: readonly PackageView[]) => {
+    setTrial(await Promise.all(list.map(async (pkg) => ({ id: pkg.id, sha256: pkg.sha256, name: pkg.name, items: pkg.items, art: await qc.fetchQuery(previewQuery(pkg)) }))));
   }, [qc]);
   const stop = useCallback(() => setTrial(null), []);
   return { settings, art, shell: useMemo((): PackageShell => ({ trial, start, stop }), [trial, start, stop]) };

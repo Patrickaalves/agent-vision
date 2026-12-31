@@ -2,7 +2,8 @@
 
 use av_core::packages::{InstalledPackage, PackageContent, PackageInstall, PackagePlan, PackageRef, StoreView};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -17,6 +18,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/store/try", post(try_out))
         .route("/api/store/plan", post(plan))
         .route("/api/store/install", post(install))
+        .route("/api/store/media/{sha256}", get(media))
         .route("/api/packages", get(installed))
         .route("/api/packages/{id}", delete(remove))
         .route("/api/packages/{id}/content", get(content))
@@ -51,6 +53,12 @@ async fn try_out(State(s): State<AppState>, Json(wanted): Json<PackageRef>) -> A
 /// O que instalar faria aqui, com os textos inteiros. Não muda nada.
 async fn plan(State(s): State<AppState>, Json(wanted): Json<PackageInstall>) -> ApiResult<Json<PackagePlan>> {
     Ok(Json(s.packages.plan(&wanted).await?))
+}
+
+/// Uma imagem da vitrine. O endereço é o resumo dela, então ela nunca muda.
+async fn media(State(s): State<AppState>, Path(sha256): Path<String>) -> ApiResult<impl IntoResponse> {
+    let headers = [(header::CONTENT_TYPE, "image/webp"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")];
+    Ok((headers, s.packages.media(&sha256).await?))
 }
 
 async fn install(State(s): State<AppState>, Json(wanted): Json<PackageInstall>) -> ApiResult<Json<InstalledPackage>> {
@@ -105,6 +113,7 @@ mod tests {
             (Method::POST, "/api/store/try", Some(wanted.clone())),
             (Method::POST, "/api/store/plan", Some(wanted.clone())),
             (Method::POST, "/api/store/install", Some(wanted)),
+            (Method::GET, "/api/store/media/abc", None),
             (Method::GET, "/api/packages", None),
             (Method::GET, "/api/packages/snow-theme/content", None),
             (Method::DELETE, "/api/packages/snow-theme", None),

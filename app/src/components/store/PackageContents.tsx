@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { PackageItem } from "@/api";
 import { runAction } from "@/lib/actions";
+import { cx } from "@/lib/cx";
 import { joinCommand } from "@/lib/connections";
 import { localized, type PackageView, type ServerItem } from "@/lib/packages";
 import { validateRootSearch } from "@/router-search";
@@ -25,10 +26,18 @@ export function useOpenGuide() {
 /** O acesso que o item dá a um agent, se ele dá. */
 export const itemAccess = (item: PackageItem) => (item.type === "preset" ? item.preset.autonomy : item.type === "workflow" ? item.access : null);
 
-export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+/** Os tipos do que o pacote traz: "Skill e preset". */
+export function useTypeLine() {
+  const { t, i18n } = useTranslation();
+  const list = new Intl.ListFormat(i18n.resolvedLanguage, { style: "long", type: "conjunction" });
+  return ({ items }: Pick<PackageView, "items">) => list.format([...new Set(items.map((item) => item.type))].map((type, i) => { const name = t(`store.type.${type}`); return i === 0 ? name : name.toLocaleLowerCase(i18n.resolvedLanguage); }));
+}
+
+/** Rótulos e valores. `stacked` põe um embaixo do outro, para uma coluna estreita. */
+export function Facts({ rows, stacked = false }: { rows: [string, ReactNode][]; stacked?: boolean }) {
   return (
-    <dl className="grid grid-cols-[fit-content(10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-      {rows.map(([label, value]) => <Fragment key={label}><dt className="text-muted-fg">{label}</dt><dd className="min-w-0 break-words">{value}</dd></Fragment>)}
+    <dl className={cx("grid text-sm", stacked ? "grid-cols-1" : "grid-cols-[fit-content(10rem)_minmax(0,1fr)] gap-x-4 gap-y-2")}>
+      {rows.map(([label, value]) => <Fragment key={label}><dt className={cx("text-muted-fg", stacked && "not-first:mt-3 text-xs")}>{label}</dt><dd className="min-w-0 break-words">{value}</dd></Fragment>)}
     </dl>
   );
 }
@@ -39,7 +48,7 @@ const targetText = (t: TFunction, target: NonNullable<ServerItem["server"]["cred
   target.to === "bearer" ? t("store.server.bearer") : target.to === "header" ? t("store.server.header", { name: target.name }) : t("store.server.env", { name: target.var });
 
 /** O servidor, por inteiro: o que roda ou para onde vai, o que ele recebe e o que oferece. */
-export function ServerFacts({ item: { server, needs } }: { item: ServerItem }) {
+export function ServerFacts({ item: { server, needs }, stacked }: { item: ServerItem; stacked?: boolean }) {
   const { t, i18n } = useTranslation();
   const { transport, credential, tools, read_tools: readTools } = server;
   const env = transport.kind === "stdio" ? Object.entries(transport.env ?? {}).map(([key, value]) => `${key}=${value}`) : [];
@@ -56,34 +65,17 @@ export function ServerFacts({ item: { server, needs } }: { item: ServerItem }) {
     // É o que uma tarefa de só leitura pode chamar: quem decide é o pacote, e não o servidor.
     ...(readTools ? [[t("store.server.readTools"), readTools.join(", ") || t("store.server.noReadTools")] as [string, ReactNode]] : []),
   ];
-  return <Facts rows={rows} />;
+  return <Facts rows={rows} stacked={stacked} />;
 }
 
-/** A linha do cartão: por onde o servidor fala, ou o que o pacote traz e o acesso que pede. */
-export function useContentsLine(pkg: PackageView): string | null {
-  const { t } = useTranslation();
-  const [first] = pkg.items;
-  if (first?.type === "connection") {
-    const { transport } = first.server;
-    return transport.kind === "http" ? t("store.server.remote", { host: new URL(transport.url).host }) : t("store.server.local", { program: transport.command[0] });
-  }
-  const parts = GUIDE_TYPES.flatMap((type) => {
-    const count = pkg.items.filter((item) => item.type === type).length;
-    return count > 0 ? [t(`store.count.${type}`, { count })] : [];
-  });
-  if (parts.length === 0) return null;
-  const access = pkg.items.map(itemAccess).filter((one) => one !== null);
-  return [...parts, ...(access.length > 0 ? [t(access.includes("full") ? "store.access.full" : "store.access.read_only")] : [])].join(" · ");
-}
-
-/** O que o pacote traz, na tela de detalhe. O texto inteiro aparece antes de instalar. */
+/** O que o pacote traz. O texto inteiro aparece antes de instalar. */
 export function PackageContents({ pkg }: { pkg: PackageView }) {
   const { t, i18n } = useTranslation();
   const [first] = pkg.items;
   return (
     <section aria-label={t("store.contents")} className="border-line rounded-lg border p-3">
       <h3 className="mb-2 text-sm font-medium">{t("store.contents")}</h3>
-      {first?.type === "connection" ? <ServerFacts item={first} /> : (
+      {first?.type === "connection" ? <ServerFacts item={first} stacked /> : (
         <ul className="flex flex-col gap-2 text-sm">
           {pkg.items.map((item) => {
             const access = itemAccess(item);

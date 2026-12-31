@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import i18n from "@/lib/i18n";
-import { api, type PluginInfo } from "@/api";
+import { api, type PluginAction, type PluginInfo } from "@/api";
+import { en, pt } from "@/locales/foundation";
 import {
   MessageActions,
   PluginChatBanner,
@@ -147,4 +148,13 @@ test("turn_footer corta o texto pelo limite de bytes do daemon", async () => {
   expect(new TextEncoder().encode(sent).length).toBeLessThanOrEqual(4096);
   expect(sent.length).toBeGreaterThan(2400);
   expect(sent).not.toContain("\uFFFD");
+});
+
+test("todo lugar em que um plugin aparece tem nome na aprovação e na loja", () => {
+  // Uma `location` nova no daemon precisa de um rótulo aqui: sem ele, a tela mostraria a chave.
+  const places: Record<PluginAction["location"], true> = {
+    palette: true, task: true, screen: true, dashboard: true, chat: true, message: true, project: true, file: true, session: true,
+    task_details: true, composer_toolbar: true, composer_chip: true, chat_header: true, chat_banner: true, turn_footer: true, settings_section: true,
+  };
+  for (const texts of [en, pt]) for (const place of Object.keys(places)) expect(texts).toHaveProperty([`plugins.approve.where.${place}`]);
 });

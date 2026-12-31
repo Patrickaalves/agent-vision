@@ -4,6 +4,7 @@
 //! - [`catalog`]: o `index.json` assinado do repositório `agent-vision-store`, com as versões e as revogadas.
 //! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo e mascote).
 //! - [`plugin`]: o plugin, que executa código. Vem sozinho no pacote, vai para a pasta dos plugins e entra desligado (ADR 0100).
+//! - [`showcase`]: a vitrine, que só informa: a página de cada pacote, as coleções e os destaques (ADR 0102).
 //! - [`library`]: o servidor MCP, a skill, o preset e o workflow, que viram algo do usuário e ficam com quem já cuida deles (ADR 0101).
 //!
 //! # Regras
@@ -19,6 +20,7 @@ pub mod catalog;
 pub mod library;
 pub mod look;
 pub mod plugin;
+pub mod showcase;
 
 use std::collections::BTreeMap;
 
@@ -355,6 +357,12 @@ pub enum RevokedAction {
 pub struct StoreView {
     pub state: StoreState,
     pub packages: Vec<StorePackage>,
+    /// Só com pacotes de `packages`. Falta na resposta de um daemon anterior à vitrine, que o `av` mais novo também lê.
+    #[serde(default)]
+    pub collections: Vec<showcase::Collection>,
+    /// O primeiro é o maior.
+    #[serde(default)]
+    pub featured: Vec<showcase::Featured>,
     /// Quando o catálogo em uso foi publicado.
     pub generated_at: Option<DateTime<Utc>>,
     pub checked_at: Option<DateTime<Utc>>,
@@ -393,6 +401,7 @@ pub struct StorePackage {
     pub installed: Option<String>,
     /// Há uma versão maior que a instalada, ela serve neste app e a loja pode trocar a daqui.
     pub update: bool,
+    pub page: Option<showcase::PackagePage>,
 }
 
 /// Qual pacote o usuário viu ao clicar. Se o catálogo mudou desde então, o daemon recusa.
@@ -468,6 +477,7 @@ pub fn store_packages(packages: &[CatalogPackage], revoked: &[Revoked], installe
             items: package.items.clone(),
             needs_app: (!serves).then(|| latest.min_app.to_string()),
             update: serves && !have.is_some_and(|have| have.modified) && here.as_deref().and_then(|here| Version::parse(here).ok()).is_some_and(|here| here < latest.version),
+            page: package.page.clone(),
             installed: here,
         });
     }

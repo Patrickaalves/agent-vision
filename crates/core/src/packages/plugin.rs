@@ -31,6 +31,9 @@ pub struct PluginOffers {
     /// O nome de cada tela.
     #[serde(default)]
     pub screens: Vec<String>,
+    /// Os outros lugares do app em que ele aparece, com o nome que o manifesto usa (`chat_banner`, `settings_section`…).
+    #[serde(default)]
+    pub places: Vec<String>,
     /// O ícone da primeira tela, com o nome que o manifesto usa.
     #[serde(default)]
     pub icon: Option<String>,
@@ -52,6 +55,8 @@ impl PluginAsks {
 impl PluginOffers {
     pub(super) fn check(&self) -> Result<(), String> {
         let icon = self.icon.as_ref().is_none_or(|icon| line(icon, 40));
-        if icon && self.screens.len() <= 20 && self.screens.iter().all(|screen| line(screen, 80)) { Ok(()) } else { Err("telas inválidas".into()) }
+        let place = |place: &String| line(place, 40) && place.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        let places = self.places.len() <= 40 && self.places.iter().all(place);
+        if icon && places && self.screens.len() <= 20 && self.screens.iter().all(|screen| line(screen, 80)) { Ok(()) } else { Err("telas ou lugares inválidos".into()) }
     }
 }
