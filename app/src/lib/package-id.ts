@@ -3,7 +3,7 @@
 import type { PackageItem } from "@/api";
 
 export type PackageType = PackageItem["type"];
-export const PACKAGE_TYPES = ["theme", "skin", "mascot"] as const satisfies readonly PackageType[];
+export const PACKAGE_TYPES = ["theme", "skin", "mascot", "plugin"] as const satisfies readonly PackageType[];
 
 export type PackageItemId = `pkg:${string}/${string}`;
 

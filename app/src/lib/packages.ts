@@ -6,6 +6,7 @@ import { api, ApiError, type InstalledPackage, type Localized, type PackageConte
 import type { PackageArt, PackageChoice } from "@/lib/package-art";
 import { isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
+import { PLUGINS_KEY } from "@/lib/plugins";
 import { buildMascot, buildPackageSkin, setPackageSkins, type MascotSheet, type MascotSpec, type Skin, type SkinSpec } from "@/lib/skins";
 import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
 
@@ -30,7 +31,7 @@ export function useRefreshStore() {
   return useMutation({ mutationFn: () => api.store(true), onSuccess: (view) => qc.setQueryData<StoreView>(STORE_KEY, view) });
 }
 
-const reread = (qc: QueryClient) => Promise.all([qc.invalidateQueries({ queryKey: PACKAGES_KEY }), qc.invalidateQueries({ queryKey: STORE_KEY })]);
+const reread = (qc: QueryClient) => Promise.all([PACKAGES_KEY, STORE_KEY, PLUGINS_KEY].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 export function useInstallPackage() {
   const qc = useQueryClient();
@@ -70,7 +71,7 @@ export function loadArt({ id: pkg, items, files }: PackageContent): LoadedArt {
   const mascots = new Map<string, MascotSheet>();
   const urls = new Map(Object.entries(files).filter(([, file]) => file.mime.startsWith("image/")).map(([path, file]) => [path, blobUrl(file.mime, file.data)]));
   for (const item of items) {
-    if (item.type === "theme") continue;
+    if (item.type === "theme" || item.type === "plugin") continue;
     const id = packageItemId(pkg, item.id);
     const prefix = item.path ? `${item.path}/` : "";
     const own = Object.fromEntries([...urls].filter(([path]) => path.startsWith(prefix)).map(([path, url]) => [path.slice(prefix.length), url]));
@@ -89,7 +90,7 @@ export function loadArt({ id: pkg, items, files }: PackageContent): LoadedArt {
   return { skins, mascots };
 }
 
-const needsArt = (items: readonly PackageItem[]) => items.some((item) => item.type !== "theme");
+const needsArt = (items: readonly PackageItem[]) => items.some((item) => item.type === "skin" || item.type === "mascot");
 const NO_ART: LoadedArt = { skins: new Map(), mascots: new Map() };
 
 const previewKey = ({ id, sha256 }: PackageRef) => ["package-preview", id, sha256] as const;
@@ -165,6 +166,10 @@ export function packageViews(store: readonly StorePackage[], installed: readonly
     .map((pkg): PackageView => ({ ...pkg, size: null, needsApp: null, installed: pkg, update: false, listed: false, used: used.has(pkg.id) }));
   return [...listed, ...others];
 }
+
+/** O plugin de um pacote, que vem sempre sozinho. */
+export type PluginItem = Extract<PackageItem, { type: "plugin" }>;
+export const pluginItem = ({ items }: Pick<PackageView, "items">): PluginItem | undefined => items.find((item) => item.type === "plugin");
 
 /** O tipo de um pacote é o do primeiro item: é por ele que a loja filtra. */
 export const packageType = (pkg: Pick<PackageView, "items">): PackageType => pkg.items[0]!.type;
@@ -272,7 +277,8 @@ export function usePackageUpdates({ storeCheck, storeAutoUpdate }: UserSettings,
   const waiting = store?.packages.filter((pkg) => pkg.update);
   useEffect(() => {
     if (!storeAutoUpdate) return;
-    for (const { id, sha256 } of waiting ?? []) {
+    // Um plugin executa código: a versão nova dele só entra pelo clique.
+    for (const { id, sha256 } of waiting?.filter((pkg) => !pluginItem(pkg)) ?? []) {
       if (tried.current.has(sha256)) continue;
       tried.current.add(sha256);
       install({ id, sha256 });

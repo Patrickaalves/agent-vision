@@ -222,7 +222,7 @@ function PluginCard({ plugin }: { plugin: PluginInfo }) {
   );
 }
 
-function StatusPill({ status }: { status: PluginStatus }) {
+export function StatusPill({ status }: { status: PluginStatus }) {
   const { t } = useTranslation();
   return (
     <span

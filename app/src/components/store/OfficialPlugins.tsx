@@ -7,16 +7,16 @@ import { ActionButton } from "@/components/ActionButton";
 import { runAction } from "@/lib/actions";
 import { useInstallError, usePlugins } from "@/lib/plugins";
 
-/** Os plugins oficiais, que já vêm com o app. Instalar aqui não liga nada: ligar passa pela aprovação, nas Configurações. */
-export function OfficialPlugins({ search }: { search: string }) {
+/** Os plugins oficiais que vêm com o app e a loja não oferece (`offered` são os que ela tem). Instalar aqui não liga nada: ligar passa pela aprovação, nas Configurações. */
+export function OfficialPlugins({ search, offered }: { search: string; offered: ReadonlySet<string> }) {
   const { t } = useTranslation();
   const catalog = useQuery({ queryKey: ["official-plugins"], queryFn: api.pluginCatalog, retry: false });
   const installed = new Set(usePlugins().data?.map((plugin) => plugin.id));
   const installError = useInstallError();
   const error = catalog.error ?? installError;
   const words = search.trim().toLowerCase();
-  const list = catalog.data?.plugins.filter((entry) => `${entry.name} ${entry.description} ${entry.id}`.toLowerCase().includes(words));
-  if (words && list?.length === 0) return null;
+  const list = catalog.data?.plugins.filter((entry) => !offered.has(entry.id) && `${entry.name} ${entry.description} ${entry.id}`.toLowerCase().includes(words));
+  if (list?.length === 0 && !error) return null;
   return (
     <section aria-labelledby="store-plugins" className="flex flex-col gap-3">
       <div>
