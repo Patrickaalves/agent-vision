@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@ui-sdk/react/dialog";
 import { type PluginInfo, type PluginManifest, type PluginRuntime, type PluginStatus } from "@/api";
-import { PluginCatalog } from "./PluginCatalog";
+import { StoreLink } from "./custom";
 import { PluginConfigForm } from "./PluginConfigForm";
 import { PluginExtensions } from "./PluginExtensions";
 import { PluginHealth, PluginUsageDays } from "./PluginHealth";
@@ -60,7 +60,7 @@ export function PluginsPanel() {
       </div>
 
       <SandboxStatus />
-      <PluginCatalog installed={list} />
+      <StoreLink type="plugin" label={t("store.morePlugins")} />
 
       {plugins.isError ? (
         <p role="alert" className="text-failed text-sm">{plugins.error.message || t("plugins.loadError")}</p>

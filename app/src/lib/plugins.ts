@@ -71,8 +71,6 @@ export function useEnablePlugin() {
 }
 
 
-const INSTALL_KEY = ["plugin-install"] as const;
-
 export function useDisablePlugin() {
   const update = useListUpdate();
   return useMutation({ mutationKey: [...OP_KEY, "disable"], mutationFn: (id: string) => api.disablePlugin(id), onSuccess: update });
@@ -84,17 +82,7 @@ export function useRestartPlugin() {
   return useMutation({ mutationKey: [...OP_KEY, "restart"], mutationFn: (id: string) => api.restartPlugin(id), onSuccess: update });
 }
 
-/** Instala um plugin do catálogo oficial, sem ligar. */
-export function useInstallOfficialPlugin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationKey: INSTALL_KEY,
-    mutationFn: (id: string) => api.installOfficialPlugin(id),
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
-  });
-}
-
-/** A recusa do daemon na última operação pedida para o plugin, ou na última instalação, se falhou. */
+/** A recusa do daemon na última operação pedida para o plugin, se falhou. */
 export const usePluginOpError = (id: string) =>
   useLastError(OP_KEY, (variables) => variables === id || (variables as { id?: string } | undefined)?.id === id);
 
@@ -102,7 +90,6 @@ export const usePluginOpError = (id: string) =>
 export function invalidatePluginSurfaces(qc: ReturnType<typeof useQueryClient>, id: string) {
   for (const name of ["plugin-screen", "plugin-surface", "plugin-badge"]) void qc.invalidateQueries({ queryKey: [name, id] });
 }
-export const useInstallError = () => useLastError(INSTALL_KEY);
 
 export function usePluginConfig(id: string, enabled: boolean) {
   return useQuery({ queryKey: [...KEY, id, "config"], queryFn: () => api.pluginConfig(id), enabled, retry: false });

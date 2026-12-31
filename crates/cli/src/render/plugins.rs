@@ -1,15 +1,25 @@
 //! `av plugin`: catálogo, permissões, validação e log.
 
+use av_core::packages::{self, StorePackage};
 use chrono::Local;
 use owo_colors::OwoColorize;
 
-pub fn plugin_catalog(catalog: &serde_json::Value) -> String {
+/// Os plugins da loja, um por linha, com o id que o `install-official` aceita.
+pub fn plugin_catalog(offered: &[StorePackage]) -> String {
     let mut out = String::new();
-    for item in catalog["plugins"].as_array().into_iter().flatten() {
-        let text = |key: &str| item[key].as_str().unwrap_or_default();
-        out.push_str(&format!("{}  {}  {}  {}\n", text("id"), text("version"), text("name"), text("description")));
+    for package in offered {
+        let Some(plugin) = packages::plugin_of(&package.items) else { continue };
+        let state = match (&package.needs_app, &package.installed) {
+            (Some(version), _) => format!("  (pede o agent-vision {version} ou mais novo)"),
+            (None, Some(version)) if package.update => format!("  (instalado: {version}, há versão nova)"),
+            (None, Some(_)) => "  (instalado)".to_owned(),
+            (None, None) => String::new(),
+        };
+        out.push_str(&format!("{}  {}  {}  {}{state}\n", plugin.id, package.version, package.name.pt, package.summary.pt));
     }
-    if out.is_empty() { out.push_str("nenhum plugin oficial nesta versão\n"); }
+    if out.is_empty() {
+        out.push_str("nenhum plugin na loja\n");
+    }
     out
 }
 

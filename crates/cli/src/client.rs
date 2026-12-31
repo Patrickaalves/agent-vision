@@ -826,12 +826,14 @@ impl Client {
         self.get("/system").await
     }
 
-    pub async fn plugin_catalog(&self) -> anyhow::Result<serde_json::Value> {
-        self.get("/plugins/catalog").await
+    /// O catálogo da loja, buscado agora.
+    pub async fn store(&self) -> anyhow::Result<av_core::packages::StoreView> {
+        self.get("/store?refresh=true").await
     }
 
-    pub async fn install_official(&self, id: &str) -> anyhow::Result<crate::plugin::PluginEntry> {
-        self.post(&format!("/plugins/catalog/{}/install", encode(id)), None::<&()>).await
+    /// Instala ou atualiza o pacote que a pessoa viu (o daemon recusa se a loja já tem outro).
+    pub async fn install_package(&self, package: &av_core::packages::PackageRef) -> anyhow::Result<av_core::packages::InstalledPackage> {
+        self.post("/store/install", Some(package)).await
     }
 
     pub async fn plugins(&self) -> anyhow::Result<Vec<crate::plugin::PluginEntry>> {

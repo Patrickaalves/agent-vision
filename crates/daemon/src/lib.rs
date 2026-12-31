@@ -310,12 +310,8 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     services.sweep_task_data();
     // Plugins ligados e aprovados sobem agora (os sob demanda, na primeira chamada de ferramenta).
     {
-        // Os pacotes oficiais que o usuário não mexeu acompanham a versão do app.
-        let (registry, manager, packages) = (state.plugins.clone(), state.manager.clone(), state.packages.clone());
-        let ready = tokio::task::spawn_blocking(move || {
-            registry.update_unchanged_official(&manager, &packages.plugins_from_store());
-            registry.adopt_old_settings(&manager);
-        });
+        let (registry, manager) = (state.plugins.clone(), state.manager.clone());
+        let ready = tokio::task::spawn_blocking(move || registry.adopt_old_settings(&manager));
         if let Err(e) = ready.await {
             tracing::warn!("plugins: preparação interrompida: {e}");
         }

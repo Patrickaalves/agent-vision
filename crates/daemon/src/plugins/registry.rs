@@ -284,9 +284,6 @@ pub enum PluginError {
     /// As permissões aprovadas não batem com o manifesto atual (409).
     #[error("as permissões aprovadas não batem com as do manifesto atual")]
     ApprovalMismatch,
-    /// Já existe um plugin com esse id na pasta (409).
-    #[error("o plugin {0} já está instalado")]
-    AlreadyInstalled(String),
     /// O pedido não vale para um plugin que já vem com o app (400).
     #[error("o plugin {0} já vem com o app: só dá para ligar, desligar e configurar")]
     Embedded(String),
@@ -313,7 +310,6 @@ impl PluginError {
             PluginError::ManifestInvalid(_) => "plugin_invalid",
             PluginError::ApprovalMismatch => "approval_mismatch",
             PluginError::NotEnabled(_) => "plugin_not_enabled",
-            PluginError::AlreadyInstalled(_) => "plugin_already_installed",
             PluginError::Embedded(_) => "plugin_embedded",
             PluginError::NotFromStore(_) => "plugin_not_from_store",
             PluginError::Revoked(_) => "plugin_revoked",
@@ -344,29 +340,6 @@ impl Registry {
     /// Pasta dos plugins (pode não existir ainda).
     pub fn dir(&self) -> Option<&Path> {
         self.dir.as_deref()
-    }
-
-    /// Instalação oficial é sempre nova e desligada, mesmo se sobrou aprovação
-    /// no banco depois de uma remoção manual. A troca de pasta só ocorre após validar.
-    pub fn install_official(&self, manager: &Manager, id: &str) -> Result<PluginInfo, PluginError> {
-        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?;
-        let staging = super::catalog::stage(dir, id)?;
-        self.finish_official(manager, id, &staging)
-    }
-
-    fn finish_official(&self, manager: &Manager, id: &str, staging: &super::dev::Staging) -> Result<PluginInfo, PluginError> {
-        let source = staging.root.join(id);
-        let target = self.dir().ok_or_else(|| PluginError::Io("pasta de plugins indisponível".into()))?.join(id);
-        // Já instalado antes do manifesto: a resposta não depende de o programa do plugin existir nesta máquina.
-        if std::fs::symlink_metadata(&target).is_ok() {
-            let old = digest_of(&target).is_some_and(|d| super::catalog::was_official(id, &d));
-            return if old { self.replace(manager, id, &source, &target, false) } else { Err(PluginError::AlreadyInstalled(clip(id, 64))) };
-        }
-        if self.manifest(&source)?.id != id {
-            return Err(PluginError::Invalid("id inválido".into()));
-        }
-        self.place(manager, id, &source, &target)
     }
 
     /// Põe no lugar um pacote novo, desligado.
@@ -417,10 +390,10 @@ impl Registry {
         if current.is_some() && current == digest_of(&source) {
             return self.get(manager, id);
         }
-        if !current.is_some_and(|digest| known == Some(digest.as_str()) || super::catalog::is_official(id, &digest)) {
+        if !current.is_some_and(|digest| known == Some(digest.as_str()) || super::distributed::came_with_app(id, &digest)) {
             return Err(PluginError::NotFromStore(clip(id, 64)));
         }
-        self.replace(manager, id, &source, &target, true)
+        self.replace(manager, id, &source, &target)
     }
 
     /// Como está a pasta de um plugin que a loja oferece: a versão do manifesto e o resumo. `None` se ela não existe.
@@ -437,11 +410,11 @@ impl Registry {
         super::dev::remove_installed(dir, id).map(|_| ()).map_err(PluginError::Io)
     }
 
-    /// Troca um pacote oficial instalado por outra versão, com a `data/`, a configuração e as permissões adicionais. A aprovação passa ao
-    /// conteúdo novo só se o manifesto pede o mesmo: o pacote é do mesmo autor, e o que mudou é o código dele. `downloaded`: a versão
-    /// veio da loja, e um plugin que roda sem sandbox (Windows) espera a pessoa confiar nela de novo.
-    /// Quem chama já conferiu que a pasta é um pacote oficial de antes: a que o usuário fez ou mexeu nunca é trocada.
-    fn replace(&self, manager: &Manager, id: &str, source: &Path, target: &Path, downloaded: bool) -> Result<PluginInfo, PluginError> {
+    /// Troca o plugin instalado pela versão que veio da loja, com a `data/`, a configuração e as permissões adicionais. A aprovação passa
+    /// ao conteúdo novo só se o manifesto pede o mesmo: o pacote é do mesmo autor, e o que mudou é o código dele. Um plugin que roda sem
+    /// sandbox (Windows) espera a pessoa confiar na versão nova.
+    /// Quem chama já conferiu que a pasta está como a loja ou o app a deixou: a que o usuário fez ou mexeu nunca é trocada.
+    fn replace(&self, manager: &Manager, id: &str, source: &Path, target: &Path) -> Result<PluginInfo, PluginError> {
         let io = |e: std::io::Error| PluginError::Io(e.to_string());
         let mut stored = load_stored(manager, id)?;
         let manifest = self.manifest(source)?;
@@ -465,7 +438,7 @@ impl Registry {
         }
         // Só arquivos do pacote antigo: o estado do plugin já está no lugar novo.
         let _ = std::fs::remove_dir_all(&old);
-        if downloaded && stored.windows_trusted {
+        if stored.windows_trusted {
             stored.windows_trusted = false;
             stored.approved = None;
         } else if approved && same {
@@ -480,28 +453,6 @@ impl Registry {
         stored.generation = uuid::Uuid::new_v4();
         manager.save_setting(&setting_key(id), &stored)?;
         Ok(self.info(id.to_owned(), target, &stored))
-    }
-
-    /// Atualiza, na subida do daemon, os pacotes oficiais que estavam como uma versão anterior do app os instalou. O que o
-    /// usuário mexeu fica como está, sem trocar nada, e o que a loja instalou (`from_store`) é ela que atualiza.
-    pub fn update_unchanged_official(&self, manager: &Manager, from_store: &[String]) {
-        self.update_official_where(manager, |id, digest| !from_store.iter().any(|other| other == id) && super::catalog::was_official(id, digest));
-    }
-
-    fn update_official_where(&self, manager: &Manager, was_official: impl Fn(&str, &str) -> bool) {
-        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(dir) = self.dir() else { return };
-        for id in super::catalog::ids() {
-            let target = dir.join(id);
-            if !target.is_dir() || !digest_of(&target).is_some_and(|d| was_official(id, &d)) {
-                continue;
-            }
-            let updated = super::catalog::stage(dir, id).and_then(|staging| self.replace(manager, id, &staging.root.join(id), &target, false));
-            match updated {
-                Ok(_) => tracing::info!(plugin = id, "pacote oficial atualizado para o desta versão do app"),
-                Err(e) => tracing::warn!(plugin = id, "não deu para atualizar o pacote oficial: {e}"),
-            }
-        }
     }
 
     /// Todos os plugins, em ordem de `id`: os que já vêm com o app e os da pasta. Pasta ausente: lista vazia.
@@ -1074,23 +1025,19 @@ max_autonomy = "full"
     }
 
     #[test]
-    fn oficial_instala_desligado_e_nao_substitui_existente() {
+    fn um_pacote_novo_entra_desligado_mesmo_com_uma_aprovacao_antiga() {
         let tmp = tempfile::tempdir().unwrap();
         let registry = Registry::new(Some(tmp.path().to_owned()));
         let manager = manager();
         let old = escrever(tmp.path(), "teste", MANIFESTO);
-        let approval = pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full));
-        registry.enable(&manager, "teste", approval.clone()).unwrap();
-        std::fs::remove_dir_all(old).unwrap();
+        registry.enable(&manager, "teste", pedido(&["tasks:read", "tasks:write"], Some(Autonomy::Full))).unwrap();
+        // A pasta apagada à mão deixa a aprovação no banco.
+        std::fs::remove_dir_all(&old).unwrap();
         let stage = super::super::dev::Staging::new(tmp.path(), "teste").unwrap();
-        escrever(&stage.root, "teste", MANIFESTO);
-        let info = registry.finish_official(&manager, "teste", &stage).unwrap();
+        let source = escrever(&stage.root, "teste", MANIFESTO);
+        let info = registry.place(&manager, "teste", &source, &old).unwrap();
         assert_eq!(info.status, PluginStatus::Disabled);
         assert!(info.approved.is_none());
-        registry.enable(&manager, "teste", approval).unwrap();
-        escrever(&stage.root, "teste", MANIFESTO);
-        assert!(registry.finish_official(&manager, "teste", &stage).is_err());
-        assert_eq!(registry.get(&manager, "teste").unwrap().status, PluginStatus::Enabled);
     }
 
     fn pedido(scopes: &[&str], autonomy: Option<Autonomy>) -> EnableRequest {
@@ -1449,36 +1396,54 @@ max_autonomy = "full"
     }
 
     #[test]
-    fn pacote_oficial_de_antes_acompanha_o_app_e_o_do_usuario_fica() {
+    fn a_versao_nova_da_loja_leva_os_dados_a_aprovacao_e_as_acoes_que_a_pessoa_escolheu() {
         let tmp = tempfile::tempdir().unwrap();
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
-        // O pacote de uma versão anterior: o de hoje, com outro conteúdo num arquivo.
-        let staging = super::super::catalog::stage(tmp.path(), "todo").unwrap();
-        let dir = tmp.path().join("todo");
-        std::fs::rename(staging.root.join("todo"), &dir).unwrap();
-        // Outro ícone e mais um lugar, como o pacote de antes pedia.
-        let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
-        std::fs::write(dir.join("plugin.toml"), toml.replacen("icon = \"list_checks\", sidebar", "icon = \"puzzle\", navigation = true, sidebar", 1)).unwrap();
-        std::fs::create_dir(dir.join("data")).unwrap();
+        let package = |version: &str, agenda: &str| {
+            let toml = format!(
+                r#"id = "notas"
+name = "Notas"
+version = "{version}"
+api = 1
+command = ["/usr/bin/python3", "../main.py"]
+
+[contributes]
+actions = [
+  {{ id = "agenda", label = "Agenda", location = "screen", window = true, {agenda} }},
+  {{ id = "nova", label = "Nova nota", location = "palette" }},
+  {{ id = "outra", label = "Outra", location = "palette" }},
+]
+"#
+            );
+            std::collections::BTreeMap::from([("plugin.toml".to_owned(), toml.into_bytes()), ("main.py".to_owned(), version.as_bytes().to_vec())])
+        };
+        let asks = av_core::packages::plugin::PluginAsks { network: false, scopes: vec![], max_autonomy: None, command: vec!["/usr/bin/python3".into(), "../main.py".into()] };
+        let old = package("1.0.0", "icon = \"puzzle\", navigation = true");
+        // Sem o Python na máquina, o manifesto não resolve.
+        if registry.install_from_store(&m, "notas", "1.0.0", &old, &asks, None).is_err() && !Path::new("/usr/bin/python3").is_file() {
+            return;
+        }
+        let dir = tmp.path().join("notas");
+        std::fs::create_dir_all(dir.join("data")).unwrap();
         std::fs::write(dir.join("data/estado"), "fica").unwrap();
-        let old = digest_of(&dir).unwrap();
-        let Ok(manifest) = registry.manifest(&dir) else { return }; // Sem o Node na máquina, o manifesto não resolve.
+        let (digest, manifest) = (digest_of(&dir).unwrap(), registry.manifest(&dir).unwrap());
         // O usuário liberou duas ações e mudou o nome de uma.
         let mut actions = manifest.contributes.actions[..2].to_vec();
         assert!(actions[0].navigation);
         actions[1].label = "O meu nome".into();
         let extensions = super::super::extensions::Extensions { actions, ..Default::default() };
-        let stored = Stored { enabled: true, extensions, approved: Some(Approval { digest: Some(old.clone()), ..approval_of(&manifest) }), ..Default::default() };
-        m.save_setting(&setting_key("todo"), &stored).unwrap();
-        // Conteúdo que nenhuma versão distribuiu é do usuário: não é trocado, nem na subida nem ao instalar.
-        registry.update_unchanged_official(&m, &[]);
-        assert_eq!(digest_of(&dir).unwrap(), old);
-        assert!(matches!(registry.install_official(&m, "todo"), Err(PluginError::AlreadyInstalled(_))));
+        let stored = Stored { enabled: true, extensions, approved: Some(Approval { digest: Some(digest.clone()), ..approval_of(&manifest) }), ..Default::default() };
+        m.save_setting(&setting_key("notas"), &stored).unwrap();
 
-        registry.update_official_where(&m, |_, digest| digest == old);
-        assert_eq!(digest_of(&dir), super::super::catalog::digest("todo"));
+        let new = package("1.1.0", "icon = \"notebook\"");
+        // Sem o resumo que a loja guardou, a pasta pode ser do usuário: não é trocada.
+        assert!(matches!(registry.install_from_store(&m, "notas", "1.1.0", &new, &asks, None), Err(PluginError::NotFromStore(_))));
+        assert_eq!(digest_of(&dir).unwrap(), digest);
+
+        registry.install_from_store(&m, "notas", "1.1.0", &new, &asks, Some(&digest)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("main.py")).unwrap(), "1.1.0");
         assert_eq!(std::fs::read_to_string(dir.join("data/estado")).unwrap(), "fica");
-        let now = registry.get(&m, "todo").unwrap();
+        let now = registry.get(&m, "notas").unwrap();
         assert_eq!(now.status, PluginStatus::Enabled, "o mesmo pedido continua aprovado");
         assert_eq!(now.actions.len(), 2, "a atualização não libera ação nova");
         assert_eq!(now.actions[0], now.manifest.unwrap().contributes.actions[0], "o ícone e o lugar são os do pacote novo");

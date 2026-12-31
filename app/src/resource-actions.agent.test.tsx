@@ -78,8 +78,6 @@ test("vínculos, conexões, skills, plugins e tokens listam as ações pelo alvo
     .toEqual([["plugins.approve", "plugins.review"], ["plugins.disable", "plugins.disable"]]);
   // Sem manifesto (inválido) não há o que ligar ou desligar.
   expect(ids({ kind: "plugin", plugin: { ...plugin, status: "invalid", manifest: null } as unknown as PluginInfo })).toEqual([]);
-  const entry = { id: "w", name: "W", version: "1", description: "", runtime: "node" };
-  expect(ids({ kind: "official-plugin", entry })).toEqual(["plugins.install"]);
   expect(ids({ kind: "api-token", token: { id: "t1", name: "ci" } as ApiToken })).toEqual(["apiToken.revoke"]);
 });
 

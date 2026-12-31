@@ -188,7 +188,7 @@ const PresetCard = ({ preset, name }: { preset: string; name: string }) => (
 export const LinksToStore = createContext(true);
 
 /** Fecha as Configurações e abre a loja no tipo pedido. */
-const StoreLink = ({ type, label }: { type: StoreType; label: string }) => (
+export const StoreLink = ({ type, label }: { type: StoreType; label: string }) => (
   <DialogClose className="w-fit text-xs no-underline" render={<Link to="/store" search={(s) => ({ ...validateRootSearch(s), type })} />}>
     <StoreIcon aria-hidden className="size-3.5" /> {label}
   </DialogClose>

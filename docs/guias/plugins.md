@@ -41,17 +41,23 @@ do plugin, como `github__comment`.
 Em **Acessos e extensões** você limita um deles a certos projetos, muda a configuração em cada projeto e escolhe se as tarefas sem
 preset também o recebem.
 
-## Catálogo oficial
+## Instalar pela loja
 
-O jeito mais simples é pela [Loja](app/loja.md#plugins): ela mostra o que o plugin pede, instala e atualiza sem esperar uma versão do app.
+Os outros plugins do projeto ficam na [Loja](app/loja.md#plugins), que mostra o que cada um pede, instala e atualiza sem esperar uma versão do app:
 
-O daemon também traz uma cópia deles, que instala sem internet. Abra **Configurações → Plugins → Plugins oficiais** para ver os itens incluídos. Na CLI use `av plugin catalog` e `av plugin install-official <id>`. Veja como configurar o [My TODO](../../plugins/todo/README.md) para organizar pendências pessoais e o [Excalidraw](../../plugins/excalidraw/README.md) para desenhar quadros junto com os agents. Instalar deixa o plugin desligado. Quando o app traz outra versão de um pacote oficial que você não modificou e que a loja não instalou, o daemon o troca ao subir, com a pasta `data/` e a configuração no lugar; a aprovação continua se ele pede o mesmo. Um pacote modificado fica como está. Para rodar, revise as permissões e ligue o plugin.
+- [My TODO](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/todo-plugin/plugin/README.md): as suas pendências, ao lado das conversas.
+- [Excalidraw](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/excalidraw-plugin/plugin/README.md): quadros para desenhar junto com os agents.
+- [Explorador de arquivos](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/explorer-plugin/plugin/README.md), [Git](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/git-plugin/plugin/README.md) e [Pesquisar](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/search-plugin/plugin/README.md): os [arquivos dos projetos](arquivos-da-tarefa.md#explorador-de-arquivos).
+
+Em **Configurações → Plugins**, **Plugins na loja** leva até lá. No terminal, `av plugin catalog` lista o que a loja oferece e `av plugin install-official <id>` instala ou atualiza. Instalar deixa o plugin desligado: para rodar, revise as permissões e ligue.
+
+Instalar pela loja precisa de internet. O que já está instalado funciona sem ela.
 
 ### Integrar uma tela ao app
 
 Em **Acessos e extensões**, se o manifesto sugerir ações, clique em **Substituir ações do rascunho pelas sugestões do plugin**. Confira a lista antes de aplicar. As ações podem acrescentar entradas ao menu do topo e botões com contador à faixa de ferramentas. O botão da faixa abre a janela sem sair da conversa.
 
-Cada botão da faixa abre e fecha a tela dele, no lugar da que estava aberta daquele lado. Para ver duas juntas, como o [Explorador](../../plugins/explorer/README.md) em cima do [Git](../../plugins/git/README.md), arraste o botão de uma para cima da outra, ou use **Mostrar junto com a que está aberta** no botão direito. Elas seguem juntas até você fechar uma. Arraste a divisória para mudar a altura, clique no nome para recolher e no **×** para fechar. O app guarda quais estão abertas e o tamanho de cada uma. Com as **Barras das janelas de ferramentas** desligadas, os botões das telas ficam na parte superior da janela.
+Cada botão da faixa abre e fecha a tela dele, no lugar da que estava aberta daquele lado. Para ver duas juntas, como o Explorador em cima do Git, arraste o botão de uma para cima da outra, ou use **Mostrar junto com a que está aberta** no botão direito. Elas seguem juntas até você fechar uma. Arraste a divisória para mudar a altura, clique no nome para recolher e no **×** para fechar. O app guarda quais estão abertas e o tamanho de cada uma. Com as **Barras das janelas de ferramentas** desligadas, os botões das telas ficam na parte superior da janela.
 
 Para pôr uma tela no menu do topo, arraste o botão dela da faixa de ferramentas até o cabeçalho. Para tirar, puxe o ícone para fora do cabeçalho. O botão direito nos dois tem **Mostrar no menu do topo** e **Tirar do menu do topo**. A escolha fica neste app e vale mais que a do autor do plugin. Uma tela sem botão na faixa começa no topo, e com **Barras das janelas de ferramentas** desligadas todas começam lá.
 

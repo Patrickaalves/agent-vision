@@ -17,6 +17,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use av_core::packages::{self, PackageRef, StorePackage, StoreState, StoreView};
 use chrono::{DateTime, Utc};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
@@ -27,10 +28,13 @@ use crate::render::{self, color};
 
 #[derive(Subcommand)]
 pub enum PluginAction {
-    /// Lista os plugins oficiais incluídos nesta versão do daemon.
+    /// Lista os plugins que a loja oferece, com a versão instalada aqui.
     Catalog,
-    /// Instala um plugin do catálogo oficial, sem substituir nem ligar.
-    InstallOfficial { id: String },
+    /// Instala um plugin da loja, sem ligar. Se ele já está instalado, passa para a versão da loja, com os dados e a configuração.
+    InstallOfficial {
+        /// Id do plugin ou do pacote dele (veja `av plugin catalog`).
+        id: String,
+    },
     /// Mostra a política JSON de um plugin ligado ou substitui as concessões após confirmação.
     Extensions {
         id: String,
@@ -344,19 +348,50 @@ pub struct PluginLogLine {
 
 // ------------------------------------------------------------------ comandos
 
+/// Os pacotes da loja que são plugins. Com a loja fora do alcance e nada guardado, o erro é o motivo.
+fn store_plugins(store: StoreView) -> anyhow::Result<Vec<StorePackage>> {
+    match store.state {
+        StoreState::Off => bail!("a loja está desligada neste daemon (AV_STORE_URL=0)"),
+        StoreState::Unpublished => bail!("a loja ainda não está disponível nesta versão"),
+        StoreState::Ready => {}
+    }
+    if let Some(why) = &store.error {
+        if store.packages.is_empty() {
+            bail!("a loja não respondeu: {why}");
+        }
+        eprintln!("A loja não respondeu ({why}): este é o último catálogo recebido.");
+    }
+    Ok(store.packages.into_iter().filter(|package| packages::plugin_of(&package.items).is_some()).collect())
+}
+
+/// O pacote pelo id do plugin ou pelo dele, com o id do plugin.
+fn find_plugin<'a>(offered: &'a [StorePackage], id: &str) -> Option<(&'a StorePackage, &'a str)> {
+    let mut plugins = offered.iter().filter_map(|package| Some((package, packages::plugin_of(&package.items)?.id.as_str())));
+    plugins.find(|(package, plugin)| *plugin == id || package.id == id)
+}
+
 /// Roda um `av plugin ...`.
 pub async fn run(client: &Client, action: PluginAction, json_out: bool) -> anyhow::Result<ExitCode> {
     match action {
         PluginAction::Catalog => {
             client.ensure_daemon().await?;
-            let catalog = client.plugin_catalog().await?;
-            if json_out { print_json(&catalog)?; } else { print!("{}", render::plugin_catalog(&catalog)); }
+            let offered = store_plugins(client.store().await?)?;
+            if json_out { print_json(&offered)?; } else { print!("{}", render::plugin_catalog(&offered)); }
         }
         PluginAction::InstallOfficial { id } => {
-            if !av_daemon::plugin_dev::valid_id(&id) { bail!("id de plugin inválido"); }
             client.ensure_daemon().await?;
-            let item = client.install_official(&id).await?;
-            if json_out { print_json(&item)?; } else { println!("{}",render::plugin_line(&item,color())); }
+            let offered = store_plugins(client.store().await?)?;
+            let (package, plugin) = find_plugin(&offered, &id).with_context(|| format!("a loja não tem o plugin {id} (veja `av plugin catalog`)"))?;
+            client.install_package(&PackageRef { id: package.id.clone(), sha256: package.sha256.clone() }).await?;
+            let item = client.plugins().await?.into_iter().find(|item| item.id == plugin).context("o plugin foi instalado, mas não apareceu na lista")?;
+            if json_out {
+                print_json(&item)?;
+            } else {
+                println!("{}", render::plugin_line(&item, color()));
+                if item.status != "enabled" {
+                    eprintln!("Para conferir o que ele pede e ligar: av plugin enable {plugin}");
+                }
+            }
         }
         PluginAction::Extensions { id, apply, revoke, yes } => {
             client.ensure_daemon().await?;
@@ -897,6 +932,54 @@ mod tests {
             level: Some("info".into()),
             line: text.into(),
         }
+    }
+
+    fn view(packages: Value, extra: Value) -> StoreView {
+        let mut view = json!({ "state": "ready", "packages": packages, "generated_at": null, "checked_at": null, "error": null });
+        view.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(view).unwrap()
+    }
+
+    fn package(id: &str, item: Value, extra: Value) -> Value {
+        let both = |text: &str| json!({ "pt": text, "en": text });
+        let mut package = json!({
+            "id": id, "version": "1.1.0", "sha256": "ab", "size": 1, "name": both("My TODO"), "summary": both("pendências"), "author": "a",
+            "license": "MIT", "items": [item], "needs_app": null, "installed": null, "update": false,
+        });
+        package.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        package
+    }
+
+    fn todo(extra: Value) -> Value {
+        let asks = json!({ "network": false, "scopes": [], "max_autonomy": null, "command": ["/usr/bin/node", "../main.ts"] });
+        package("todo-plugin", json!({ "id": "todo", "name": { "pt": "My TODO", "en": "My TODO" }, "type": "plugin", "path": "plugin", "asks": asks }), extra)
+    }
+
+    #[test]
+    fn o_catalogo_da_loja_acha_o_plugin_pelo_id_dele_ou_do_pacote() {
+        let offered = store_plugins(view(json!([todo(json!({}))]), json!({}))).unwrap();
+        for id in ["todo", "todo-plugin"] {
+            assert_eq!(find_plugin(&offered, id).map(|(package, plugin)| (package.id.as_str(), plugin)), Some(("todo-plugin", "todo")));
+        }
+        assert!(find_plugin(&offered, "outro").is_none());
+        assert_eq!(render::plugin_catalog(&offered), "todo  1.1.0  My TODO  pendências\n");
+        for (extra, end) in [
+            (json!({ "installed": "1.1.0" }), "(instalado)\n"),
+            (json!({ "installed": "1.0.0", "update": true }), "(instalado: 1.0.0, há versão nova)\n"),
+            (json!({ "needs_app": "9.0.0" }), "(pede o agent-vision 9.0.0 ou mais novo)\n"),
+        ] {
+            let offered = store_plugins(view(json!([todo(extra)]), json!({}))).unwrap();
+            assert!(render::plugin_catalog(&offered).ends_with(end));
+        }
+        assert_eq!(render::plugin_catalog(&[]), "nenhum plugin na loja\n");
+    }
+
+    #[test]
+    fn a_loja_fora_do_ar_diz_por_que_e_o_catalogo_guardado_ainda_serve() {
+        let why = |packages, extra| store_plugins(view(packages, extra)).unwrap_err().to_string();
+        assert!(why(json!([]), json!({ "error": "sem conexão" })).contains("sem conexão"));
+        assert!(why(json!([]), json!({ "state": "off" })).contains("AV_STORE_URL=0"));
+        assert_eq!(store_plugins(view(json!([todo(json!({}))]), json!({ "error": "sem conexão" }))).unwrap().len(), 1);
     }
 
     #[test]

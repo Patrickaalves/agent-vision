@@ -47,9 +47,10 @@ site/                                         site do GitHub Pages; o build lê 
   encerra os agents (exceto o daemon embutido do app, que termina junto com ele).
 - `cargo build` na raiz ignora o crate Tauri (`default-members`), que no Linux usa GTK4 + CEF (Tauri 3).
   Use `cargo build -p agent-vision-app` ou `pnpm tauri build`.
-- **Plugins oficiais** (`plugins/`): o build do daemon confere o SHA-256 de cada arquivo em `plugins/catalog.json`,
-  e cada plugin leva uma cópia do SDK. Mudou um arquivo de plugin oficial ou um SDK de `crates/plugin-sdk`? Rode
-  `python3 scripts/plugin-catalog.py` e commite o resultado. O resumo do pacote já lançado vai para `previous`.
+- **Plugins da loja**: o código do My TODO, do Excalidraw, do Explorador, do Git e do Pesquisar fica no
+  [agent-vision-store](https://github.com/pedroluizmossi/agent-vision-store) (ADR 0100). Cada plugin de lá leva uma cópia do SDK de
+  `crates/plugin-sdk`: mudou o SDK? Leve a cópia nova na próxima versão deles. `crates/daemon/src/plugins/distributed.json` tem os resumos dos pacotes
+  que o app já distribuiu e não cresce.
 - **Provedores** (ADR 0071): o core conhece **capacidades** (`work_items`, `pulls`, `repo_status`, `links`, `git_auth`,
   `account`, `code_insights`), nunca um site pelo nome. `crates/official-plugins` **não depende do core nem do daemon**.
   Tela, rota ou regra nova sai da capacidade ou do `[provides]` do manifesto, sem `if` por id. Mudou o `[provides]`?
