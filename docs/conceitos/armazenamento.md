@@ -152,9 +152,12 @@ Chaves conhecidas de `settings`:
 | `subtask_limits` | Os [limites de subtarefas](../referencia/ambiente.md#limites-de-subtarefas) escolhidos no app: `{max_active?, max_depth?, max_tree_tasks?, max_watches?, max_finding_wakes?}`. |
 | `run_defaults` | O agent, o modelo por CLI e a conta padrão de toda tarefa nova ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)). |
 | `service_prefs` | O que cada projeto escolheu sobre os serviços: [quais aparecem](../guias/servicos.md#escolher-o-que-aparece) e se as conversas cadastram, `{<id do projeto>: {shown, create}}`. |
+| `awake` | Se o [computador fica acordado](../referencia/configuracoes-do-app.md#sono-do-computador) com um agent trabalhando: `{enabled, on_battery}`. Sem a chave, só na tomada. |
 | `compaction` | O [limite de compactação](../guias/app/tarefa.md#limite-de-compactação) escolhido para cada CLI, em tokens: `{<agent>: tokens}`. A CLI ausente herda. |
 | `plugin_usage_days` | Por quantos dias guardar o uso dos plugins, de 0 a 90. `0`: desligado. Sem a chave, 30. |
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
+| `agent_helpers` | As [ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent): `{turn_notes, resume_on_limit, suggest_tasks, wrap_up}`. O campo que faltar fica no padrão. |
+| `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `label_rules` | As regras de etiqueta automática. |

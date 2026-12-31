@@ -88,6 +88,12 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   O `send` a uma subtarefa rodando (ADR 0094) vai pela fila dela com `QueuedMessage::from`; o aviso entre irmãs é uma nota e nunca abre turno.
 - `questions.rs` + `manager/questions.rs` (ADR 0053): as perguntas que o agent deixa para o usuário (`question_*`), guardadas na
   tarefa como a fila. **Nenhuma ferramenta responde**: só a rota do token mestre, e a resposta é uma mensagem comum.
+- `turn_notes.rs` + `manager/turn_notes.rs` (ADR 0105): o que mudou em volta da conversa, contado ao agent junto da mensagem do usuário. **Nunca abre
+  turno, e cada fato sai uma vez** (`Task::marks`). Aviso novo é um caso de `TurnNote`: o texto do modelo fica ali, e o do usuário, em `app/src/lib/turn-notes.ts`.
+- `manager/limit_resume.rs` (ADR 0106): a conversa parada no limite do plano continua na mesma sessão. Desligada por padrão e **só com a hora da
+  renovação conhecida**.
+- `suggestions.rs` + `manager/suggestions.rs`: a tarefa sugerida (`suggest_task`) e o fecho (`wrap_up`). **Nenhuma ferramenta executa uma
+  sugestão**: só a rota do token mestre. As opções destes três ficam em `manager/agent_helpers.rs`.
 - `store/watches.rs` + `manager/watches.rs` (ADR 0079): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou. **O banco
   decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.
@@ -127,6 +133,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `compaction.rs` + `manager/compaction.rs` (ADR 0075): até onde a conversa cresce antes de a CLI compactar. **Só duas camadas, o valor do
   agent-vision para a CLI ou o que ela já tem**: não crie um por projeto, preset ou conversa. O que o daemon ajusta no processo além do
   pedido da tarefa (isto e o prazo do cache) vai por `adapters::Tuning`, lido uma vez por turno.
+- `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
+  da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
   systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
