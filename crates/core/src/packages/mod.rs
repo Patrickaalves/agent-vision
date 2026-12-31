@@ -357,9 +357,11 @@ pub enum RevokedAction {
 pub struct StoreView {
     pub state: StoreState,
     pub packages: Vec<StorePackage>,
-    /// Só com pacotes de `packages`.
+    /// Só com pacotes de `packages`. Falta na resposta de um daemon anterior à vitrine, que o `av` mais novo também lê.
+    #[serde(default)]
     pub collections: Vec<showcase::Collection>,
     /// O primeiro é o maior.
+    #[serde(default)]
     pub featured: Vec<showcase::Featured>,
     /// Quando o catálogo em uso foi publicado.
     pub generated_at: Option<DateTime<Utc>>,
