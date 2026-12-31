@@ -34,7 +34,7 @@ Toda tarefa com autonomia `full` recebe as ferramentas de delegação. Ficam de 
   [Presets](presets-e-modelos.md#como-funciona));
 - uma subtarefa que já está no último nível permitido (`AV_MAX_DEPTH`) não recebe.
 
-Uma tarefa que só tem um plugin liberado no preset, como o [Code Index](integracoes/code-index.md), recebe o mesmo endpoint
+Uma tarefa que só tem um plugin liberado no preset, como o [ai-memory](integracoes/ai-memory.md), recebe o mesmo endpoint
 MCP, mas só com as ferramentas dele; o daemon confere de novo no `tools/call`, então chamar uma
 ferramenta de delegação pelo nome também é recusado. O mesmo vale para as
 [conexões e skills](conexoes.md) da tarefa: as ferramentas das conexões (`<conexão>__<ferramenta>`) e as

@@ -5,6 +5,7 @@ title_en: App navigation
 category: start
 order: 20
 icon: BookOpen
+panels: ["help"]
 ---
 
 # App desktop
@@ -64,7 +65,7 @@ Janelas e assuntos com página própria fora desta pasta:
 - **Serviços**: [Serviços](../servicos.md).
 - **Work items** e o board do Azure DevOps ou do GitHub: [Azure DevOps](../integracoes/azure-devops.md) e
   [GitHub](../integracoes/github.md).
-- **Ajuda** (o assistente que responde sobre o código): [code-index](../integracoes/code-index.md).
+- **Ajuda**: o assistente somente leitura que responde perguntas sobre o código.
 - Statusline do Claude Code: [Statusline](../statusline.md).
 - Presets e modelos de tarefa: [Presets e modelos](../presets-e-modelos.md).
 - Webhook de fim de tarefa: [Webhook](../integracoes/webhook.md).
@@ -280,7 +281,7 @@ ferramentas** ficam em volta da tela atual:
 | --- | --- | --- |
 | **Projetos** | a lateral | `Alt+1` (ou `[`) |
 | **Chats e terminais** | o [painel inferior](painel-inferior.md) | `Alt+2` (ou `Ctrl+J`) |
-| **Ajuda** | o assistente do [code-index](../integracoes/code-index.md) | `Alt+3` |
+| **Ajuda** | o assistente que responde sobre o código | `Alt+3` |
 | **Serviços** | ver [Serviços](../servicos.md) | `Alt+4` |
 | **Work items** | ver [Azure DevOps](../integracoes/azure-devops.md) | `Alt+5` |
 

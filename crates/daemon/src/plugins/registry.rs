@@ -1341,7 +1341,7 @@ max_autonomy = "full"
         escrever(tmp.path(), "github", MANIFESTO);
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
-        let all = ["ai-memory", "artificial-analysis", "azure-devops", "browser", "code-index", "github", "webhook"].map(|id| (id.to_owned(), true));
+        let all = ["artificial-analysis", "azure-devops", "browser", "github", "webhook"].map(|id| (id.to_owned(), true));
         assert_eq!(ids(&m), all);
         assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
         registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
@@ -1364,12 +1364,11 @@ max_autonomy = "full"
             projects: [(project.clone(), ProjectPolicy { enabled: true, config, read_files: Vec::new(), credentials: Default::default() })].into(),
             ..Default::default()
         };
-        assert_eq!(registry.extensions(&m, "ai-memory", Some(policy.clone())).unwrap(), policy);
+        assert_eq!(registry.extensions(&m, "azure-devops", Some(policy.clone())).unwrap(), policy);
         let approved = registry.approved(&m).unwrap();
         let snapshot = crate::plugins::providers::snapshot(&approved, &[], |_| true);
-        assert_eq!(snapshot.config_in("ai-memory", Some(&project))["project"], "escrito");
-        assert!(!snapshot.config_in("ai-memory", None).contains_key("project"), "o projeto do servidor não vale para todos");
-        assert!(!registry.config(&m, "ai-memory").unwrap().values.contains_key("project"));
+        assert_eq!(snapshot.config_in("azure-devops", Some(&project))["project"], "escrito");
+        assert_eq!(snapshot.config_in("azure-devops", None)["project"], "");
         // Salvar só os projetos não tira a tela do plugin.
         registry.extensions(&m, "browser", Some(Extensions { only_listed_projects: true, ..Default::default() })).unwrap();
         let browser = registry.approved(&m).unwrap().into_iter().find(|p| p.manifest.id == "browser").unwrap();
@@ -1379,7 +1378,7 @@ max_autonomy = "full"
         other.actions[0].label = "Outro".into();
         assert!(matches!(registry.extensions(&m, "browser", Some(other)), Err(PluginError::Embedded(_))));
         let sandbox = Extensions { interval_secs: Some(90), ..Default::default() };
-        assert!(matches!(registry.extensions(&m, "ai-memory", Some(sandbox)), Err(PluginError::Embedded(_))));
+        assert!(matches!(registry.extensions(&m, "azure-devops", Some(sandbox)), Err(PluginError::Embedded(_))));
     }
 
     #[test]

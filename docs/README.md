@@ -50,7 +50,7 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 ### Integrações
 
 - [GitHub](guias/integracoes/github.md) · [Azure DevOps](guias/integracoes/azure-devops.md) ·
-  [Fonte por plugin](guias/integracoes/fonte-por-plugin.md) · [code-index](guias/integracoes/code-index.md) ·
+  [Fonte por plugin](guias/integracoes/fonte-por-plugin.md) ·
   [ai-memory](guias/integracoes/ai-memory.md) ·
   [Webhook](guias/integracoes/webhook.md) ·
   [Navegador](guias/integracoes/navegador.md)
