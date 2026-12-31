@@ -118,7 +118,7 @@ test("guarda as preferências da tela", async () => {
 
 test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/git.html", import.meta.url), "utf8");
-  assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
+  assert.doesNotThrow(() => new Script(html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"))));
 });
 
 test("um repositório com milhares de arquivos mudados é cortado e não esconde os outros", async () => {

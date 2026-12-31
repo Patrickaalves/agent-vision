@@ -74,6 +74,12 @@ test("um SVG próprio é guardado, e sai do arquivo quando ninguém mais o usa",
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "icons.json"), "utf8")).custom, {});
   assert.throws(() => icons.set("folders", "src", null, "<html></html>"));
   assert.throws(() => icons.set("folders", "src", null, `<svg>${"a".repeat(65 * 1024)}</svg>`));
+  const comments = "<!---->".repeat(9000);
+  icons.set("folders", "src", null, `<?xml version="1.0"?>\n${comments}\n<!DOCTYPE svg>\n<svg xmlns="x"/>`);
+  // Muitos comentários e nenhum SVG no fim: recusa na hora.
+  const start = performance.now();
+  assert.throws(() => icons.set("folders", "src", null, comments + "<p>"), /não é um SVG/);
+  assert.ok(performance.now() - start < 1000);
 });
 
 test("um arquivo de dados ilegível fica guardado ao lado e não impede a abertura", () => {
@@ -190,7 +196,7 @@ test("os espaços de trabalho chegam à tela só com nome e projetos, e as pasta
 
 test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/explorer.html", import.meta.url), "utf8");
-  assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
+  assert.doesNotThrow(() => new Script(html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"))));
 });
 
 test("com milhares de arquivos mudados, a resposta cabe numa linha do protocolo e diz que foi cortada", async () => {
