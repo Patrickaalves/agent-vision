@@ -346,7 +346,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
 - **Loja:** pasta `packages` ao lado do banco. `catalog.json` é o último catálogo conferido, com a assinatura, e cada pacote instalado
   é uma subpasta com o `package.json` (o que ele é, a versão e o SHA-256) e as imagens em `files/`. A pasta é o registro: não há nada
   da loja no banco ([Loja](../guias/app/loja.md)). Os arquivos de um plugin ficam na pasta dos plugins, e aqui só o `package.json`, com o resumo
-  dela.
+  dela. Um servidor MCP, skill, preset ou workflow fica no lugar de sempre (o banco, `skills` e `workflows`), e o `package.json` diz o que a loja criou e
+  como deixou cada texto.
 - **Skills:** pasta `skills` ao lado do banco, ou `AV_SKILLS_DIR`, uma subpasta por skill com o
   `SKILL.md` e os arquivos dela ([Conexões e skills](../guias/conexoes.md#skills)).
 - **Extensão de orquestração do Oh My Pi:** `agent-vision-omp.ts`, gravada ao lado da pasta de worktrees

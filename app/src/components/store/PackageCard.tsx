@@ -8,7 +8,7 @@ import { runAction } from "@/lib/actions";
 import { useConnections } from "@/lib/connections";
 import { localized, packageType, pluginItem, serverItem, type PackageView } from "@/lib/packages";
 import { usePlugins } from "@/lib/plugins";
-import { useContentsLine } from "./PackageContents";
+import { GUIDE_TYPES, useContentsLine, useOpenGuide } from "./PackageContents";
 import { PackagePreview } from "./PackagePreview";
 
 /** O plugin instalado de um pacote da loja: o estado, ligar e desligar são os de Configurações → Plugins. */
@@ -41,6 +41,17 @@ function ServerActions({ pkg }: { pkg: PackageView }) {
   </>;
 }
 
+/** Um botão por tipo, para o primeiro item dele que ainda está aqui. */
+function GuideActions({ pkg }: { pkg: PackageView }) {
+  const { t } = useTranslation();
+  const open = useOpenGuide();
+  return GUIDE_TYPES.flatMap((type) => {
+    const item = pkg.items.find((other) => other.type === type);
+    const target = pkg.installed?.placed?.find((placed) => placed.item === item?.id)?.target;
+    return target ? [<Button key={type} onClick={() => open(type, target)}>{t(type === "skill" ? "store.openItem.skillInUse" : `store.openItem.${type}`)}</Button>] : [];
+  });
+}
+
 /** Se o plugin ou o servidor instalado está ligado. */
 export function PackageState({ pkg }: { pkg: PackageView }) {
   const plugins = usePlugins().data;
@@ -63,6 +74,7 @@ export function PackageActions({ pkg }: { pkg: PackageView }) {
       <ActionButton id="packages.use" target={target} />
       {plugin && pkg.installed && <PluginActions id={plugin.id} />}
       {pkg.installed && serverItem(pkg) && <ServerActions pkg={pkg} />}
+      <GuideActions pkg={pkg} />
       {pkg.used && <span className="text-muted-fg text-sm">{t("store.used")}</span>}
       <ActionButton id="packages.remove" target={target} variant="ghost" iconOnly className="ms-auto" />
     </div>

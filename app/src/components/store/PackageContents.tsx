@@ -1,10 +1,26 @@
 // O que um pacote vira na máquina da pessoa: o servidor MCP, as skills, os presets e os workflows (ADR 0101).
 import { Fragment, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { PackageItem } from "@/api";
+import { runAction } from "@/lib/actions";
 import { joinCommand } from "@/lib/connections";
 import { localized, type PackageView, type ServerItem } from "@/lib/packages";
+import { validateRootSearch } from "@/router-search";
+
+export const GUIDE_TYPES = ["skill", "preset", "workflow"] as const;
+export type GuideType = (typeof GUIDE_TYPES)[number];
+
+/** Leva até a skill, o preset ou o workflow que a loja criou. `target` é o que o daemon guardou em `placed`. */
+export function useOpenGuide() {
+  const navigate = useNavigate();
+  return (type: GuideType, target: string) => {
+    if (type === "skill") runAction("app.settings", { tab: "skills" });
+    else if (type === "preset") void navigate({ to: "/agents", search: (s) => ({ ...validateRootSearch(s), preset: target }) });
+    else void navigate({ to: "/workflows/$name", params: { name: target }, search: validateRootSearch });
+  };
+}
 
 /** O acesso que o item dá a um agent, se ele dá. */
 export const itemAccess = (item: PackageItem) => (item.type === "preset" ? item.preset.autonomy : item.type === "workflow" ? item.access : null);
@@ -32,7 +48,7 @@ export function ServerFacts({ item: { server, needs } }: { item: ServerItem }) {
     transport.kind === "http" ? [t("store.server.address"), <Code>{transport.url}</Code>] : [t("store.server.command"), <Code>{[joinCommand(transport.command), ...env].join("\n")}</Code>],
     [t("store.server.key"), credential ? (
       <span className="flex flex-col gap-1">
-        <span>{t(credential.optional ? "store.server.keyOptional" : "store.server.keyNeeded", { name: credential.var, target: targetText(t, credential.target) })}</span>
+        <span>{!credential.optional && credential.target.to === "env" && credential.target.var === credential.var ? t("store.server.keyPlain", { name: credential.var }) : t(credential.optional ? "store.server.keyOptional" : "store.server.keyNeeded", { name: credential.var, target: targetText(t, credential.target) })}</span>
         {credential.help && <span className="text-muted-fg text-xs">{localized(credential.help, i18n.language)}</span>}
       </span>
     ) : t("store.server.noKey")],
@@ -49,7 +65,7 @@ export function useContentsLine(pkg: PackageView): string | null {
     const { transport } = first.server;
     return transport.kind === "http" ? t("store.server.remote", { host: new URL(transport.url).host }) : t("store.server.local", { program: transport.command[0] });
   }
-  const parts = (["skill", "preset", "workflow"] as const).flatMap((type) => {
+  const parts = GUIDE_TYPES.flatMap((type) => {
     const count = pkg.items.filter((item) => item.type === type).length;
     return count > 0 ? [t(`store.count.${type}`, { count })] : [];
   });

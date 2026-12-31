@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
@@ -13,7 +12,7 @@ import { packageOf } from "@/lib/package-id";
 import { localized, packageClass, patchFor, pluginItem, storeLanguage, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
-import { validateRootSearch } from "@/router-search";
+import { useOpenGuide, type GuideType } from "./PackageContents";
 import { PackageReview } from "./PackageReview";
 
 /** Quem executa as ações de um pacote da loja (`lib/actions/packages.ts`), montado uma vez no shell. */
@@ -24,7 +23,7 @@ export function PackageActionHost() {
   const shell = usePackageShell();
   const install = useInstallPackage();
   const { busy, track } = useBusyKeys();
-  const navigate = useNavigate();
+  const openGuide = useOpenGuide();
   const [removing, setRemoving] = useState<PackageView>();
   const [reviewing, setReviewing] = useState<PackageView>();
   const free = ({ pkg }: PackageTarget) => !busy.has(pkg.id);
@@ -47,7 +46,8 @@ export function PackageActionHost() {
   const settled = async (pkg: PackageView, record: InstalledPackage, flagged: boolean) => {
     setReviewing(undefined);
     const name = localized(pkg.name, i18n.language);
-    const [first] = record.items;
+    // Num pacote com um preset, é ele que se usa: a skill já vale nele.
+    const first = record.items.find((item) => item.type === "preset") ?? record.items[0];
     const target = record.placed?.find((placed) => placed.item === first?.id)?.target;
     if (pkg.installed || !first || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
     if (first.type === "connection") {
@@ -55,12 +55,10 @@ export function PackageActionHost() {
       if (connection) runAction("connection.edit", { kind: "connection", connection });
       return;
     }
-    const open = first.type === "preset" ? () => void navigate({ to: "/agents", search: (s) => ({ ...validateRootSearch(s), preset: target }) })
-      : first.type === "workflow" ? () => void navigate({ to: "/workflows/$name", params: { name: target }, search: validateRootSearch })
-      : () => runAction("app.settings", { tab: "skills" });
+    const type = first.type as GuideType;
     toast.success(t("store.installed", { name }), {
-      ...(first.type === "skill" && !flagged && { description: t("store.skillNowhere") }),
-      action: { label: t(`store.openItem.${first.type as "skill" | "preset" | "workflow"}`), onAction: open },
+      ...(type === "skill" && !flagged && { description: t("store.skillNowhere") }),
+      action: { label: t(type === "skill" && flagged ? "store.openItem.skillInUse" : `store.openItem.${type}`), onAction: () => openGuide(type, target) },
     });
   };
   const owned = (pkg: PackageView) => packageClass(pkg) === "owned";

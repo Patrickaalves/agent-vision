@@ -48,7 +48,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   token mestre. **Só os oficiais compilados (`embedded.rs`) rodam sem sandbox e já ligados**: o id deles é reservado e
   nada em disco vira um. `http.rs` faz a requisição do plugin e põe a credencial, **só para o domínio liberado, sem
   seguir redirecionamento com o login**: o token nunca vai para o plugin, o log ou a resposta.
-- `packages/` (ADR 0099 e 0100): a loja. Aparência fica em `<dados>/packages`; **o plugin vai para a pasta dos plugins pelo `Registry`, sempre
+- `packages/` (ADR 0099, 0100 e 0101): a loja. Servidor MCP, skill, preset e workflow viram itens do usuário pelo `Manager`
+  (`manager/packages.rs`), e a atualização não troca o que ele editou. Aparência fica em `<dados>/packages`; **o plugin vai para a pasta dos plugins pelo `Registry`, sempre
   desligado**, e só é trocado se a pasta está como a loja ou o app a deixou. Rotas só do token mestre.
 - `plugins/local.rs` + `plugins/cli.rs` (ADR 0074): os pedidos `server/*` e `cli/run`, **só dos oficiais**: o servidor do próprio usuário
   e a CLI dele (ai-memory e Code Index). O plugin recebe o endereço, nunca o token, e a pasta é a que o daemon pôs no contexto. O que

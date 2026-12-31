@@ -10,7 +10,7 @@ import { AreaPage } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
 import { dateTime } from "@/lib/format";
 import { PACKAGE_TYPES } from "@/lib/package-id";
-import { localized, packagesInUse, packageType, packageViews, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
+import { hasType, localized, packagesInUse, packageViews, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
 import { useUserSettings } from "@/lib/settings-context";
 import type { StoreSearch, StoreType } from "@/router-search";
 import { PackageCard } from "./PackageCard";
@@ -53,7 +53,7 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
   if (trial) used.delete(trial.id);
   const all = packageViews(store.data?.packages ?? [], installed.data ?? [], used);
   const words = search.trim().toLowerCase();
-  const matches = (pkg: PackageView) => (type === "all" || packageType(pkg) === type)
+  const matches = (pkg: PackageView) => (type === "all" || hasType(pkg, type))
     && `${localized(pkg.name, i18n.language)} ${localized(pkg.summary, i18n.language)} ${pkg.author} ${pkg.id}`.toLowerCase().includes(words);
   const listed = all.filter((pkg) => pkg.listed && matches(pkg));
   const here = all.filter((pkg) => pkg.installed);
@@ -63,7 +63,7 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
   useEffect(() => { if (item !== undefined && trial?.id === item) onNavigate({ tab, type }); });
   const updates = here.filter((pkg) => pkg.update).length;
   // Só os tipos que a loja tem agora, e o da URL.
-  const types = PACKAGE_TYPES.filter((one) => one === type || all.some((pkg) => pkg.listed && packageType(pkg) === one));
+  const types = PACKAGE_TYPES.filter((one) => one === type || all.some((pkg) => pkg.listed && hasType(pkg, one)));
 
   return (
     <AreaPage

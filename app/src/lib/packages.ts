@@ -182,7 +182,8 @@ export function packageViews(store: readonly StorePackage[], installed: readonly
 export type PluginItem = Extract<PackageItem, { type: "plugin" }>;
 export const pluginItem = ({ items }: Pick<PackageView, "items">): PluginItem | undefined => items.find((item) => item.type === "plugin");
 
-/** O tipo de um pacote é o do primeiro item: é por ele que a loja filtra. */
+export const hasType = ({ items }: Pick<PackageView, "items">, type: PackageType) => items.some((item) => item.type === type);
+/** O tipo que resume um pacote é o do primeiro item. */
 export const packageType = (pkg: Pick<PackageView, "items">): PackageType => pkg.items[0]!.type;
 export const packageClass = (pkg: Pick<PackageView, "items">) => classOf(packageType(pkg));
 

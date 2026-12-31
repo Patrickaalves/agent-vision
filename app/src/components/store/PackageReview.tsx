@@ -7,7 +7,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, 
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { api, type InstalledPackage, type PackageItem, type PlannedItem } from "@/api";
 import { Disclosure } from "@/components/Disclosure";
-import { FilePatch } from "@/components/FilePatch";
+import { cx } from "@/lib/cx";
 import { lineDiff } from "@/lib/line-diff";
 import { useSaveSkill } from "@/lib/connections";
 import { localized, packageType, storeLanguage, useInstallPackage, type PackageView } from "@/lib/packages";
@@ -22,7 +22,12 @@ function FileText({ file: { path, before, after } }: { file: File }) {
   if (before == null || after == null || before === after) {
     return <pre tabIndex={0} aria-label={path || t("store.review.text")} className="bg-muted max-h-72 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre-wrap">{text}</pre>;
   }
-  return <div tabIndex={0} aria-label={t("store.review.changes", { name: path || t("store.review.text") })} className="border-line max-h-72 overflow-auto rounded-md border"><FilePatch text={lineDiff(before, after).lines.join("\n")} /></div>;
+  return <div tabIndex={0} aria-label={t("store.review.changes", { name: path || t("store.review.text") })} className="border-line max-h-72 overflow-auto rounded-md border py-2 font-mono text-xs leading-5">
+    {/* É prosa: a linha longa quebra, para o que mudou nunca ficar fora da vista. */}
+    {lineDiff(before, after).lines.map((line, index) => (
+      <div key={index} className={cx("px-3 break-words whitespace-pre-wrap", line.startsWith("+") && "bg-completed/15", line.startsWith("-") && "bg-failed/15")}>{line}</div>
+    ))}
+  </div>;
 }
 
 function Files({ files, change }: { files: File[]; change: PlannedItem["change"] }) {
@@ -126,11 +131,13 @@ export function PackageReview({ pkg, onClose, onDone }: { pkg: PackageView; onCl
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogBackdrop />
-      <DialogContent className="modal-md max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto">
+      <DialogContent className="modal-md max-h-[calc(100dvh-2rem)] gap-4 overflow-hidden">
         <div className="space-y-1">
           <DialogTitle className="text-lg font-semibold">{t(updating ? "store.review.updateTitle" : "store.review.title", { name })}</DialogTitle>
           <DialogDescription className="text-muted-fg text-sm">{t(packageType(pkg) === "connection" ? "store.review.server" : "store.review.guide")}</DialogDescription>
         </div>
+        {/* Só o texto rola: quem lê vê sempre onde aceitar ou desistir. */}
+        <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
         {plan.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>}
         {items.map((one) => {
           const item = known.find((other) => other.id === one.id);
@@ -140,6 +147,7 @@ export function PackageReview({ pkg, onClose, onDone }: { pkg: PackageView; onCl
               flags={flags[one.id] ?? NOWHERE} onFlag={(key, on) => setFlags((prev) => ({ ...prev, [one.id]: { ...NOWHERE, ...prev[one.id], [key]: on } }))} />
           );
         })}
+        </div>
         {error && <p role="alert" className="text-failed text-sm break-words">{error.message}</p>}
         <div className="flex justify-end gap-2">
           <DialogClose disabled={busy}>{t("store.cancel")}</DialogClose>

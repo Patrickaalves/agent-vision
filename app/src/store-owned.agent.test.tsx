@@ -67,7 +67,7 @@ test("o servidor MCP mostra o comando e a chave, entra desligado e abre a conex�
   press(found, "Instalar");
   const review = await screen.findByRole("dialog", { name: "Instalar Um MCP?" });
   expect(await within(review).findByText("npx -y um@1.0.0")).toBeTruthy();
-  expect(within(review).getByText("Pede UM_KEY, enviada na variável UM_KEY")).toBeTruthy();
+  expect(within(review).getByText("Pede UM_KEY")).toBeTruthy();
   expect(within(review).getByText("Crie em um.com/chaves.")).toBeTruthy();
   expect(api.installPackage).not.toHaveBeenCalled();
   press(review, "Instalar");
@@ -96,7 +96,7 @@ test("a skill mostra o texto inteiro e só vale onde a pessoa marcar", async () 
   fireEvent.click(everywhere!);
   press(review, "Instalar");
   await waitFor(() => expect(api.updateSkill).toHaveBeenCalledWith("adr-2", expect.objectContaining({ everywhere: true, terminal: false })));
-  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Decisões está instalado", { action: { label: "Escolher onde vale", onAction: expect.any(Function) } }));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Decisões está instalado", { action: { label: "Abrir o preset", onAction: expect.any(Function) } }));
 });
 
 test("a atualização mostra o que muda, e o que a pessoa editou só troca se ela pedir", async () => {
@@ -135,5 +135,8 @@ test("o filtro só tem os tipos que a loja traz", async () => {
   open();
   await card("Um MCP");
   const filter = screen.getByRole("radiogroup", { name: "O que mostrar" });
-  expect(within(filter).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Tudo", "Servidores MCP", "Skills"]);
+  expect(within(filter).getAllByRole("radio").map((one) => one.textContent)).toEqual(["Tudo", "Servidores MCP", "Skills", "Presets"]);
+  fireEvent.click(within(filter).getByRole("radio", { name: "Presets" }));
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Um MCP" })).toBeNull());
+  expect(await card("Decisões")).toBeTruthy();
 });
