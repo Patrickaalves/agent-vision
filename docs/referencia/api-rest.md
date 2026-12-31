@@ -14,7 +14,7 @@ barramento e o dos terminais e serviços estão em [WebSocket](websocket.md); as
   está rodando, nome repetido) e `500` (erro interno).
 - Os erros do `Manager` trazem também `code`, um nome estável para o cliente tratar ou traduzir sem
   depender do texto (que é em português e pode mudar): `task_not_found`, `project_not_found`,
-  `preset_not_found`, `template_not_found`, `service_not_found`, `job_not_found`, `task_not_running`, `task_busy`,
+  `preset_not_found`, `service_not_found`, `job_not_found`, `task_not_running`, `task_busy`,
   `invalid`, `conflict` e `internal`. O app traduz os de texto fixo e mostra o texto do daemon em
   `invalid`, `conflict` e `internal`, que dizem o motivo. As recusas das próprias rotas (parâmetro,
   corpo ou tamanho inválidos, caminho fora do projeto) vêm só com `error`.
@@ -57,7 +57,7 @@ mestre).
 | Escopo | O que alcança | Rotas |
 | ------ | ------------- | ----- |
 | `tasks:read` | Ler tarefas | `GET /api/tasks`, `/api/tasks/dashboard`, `/api/tasks/counts`, `/api/tasks/export.csv`, `/api/tasks/activity`, `/api/search`, `/api/labels`, `/api/worktrees`, `/api/projects/{id}/deliveries`, `/api/tasks/{id}`, `/events`, `/export`, `/tree`, `/comms`, `/tools`, `/watches`; `POST /api/tasks/wait` |
-| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
+| `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
 | `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
@@ -67,8 +67,8 @@ mestre).
 | `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira. Junto de `files:search`, só criar | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
 | `files:search` | Pesquisar no texto dos arquivos e ler as linhas encontradas | `POST /api/projects/{id}/search` |
 | `files:replace` | Trocar texto nos arquivos a partir de uma pesquisa | `POST /api/projects/{id}/replace` |
-| `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
-| `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
+| `presets:read` | Ler presets | `GET /api/presets` |
+| `presets:write` | Mudar presets | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate` |
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
 | `work_items:read` | Ler work items | `GET /api/projects/{id}/integrations`, `/work-items`, `/work-items/{item}`, `/work-items/{item}/states`, `/work-item-columns`, `GET /api/work-watch` e o aviso `work_watch_changed` do WebSocket |
 | `work_items:write` | Comentar na origem e mudar o estado | `POST /api/tasks/{id}/source/comment`, `/api/projects/{id}/work-items/{item}/state`, `POST /api/work-watch/seen` |
@@ -171,7 +171,7 @@ inválido responde 400.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). Um plugin não passa da autonomia aprovada nem sai dos projetos cadastrados (403), aqui e em `/retry`, `/messages`, `/api/templates/{id}/run` e `/api/sessions/{agent}/{id}/continue`; ver [Plugins](plugins.md#tarefas-criadas-por-um-plugin). |
+| POST | `/api/tasks` | Delega e responde 201 com a tarefa; com um `client_ref` que já existe, 200 com a tarefa que o usou, sem criar outra. Corpo: ver [abaixo](#corpo-de-post-apitasks). Um plugin não passa da autonomia aprovada nem sai dos projetos cadastrados (403), aqui e em `/retry`, `/messages` e `/api/sessions/{agent}/{id}/continue`; ver [Plugins](plugins.md#tarefas-criadas-por-um-plugin). |
 | POST | `/api/tasks/preview` | Mesmo corpo de `POST /api/tasks`, sem criar nada: `{instructions, role, cwd, program, args, stdin, labels}` (o que a CLI receberia). No Antigravity, a função e as instruções vão em arquivos de regras, e por isso não aparecem em `args` nem em `stdin`. |
 | GET | `/api/tasks/resolve/prefix?prefix=` | UUID de uma tarefa cujo ID começa pelo prefixo, sem diferenciar maiúsculas. Usa a mesma visibilidade da lista padrão (sem chats do painel), com escopo `tasks:read`. Responde 404 sem correspondência e 409 se o prefixo for ambíguo. |
 | GET | `/api/tasks/{id}` | Detalhes da tarefa. |
@@ -206,7 +206,7 @@ inválido responde 400.
 | POST | `/api/tasks/{id}/promote` | Tira um chat do painel inferior (`chat: true`) e o põe no quadro e nas listas como tarefa comum (**Virar tarefa**). Devolve a tarefa; numa tarefa comum, não muda nada. |
 | POST | `/api/tasks/{id}/annotate` | Fixa/desafixa, anota, etiqueta e dá nome à tarefa, e dispensa um plano do agent: `{pinned?, notes?, labels?, title?, dismissed_plan?}`. As anotações não vão para o agent; `labels` substitui a lista, normalizada; `title` (até 120 caracteres) aparece no lugar da primeira linha do pedido, e vazio volta a ela; `dismissed_plan` (até 100 caracteres) é o id que o app dá ao [plano](../guias/app/tarefa.md#plano-do-agent), e vazio volta a mostrá-lo. |
 | POST | `/api/tasks/{id}/close` | Conclui (`{closed: true}`) ou reabre a tarefa, gravando `closed_at`; não muda `status`. Com o trabalho em andamento, vale quando ele acabar em `completed`. 409 com a worktree aberta. |
-| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot`, `schedule`, `continuous`, `workflow-run` e `assistant` (quem abriu a tarefa e o que ela alcança) só o daemon e o token mestre gravam, também no envio (403). |
+| PUT | `/api/tasks/{id}/meta` | Muda o `meta` da tarefa `{set?: {chave: valor}, unset?: [chave]}` numa operação só e devolve a tarefa (vale com ela rodando). Chave em `set` e em `unset` ao mesmo tempo, ou fora da regra, responde 400. Um token externo não grava no namespace de um plugin instalado; um plugin só no dele, menos a marca de origem `<id>.by` (403). Os namespaces `bot`, `schedule`, `continuous` (só em tarefas antigas), `workflow-run` e `assistant` (quem abriu a tarefa e o que ela alcança) só o daemon e o token mestre gravam, também no envio (403). |
 | PUT | `/api/tasks/{id}/source` | Vincula a tarefa a um item da fonte do projeto dela: `{provider, id}`. O título e o endereço são lidos na fonte. Vale com ela rodando; 409 numa execução de item planejado. Só o token mestre. |
 | DELETE | `/api/tasks/{id}/source` | Desvincula a tarefa do item, com o mesmo 409. Só o token mestre. |
 | POST | `/api/tasks/{id}/related` | Acrescenta um item de referência `{provider, id}`, lido na fonte (até 10, sem repetir). Vincular uma referência troca as duas de lugar. Só o token mestre. |
@@ -270,7 +270,7 @@ Só `agent`, `prompt` e `cwd` são obrigatórios.
 | `account` | Conta do Claude Code que roda a tarefa (nome da pasta de configuração, como `claude-work`). Ausente, o daemon escolhe ([regra](../guias/app/contas.md#com-que-conta-uma-tarefa-roda)) e grava o nome; a conta fora da lista é recusada. A tarefa traz em `chosen_by` (`{model, effort, account?}`) de onde saiu cada escolha: `request`, `parent`, `preset`, `project`, `defaults` ou `cli`. |
 | `connections`, `skills` | Nomes das [conexões e skills](../guias/conexoes.md) que a tarefa recebe pelo MCP do daemon. Ausentes, o envio junta as que valem em toda tarefa, as do projeto e as do preset; uma lista vale como veio (o Delegar liga e desliga), e um nome que não existe responde 404 (`connection_not_found` ou `skill_not_found`). A tarefa guarda a lista resolvida. Mandar uma lista é só do token mestre: outro token recebe 403 (ver [Segurança](../conceitos/seguranca.md)), e o mesmo vale para as listas de projetos e presets. |
 | `meta` | Fora do `TaskSpec`, só no envio: mapa inicial de textos para quem automatiza (até 20 chaves `namespace.nome` em `[a-z0-9._-]`, até 64 bytes; valores até 1024 bytes). O agent não vê. Ver [Ciclo da tarefa](../conceitos/ciclo-da-tarefa.md#campos-do-usuário). |
-| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:`, `continuous:` e `workflow-run:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos, do trabalho contínuo e dos passos de workflow: `400` aqui e em `/api/bots/{id}/run`. |
+| `client_ref` | Fora do `TaskSpec`, só no envio: referência do cliente (1 a 128 caracteres, `[A-Za-z0-9._:-]`) que torna o envio idempotente. Fica só na tarefa enviada (reenvio e subtarefas não copiam). Os prefixos `bot:`, `schedule:`, `continuous:` e `workflow-run:` (sem diferenciar maiúsculas) são do daemon, das execuções dos bots, dos agendamentos e dos passos de workflow (`continuous:` é de tarefas antigas, do trabalho contínuo que saiu do app): `400` aqui e em `/api/bots/{id}/run`. |
 | `attachments` | Fora do `TaskSpec`, só no envio: nomes de arquivos guardados antes por `POST /api/attachments`, que vão na primeira mensagem. Passam para a pasta de anexos da tarefa no envio (cada uma serve uma vez). Só o token mestre (403). |
 
 ### Worktree e revisão
@@ -368,7 +368,6 @@ integrações. Ver [ADR 0016](../contribuir/decisoes/0016-planejamento-e-execuca
 | POST | `/api/projects/{project_id}/work/import` | Traz um item da fonte: `{provider, item, kind?, parent_id?, adopt?}` (sem `kind`, vale a política ou o padrão do tipo) → o item criado, com o título e a descrição de lá, sem critérios, já vinculado na mesma transação. Nada é escrito na fonte. 400 se o pai não existe no projeto ou não é do nível certo; 404 se a fonte não tem o item; 409 se ele já está vinculado a um item de qualquer projeto. Com `adopt` (o id de uma tarefa), o item nasce **em revisão**, com ela como execução responsável: precisa ser uma tarefa principal, terminada bem, que saiu deste item neste projeto e não responde por outro (409), e o nível precisa ser `task` (400). |
 | POST | `/api/projects/{project_id}/work/{id}/transition` | Envia `{action, integrated?}`; ação `accept`, `reopen` ou `request_changes`. |
 | GET, PUT | `/api/projects/{project_id}/work/policies` | Lista ou substitui políticas de sincronização de estado por provedor: `[{provider, mode, direction, authority, states, import?}]`. O padrão é manual. `import` diz o nível (`epic`, `feature` ou `task`) em que cada tipo da fonte é trazido (até 50 tipos). |
-| GET, PUT | `/api/projects/{project_id}/work/continuous` | Trabalho contínuo do projeto, só do token mestre. O `GET` devolve `{policy, cap, paused, clock, decisions, runs}`: a política, o teto por hora do daemon, se o projeto está pausado, se o relógio está ligado, o que seria iniciado agora com o motivo de cada item (`ready`, `baseline`, `done`, `failed`, `kind`, `source`, `blocked`, `overlap`, `coordinated`, `paused`, `window`, `settling`, `cap`) e as últimas execuções abertas. O `PUT` grava `{mode, preset_id?, sources?, days?, from_hour?, to_hour?, per_hour?, quiet_secs?}`, com `mode` `off`, `simulate` ou `active`, e devolve o mesmo estado. 400 se o teto passa de `cap`, se dia ou hora são inválidos ou se há fonte repetida; 404 se o preset não existe. Veja [Trabalho contínuo](../guias/app/backlog.md#trabalho-contínuo). |
 | GET, PUT, DELETE, POST | `/api/projects/{project_id}/work/{id}/external` | Lê, vincula (`{provider, item}`), desvincula ou sincroniza o item remoto. Vincular um externo que já é de outro item responde 409. Na sincronização manual, `direction` opcional escolhe `inbound`, `outbound` ou `both`. |
 
 O `POST` e o `PUT` aceitam também `children`, uma lista opcional de novos itens a criar com o
@@ -432,9 +431,9 @@ Uma sessão que recebeu um evento pode aparecer antes da indexação do históri
   numa tarefa, é o relatório final (`handback`) da subtarefa para quem a invocou; no histórico de uma sessão sem
   tarefa, um aviso de `agent-vision` reconhecido só pelo começo do texto (`from` nulo, `unresolved`).
 
-## Presets e modelos de tarefa
+## Presets
 
-Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../guias/presets-e-modelos.md).
+Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets](../guias/presets-e-modelos.md).
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
@@ -443,12 +442,6 @@ Arquivo: `crates/daemon/src/routes/presets.rs`. Uso em [Presets e modelos](../gu
 | PUT | `/api/presets/{id}` | Substitui o preset, com o mesmo corpo. |
 | DELETE | `/api/presets/{id}` | Apaga o preset e o tira de quem delegava para ele. |
 | POST | `/api/presets/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
-| GET | `/api/templates` | Modelos de tarefa. |
-| POST | `/api/templates` | Cria `{name, agent, prompt, project_id?, preset_id?, role?, model?, effort?, autonomy?, isolated?}`. |
-| PUT | `/api/templates/{id}` | Substitui o modelo. |
-| DELETE | `/api/templates/{id}` | Apaga o modelo. |
-| POST | `/api/templates/{id}/run` | Envia uma tarefa a partir do modelo `{project_id?, vars?}` (corpo opcional: vazio, só espaços ou `null` valem como `{}`). `vars` preenche os `{{nome}}` do prompt; sem projeto, usa o do modelo. |
-| POST | `/api/templates/{id}/duplicate` | Cria uma cópia com nome livre ("<nome> (cópia)", "(cópia 2)"...) e a devolve. |
 
 ### Avatares
 
@@ -491,8 +484,8 @@ Arquivo: `crates/daemon/src/routes/settings.rs`.
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/limits` | Últimos limites de uso dos planos por assinatura, por agent (e por conta do Claude Code): `[{agent, account?, limits, plan?, updated_at}]`. Ver [Custos e limites](../conceitos/custos-e-limites.md). |
-| GET | `/api/config/export` | Presets, modelos, configurações dos projetos, conexões (a credencial só como referência) e skills (com os arquivos de texto) num JSON portátil `{version, presets, templates, projects, label_rules, favorite_prompts, connections, skills}` (referências por nome e caminho). |
-| POST | `/api/config/import` | Importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, templates_created, templates_updated, projects_updated, label_rules_added, favorites_added, connections_created, skills_created, warnings}`. Conexões e skills só são criadas quando o nome ainda não existe; a conexão entra desligada e a skill sem valer em lugar nenhum (ver [Conexões e skills](../guias/conexoes.md#kits)). |
+| GET | `/api/config/export` | Presets, configurações dos projetos, conexões (a credencial só como referência) e skills (com os arquivos de texto) num JSON portátil `{version, presets, projects, label_rules, favorite_prompts, connections, skills}` (referências por nome e caminho). |
+| POST | `/api/config/import` | Importa um JSON desses (cria ou atualiza pelo nome) → `{presets_created, presets_updated, projects_updated, label_rules_added, favorites_added, connections_created, skills_created, warnings}`. Conexões e skills só são criadas quando o nome ainda não existe; a conexão entra desligada e a skill sem valer em lugar nenhum (ver [Conexões e skills](../guias/conexoes.md#kits)). `templates`, de um arquivo da 0.42 ou anterior, não é importado e vira aviso. |
 | GET, PUT | `/api/prompts/favorites` | Prompts favoritos do Delegar (lista de textos; o PUT troca a lista inteira, sem repetidos, até 50). |
 | GET, PUT | `/api/blocked-models` | <a id="modelos-bloqueados"></a>Modelos que nenhuma tarefa nova pode pedir: `{models: {"agy": ["gemini-4-flash"], ...}}`, ids do catálogo por CLI (o PUT troca tudo, até 200 por CLI). Vale no envio de qualquer origem (app, `av`, MCP `delegate`, bots, agendamentos) e ao trocar o modelo de uma tarefa: recusa com `409` e `code` `model_blocked`. O padrão da CLI (sem modelo) sempre passa; tarefas que já existem seguem como estão. Só o token mestre. |
 | GET, PUT | `/api/run-defaults` | <a id="padroes-de-execucao"></a>Só token mestre. Os padrões de execução do usuário ([ADR 0065](../contribuir/decisoes/0065-escolha-de-execucao.md)): `{saved, defaults: {agent, models, account}}`, com `models` por CLI. O PUT recebe `{defaults, only_if_unset?}`; com `only_if_unset: true`, só grava se nada foi gravado ainda. |
@@ -854,7 +847,7 @@ result?, cancellable, cancel_requested}`:
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
-| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `task_watches`, `projects_changed`, `presets_changed`, `templates_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
+| GET | `/api/ws` | WebSocket do barramento (para token com escopo, `events:read`): `task_updated`, `task_event`, `task_deleted`, `task_note`, `task_watches`, `projects_changed`, `presets_changed`, `limits_updated`, `sessions_changed`, `services_changed`, `service_suggestions_changed`, `job_changed` (só os jobs que o token alcança) e `resync`. Ver [WebSocket](websocket.md). |
 | POST | `/mcp/{task}` | Servidor MCP (Streamable HTTP sem sessão, só JSON-RPC por POST) de cada tarefa; o id no caminho identifica quem chama. Ver [MCP](mcp.md) e [Orquestração](../guias/orquestracao.md). |
 
 ## Extensões de plugins

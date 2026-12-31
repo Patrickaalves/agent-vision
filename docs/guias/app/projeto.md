@@ -18,7 +18,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 ## O que a tela mostra
 
 - O estado do git, quantas tarefas rodam, aguardam revisão e falharam, e o custo dos últimos 30 dias.
-- As tarefas e os chats ativos e os terminados há pouco, as sessões locais e os modelos de tarefa ligados ao
+- As tarefas e os chats ativos, os terminados há pouco e as sessões locais do
   projeto, com atalhos para o quadro e para delegar ali.
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
   mescladas, com link para cada tarefa.
@@ -88,13 +88,7 @@ A tabela mostra os últimos 30 dias por agent e modelo. Ela reúne as tarefas en
 aceitas na primeira tentativa e devolvidas, além dos resultados da suíte e da revisão e do custo por
 entrega aceita. A CLI consulta os mesmos dados com `av deliveries`.
 
-Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção. O painel
-**Trabalho contínuo** permite simular ou ativar a execução automática do backlog.
-
-## Pergunta rápida sobre o projeto
-
-**Pergunta rápida sobre o projeto** manda a pergunta como tarefa só leitura para a CLI padrão (a do
-projeto, se houver) e mostra a resposta ali mesmo quando ela fica pronta.
+Escolha a [suíte que confere cada entrega](backlog.md#verificação-da-entrega) nessa seção.
 
 ## Padrões ao delegar
 

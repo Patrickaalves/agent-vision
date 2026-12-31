@@ -537,7 +537,7 @@ export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: bool
 /**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
-export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "templates_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
+export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
 
 /**
  * Prazo do cache de prompt de uma conta do Claude Code (ADR 0028), passado à CLI por
@@ -1034,58 +1034,6 @@ export type ContextUse = { used: number, window?: number,
  */
 limit?: CompactionLimit, };
 
-export type ContinuousDecision = { item: string, title: string, source: string, origin: string, version: string, start: boolean, reason: ContinuousReason, };
-
-export type ContinuousMode = "off" | "simulate" | "active";
-
-/**
- * O que o daemon já registrou sobre uma versão.
- */
-export type ContinuousOutcome = "baseline" | "observed" | "started" | "failed";
-
-export type ContinuousPolicy = { mode: ContinuousMode, 
-/**
- * Quem executa. Sem preset, os padrões do projeto.
- */
-preset_id: string | null, 
-/**
- * Fontes autorizadas: [`LOCAL`] ou o id do provedor. Vazio não autoriza nenhuma.
- */
-sources: Array<string>, 
-/**
- * Dias da semana, 0 = segunda. Vazio vale todos.
- */
-days: Array<number>, 
-/**
- * Hora local em que a janela abre e fecha (a de fechar não entra). Iguais valem o dia inteiro.
- */
-from_hour: number, to_hour: number, per_hour: number, 
-/**
- * Segundos sem mudança antes de uma demanda disparar.
- */
-quiet_secs: number, 
-/**
- * Quando a política saiu de `off`. Só o daemon grava.
- */
-since?: string, };
-
-export type ContinuousReason = "ready" | "baseline" | "done" | "failed" | "kind" | "source" | "blocked" | "overlap" | "coordinated" | "automation" | "paused" | "window" | "settling" | "cap";
-
-export type ContinuousRun = { origin: string, version: string, title: string, at: string, outcome: ContinuousOutcome, task?: string, detail?: string, };
-
-/**
- * O que a tela recebe: a política, o teto do daemon, as decisões de agora e o que já foi aberto.
- */
-export type ContinuousState = { policy: ContinuousPolicy, cap: number, 
-/**
- * O projeto está pausado.
- */
-paused: boolean, 
-/**
- * O relógio do daemon está ligado (`AV_SCHEDULES`).
- */
-clock: boolean, decisions: Array<ContinuousDecision>, runs: Array<ContinuousRun>, };
-
 export type ConversationEvent = { ts: string | null, } & ({ "type": "user_message", text: string, } | { "type": "message", text: string, } | { "type": "thinking", text: string, } | { "type": "tool_call", id: string, name: string, input: unknown, 
 /**
  * Como em [`crate::model::EventKind::ToolCall`]. O próprio `REPL` também o leva.
@@ -1492,7 +1440,7 @@ weekday: number, hour: number, count: number, };
 /**
  * O que a importação fez.
  */
-export type ImportReport = { presets_created: number, presets_updated: number, templates_created: number, templates_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
+export type ImportReport = { presets_created: number, presets_updated: number, projects_updated: number, label_rules_added: number, favorites_added: number, connections_created: number, skills_created: number, links_created: number, links_updated: number, bots_created: number, bots_updated: number, 
 /**
  * Os novos chegam desligados.
  */
@@ -4276,16 +4224,6 @@ export type TaskSummary = { id: string, status: TaskStatus, created_at: string, 
 chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: string | null, after?: string | null, start_at?: string | null, };
 
 /**
- * Modelo de tarefa: um envio que se repete (prompt, agent ou preset, projeto e opções), salvo
- * para rodar de novo com um clique.
- */
-export type TaskTemplate = { id: string, created_at: string, updated_at: string, name: string, agent: AgentKind, prompt: string, 
-/**
- * Projeto padrão; rodar o modelo pode escolher outro.
- */
-project_id: string | null, preset_id: string | null, role: string | null, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, };
-
-/**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
  */
 export type TaskWorktree = { 
@@ -4341,15 +4279,6 @@ turn_base_tree?: string | null, state: WorktreeState,
  * está na pasta). O daemon tenta de novo até conseguir.
  */
 cleanup_pending?: boolean, };
-
-/**
- * O que o usuário edita num modelo de tarefa.
- */
-export type TemplateInput = { name: string, agent: AgentKind, prompt: string, 
-/**
- * Projeto padrão; rodar o modelo pode escolher outro.
- */
-project_id: string | null, preset_id: string | null, role: string | null, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, };
 
 /**
  * A sessão do terminal de onde uma tarefa saiu.

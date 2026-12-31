@@ -47,8 +47,6 @@ export {
   useDirectoryListing,
   useAddProject, useAddProjects, useDiscoverProjects,
   useSetProjectCheck,
-  useContinuousWork,
-  useSetContinuousWork,
   useUpdateProject,
   useRemoveProject,
 } from "./daemon/projects";
@@ -90,11 +88,6 @@ export {
   useSavePreset,
   useDeletePreset,
   useDuplicatePreset,
-  useTemplates,
-  useSaveTemplate,
-  useDeleteTemplate,
-  useDuplicateTemplate,
-  useRunTemplate,
 } from "./daemon/presets";
 export {
   useContinueSession,

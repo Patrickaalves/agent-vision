@@ -163,12 +163,10 @@ import type {
   TaskReview,
   TaskSpec,
   TaskStatus,
-  TaskTemplate,
   ConversationLink,
   PullDraft,
   TaskPull,
   TaskWorktree,
-  TemplateInput,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -204,8 +202,6 @@ export type { ProjectOrigin, PullReport };
 import type { Job, JobProgress, JobStatus, UsageAttempt } from "@/bindings/core";
 import type { DeliveryGroup, PlannedWorkCheck } from "@/bindings/core";
 export type { DeliveryGroup, PlannedWorkCheck };
-import type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState } from "@/bindings/core";
-export type { ContinuousDecision, ContinuousMode, ContinuousPolicy, ContinuousReason, ContinuousRun, ContinuousState };
 import type { CancelledBy, SettingChange } from "@/bindings/core";
 export type { CancelledBy, SettingChange };
 import type { ServiceDraft } from "@/bindings/core";
@@ -472,12 +468,10 @@ export type {
   TaskReview,
   TaskSpec,
   TaskStatus,
-  TaskTemplate,
   ConversationLink,
   PullDraft,
   TaskPull,
   TaskWorktree,
-  TemplateInput,
   TokenUsage,
   Provider,
   ToolCheck,
@@ -1193,8 +1187,8 @@ export interface TaskMetaChange {
   unset?: string[];
 }
 
-/** Pacote portátil de presets e modelos (`GET /config/export`); o daemon valida na importação. */
-export type ConfigBundle = { version: number; presets: unknown[]; templates: unknown[] };
+/** Pacote portátil de presets e configurações (`GET /config/export`); o daemon valida na importação. */
+export type ConfigBundle = { version: number; presets: unknown[] };
 
 /** Filtros da estimativa; vazios ficam de fora. */
 export interface EstimateQuery {
@@ -1270,7 +1264,6 @@ const ERROR_CODES = new Set([
   "permission_not_open",
   "project_not_found",
   "preset_not_found",
-  "template_not_found",
   "service_not_found",
   "job_not_found",
   "unauthorized",
@@ -1656,16 +1649,6 @@ export const api = {
     }),
   search: (q: string, limit = 50, signal?: AbortSignal, project?: string) =>
     request<SearchResult[]>(`/search?${new URLSearchParams({ q, limit: String(limit), ...(project ? { project } : {}) })}`, { signal }),
-  templates: () => request<TaskTemplate[]>("/templates"),
-  createTemplate: (input: TemplateInput) =>
-    request<TaskTemplate>("/templates", { method: "POST", body: JSON.stringify(input) }),
-  updateTemplate: (id: string, input: TemplateInput) =>
-    request<TaskTemplate>(`/templates/${id}`, { method: "PUT", body: JSON.stringify(input) }),
-  deleteTemplate: (id: string) => request<void>(`/templates/${id}`, { method: "DELETE" }),
-  duplicateTemplate: (id: string) => request<TaskTemplate>(`/templates/${id}/duplicate`, { method: "POST" }),
-  /** Roda o modelo no projeto dele ou em `projectId`. */
-  runTemplate: (id: string, projectId?: string | null, vars: Record<string, string> = {}) =>
-    request<Task>(`/templates/${id}/run`, { method: "POST", body: JSON.stringify({ project_id: projectId ?? null, vars }) }),
   /** Apaga (ou, com `dryRun`, conta) tarefas encerradas há mais de `days` dias. */
   prune: (days: number, includeReview: boolean, dryRun: boolean) =>
     request<PruneReport>("/tasks/prune", {
@@ -1870,10 +1853,6 @@ export const api = {
   /** A suíte que o daemon roda antes de aceitar a entrega de uma tarefa planejada; `null` desliga. Só o token mestre. */
   setProjectCheck: (id: string, check: string | null, command?: string) =>
     request<Project>(`/projects/${id}/check`, { method: "PUT", body: JSON.stringify({ check, command }) }),
-  /** Trabalho contínuo do projeto: a política, o que seria iniciado agora e o que já foi aberto. */
-  continuousWork: (id: string) => request<ContinuousState>(`/projects/${id}/work/continuous`),
-  setContinuousWork: (id: string, policy: ContinuousPolicy) =>
-    request<ContinuousState>(`/projects/${id}/work/continuous`, { method: "PUT", body: JSON.stringify(policy) }),
   /** `files` apaga também a pasta que o agent-vision clonou; o daemon recusa se algo nela falta no remoto. */
   removeProject: (id: string, files = false) => request<void>(`/projects/${id}${files ? "?files=true" : ""}`, { method: "DELETE" }),
   /** Clona um repositório e o cadastra: o job (`projects.clone`) termina com `project_id` em `result`. */

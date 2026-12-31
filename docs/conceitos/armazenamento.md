@@ -86,7 +86,6 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
 | `presets` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os presets de agent. |
-| `templates` | `id`, `name` (único, sem diferenciar maiúsculas), `data` | Os modelos de tarefa. |
 | `services` | `id`, `project_id`, `name`, `data` | As configurações da janela Serviços, com nome único por projeto. Remover o projeto apaga os serviços dele. O estado de execução fica só na memória do daemon. |
 | `settings` | `key`, `data` | Configurações do daemon em JSON, uma por chave (ver abaixo). |
 | `api_tokens` | `id`, `name`, `hash` (único), `scopes`, `created_at`, `last_used_at` | Os tokens com escopo da API, para sistemas externos. Só o SHA-256 do valor (`hash`), nunca o valor; `scopes` é uma lista JSON; `last_used_at` é gravado no máximo uma vez por minuto por token. Ver [Segurança](seguranca.md#token-da-api). |
@@ -360,7 +359,8 @@ ser recalculado, uma vez por banco (`store/usage/cumulative.rs`). O daemon não 
 
 `work_outcomes` guarda o desfecho das entregas das tarefas planejadas: uma linha por execução que assume o item, entrega declarada, aceite (com o custo de todas as tentativas), devolução, reabertura, primeira rodada da suíte e veredito de revisão, com a CLI e o modelo copiados na hora (apagar a tarefa não apaga o histórico). A tabela de entregas planejadas lê essa tabela; nada escolhe agent por ela. `plan_controls` guarda por coordenadora a versão da política, pausa, cancelamento, teto e suíte autorizada. `plan_proofs` guarda por execução e tipo a última declaração vinculada ao código, revisão, verificação ou aviso de retomada. `plan_history` registra comandos, início das revisões e resultados das verificações em sequência. A saída bruta da suíte fica fora dessas tabelas. Consulte a [ADR 0043](../contribuir/decisoes/0043-verificacao-do-plano.md).
 
-`work_continuous` guarda a política de trabalho contínuo de cada projeto, e `work_continuous_seen` o que o
-daemon já viu: uma linha por projeto, origem e versão da demanda, com o desfecho (`baseline`, `observed`,
-`started` ou `failed`), a data e a tarefa aberta. É essa tabela que impede o disparo retroativo e a segunda
-execução da mesma demanda ([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md)).
+## Tabelas de funcionalidades removidas
+
+Um banco criado por uma versão até a 0.42 pode ter `templates`, dos modelos de tarefa, e `work_continuous` e
+`work_continuous_seen`, do trabalho contínuo ([ADR 0045](../contribuir/decisoes/0045-trabalho-continuo-por-projeto.md), revogada). O daemon não as lê, não as muda e
+não as cria num banco novo. Elas ficam para quem voltar a uma versão anterior.

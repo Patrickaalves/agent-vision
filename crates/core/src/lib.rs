@@ -14,7 +14,6 @@ pub mod cli_skill;
 pub mod comms;
 pub mod compaction;
 pub mod connections;
-pub mod continuous;
 #[cfg(test)]
 mod core_ts;
 pub mod cost;
@@ -66,7 +65,6 @@ pub mod skills;
 pub mod statusline;
 pub mod presets;
 pub mod store;
-pub mod template_vars;
 pub mod update;
 pub mod work;
 pub mod work_watch;
