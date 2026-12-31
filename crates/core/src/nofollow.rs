@@ -242,6 +242,16 @@ mod imp {
         Ok(handle)
     }
 
+    /// Um arquivo novo. No nome de uma pasta, o Windows responde "acesso negado": aqui, é o mesmo `AlreadyExists` do Linux.
+    fn create(path: &Path) -> io::Result<File> {
+        File::options().write(true).create_new(true).open(path).map_err(|err| {
+            if err.kind() == io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(path).is_ok() {
+                return io::ErrorKind::AlreadyExists.into();
+            }
+            err
+        })
+    }
+
     fn kind_of(meta: &Metadata) -> Kind {
         // `is_symlink` no Windows cobre link simbólico e junção (pontos de nova análise de nome).
         let kind = meta.file_type();
@@ -327,7 +337,7 @@ mod imp {
         /// Cria um arquivo vazio. `AlreadyExists` se o nome já está em uso, até por um link.
         pub fn create_file(&self, name: &OsStr) -> io::Result<()> {
             check_name(name)?;
-            File::options().write(true).create_new(true).open(self.path.join(name)).map(drop)
+            create(&self.path.join(name)).map(drop)
         }
 
         /// Cria uma pasta. `AlreadyExists` se o nome já está em uso.
@@ -361,7 +371,7 @@ mod imp {
         /// Cria um arquivo para gravar. `AlreadyExists` se o nome já está em uso.
         pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
             check_name(name)?;
-            File::options().write(true).create_new(true).open(self.path.join(name))
+            create(&self.path.join(name))
         }
 
         /// No Windows não há bits de permissão a copiar; o arquivo novo herda a ACL da pasta.
