@@ -15,6 +15,7 @@ import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
+import { embeddedQuery, tauri } from "@/lib/tauri";
 import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
@@ -23,6 +24,7 @@ import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
 import { ACTIVITY_TAIL, keys } from "./cache";
 import { eventsQuery, cachedTask } from "./tasks";
+import { daemonProcess } from "./process";
 import { invalidateProjects, invalidateProviders } from "./projects";
 import { workflowKeys } from "./workflows";
 import { upsertTask, removeTask } from "./task-sync";
@@ -265,6 +267,12 @@ function watchedTasks(qc: QueryClient): string[] {
 
 export type Connection = "connecting" | "online" | "offline";
 
+/** O código com que o daemon se despede quando alguém pediu para ele parar (`routes/ws.rs`). */
+const GOING_AWAY = 1001;
+/** Depois de o app dizer que o daemon abriu, ou que não deu, quanto a primeira conexão tem para chegar. */
+const OPENED_GRACE_MS = 2000;
+const OPENING_RETRY_MS = 300;
+
 export function useDaemonSync(): Connection {
   const qc = useQueryClient();
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -275,6 +283,8 @@ export function useDaemonSync(): Connection {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    let open = false;
+    let openingUntil = 0;
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
     // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
@@ -303,10 +313,14 @@ export function useDaemonSync(): Connection {
     });
 
     const connect = () => {
+      retry = undefined;
       const early = takeEarlySocket();
       ws = early?.socket ?? new WebSocket(api.wsUrl(), api.wsProtocols());
       const opened = () => {
         attempt = 0;
+        open = true;
+        openingUntil = 0;
+        daemonProcess.connected();
         watched = null;
         watch();
         tellPresence(presence.looking());
@@ -417,10 +431,14 @@ export function useDaemonSync(): Connection {
         else invalidateBusQueries(qc);
       };
       ws.onmessage = receive;
-      ws.onclose = () => {
+      ws.onclose = (event?: CloseEvent) => {
         if (disposed) return;
-        setConnection("offline");
-        retry = setTimeout(connect, Math.min(1000 * 2 ** attempt++, 10_000));
+        // As tentativas que falham também caem aqui: só a conexão que existia diz como o daemon saiu.
+        if (open) daemonProcess.lost(event?.code === GOING_AWAY);
+        open = false;
+        const opening = Date.now() < openingUntil;
+        if (!opening) setConnection("offline");
+        retry = setTimeout(connect, opening ? OPENING_RETRY_MS : Math.min(1000 * 2 ** attempt++, 10_000));
       };
       // Já aberta pelo `public/boot.js`, antes do primeiro pedido: nada mudou sem passar por ela, e não há o que reler.
       if (early && ws.readyState === 1) {
@@ -428,9 +446,24 @@ export function useDaemonSync(): Connection {
         early.messages.forEach(receive);
       }
     };
-    connect();
+    if (tauri()) {
+      // O app abre o daemon junto com a janela. Até ele atender, ou o app desistir, não há com quem falar, e o Chromium faz esperar cada vez
+      // mais uma conexão que já foi recusada.
+      void qc.ensureQueryData(embeddedQuery).catch(() => undefined).then(() => {
+        if (disposed) return;
+        openingUntil = Date.now() + OPENED_GRACE_MS;
+        connect();
+      });
+    } else connect();
+    const stopListening = daemonProcess.onOpened(() => {
+      if (retry === undefined) return;
+      clearTimeout(retry);
+      attempt = 0;
+      connect();
+    });
     return () => {
       disposed = true;
+      stopListening();
       partials.cancel();
       unwatch();
       presence.stop();
