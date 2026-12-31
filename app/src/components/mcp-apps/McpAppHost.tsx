@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Maximize2Icon, Minimize2Icon, PanelRightOpenIcon, RefreshCwIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { api } from "@/api";
+import type { PanelFolder } from "@/lib/panel-folder";
+import { frameFontCss } from "@/lib/frame-fonts";
 import { useAppearance } from "@/components/json-render/use-appearance";
 import { ComposeContext } from "@/components/PluginCompose";
 import { cx } from "@/lib/cx";
@@ -70,11 +72,21 @@ function readTheme(appearance: string) {
     tokens,
     scheme: appearance.startsWith("dark") ? ("dark" as const) : ("light" as const),
     font: style.fontFamily,
+    // Um `rem` do plugin vale o mesmo que um do app, e segue o tamanho da fonte das preferências.
+    fontSize: style.fontSize,
   };
 }
 
+/** O que está em volta do painel. Só uma dica para o app: as chamadas dele seguem `projectId`. */
+interface PanelScreen {
+  projectId?: string;
+  workspace?: { id: string; name: string; projects: string[] };
+  folder?: PanelFolder;
+  revision?: number;
+}
+
 /** O contexto no formato do MCP Apps: só nomes e modos da especificação; o que é nosso vai em campos extras, que ela permite. */
-function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projectId: string | undefined, panel: boolean, fullscreen: boolean) {
+function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projectId: string | undefined, panel: boolean, fullscreen: boolean, screen: PanelScreen = {}) {
   const variables = Object.fromEntries(
     Object.entries(STANDARD_VARIABLES).flatMap(([name, token]) => (theme.tokens[token] ? [[name, theme.tokens[token]]] : [])),
   );
@@ -87,6 +99,9 @@ function hostContext(theme: ReturnType<typeof readTheme>, locale: string, projec
     displayMode: displayModeOf(panel, fullscreen),
     availableDisplayModes: panel ? ["fullscreen"] : ["inline", "fullscreen"],
     "agent-vision/panel": panel,
+    ...(panel && { "agent-vision/screen-project": screen.projectId ?? null, "agent-vision/workspace": screen.workspace ?? null }),
+    ...(panel && screen.folder !== undefined && { "agent-vision/folder": screen.folder }),
+    ...(panel && screen.revision !== undefined && { "agent-vision/projects-revision": screen.revision }),
     styles: { variables },
   };
 }
@@ -104,6 +119,23 @@ function messageText(params: Record<string, unknown>): string {
     .trim();
 }
 
+/** O arquivo que o painel pede: aberto no app, no modo pedido, ou no editor externo do usuário. */
+export interface OpenFileRequest {
+  projectId: string;
+  path: string;
+  mode: "view" | "diff" | "external";
+  line?: number;
+}
+
+function openFileRequest(params: unknown): OpenFileRequest | null {
+  const { projectId, path, mode, line } = (params ?? {}) as Record<string, unknown>;
+  if (typeof projectId !== "string" || typeof path !== "string" || path.length > 4096) return null;
+  if (mode !== "view" && mode !== "diff" && mode !== "external") return null;
+  // Sem caminho, o editor externo abre o projeto.
+  if (path ? path.split("/").some((part) => !part || part === "." || part === "..") : mode !== "external") return null;
+  return { projectId, path, mode, line: typeof line === "number" && line > 0 ? Math.floor(line) : undefined };
+}
+
 export interface McpAppHostProps {
   kind: "plugin" | "connection";
   sourceId: string;
@@ -112,6 +144,22 @@ export interface McpAppHostProps {
   height?: number;
   fullBleed?: boolean;
   projectId?: string;
+  /** O projeto da tela ao lado do painel. Só uma dica para o app: as chamadas dele seguem `projectId`. */
+  screenProjectId?: string;
+  /** O espaço de trabalho escolhido no topo e os projetos dele, também só como dica. Mantenha a identidade enquanto nada muda. */
+  screenWorkspace?: PanelScreen["workspace"];
+  /** A escolha em comum dos painéis de arquivos; sem ela, ninguém escolheu ainda. */
+  screenFolder?: PanelFolder;
+  /** Muda quando um projeto ou um espaço de trabalho muda: o painel relê os dele. */
+  projectsRevision?: number;
+  /** O painel mudou a escolha em comum (`ui/notifications/agent-vision/folder`). */
+  onFolder?: (folder: unknown) => void;
+  /** Abre um arquivo de um projeto a pedido do painel (`ui/notifications/agent-vision/open-file`). */
+  onOpenFile?: (request: OpenFileRequest) => void;
+  /** Pede ao usuário um projeto novo a pedido do painel (`ui/agent-vision/add-project`); `null` se ele desistir. */
+  onAddProject?: () => Promise<string | null>;
+  /** Abre o editor de um espaço de trabalho, ou de um novo sem o id (`ui/agent-vision/edit-workspace`); `null` se nada foi salvo. */
+  onEditWorkspace?: (workspaceId?: string) => Promise<string | null>;
   toolInput?: Record<string, unknown>;
   toolResult?: Record<string, unknown>;
   /** Um cartão da conversa: a tarefa dela e por onde a conversa fala com ele antes de mudá-lo de lugar. */
@@ -134,6 +182,14 @@ export function McpAppHost({
   height,
   fullBleed = false,
   projectId,
+  screenProjectId,
+  screenWorkspace,
+  screenFolder,
+  projectsRevision,
+  onFolder,
+  onOpenFile,
+  onAddProject,
+  onEditWorkspace,
   toolInput,
   toolResult,
   taskId,
@@ -208,17 +264,24 @@ export function McpAppHost({
     if (!mounted) return;
     const theme = readTheme(appearance);
     frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { theme } }, "*");
+    let current = true;
+    void frameFontCss(theme.font).then((fontCss) => {
+      if (current) frameRef.current?.contentWindow?.postMessage({ __av_mcp_boot: { theme: { fontCss } } }, "*");
+    });
     if (initialized) {
       frameRef.current?.contentWindow?.postMessage(
         {
           jsonrpc: "2.0",
           method: "ui/notifications/host-context-changed",
-          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen),
+          params: hostContext(theme, i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder, revision: projectsRevision }),
         },
         "*",
       );
     }
-  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId]);
+    return () => {
+      current = false;
+    };
+  }, [appearance, mounted, initialized, fullscreen, fullBleed, i18n.language, projectId, screenProjectId, screenWorkspace, screenFolder, projectsRevision]);
 
   // Repassa tool-input / tool-result após o app concluir `ui/notifications/initialized`. Pelo conteúdo, e não pela identidade: a
   // conversa se redesenha a cada pedaço de texto, e entregar de novo apagaria o que o usuário está editando no app.
@@ -309,7 +372,8 @@ export function McpAppHost({
           leaving.current = null;
         }
         if (frame.mounted) setMounted(true);
-        if (typeof frame.error === "string") setFrameError(frame.error.slice(0, 300));
+        // O navegador avisa assim que uma medida ficou para o quadro seguinte, ao arrastar uma divisória: não é erro do app.
+        if (typeof frame.error === "string" && !frame.error.startsWith("ResizeObserver loop")) setFrameError(frame.error.slice(0, 300));
         return;
       }
 
@@ -322,6 +386,16 @@ export function McpAppHost({
       if (data.method === "ui/notifications/agent-vision/item") {
         const item = (data.params as Record<string, unknown> | undefined)?.id;
         setPanelItem(typeof item === "string" ? item.slice(0, 64) : undefined);
+        return;
+      }
+      if (data.method === "ui/notifications/agent-vision/folder") {
+        if (fullBleed) onFolder?.((data.params as Record<string, unknown> | undefined)?.folder);
+        return;
+      }
+      if (data.method === "ui/notifications/agent-vision/open-file") {
+        // Só com o usuário no painel: um app não troca a tela sozinho.
+        const request = openFileRequest(data.params);
+        if (request && fullBleed && document.activeElement === frameRef.current) onOpenFile?.(request);
         return;
       }
       const id = data.id;
@@ -340,7 +414,7 @@ export function McpAppHost({
           protocolVersion: "2025-11-21",
           hostInfo: { name: "agent-vision", version: "1.0.0" },
           hostCapabilities: { serverTools: {}, openLinks: {} },
-          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen),
+          hostContext: hostContext(readTheme(appearance), i18n.language, projectId, fullBleed, fullscreen, { projectId: screenProjectId, workspace: screenWorkspace, folder: screenFolder, revision: projectsRevision }),
         });
         return;
       }
@@ -397,6 +471,20 @@ export function McpAppHost({
         return;
       }
 
+      if (method === "ui/agent-vision/add-project") {
+        // Como abrir um arquivo: só com o usuário no painel. Quem escolhe a pasta é ele, no diálogo do app.
+        if (!onAddProject || !fullBleed || document.activeElement !== frameRef.current) fail(-32000, "só o painel em uso pode pedir um projeto");
+        else void onAddProject().then((added) => reply({ projectId: added }));
+        return;
+      }
+
+      if (method === "ui/agent-vision/edit-workspace") {
+        const workspace = typeof params.workspaceId === "string" ? params.workspaceId : undefined;
+        if (!onEditWorkspace || !fullBleed || document.activeElement !== frameRef.current) fail(-32000, "só o painel em uso pode pedir um espaço de trabalho");
+        else void onEditWorkspace(workspace).then((saved) => reply({ workspaceId: saved }));
+        return;
+      }
+
       if (method === "ui/open-link") {
         const url = typeof params.url === "string" ? params.url : "";
         if (url.length <= 2048 && externalHttpsUrl(url)) {
@@ -416,7 +504,7 @@ export function McpAppHost({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, sourceId]);
+  }, [appearance, fullBleed, fullscreen, i18n.language, kind, projectId, screenProjectId, screenWorkspace, screenFolder, projectsRevision, onFolder, onOpenFile, onAddProject, onEditWorkspace, sourceId]);
 
   if (resource.isPending) {
     return <p className="p-4 text-sm text-muted-fg">{t("router.loadingScreen")}</p>;

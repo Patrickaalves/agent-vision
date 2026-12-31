@@ -18,6 +18,8 @@ futures-util = "0.3"
 portable-pty = "0.9"
 # Já usado pela CLI. Saídas de rede do daemon: o webhook de fim de tarefa (`webhook.rs`) e as
 # consultas ao code-index (`code_index.rs`).
+# Pesquisa no texto dos arquivos (`files/search.rs`): tempo linear, então uma expressão ruim não trava o daemon.
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,6 +40,8 @@ uuid = { version = "1", features = ["serde", "v4"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 which = "8"
+# Excluir pelo explorador manda para a lixeira do sistema (`files.rs`).
+trash = "5"
 # O comando da conversa que não pode ser colado como está (`terminal/run.rs`).
 tempfile = "3"
 cron = "0.17"

@@ -89,6 +89,270 @@
       ]
     },
     {
+      "id": "explorer",
+      "name": "Explorador de arquivos",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Árvore dos arquivos do projeto, com ícones por tipo, cores do git, busca, e criar, renomear e excluir para a lixeira.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "files",
+        "explorer",
+        "arquivos",
+        "git",
+        "mcp-apps"
+      ],
+      "path": "plugins/explorer",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "7162941f5ad4a270b50100fb7c5bcae1368c66a117f350a32cd2e1c7aefcdd57",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "icons.ts",
+          "sha256": "88127739702dad2de8cc265326ad01a35ce6fb11b63f3a4089741f4d1930ece0",
+          "executable": false
+        },
+        {
+          "path": "icons/LICENSE-material-icon-theme.txt",
+          "sha256": "cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670",
+          "executable": false
+        },
+        {
+          "path": "icons/material.json",
+          "sha256": "e79157a62b3db93f45abd43d4d0536908ebeb6b6712b84ff7faf124db21497ac",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "a951b0138409cedd37654d6503612971c7e4071a7c77c41e42a7fd97ec0c2fd3",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "99128908e60b8336cda710488a5e60ff3d6fa4f3c446b2be886b0802668eb552",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "f21681df85349c5b3712414d9580113b91f774c911c9da3f779dcdde1fab4c5f",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "b3a57206f4b093e74f6bf3809bf7b747350f03268a8c326d0893be242abd23a0",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "acc5e0dc93a4e941cc090884ab9321be332e1d372ef5b103cf6758f3a4633dc1",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "823e126342fd77b1145b3d72237ff28f33cfd081d5df5a686eae3b13f2cb4027",
+          "executable": false
+        },
+        {
+          "path": "ui/explorer.html",
+          "sha256": "3e06d8c21af28650b34a9a7db2b3255736f6779a95eb523e3ba77156bb5c186c",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:396ca33b075ae3d2f8433d1e6c4225eacd3dd924dd01c307fee81b36226addb6",
+        "sha256:e928f0867340bdcf552d005d1f06653e0ae11dd08ca416f4519e5b5aa5b11e80",
+        "sha256:bead6dbc0fa8a71331581a063f9a89ae0c871e61f5ac9dc201d6c569c7960e82",
+        "sha256:8b7bbe68d6fa0d56acb68a24d40cdc06bc041551d1a1944192c6a67b2d56dd74",
+        "sha256:97ac2f7ba58c33606e2be2ea4540ff48f9c2627295470b8541fa9c9bfcfd521f",
+        "sha256:fe0383b5a4fcb96eb5dfb9fb68f1f1f536441462587531d7d63b6c9b4c06dc33",
+        "sha256:63535e2d176d091f65175a5f9f06044caf1b2b4cd073fa6350de74854164e3a8",
+        "sha256:bc331aae7e926b74a8a201f41b389eba099ae7bde7c702de4c042d88e57c1379",
+        "sha256:189e194e5a51e18d6b32b8b5b9da980dcdfb5076e529d826d0b53ae82022cee7",
+        "sha256:d3a11b036bbaa8fe885d0193ccb32470390eec066cd571d4033aa4a40d8d514b"
+      ]
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "As mudanças do projeto e o grafo dos commits e branches, com os arquivos de cada commit. Só leitura.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "git",
+        "graph",
+        "grafo",
+        "commits",
+        "branches",
+        "mcp-apps"
+      ],
+      "path": "plugins/git",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "ca589eda004e89c72eeb6c1cca16e4a43973d3864cdced6f531d046527144722",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "layout.ts",
+          "sha256": "9f9d945e15165e5a5b67f5d13b355d831cb3935915ae48602d3fbcc601a39b6a",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "05cf706f5ce3ced889e91d2c4e43ea1a941890e62a438a460d6de3a150af91bb",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "c724a5cf1dcc5c3b4bbc898045549e0717220d8cb8d5b84925aa12ea0c1b1692",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "6b68ead1a2709738d74c3939698b9a1959a73cb89ce1cdefa521c331c5e0fcd5",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "26c391c927bdb76696eed67214f95a3173b4999660ce6fd8ab8f7254fd7e7ff6",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "d79114da13cf1792b011c2df124a8433e878cb59e53eccf6b79a8cab9b1b319b",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "39f4e6deb9a6e3aa6b1dbd9d11a5354423da3e359a7e02d2dd3d8e7fa499b24c",
+          "executable": false
+        },
+        {
+          "path": "ui/git.html",
+          "sha256": "8e34f4f2e024f0f67f6b31669135eca91f77225a7842c1401e8e0ace64d28c4d",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:910eee0b0baa596b05f17ca73cfb3621771b86bb96806e4b76096daf8482d265",
+        "sha256:dd833954dfae9bb8c2b4aa4d80311571d4b802765fe5a2350a708fe8bcb6e581",
+        "sha256:8b0c1b99509721f9713f226dd3d916d5f24377d9d3aa5a56aea926104c5dfcca",
+        "sha256:c8fa3b4741c04d90cbcf75a742bc5ffb38daceba52d1e4d9069c8d4d4e177960",
+        "sha256:d9b778cbccdf3e8eaf46627067b3e43460edb7bb1e16c52cc6225d70418cfc78",
+        "sha256:fb11d7b4e1b55415a0ba2738d221ec77a2f259db77e7859976f5d3382b6092f6",
+        "sha256:9ee3c8b937bf094990809f2a5a08a9a43d2044aa3c53001a16f182ecd3dddd64"
+      ]
+    },
+    {
+      "id": "search",
+      "name": "Pesquisar",
+      "version": "0.1.0",
+      "api": 1,
+      "description": "Pesquisa e substitui texto nos arquivos do projeto, como o Search do VS Code.",
+      "publisher": "agent-vision",
+      "category": "productivity",
+      "runtime": "TypeScript (Node.js)",
+      "license": "MIT",
+      "tags": [
+        "search",
+        "pesquisar",
+        "buscar",
+        "substituir",
+        "replace",
+        "mcp-apps"
+      ],
+      "path": "plugins/search",
+      "files": [
+        {
+          "path": "LICENSE",
+          "sha256": "22579706bb4b6f488e6b735552ad5f1b4d73136bbde158e2a75e35b4cefd7998",
+          "executable": false
+        },
+        {
+          "path": "README.md",
+          "sha256": "5dab3c7c42ecf832cdfad55f1ea8fea779ba7092e7f00e8e9dd5ed0d26d46e83",
+          "executable": false
+        },
+        {
+          "path": "av-plugin-sdk.ts",
+          "sha256": "db60172bd5d356a588e807353d374740949bb78284f522e15bcdd980046091f0",
+          "executable": false
+        },
+        {
+          "path": "main.ts",
+          "sha256": "cbc1ad79e89ee8aed9a1489276cab0844e2d844f3340388c016c61906e04c0cf",
+          "executable": false
+        },
+        {
+          "path": "package.json",
+          "sha256": "db3529e3cae648dba8001022e3b730781e179a4c6cedd64dd532417bbeecf85e",
+          "executable": false
+        },
+        {
+          "path": "plugin.toml",
+          "sha256": "42fc136398ced323c2a77b40fceed66658e2a152aabed155ed7b63cf8f562442",
+          "executable": false
+        },
+        {
+          "path": "settings.schema.json",
+          "sha256": "8a8d76f1a16f117f9548928e42092d9ea5a09bc6d42a3da90a8e2a8f91227a5a",
+          "executable": false
+        },
+        {
+          "path": "store.ts",
+          "sha256": "fb06150eb827deb6864d95526a0a07003d19931f1ac036551685d018fe3ed565",
+          "executable": false
+        },
+        {
+          "path": "tools.ts",
+          "sha256": "450aa08f135f89e957a9a7c5060d1c5f1cf52549479e10b26982db92f60c6aec",
+          "executable": false
+        },
+        {
+          "path": "ui/search.html",
+          "sha256": "25a21e48c97b4e8942255dcacfa92d9da883308bfeb2e8f68b9707450bdeb2fd",
+          "executable": false
+        }
+      ],
+      "previous": [
+        "sha256:db39d5398b3a8b34125383031df1dfada6a2fac5f71df904b1bf6c897422e96b",
+        "sha256:e59ece9f50bbd988a938f8f44d9af4443cac383b98778678d15906e7346499d5",
+        "sha256:34f0452f7d8ece40b156b31d74cf5b987b5738afabdd2b348c05d2833f718c55",
+        "sha256:893ea6b8cfd6d0c89bde535a4858e9119524b10d8f06b9e4eb6339e92d0744a3",
+        "sha256:277093dbf0d3aed35ae5bb72ee3c9c64e5204aaf4f23543a5e8d876e2b035182",
+        "sha256:402e373ffb4112dbdd85402805659b807cada7d1db7d37a180951dd45e93d351"
+      ]
+    },
+    {
       "id": "todo",
       "name": "My TODO",
       "version": "0.3.0",
@@ -186,6 +450,10 @@
       "sha256:4819701b45cacad005accf425ebd2534841094773c38c311032d14342ebf4029",
       "sha256:7749958d7203dcbed690cf903ab93dc4ed610795e97acf1ddcf95566bf85bf9f",
       "sha256:6729b874c4d6c33e5d861498a60fb3769d6b23a66808e27c2f2623aecdd99f38"
+    ],
+    "search": [
+      "sha256:d630b572d88e1b8368022c2289b7137db8462d425cfc917a4a0536518836adc0",
+      "sha256:db39d5398b3a8b34125383031df1dfada6a2fac5f71df904b1bf6c897422e96b"
     ]
   }
 }

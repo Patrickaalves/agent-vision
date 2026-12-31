@@ -74,8 +74,6 @@
   --brand-amazon: light-dark(oklch(0.48 0.12 65), oklch(0.81 0.15 72));
   --brand-azure: light-dark(oklch(0.46 0.16 250), oklch(0.76 0.12 245));
   --brand-omp: light-dark(oklch(0.48 0.2 350), oklch(0.77 0.14 350));
-
-  scrollbar-color: var(--ui-input) transparent;
 }
 
 :root[data-av-preset="studio"] body,

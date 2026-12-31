@@ -329,7 +329,13 @@ export type UserSettings = {
   costDisplay: CostDisplay;
   /** Painel de arquivos aberto ao entrar numa tarefa ou sessão. */
   openFiles: boolean;
+  /** O arquivo já abre pronto para editar, sem passar pelo botão Editar. */
+  editFiles: boolean;
+  /** Um `.md` abre formatado, e não o código dele. */
+  markdownPreview: boolean;
   editorSplit: EditorSplit;
+  /** Que linguagem usar em cada nome de arquivo (`*.inc: php, Procfile: yaml`), antes da detecção. */
+  fileAssociations: string;
   /** Atalhos de uma tecla (`n`, `?`, `g h`...). O Ctrl+K da paleta vale sempre. */
   keyboardShortcuts: boolean;
   /** Atalhos mudados pelo usuário, por id de ação (`lib/app-actions.ts`); lista vazia tira o atalho. */
@@ -528,7 +534,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   costAlertUsd: null,
   costDisplay: "equivalent",
   openFiles: false,
+  editFiles: false,
+  markdownPreview: true,
   editorSplit: "horizontal",
+  fileAssociations: "",
   keyboardShortcuts: true,
   keymap: {},
   titleCounts: true,
@@ -737,6 +746,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
         : d.costAlertUsd,
     costDisplay: oneOf(COST_DISPLAYS, values.costDisplay, d.costDisplay),
     openFiles: bool(values.openFiles, d.openFiles),
+    editFiles: bool(values.editFiles, d.editFiles),
+    markdownPreview: bool(values.markdownPreview, d.markdownPreview),
     editorSplit: oneOf(EDITOR_SPLITS, values.editorSplit, d.editorSplit),
     keyboardShortcuts: typeof values.keyboardShortcuts === "boolean" ? values.keyboardShortcuts : d.keyboardShortcuts,
     keymap: readKeymap(values.keymap),
@@ -775,6 +786,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     embeddedDaemonHint: bool(values.embeddedDaemonHint, d.embeddedDaemonHint),
     showModelBenchmarks: bool(values.showModelBenchmarks, d.showModelBenchmarks),
     workItemShortTitles: bool(values.workItemShortTitles, d.workItemShortTitles),
+    fileAssociations: typeof values.fileAssociations === "string" ? values.fileAssociations : d.fileAssociations,
     workItemBlockedTags: typeof values.workItemBlockedTags === "string" ? values.workItemBlockedTags : d.workItemBlockedTags,
     agent: isAgentKind(values.agent) ? values.agent : d.agent,
     autonomy: values.autonomy === "read_only" ? "read_only" : d.autonomy,

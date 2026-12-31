@@ -41,6 +41,36 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
       <DialogTrigger aria-label={t("projects.addProject")} title={t("projects.addProject")} disabled={disabled} className="h-7 gap-1 px-2 text-xs">
         <FolderPlusIcon aria-hidden className="size-3.5" /> <span className="av-add-project-label">{t("projects.add")}</span>
       </DialogTrigger>
+      <AddProjectContent key={session} browsing={browsing} onBrowsingChange={setBrowsing} onAdded={() => setOpen(false)} />
+    </Dialog>
+  );
+}
+
+/** O mesmo diálogo sem botão próprio, para quem precisa saber qual projeto entrou. Fechado sem adicionar, não traz nenhum. */
+export function ControlledAddProjectDialog({ open, onClose }: { open: boolean; onClose: (project?: Project) => void }) {
+  const [browsing, setBrowsing] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      if (next) return;
+      setBrowsing(false);
+      onClose();
+    }}>
+      {open && <AddProjectContent browsing={browsing} onBrowsingChange={setBrowsing} onAdded={(project) => {
+        setBrowsing(false);
+        onClose(project);
+      }} />}
+    </Dialog>
+  );
+}
+
+function AddProjectContent({ browsing, onBrowsingChange, onAdded }: {
+  browsing: boolean;
+  onBrowsingChange: (browsing: boolean) => void;
+  onAdded: (project: Project) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       <DialogBackdrop />
       <DialogContent className={browsing ? "modal-lg" : "modal-sm"}>
         <div className="flex flex-col gap-5">
@@ -51,15 +81,14 @@ export function AddProjectDialog({ disabled }: { disabled?: boolean }) {
             </DialogDescription>
           </div>
           <AddProjectForm
-            key={session}
             autoFocus
-            onAdded={() => setOpen(false)}
-            onBrowsingChange={setBrowsing}
+            onAdded={onAdded}
+            onBrowsingChange={onBrowsingChange}
             actions={<DialogClose>{t("projects.cancel")}</DialogClose>}
           />
         </div>
       </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

@@ -2,7 +2,8 @@
 // entra quando o usuário abre um arquivo. Os testes trocam este módulo por um campo de texto.
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as monaco from "monaco-editor";
-import { DiffEditor, Editor, loader } from "@monaco-editor/react";
+import { setupJavaScript, setupTypeScript } from "monaco-editor/languages/features/typescript/tsMode";
+import { DiffEditor, loader } from "@monaco-editor/react";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
@@ -10,6 +11,8 @@ import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { codeFont, colorResolver, subscribeAppearance } from "@/lib/appearance";
 import type { Snippet } from "@/lib/ask-agent";
+import { languageOf } from "@/lib/file-language";
+import { useUserSettings } from "@/lib/settings-context";
 
 // Tudo local: o app roda offline e o Tauri não carrega scripts de CDN.
 self.MonacoEnvironment = {
@@ -29,7 +32,35 @@ for (const defaults of [monaco.typescript.typescriptDefaults, monaco.typescript.
   defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
 }
 
+/**
+ * O analisador de TypeScript tem 7 MB e só ajuda quem edita (completar, erros de sintaxe). O Monaco o carregaria ao abrir
+ * qualquer arquivo da linguagem: aqui ela começa sem nada ligado, e a primeira edição liga tudo.
+ */
+const analysis = [
+  { language: "typescript", defaults: monaco.typescript.typescriptDefaults, start: setupTypeScript },
+  { language: "javascript", defaults: monaco.typescript.javascriptDefaults, start: setupJavaScript },
+].map(({ language, defaults, start }) => {
+  // O Monaco também liga a linguagem sozinho, às vezes depois da primeira edição: o padrão dele fica vazio para sempre, e só
+  // a nossa chamada vê tudo ligado. Com os dois, cada sugestão viria em dobro.
+  const full = Object.create(defaults, { modeConfiguration: { value: defaults.modeConfiguration } }) as typeof defaults;
+  defaults.setModeConfiguration({});
+  let on = false;
+  return {
+    language,
+    start: () => {
+      if (on) return;
+      on = true;
+      start(full);
+    },
+  };
+});
+
+// Como no VS Code, que abre `tsconfig.json` e afins aceitando comentário e vírgula no fim.
+monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: "ignore", comments: "ignore" });
+
 const THEME = "av";
+
+const zooms = new WeakMap<monaco.editor.IEditor, number>();
 
 function applyTheme() {
   const colors = colorResolver(document.body);
@@ -48,7 +79,7 @@ function applyTheme() {
     colors: {
       "editor.background": bg.hex,
       "editor.foreground": fg.hex,
-      "editorGutter.background": chrome.hex,
+      "editorGutter.background": bg.hex,
       "minimap.background": bg.hex,
       "editorLineNumber.foreground": mutedFg.hex,
       "editorLineNumber.activeForeground": fg.hex,
@@ -74,21 +105,30 @@ function applyTheme() {
   });
   monaco.editor.setTheme(THEME);
   const font = codeFont();
-  for (const editor of [...monaco.editor.getEditors(), ...monaco.editor.getDiffEditors()]) editor.updateOptions(font);
+  for (const editor of [...monaco.editor.getEditors(), ...monaco.editor.getDiffEditors()]) editor.updateOptions(zoomed(editor, font));
   // A fonte escolhida só baixa quando usada: o editor mede de novo quando ela chega.
   void document.fonts?.load(`${font.fontSize}px ${font.fontFamily}`).then(() => monaco.editor.remeasureFonts(), () => {});
+}
+
+/** O tamanho escolhido para o arquivo de cada editor: mudar a fonte do app não o desfaz. */
+function zoomed(editor: monaco.editor.IEditor, font = codeFont()) {
+  return { ...font, fontSize: font.fontSize * (zooms.get(editor) ?? 1) };
+}
+
+function setZoom(editor: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor, percent = 100) {
+  const parts = "getModifiedEditor" in editor ? [editor, editor.getOriginalEditor(), editor.getModifiedEditor()] : [editor];
+  for (const part of parts) zooms.set(part, percent / 100);
+  editor.updateOptions(zoomed(editor));
 }
 
 applyTheme();
 subscribeAppearance(applyTheme);
 
-/** Linguagem pelo nome do arquivo, como o VS Code faz. */
-function languageOf(path: string) {
-  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
-  const match = monaco.languages.getLanguages().find((language) =>
-    language.filenames?.some((file) => file.toLowerCase() === name)
-    || language.extensions?.some((ext) => name.endsWith(ext.toLowerCase())));
-  return match?.id ?? "plaintext";
+/** A linguagem do arquivo, com as associações do usuário (`lib/file-language.ts`). */
+function useLanguage(path: string, text: string) {
+  const { fileAssociations } = useUserSettings();
+  const end = text.indexOf("\n");
+  return languageOf(path, (end < 0 ? text : text.slice(0, end)).slice(0, 200), monaco.languages.getLanguages(), fileAssociations);
 }
 
 const baseOptions = (): monaco.editor.IStandaloneEditorConstructionOptions => ({
@@ -112,6 +152,8 @@ interface Common {
   /** Identifica o modelo: a posição sobrevive à troca de aba. */
   uri: string;
   label: string;
+  /** Tamanho do texto, em porcentagem do normal. */
+  zoom?: number;
   /** "Pedir ao agent": vira ação do menu de contexto e atalho (Ctrl/⌘+Shift+A) com este rótulo. */
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
@@ -127,10 +169,10 @@ function useLatest<T>(value: T) {
  * O wrapper troca o texto só de leitura com `setValue`, que volta ao topo e perde a seleção. Quando o arquivo é relido
  * com a aba aberta, guarda a posição antes (efeito de layout) e a devolve depois (o efeito do filho roda primeiro).
  */
-function useKeepView(editor: { current: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null }, on: boolean, ...texts: string[]) {
-  const view = useRef<ReturnType<monaco.editor.IStandaloneDiffEditor["saveViewState"]> | monaco.editor.ICodeEditorViewState>(null);
-  useLayoutEffect(() => { view.current = on ? editor.current?.saveViewState() ?? null : null; }, texts);
-  useEffect(() => { if (view.current) editor.current?.restoreViewState(view.current as never); }, texts);
+function useKeepView(editor: { current: monaco.editor.IStandaloneDiffEditor | null }, ...texts: string[]) {
+  const view = useRef<monaco.editor.IDiffEditorViewState>(null);
+  useLayoutEffect(() => { view.current = editor.current?.saveViewState() ?? null; }, texts);
+  useEffect(() => { if (view.current) editor.current?.restoreViewState(view.current); }, texts);
 }
 
 /** O modelo sobrevive à aba e pode ser de uma leitura antiga: ao montar, vale o texto recebido. */
@@ -163,7 +205,7 @@ function snippetOf(editor: monaco.editor.ICodeEditor | null): Snippet | null {
 /** Registra "Pedir ao agent" no menu de contexto e no atalho; chama sempre o `ask` mais recente. */
 function addAskAction(editor: monaco.editor.IStandaloneCodeEditor, ask: { current: Common["ask"] }) {
   if (!ask.current) return;
-  editor.addAction({
+  return editor.addAction({
     id: "av.askAgent",
     label: ask.current.label,
     keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyA],
@@ -183,23 +225,124 @@ export interface CodeMarker {
 
 const MARKER_SEVERITY = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, hint: monaco.MarkerSeverity.Hint };
 
-export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, ref }: Common & {
+interface Pooled { editor: monaco.editor.IStandaloneCodeEditor; box: HTMLElement }
+
+/** Montar um editor custa mais que trocar o arquivo dele: quem fecha deixa o seu aqui para o próximo que abrir. */
+const spare: Pooled[] = [];
+
+function newEditor(): Pooled {
+  const box = document.createElement("div");
+  box.style.cssText = "width:100%;height:100%";
+  return { box, editor: monaco.editor.create(box, { ...baseOptions(), theme: THEME, model: null }) };
+}
+
+function release(pooled: Pooled) {
+  pooled.editor.setModel(null);
+  pooled.box.remove();
+  if (spare.length) pooled.editor.dispose();
+  else spare.push(pooled);
+}
+
+/** Deixa um editor pronto antes do primeiro arquivo (`lib/preload-editor.ts`). */
+export function warmEditor() {
+  if (!spare.length) spare.push(newEditor());
+}
+
+/** O que volta com o arquivo ao reabrir a aba: cursor, rolagem e a linha pedida que já foi mostrada. */
+const views = new Map<string, { view: monaco.editor.ICodeEditorViewState | null; goto?: number }>();
+
+function setText(editor: monaco.editor.IStandaloneCodeEditor, model: monaco.editor.ITextModel, text: string, undo: boolean) {
+  if (model.getValue() === text) return;
+  const view = editor.saveViewState();
+  if (undo) {
+    editor.executeEdits("", [{ range: model.getFullModelRange(), text, forceMoveMarkers: true }]);
+    editor.pushUndoStop();
+  } else model.setValue(text);
+  editor.restoreViewState(view);
+}
+
+export function CodeEditor({ uri, label, zoom, value, ask, goto, markers, onChange, file, light, ref }: Common & {
   value: string;
   /** Com ele, o texto é editável; sem ele, só leitura. */
   onChange?: (value: string) => void;
+  /** Um arquivo do disco: editar não muda o minimapa nem o recuo dele. */
+  file?: boolean;
+  /** Arquivo grande: sem cores, minimapa, dobras nem links, para abrir e rolar rápido. */
+  light?: boolean;
   markers?: readonly CodeMarker[];
   /** Linha a mostrar e onde pôr o cursor (link de stack trace); `at` repete o pedido para a mesma linha. */
   goto?: { line: number; at: number };
 }) {
+  const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const detected = useLanguage(uri, value);
+  const language = light ? "plaintext" : detected;
   const [mounted, setMounted] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const asking = useLatest(ask);
-  const latest = useLatest(value);
-  useKeepView(editor, !onChange, value);
+  const changed = useLatest(onChange);
+  const editable = !!onChange;
+  /** O texto que entra vem de fora: não é digitação. */
+  const syncing = useRef(false);
+  const options: monaco.editor.IStandaloneEditorConstructionOptions = {
+    readOnly: !editable,
+    ariaLabel: label,
+    minimap: { enabled: !light && (!editable || !!file), renderCharacters: false },
+    folding: !light,
+    links: !light,
+    occurrencesHighlight: light ? "off" : "singleFile",
+  };
+
+  useLayoutEffect(() => {
+    const pooled = spare.pop() ?? newEditor();
+    const instance = pooled.editor;
+    const path = monaco.Uri.parse(uri);
+    const model = monaco.editor.getModel(path) ?? monaco.editor.createModel(value, language, path);
+    host.current!.append(pooled.box);
+    // Fora da página o editor mede zero: sem isto, a rolagem até a linha pedida se perde.
+    instance.layout();
+    instance.updateOptions(options);
+    setZoom(instance, zoom);
+    // O modelo sobrevive à aba e pode ser de uma leitura antiga.
+    if (model.getValue() !== value) model.setValue(value);
+    instance.setModel(model);
+    instance.restoreViewState(views.get(uri)?.view ?? null);
+    const action = addAskAction(instance, asking);
+    const typing = instance.onDidChangeModelContent(() => { if (!syncing.current) changed.current?.(instance.getValue()); });
+    editor.current = instance;
+    setMounted(instance);
+    return () => {
+      views.set(uri, { ...views.get(uri), view: instance.saveViewState() });
+      // A busca aberta reapareceria no próximo arquivo.
+      instance.trigger("", "closeFindWidget", null);
+      action?.dispose();
+      typing.dispose();
+      editor.current = null;
+      setMounted(null);
+      release(pooled);
+    };
+  }, [uri]);
+  useLayoutEffect(() => { mounted?.updateOptions(options); }, [mounted, editable, label, file, light]);
+  useLayoutEffect(() => { if (mounted) setZoom(mounted, zoom); }, [mounted, zoom]);
+  useLayoutEffect(() => {
+    const model = mounted?.getModel();
+    if (!model) return;
+    syncing.current = true;
+    setText(mounted!, model, value, editable);
+    syncing.current = false;
+  }, [mounted, value]);
   useEffect(() => {
-    if (!mounted || !goto) return;
+    const model = mounted?.getModel();
+    if (!model) return;
+    if (model.getLanguageId() !== language) monaco.editor.setModelLanguage(model, language);
+    if (!editable) return;
+    if (!file) model.updateOptions({ tabSize: 2 });
+    analysis.find((a) => a.language === language)?.start();
+  }, [mounted, language, editable, file]);
+  useEffect(() => {
+    if (!mounted || !goto || views.get(uri)?.goto === goto.at) return;
+    views.set(uri, { view: null, goto: goto.at });
     const line = Math.min(goto.line, mounted.getModel()?.getLineCount() ?? goto.line);
-    mounted.revealLineInCenter(line);
+    mounted.revealLineInCenter(line, monaco.editor.ScrollType.Immediate);
     mounted.setPosition({ lineNumber: line, column: 1 });
     mounted.focus();
   }, [mounted, goto?.line, goto?.at]);
@@ -219,34 +362,18 @@ export function CodeEditor({ uri, label, value, ask, goto, markers, onChange, re
     selectedLines: () => selectionOf(editor.current),
     snippet: () => snippetOf(editor.current),
   }), []);
-  return (
-    <Editor
-      path={uri}
-      language={languageOf(uri)}
-      value={value}
-      theme={THEME}
-      keepCurrentModel
-      loading={null}
-      options={{ ...baseOptions(), readOnly: !onChange, ariaLabel: label, ...(onChange ? { tabSize: 2, minimap: { enabled: false } } : {}) }}
-      onChange={(next) => onChange?.(next ?? "")}
-      onMount={(instance) => {
-        editor.current = instance;
-        syncModel(instance, latest.current);
-        addAskAction(instance, asking);
-        setMounted(instance);
-      }}
-    />
-  );
+  return <div ref={host} className="size-full" />;
 }
 
-export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & {
+export function CodeDiff({ uri, label, zoom, original, modified, ask, ref }: Common & {
   original: string;
   modified: string;
 }) {
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const asking = useLatest(ask);
   const latest = useLatest(modified);
-  useKeepView(editor, true, original, modified);
+  useEffect(() => { if (editor.current) setZoom(editor.current, zoom); }, [zoom]);
+  useKeepView(editor, original, modified);
   useImperativeHandle(ref, () => ({
     selectedLines: () => selectionOf(editor.current?.getModifiedEditor() ?? null),
     snippet: () => snippetOf(editor.current?.getModifiedEditor() ?? null),
@@ -258,7 +385,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
     editor.current?.setModel(null);
     models?.original.dispose();
   }, []);
-  const language = languageOf(uri);
+  const language = useLanguage(uri, modified || original);
   return (
     <DiffEditor
       original={original}
@@ -272,6 +399,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
       loading={null}
       options={{
         ...baseOptions(),
+        fontSize: codeFont().fontSize * (zoom ?? 100) / 100,
         readOnly: true,
         originalEditable: false,
         renderSideBySideInlineBreakpoint: 700,
@@ -279,6 +407,7 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
       }}
       onMount={(instance) => {
         editor.current = instance;
+        setZoom(instance, zoom);
         const modifiedEditor = instance.getModifiedEditor();
         syncModel(modifiedEditor, latest.current);
         // No diff avulso, os editores internos também são standalone (têm `addAction`).
@@ -288,7 +417,21 @@ export function CodeDiff({ uri, label, original, modified, ask, ref }: Common & 
   );
 }
 
-/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. */
+/** Libera o modelo (texto e posição) de um arquivo cuja aba fechou. O mesmo arquivo aberto em outro lugar usa o mesmo modelo: ele só sai
+ * quando o último editor o soltar. */
 export function disposeModel(uri: string) {
-  for (const path of [uri, `${uri}.base`]) monaco.editor.getModel(monaco.Uri.parse(path))?.dispose();
+  views.delete(uri);
+  for (const path of [uri, `${uri}.base`]) {
+    const model = monaco.editor.getModel(monaco.Uri.parse(path));
+    if (!model) continue;
+    if (!model.isAttachedToEditor()) {
+      model.dispose();
+      continue;
+    }
+    const waiting = model.onDidChangeAttached(() => queueMicrotask(() => {
+      if (model.isDisposed() || model.isAttachedToEditor()) return;
+      waiting.dispose();
+      model.dispose();
+    }));
+  }
 }

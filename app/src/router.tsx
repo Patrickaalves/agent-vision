@@ -50,6 +50,7 @@ import { DelegateDialog } from "@/components/DelegateDialog";
 import { BotDialogs } from "@/components/bots/BotDialogs";
 import { PluginNavGhost, PluginNavMenu, usePluginNavDrag, usePluginNavDrop } from "@/components/PluginNav";
 import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/PluginWindows";
+import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
@@ -244,7 +245,7 @@ function AppShell() {
             "data-over:bg-primary/10 data-over:rounded-md data-over:outline-2 data-over:outline-dashed data-over:outline-primary",
             settings.workbenchTabs
               ? "shrink-0"
-              : "order-last w-full min-w-0 overflow-x-auto [scrollbar-width:thin] lg:order-none lg:w-auto",
+              : "order-last w-full min-w-0 overflow-x-auto lg:order-none lg:w-auto",
           )}
         >
           {DESTINATIONS.map(([to, key, Icon]) => (
@@ -325,7 +326,7 @@ function AppShell() {
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
-            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(pluginWindows.panel ? ["plugins"] : [])]}
+            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(["plugins", "pluginsLeft"] as const).filter((id) => pluginWindows.panels[id])]}
             stripes={settings.toolWindowStripes}
             split={settings.workbenchTabs ? <WorkbenchSplitPane /> : null}
             contents={{
@@ -336,7 +337,7 @@ function AppShell() {
                   sessionActivity={settings.sessionActivity}
                 />
               ),
-              plugins: pluginWindows.panel,
+              ...pluginWindows.panels,
               console: <Suspense fallback={null}><BottomPanel /></Suspense>,
               services: <Suspense fallback={null}><ServicesPanel /></Suspense>,
               workItems: <Suspense fallback={null}><WorkItemsPanel /></Suspense>,
@@ -345,7 +346,7 @@ function AppShell() {
               help: <Suspense fallback={null}><HelpPanel onClose={() => toolWindows.hide("help")} /></Suspense>,
             }}
           >
-            <Outlet />
+            <CenterEditorSplit><Outlet /></CenterEditorSplit>
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />

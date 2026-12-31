@@ -121,7 +121,7 @@ async fn estado_dos_repositorios_recupera_de_falha_geral_sem_refresh() {
 }
 
 #[tokio::test]
-async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
+async fn arquivos_do_projeto_e_da_worktree_isolada_nao_se_misturam() {
     let tmp = tempfile::tempdir().unwrap();
     let root = av_core::paths::canonicalize(tmp.path()).unwrap();
     let project = root.join("projeto");
@@ -141,11 +141,16 @@ async fn arquivos_do_projeto_e_da_worktree_isolada_sao_somente_leitura() {
     let app = router(manager, &Config::for_tests());
     for (scope, expected) in [(format!("projects/{id}"), "projeto"), (format!("tasks/{}", task.id), "tarefa")] {
         let uri = format!("/api/{scope}/file?path=texto");
-        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::METHOD_NOT_ALLOWED);
+        // Sem a revisão lida, gravar só cria: o arquivo que já existe fica como está.
+        assert_eq!(call(&app, Method::PUT, &uri, Some(json!({"text":"outra"}))).await.0, StatusCode::CONFLICT);
         let (status, body) = call(&app, Method::GET, &uri, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body, json!({"text":expected}));
+        assert_eq!(body["text"], expected);
+        let novo = json!({"text": format!("{expected} novo"), "revision": body["revision"]});
+        assert_eq!(call(&app, Method::PUT, &uri, Some(novo)).await.0, StatusCode::OK);
     }
+    assert_eq!(std::fs::read_to_string(project.join("texto")).unwrap(), "projeto novo");
+    assert_eq!(std::fs::read_to_string(wt.join("texto")).unwrap(), "tarefa novo");
 }
 
 #[tokio::test]
@@ -228,6 +233,19 @@ async fn workspace_so_mestre_muda_vinculos_origem_e_ferramentas() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = call_with(&app, Method::GET, "/api/projects/discover?path=.", None, Some(&token)).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    let folder = tempfile::tempdir().unwrap();
+    let file = json!({ "path": folder.path() });
+    for uri in [format!("{uri}/export"), format!("{path}/import")] {
+        assert_eq!(call_with(&app, Method::POST, &uri, Some(file.clone()), Some(&token)).await.0, StatusCode::FORBIDDEN);
+    }
+    let (status, out) = call(&app, Method::POST, &format!("{uri}/export"), Some(file.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(call(&app, Method::POST, &format!("{uri}/export"), Some(file)).await.0, StatusCode::CONFLICT);
+    // O mesmo arquivo de volta acha o espaço pelo nome e não repete o projeto.
+    let (status, back) = call(&app, Method::POST, &format!("{path}/import"), Some(out)).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!((&back["workspace"]["id"], &back["added"], &back["missing"]), (&space["id"], &json!(0), &json!([])));
+    space = back["workspace"].clone();
     space["name"] = json!("Loja nova");
     let (status, saved) = call_with(&app, Method::PUT, &uri, Some(space), Some(&token)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
@@ -474,4 +492,124 @@ async fn clonar_por_token_so_dos_servidores_liberados() {
     assert_eq!(call(&app, Method::POST, &format!("{uri}/fetch"), None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call_with(&app, Method::DELETE, &uri, None, Some(&writer)).await.0, StatusCode::NO_CONTENT);
     assert!(dir.path().is_dir());
+}
+
+#[tokio::test]
+async fn arquivos_do_projeto_por_escopo_listam_nomes_e_mudam_sem_dar_o_conteudo() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    let repo = git2::Repository::init(&root).unwrap();
+    std::fs::create_dir(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/a.txt"), "a").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("sub/a.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let who = git2::Signature::now("Teste", "teste@example.com").unwrap();
+    repo.commit(Some("HEAD"), &who, &who, "inicial", &tree, &[]).unwrap();
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let project = manager.add_project(root.to_str().unwrap(), None).unwrap();
+    // Uma pasta do repositório cadastrada como projeto: os caminhos partem dela.
+    let sub = manager.add_project(root.join("sub").to_str().unwrap(), None).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let at = |id: uuid::Uuid, rest: &str| format!("/api/projects/{id}/{rest}");
+    let (_, reader) = scoped_token(&app, &["files:read"]).await;
+    let (_, writer) = scoped_token(&app, &["files:write"]).await;
+
+    let entries = at(project.id, "entries");
+    let novo = json!({ "path": "sub/novo.txt" });
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo.clone()), Some(&reader)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo.clone()), Some(&writer)).await.0, StatusCode::OK);
+    assert_eq!(call_with(&app, Method::POST, &entries, Some(novo), Some(&writer)).await.0, StatusCode::CONFLICT);
+    let rename = json!({ "from": "sub/novo.txt", "to": "sub/b.txt" });
+    assert_eq!(call_with(&app, Method::PUT, &entries, Some(rename), Some(&writer)).await.0, StatusCode::OK);
+    std::fs::write(root.join("sub/a.txt"), "mudou").unwrap();
+
+    let (_, status) = call_with(&app, Method::GET, &at(project.id, "file-status"), None, Some(&reader)).await;
+    assert_eq!(status, json!({ "git": true, "truncated": false, "files": [
+        { "path": "sub/a.txt", "status": "modified" }, { "path": "sub/b.txt", "status": "untracked" },
+    ] }));
+    let (_, status) = call_with(&app, Method::GET, &at(sub.id, "file-status"), None, Some(&reader)).await;
+    assert_eq!(status["files"][0]["path"], "a.txt");
+    assert_eq!(call_with(&app, Method::GET, &at(project.id, "files"), None, Some(&reader)).await.0, StatusCode::OK);
+    // O histórico é do escopo do projeto; os nomes de arquivos de um commit, do de arquivos.
+    let (_, projects) = scoped_token(&app, &["projects:read"]).await;
+    let (_, history) = call_with(&app, Method::GET, &at(project.id, "history"), None, Some(&projects)).await;
+    let commit = history["commits"][0]["id"].as_str().unwrap();
+    assert_eq!((history["head"].as_str(), history["more"].as_bool()), (Some(commit), Some(false)));
+    let again = at(project.id, &format!("history?known={}", history["tips"].as_str().unwrap()));
+    assert!(call_with(&app, Method::GET, &again, None, Some(&projects)).await.1["commits"].is_null());
+    let detail = at(sub.id, &format!("commits/{commit}"));
+    assert_eq!(call_with(&app, Method::GET, &detail, None, Some(&projects)).await.0, StatusCode::FORBIDDEN);
+    let (_, detail) = call_with(&app, Method::GET, &detail, None, Some(&reader)).await;
+    assert_eq!(detail["files"], json!([{ "path": "a.txt", "status": "added" }]));
+    assert_eq!(call_with(&app, Method::GET, &at(project.id, "commits/HEAD"), None, Some(&reader)).await.0, StatusCode::BAD_REQUEST);
+    // O conteúdo não vem com o escopo de nomes.
+    for rest in ["file?path=sub/a.txt", "base?path=sub/a.txt", "changes"] {
+        assert_eq!(call_with(&app, Method::GET, &at(project.id, rest), None, Some(&reader)).await.0, StatusCode::FORBIDDEN, "{rest}");
+    }
+}
+
+#[tokio::test]
+async fn gravar_e_so_do_mestre_e_a_pesquisa_tem_escopos_proprios() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(dir.path().join(".env"), "SENHA=velho").unwrap();
+    std::fs::write(dir.path().join("a.txt"), "velho\noutro velho\n").unwrap();
+    drop(repo);
+    let manager = Manager::new(av_core::Store::in_memory().unwrap()).unwrap();
+    let project = manager.add_project(dir.path().to_str().unwrap(), None).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let at = |rest: &str| format!("/api/projects/{}/{rest}", project.id);
+    let (_, searcher) = scoped_token(&app, &["files:search", "files:write"]).await;
+    let (_, replacer) = scoped_token(&app, &["files:replace"]).await;
+
+    // O texto inteiro: só o mestre, e só por cima da versão que leu.
+    let file = at("file?path=a.txt");
+    let (_, read) = call(&app, Method::GET, &file, None).await;
+    let body = json!({ "text": "velho\n", "revision": read["revision"] });
+    assert_eq!(call_with(&app, Method::PUT, &file, Some(body.clone()), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    let (status, saved) = call(&app, Method::PUT, &file, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(saved["revision"], read["revision"]);
+    assert_eq!(call(&app, Method::PUT, &file, Some(body)).await.0, StatusCode::CONFLICT);
+
+    // A pesquisa não chega ao que o git ignora, e a troca pede o outro escopo.
+    let query = json!({ "text": "velho" });
+    let search = json!({ "search": query });
+    assert_eq!(call_with(&app, Method::POST, &at("search"), Some(search.clone()), Some(&replacer)).await.0, StatusCode::FORBIDDEN);
+    let (_, found) = call_with(&app, Method::POST, &at("search"), Some(search), Some(&searcher)).await;
+    assert_eq!(found["files"].as_array().unwrap().len(), 1);
+    assert_eq!(found["files"][0]["matches"][0], json!({ "line": 1, "before": "", "hit": "velho", "after": "" }));
+    let target = |path: &str| json!({
+        "search": query, "replacement": { "text": "novo" },
+        "files": [{ "path": path, "revision": found["files"][0]["revision"], "matches": [0] }],
+    });
+    assert_eq!(call_with(&app, Method::POST, &at("replace"), Some(target("a.txt")), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(target("a.txt")), Some(&replacer)).await;
+    assert_eq!(done, json!({ "files": 1, "matches": 1, "failed": [] }));
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(target(".env")), Some(&replacer)).await;
+    assert_eq!(done["failed"][0]["path"], ".env");
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "novo\n");
+    // Nada do que estes escopos alcançam mostra à pesquisa o que o git ignora.
+    let entries = at("entries");
+    for (method, path, body) in [
+        (Method::PUT, entries.clone(), json!({ "from": ".env", "to": "env.txt" })),
+        (Method::POST, format!("{entries}/trash"), json!({ "path": ".gitignore" })),
+    ] {
+        assert_eq!(call_with(&app, method, &path, Some(body), Some(&searcher)).await.0, StatusCode::FORBIDDEN);
+    }
+    let rules = json!({ "text": ".env" });
+    let (_, found) = call(&app, Method::POST, &at("search"), Some(json!({ "search": rules }))).await;
+    assert_eq!(found["files"][0]["path"], ".gitignore");
+    let body = json!({
+        "search": rules, "replacement": { "text": "" },
+        "files": [{ "path": ".gitignore", "revision": found["files"][0]["revision"], "matches": [0] }],
+    });
+    let (_, done) = call_with(&app, Method::POST, &at("replace"), Some(body), Some(&replacer)).await;
+    assert_eq!(done["failed"][0]["path"], ".gitignore");
+    assert_eq!(std::fs::read_to_string(dir.path().join(".gitignore")).unwrap(), ".env\n");
+    let bad = json!({ "search": { "text": "(", "regex": true } });
+    assert_eq!(call_with(&app, Method::POST, &at("search"), Some(bad), Some(&searcher)).await.0, StatusCode::BAD_REQUEST);
 }

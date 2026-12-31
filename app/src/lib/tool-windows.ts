@@ -33,6 +33,8 @@ export const TOOL_WINDOWS: readonly ToolWindowSpec[] = [
   { id: "workItems", title: "workItems.title", anchor: "right", size: 380, minSize: 280, visible: false },
   { id: "activity", title: "activity.title", anchor: "right", size: 340, minSize: 260, visible: false },
   { id: "plugins", title: "plugins.window", anchor: "right", size: 380, minSize: 300, visible: false },
+  // Os plugins que pedem o lado esquerdo (`side`), como uma árvore de arquivos: convivem com os da direita.
+  { id: "pluginsLeft", title: "plugins.windowLeft", anchor: "left", size: 280, minSize: 200, visible: false },
   { id: "review", title: "reviewQueue.title", anchor: "right", size: 360, minSize: 280, visible: false },
 ];
 

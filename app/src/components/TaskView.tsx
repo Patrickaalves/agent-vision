@@ -98,7 +98,7 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
     }));
     composer.current?.focus();
   };
-  const files = useTaskFiles(task, referenceFile);
+  const files = useTaskFiles(task, referenceFile, chat.messages);
   const { workspace: { filesOpen }, update } = files;
   const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
   const setReadingViewport = reading.ref;

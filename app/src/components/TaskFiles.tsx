@@ -1,38 +1,49 @@
+import type { UIMessage } from "@tanstack/ai";
 import { targetAction } from "@/lib/context-menus/registry";
 import { MenuItem } from "@ui-sdk/react/menu";
 import { useOpenInEditor } from "./OpenInEditor";
 import { ActionMenu, copyText } from "./menus/ActionMenu";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { useQueries, useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ChevronRightIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, FileIcon, FolderIcon, SparklesIcon, XIcon } from "lucide-react";
+import {
+  AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
-import { api, type Project, type Task, type TaskFileListing, type TaskReview } from "@/api";
+import { api, ApiError, type Project, type Task, type TaskFile, type TaskFileListing, type TaskFileSave, type TaskReview } from "@/api";
 import { useElementAtLeast } from "@/hooks/use-element-width";
 import { useOnScreen } from "@/hooks/use-on-screen";
 import { cx } from "@/lib/cx";
-import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
+import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "./TabStrip";
 import { askPrompt, projectRelative, type DelegatePrefill } from "@/lib/ask-agent";
 import { isApple } from "@/lib/keymap";
-import { runAction } from "@/lib/actions";
-import { useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
+import { runAction, useActionHandler, useWheelShortcuts, type ActionContext } from "@/lib/actions";
+import { draftKey, dropDraft, getDraft, setDraft, setEditing, useDraft, useEditing, useHasDraft } from "@/lib/file-drafts";
+import { keys, useProjectChanges, useProjects, useTaskReview } from "@/lib/daemon";
 import { projectOf } from "@/lib/projects";
 import { layoutStorage } from "@/lib/layout";
+import { zoomBy } from "@/lib/file-zoom";
+import { preloadEditor } from "@/lib/preload-editor";
 import { useUserSettings } from "@/lib/settings-context";
 import {
-  closeFile, openFile, useProjectWorkspace, useTaskWorkspace,
+  FILES_SCOPE, closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
   type FileTab, type Workspace, type WorkspaceUpdate,
 } from "@/lib/task-workspace";
+import { getActiveCompose } from "@/lib/mcp-apps";
 import type { CodeEditorHandle } from "./CodeEditor";
 import { FilePatch } from "./FilePatch";
-import { joinPath, samePath } from "@/lib/paths";
+import { isWindowsPath, joinPath, relativeTo, samePath } from "@/lib/paths";
+import { conversationEdits, type EditedFile } from "@/lib/work-summary";
+import { FileLineCounts } from "./FileLineCounts";
 import { PlainButton } from "@/components/PlainButton";
 
 // O Monaco só é baixado quando o primeiro arquivo abre.
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
+const FileMarkdown = lazy(() => import("./FileMarkdown"));
 const CodeDiff = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeDiff })));
 
 /** De onde vêm os arquivos: a pasta (ou worktree) de uma tarefa ou a pasta de um projeto. */
@@ -43,22 +54,42 @@ const fileApi = {
     scope.kind === "task" ? api.taskFiles(scope.id, path) : api.projectFiles(scope.id, path),
   read: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFile(scope.id, path) : api.projectFile(scope.id, path),
+  save: (scope: FileScope, path: string, file: TaskFileSave) =>
+    scope.kind === "task" ? api.saveTaskFile(scope.id, path, file) : api.saveProjectFile(scope.id, path, file),
   base: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFileBase(scope.id, path) : api.projectFileBase(scope.id, path),
 };
+
+const fileKey = (scope: FileScope, path: string) => [`${scope.kind}-file`, scope.id, path];
+const isStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status;
+
+/** Grava a edição de um arquivo. Com `create`, ele saiu do disco e é criado de novo. */
+async function saveDraft(client: QueryClient, scope: FileScope, path: string, create = false) {
+  const key = draftKey(scope, path);
+  const draft = getDraft(key);
+  if (!draft) return;
+  const { revision } = await fileApi.save(scope, path, create ? { text: draft.text } : draft);
+  // Uma leitura começada antes de gravar traria o texto antigo.
+  await client.cancelQueries({ queryKey: fileKey(scope, path) });
+  client.setQueryData<TaskFile>(fileKey(scope, path), { text: draft.text, revision });
+  // O que foi digitado enquanto gravava continua por salvar, agora sobre a versão nova.
+  const now = getDraft(key);
+  setDraft(key, now && now.text !== draft.text ? { ...now, revision } : undefined);
+  void client.invalidateQueries({ queryKey: scope.kind === "task" ? keys.review(scope.id) : keys.changes(scope.id) });
+}
 
 const REREAD_MS = 4000;
 
 /**
  * Leitura do disco: relê ao reabrir (`staleTime` 0). À vista (`seen`), relê também de tempos em tempos quando nada avisa
- * da mudança (`blind`) ou para sair de uma falha. O que nunca abriu (binário, grande demais) não entra no intervalo,
+ * da mudança (`blind`) ou para sair de uma falha. Um arquivo grande só ao reabrir. O que nunca abriu (binário, grande demais) não entra no intervalo,
  * para não alternar entre o erro e "carregando".
  */
 const diskRead = (seen: boolean, blind: boolean) => ({
   retry: false,
   staleTime: 0,
   refetchInterval: ({ state }: { state: { data: unknown; status: string } }) =>
-    seen && state.data !== undefined && (blind || state.status === "error") ? REREAD_MS : false,
+    seen && state.data !== undefined && !(state.data as Partial<TaskFile> | null)?.large && (blind || state.status === "error") ? REREAD_MS : false,
 } as const);
 
 /** Relê as consultas em uso que começam por `keys` quando `signature` varia. */
@@ -118,6 +149,31 @@ type Changes =
   | { unavailable: string }
   | { query: UseQueryResult<TaskReview | null, Error>; empty: string };
 
+/** Um arquivo editado pela conversa. `path`: a aba dele, relativa à pasta da tarefa ou, fora dela, o caminho inteiro. */
+export interface EditedEntry extends EditedFile {
+  /** O projeto cadastrado em que ele está, quando não é a pasta da tarefa. */
+  elsewhere?: { project: Project; path: string };
+  /** Está fora da pasta da tarefa. */
+  outside: boolean;
+}
+
+const NO_PROJECTS: Project[] = [];
+const NO_MESSAGES: readonly UIMessage[] = [];
+
+/** As edições da conversa que o git da tarefa não mostra: sem worktree, todas; com ela, só as de fora. */
+function useEdited(messages: readonly UIMessage[], root: string, worktree: boolean, projects: Project[]): EditedEntry[] {
+  const edits = useMemo(() => conversationEdits(messages), [messages]);
+  return useMemo(() => edits.flatMap((file): EditedEntry[] => {
+    const relative = isAbsolute(file.path) ? relativeTo(file.path, root) : file.path.replace(/^\.[\\/]/, "");
+    if (relative) return worktree ? [] : [{ ...file, path: relative, outside: false }];
+    const project = projectOf(file.path, projects);
+    const path = project && relativeTo(file.path, project.path);
+    return [{ ...file, outside: true, elsewhere: project && path ? { project, path } : undefined }];
+  }), [edits, root, worktree, projects]);
+}
+
+const isAbsolute = (path: string) => path.startsWith("/") || isWindowsPath(path);
+
 /** Tudo o que o painel de arquivos e o editor precisam saber de uma tarefa ou de um projeto. */
 export interface FilesContext {
   scope: FileScope;
@@ -128,19 +184,22 @@ export interface FilesContext {
   available: boolean;
   workspace: Omit<Workspace, "message">;
   update: WorkspaceUpdate;
+  /** O que a conversa editou fora do que `changes` cobre: a pasta compartilhada ou outro repositório. */
+  edited?: EditedEntry[];
   /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
   onReference?: (text: string) => void;
   /** "Pedir ao agent": pasta que escolhe o projeto no Delegar e o caminho relativo a ele. */
   ask?: { cwd: string; path: (path: string) => string };
 }
 
-export function useTaskFiles(task: Task, onReference: (text: string) => void): FilesContext {
+export function useTaskFiles(task: Task, onReference: (text: string) => void, messages: readonly UIMessage[] = NO_MESSAGES): FilesContext {
   const { t } = useTranslation();
   const worktree = task.worktree;
   const { workspace, update } = useTaskWorkspace(task);
-  const { data: projects = [] } = useProjects();
+  const { data: projects = NO_PROJECTS } = useProjects();
   const projectPath = projectOf(task.origin_dir ?? task.cwd, projects)?.path;
   const used = workspace.filesOpen || workspace.files.length > 0;
+  const edited = useEdited(used ? messages : NO_MESSAGES, worktree?.path ?? task.cwd, worktree != null, projects);
   const review = useTaskReview(
     task.id, used && worktree != null && worktree.state !== "discarded", 0, worktree?.state === "active" ? 4000 : false,
   );
@@ -153,19 +212,37 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void): F
       ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
       : { query: review, empty: t("taskFiles.none") },
     available: worktree == null || worktree.state === "active",
+    edited,
     workspace,
     update,
     // Pela regra de caminhos (`lib/paths.ts`): no Windows o separador é `\\` e a comparação ignora maiúsculas e a barra do fim.
-    onReference: (path) => onReference(worktree && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
+    // O que a conversa editou fora da pasta já vem com o caminho inteiro.
+    onReference: (path) => onReference(worktree && !isAbsolute(path) && !samePath(worktree.dir, worktree.path) ? joinPath(worktree.path, path) : path),
     // Com worktree os caminhos partem da raiz dela, que corresponde ao repositório do projeto.
-    ask: { cwd: task.cwd, path: (path) => projectRelative(path, worktree?.repo ?? task.cwd, projectPath) },
+    ask: { cwd: task.cwd, path: (path) => (isAbsolute(path) ? path : projectRelative(path, worktree?.repo ?? task.cwd, projectPath)) },
   };
 }
 
 /** Arquivos do projeto de uma sessão local: mudanças desde o HEAD e a pasta inteira. */
 export function useProjectFiles(project: Project | undefined): FilesContext {
+  return useProjectContext(project, useProjectWorkspace(project?.id ?? ""));
+}
+
+/** Os arquivos do editor do centro. Citar um deles põe o caminho inteiro no rascunho da conversa aberta,
+ * que pode ser de outro projeto. */
+function useCenterFiles(project: Project | undefined): FilesContext {
+  const files = useProjectContext(project, useCenterWorkspace(project?.id ?? ""));
+  return { ...files, onReference: project && ((path) => getActiveCompose()?.insert(joinPath(project.path, path))) };
+}
+
+/** Os arquivos abertos no editor do centro, para `CenterEditorSplit`. */
+export function CenterFiles({ projectId }: { projectId: string }) {
+  const project = useProjects().data?.find((p) => p.id === projectId);
+  return <OpenFiles files={useCenterFiles(project)} />;
+}
+
+function useProjectContext(project: Project | undefined, { workspace, update }: ReturnType<typeof useProjectWorkspace>): FilesContext {
   const { t } = useTranslation();
-  const { workspace, update } = useProjectWorkspace(project?.id ?? "");
   const used = !!project && (workspace.filesOpen || workspace.files.length > 0);
   const changes = useProjectChanges(project?.id ?? "", used);
   return {
@@ -215,6 +292,8 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
   const review = "query" in changes ? changes.query : null;
   const open = (path: string, mode: FileTab["mode"]) => update((state) => openFile(state, path, mode));
 
+  useEffect(() => { if (filesOpen) preloadEditor(); }, [filesOpen]);
+
   if (!filesOpen) return <aside id="task-files" hidden />;
 
   return (
@@ -241,7 +320,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         </TabsList>
         <TabsPanel value="changed" className="min-h-0 flex-1 overflow-auto">
           {!review ? (
-            <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
+            !files.edited?.length && <p className="text-muted-fg text-sm">{"unavailable" in changes && changes.unavailable}</p>
           ) : (
             <>
               {review.isPending && <p role="status" className="av-shimmer">{t("review.loading")}</p>}
@@ -279,6 +358,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
               {!!review.data?.omitted && <p className="text-muted-fg text-sm">{t("review.omitted", { count: review.data.omitted })}</p>}
             </>
           )}
+          {!!files.edited?.length && <EditedFiles files={files} edited={files.edited} separate={!!review} />}
         </TabsPanel>
         <TabsPanel value="all" keepMounted className="min-h-0 flex-1 overflow-auto">
           {files.available ? (
@@ -292,6 +372,40 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         </TabsPanel>
       </Tabs>
     </aside>
+  );
+}
+
+/** O que a conversa editou, agrupado pelo repositório ou pasta, cada arquivo com o diff das edições. */
+function EditedFiles({ files, edited, separate }: { files: FilesContext; edited: EditedEntry[]; separate: boolean }) {
+  const { t } = useTranslation();
+  const groups = new Map<string, EditedEntry[]>();
+  for (const file of edited) {
+    const group = !file.outside ? "" : file.elsewhere?.project.name ?? t("taskFiles.editedOutside");
+    groups.set(group, [...(groups.get(group) ?? []), file]);
+  }
+  return (
+    <div className={cx("flex flex-col gap-2", separate && "border-line mt-3 border-t pt-2")}>
+      {[...groups].map(([group, entries]) => (
+        <section key={group} aria-label={group || t("taskFiles.edited")}>
+          {(group || separate) && <h3 className="text-muted-fg px-2 py-1 text-xs font-medium">{group || t("taskFiles.edited")}</h3>}
+          <ul>
+            {entries.map((file) => (
+              <li key={file.path}>
+                <Button
+                  aria-pressed={files.workspace.active === file.path}
+                  onClick={() => files.update((state) => openFile(state, file.path, "diff"))}
+                  className="hover:bg-muted data-pressed:bg-muted h-auto w-full justify-between gap-2 border-0 bg-transparent px-2 py-1 text-start shadow-none"
+                >
+                  <span title={file.path} className="min-w-0 flex-1 truncate font-mono text-xs">{file.elsewhere?.path ?? file.path}</span>
+                  <FileLineCounts {...file} />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-muted-fg px-2 text-xs">{t("taskFiles.editedHint")}</p>
+    </div>
   );
 }
 
@@ -340,22 +454,32 @@ function modelUri(scope: FileScope, path: string) {
   return `inmemory://${scope.kind}-${scope.id}/${path}`;
 }
 
+/** Onde o usuário mexeu por último, quando há arquivos abertos em dois lugares. */
+let lastFiles: Element | null = null;
+
 function OpenFiles({ files }: { files: FilesContext }) {
   const { t } = useTranslation();
   const { scope, workspace: { files: tabs, active }, update } = files;
   const current = tabs.find((tab) => tab.path === active) ?? tabs[0];
-  const close = (path: string) => {
+  const dirty = useHasDraft(scope);
+  /** Abas com alterações por salvar que o usuário pediu para fechar. */
+  const [asking, setAsking] = useState<string[]>([]);
+  const discard = (path: string) => {
+    dropDraft(draftKey(scope, path));
     update((state) => closeFile(state, path));
     void import("./CodeEditor").then((m) => m.disposeModel(modelUri(scope, path)), () => {});
   };
   const closeMany = (paths: string[]) => {
-    for (const path of paths) close(path);
+    for (const path of paths) if (!dirty(path)) discard(path);
+    setAsking(paths.filter(dirty));
   };
+  const close = (path: string) => closeMany([path]);
+  const use = (event: { currentTarget: Element }) => { lastFiles = event.currentTarget; };
   return (
-    <section aria-label={t("editor.title")} className="bg-bg flex min-h-0 min-w-0 flex-col">
+    <section onFocusCapture={use} onPointerDownCapture={use} aria-label={t("editor.title")} data-scope={FILES_SCOPE} className="bg-bg flex min-h-0 min-w-0 flex-col">
       <Tabs value={current?.path ?? null} activation="manual" className="min-h-0 min-w-0 flex-1"
         onValueChange={(path) => path && update((state) => ({ ...state, active: path }))}>
-        <TabsList aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
+        <TabsList ref={wheelSideways} aria-label={t("editor.tabs")} className={cx(TAB_BAR_CLASS, "gap-0.5 overflow-x-auto")}>
           {tabs.map((tab, index) => {
             const name = tab.path.slice(tab.path.lastIndexOf("/") + 1);
               const others = tabs.filter((other) => other.path !== tab.path).map((other) => other.path);
@@ -378,6 +502,7 @@ function OpenFiles({ files }: { files: FilesContext }) {
                   >
                     <FileIcon aria-hidden className="size-3.5 shrink-0" />
                     <span className="truncate">{name}</span>
+                    {dirty(tab.path) && <span role="img" aria-label={t("taskFiles.unsaved")} title={t("taskFiles.unsaved")} className="bg-primary rounded-pill size-2 shrink-0" />}
                     {tab.mode === "diff" && <span className="text-muted-fg shrink-0">{t("editor.diffTag")}</span>}
                   </TabsTab>
                   <PlainButton
@@ -399,7 +524,52 @@ function OpenFiles({ files }: { files: FilesContext }) {
         </TabsList>
         {current && <OpenFile key={current.path} files={files} tab={current} />}
       </Tabs>
+      <CloseDraftsDialog files={files} paths={asking} onClose={() => setAsking([])} onDiscard={discard} />
     </section>
+  );
+}
+
+/** Fechar uma aba com alterações por salvar: salvar, descartar ou voltar. */
+function CloseDraftsDialog({ files, paths, onClose, onDiscard }: {
+  files: FilesContext; paths: string[]; onClose: () => void; onDiscard: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const path of paths) {
+        try {
+          await saveDraft(client, files.scope, path);
+        } catch (error) {
+          throw isStatus(error, 409) ? new Error(t("taskFiles.conflictClosing", { path })) : error;
+        }
+        onDiscard(path);
+      }
+    },
+    onSuccess: onClose,
+  });
+  const close = () => {
+    save.reset();
+    onClose();
+  };
+  return (
+    <AlertDialog open={paths.length > 0} onOpenChange={(open) => { if (!open) close(); }}>
+      <AlertDialogBackdrop />
+      <AlertDialogContent className="modal-confirm">
+        <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.closeDraftTitle")}</AlertDialogTitle>
+        <AlertDialogDescription className="text-muted-fg text-sm break-words">
+          {t("taskFiles.closeDraftDescription", { paths: paths.join(", ") })}
+        </AlertDialogDescription>
+        {save.isError && <p role="alert" className="text-failed text-sm">{save.error.message}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+          <Button className="text-failed" onClick={() => { paths.forEach(onDiscard); close(); }}>{t("taskFiles.discard")}</Button>
+          {files.available && (
+            <Button className="bg-primary text-primary-fg border-primary" disabled={save.isPending} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
+          )}
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -410,17 +580,25 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   const editor = useRef<CodeEditorHandle>(null);
   const review = "query" in files.changes ? files.changes.query.data : undefined;
   const change = review?.files.find((file) => file.path === path);
-  const deleted = change?.change === "deleted";
+  // Editado pela conversa e fora do diff do git: valem os trechos das edições. De outra pasta, a tarefa nem o lê.
+  const edit = change ? undefined : files.edited?.find((file) => file.path === path);
+  const outside = edit?.outside ?? isAbsolute(path);
+  const store = useWorkspaceStore();
+  const key = draftKey(scope, path);
+  const draft = useDraft(key);
+  const client = useQueryClient();
+  // Apagado com uma edição por salvar: ela continua à vista, e salvar cria o arquivo de novo.
+  const deleted = change?.change === "deleted" && !draft;
   // Apagado com a aba aberta: não há mais o que ver, só o que saiu.
-  const mode = deleted ? "diff" : tab.mode;
+  const mode = deleted || outside ? "diff" : tab.mode;
   const [ref, seen] = useOnScreen<HTMLDivElement>();
   // O patch inteiro muda com qualquer edição, mesmo com as mesmas contagens de linhas. Sem ele (arquivo fora da lista,
   // que pode ser um ignorado pelo git, ou patch cortado), a mudança só aparece relendo.
   const patched = !!change && !change.truncated;
   const blind = !patched || withoutChanges(files.changes);
-  const queryKey = [`${scope.kind}-file`, scope.id, path];
+  const queryKey = fileKey(scope, path);
   const query = useQuery({
-    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted, ...diskRead(seen, blind),
+    queryKey, queryFn: () => fileApi.read(scope, path), enabled: available && !deleted && !outside, ...diskRead(seen, blind),
   });
   const richDiff = mode === "diff" && available && !!change && !change.binary;
   const basePath = change?.old_path ?? path;
@@ -433,6 +611,59 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   });
   useRereadOn(change && JSON.stringify([change.change, change.additions, change.deletions, change.patch]), queryKey, baseKey);
   const content = query.data;
+  const { editFiles, markdownPreview } = useUserSettings();
+  const wantsEdit = useEditing(key) || editFiles;
+  const large = !!content?.large && !draft;
+  const editable = available && !deleted && !outside && !change?.binary && !large;
+  const editing = editable && (wantsEdit || !!draft);
+  const gone = !!draft && isStatus(query.error, 404);
+  const stale = !!draft && !gone && !!content && content.revision !== draft.revision;
+  const panel = useRef<HTMLDivElement>(null);
+  const shown = draft?.text ?? content?.text;
+  const isMarkdown = /\.(md|markdown)$/i.test(path);
+  const markdown = isMarkdown && mode === "view" && !large && !stale && shown !== undefined;
+  // Aberto numa linha (uma busca, um stack trace) ou para editar, o que se quer é o código.
+  const preview = markdown && (tab.preview ?? (markdownPreview && !tab.goto && !editing));
+  const setTab = (change: (file: FileTab) => FileTab) => update((state) => ({
+    ...state, files: state.files.map((file) => (file.path === path ? change(file) : file)),
+  }));
+  const setPreview = (on: boolean) => setTab((file) => ({ ...file, preview: on }));
+  const zoom = tab.zoom ?? 100;
+  const zoomTo = (steps: number) => setTab(({ zoom: now, ...file }) => {
+    const next = steps ? zoomBy(now, steps) : 100;
+    return next === 100 ? file : { ...file, zoom: next };
+  });
+  // Com arquivos abertos em dois lugares, vale o que está sob o mouse ou com o foco.
+  const here = ({ wheel }: ActionContext) => {
+    if (wheel) return !!panel.current?.contains(wheel.target as Node);
+    // O foco nas abas ou nos botões do arquivo também conta. Fora dos arquivos (a paleta), vale o último usado.
+    const files = document.activeElement?.closest(`[data-scope="${FILES_SCOPE}"]`) ?? lastFiles;
+    return !!files?.contains(panel.current);
+  };
+  useActionHandler("files.zoomIn", () => zoomTo(1), undefined, undefined, here);
+  useActionHandler("files.zoomOut", () => zoomTo(-1), undefined, undefined, here);
+  useActionHandler("files.zoomReset", () => zoomTo(0), undefined, undefined, here);
+  useWheelShortcuts(panel);
+  const [confirming, setConfirming] = useState(false);
+  const save = useMutation({
+    mutationFn: () => saveDraft(client, scope, path, gone),
+    // No conflito, a nova leitura mostra as duas versões.
+    onError: (error) => { if (isStatus(error, 409)) void query.refetch(); },
+  });
+  const canSave = editing && !!draft && !stale && !save.isPending;
+  useActionHandler("files.save", () => { if (canSave) save.mutate(); }, () => editing, undefined,
+    () => !!document.activeElement?.closest(`[data-scope="${FILES_SCOPE}"]`)?.contains(panel.current));
+  // O editor não mostra a marca de ordem de bytes; quem a tinha continua com ela.
+  const bom = content?.text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const type = (next: string) => {
+    if (!content && !draft) return;
+    const text = bom + next;
+    const saved = content && (!draft || draft.revision === content.revision) ? content.text : undefined;
+    // O editor iguala as quebras de linha misturadas ao abrir: isso sozinho não é uma edição.
+    const same = saved !== undefined && text.replaceAll("\r\n", "\n") === saved.replaceAll("\r\n", "\n");
+    setDraft(key, same ? undefined : { text, revision: draft?.revision ?? content!.revision });
+    if (save.isSuccess || save.isError) save.reset();
+  };
   const onReference = files.onReference;
   const reference = onReference && (() => {
     const lines = editor.current?.selectedLines();
@@ -447,20 +678,27 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
     runAction("tasks.delegate", { kind: "prefill", prompt, cwd: target.cwd } satisfies DelegatePrefill);
   });
   const setMode = (next: FileTab["mode"]) => update((state) => openFile(state, path, next));
-  const label = t("taskFiles.editor", { path });
+  const label = t(editing && mode === "view" ? "taskFiles.editing" : "taskFiles.editor", { path });
 
   const fileTarget = { ...fileActions(files, path), open: () => setMode(mode), reference, ask: askAgent };
   const ask = askAgent && { label: t("taskFiles.ask"), run: targetAction(fileTarget, "ask").run };
 
   let body: ReactNode;
-  if (mode === "diff" && !change) {
+  if (mode === "diff" && edit?.patch) {
+    body = (
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
+        <p className="text-muted-fg border-line border-b px-3 py-1.5 text-xs">{t("taskFiles.editedHint")}</p>
+        <FilePatch text={edit.patch} />
+      </div>
+    );
+  } else if (mode === "diff" && !change) {
     body = <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
   } else if (mode === "diff" && change?.binary) {
     body = <p className="p-3 text-sm">{t("review.binary")}</p>;
   } else if (mode === "diff" && change && (!richDiff || base.isError)) {
     // Worktree encerrada (sem arquivo no disco) ou original ilegível: fica o patch do git.
     body = (
-      <div className="h-full overflow-auto">
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
         <FilePatch text={change.patch} />
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
@@ -472,6 +710,7 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
+        zoom={zoom}
         original={base.data ?? ""}
         modified={deleted ? "" : content!.text}
         ask={ask}
@@ -480,19 +719,28 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
   } else if (!available && !content) {
     // Worktree encerrada: a leitura do disco nem roda, e o editor ficaria carregando para sempre.
     body = change ? (
-      <div className="h-full overflow-auto">
+      <div className="h-full overflow-auto [&>*]:[zoom:var(--av-file-zoom)]">
         <FilePatch text={change.patch} />
         {change.truncated && <p className="p-2 text-sm">{t("review.truncated")}</p>}
       </div>
     ) : <p className="text-muted-fg p-3 text-sm">{t("taskFiles.noDiff")}</p>;
+  } else if (stale) {
+    body = <CodeDiff ref={editor} uri={modelUri(scope, path)} label={label} zoom={zoom} original={content.text} modified={draft.text} ask={ask} />;
   } else {
-    body = !content ? <Loading error={query.error} /> : (
+    body = preview ? (
+      <FileMarkdown scope={scope} path={path} text={shown} zoom={zoom} label={t("taskFiles.previewOf", { path })}
+        open={(target, line) => update((state) => openFile(state, target, "view", line))} />
+    ) : shown === undefined ? <Loading error={query.error} /> : (
       <CodeEditor
         ref={editor}
         uri={modelUri(scope, path)}
         label={label}
+        zoom={zoom}
         goto={tab.goto}
-        value={content.text}
+        value={shown.replace(/^\uFEFF/, "")}
+        file
+        light={large}
+        onChange={editing ? type : undefined}
         ask={ask}
       />
     );
@@ -504,6 +752,28 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         <ExternalEditor scope={scope} />
       </>}><div className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <p title={path} className="text-muted-fg min-w-0 flex-1 truncate font-mono text-xs">{path}</p>
+        {edit && !outside && available && (
+          <Button onClick={() => setMode(mode === "diff" ? "view" : "diff")}>{t(mode === "diff" ? "taskFiles.view" : "taskFiles.diff")}</Button>
+        )}
+        {edit?.elsewhere && (
+          <Button onClick={() => openCenterFile(store, edit.elsewhere!.project.id, edit.elsewhere!.path, "view")}>{t("taskFiles.view")}</Button>
+        )}
+        {save.isSuccess && !draft && <span role="status" className="text-completed text-xs">{t("taskFiles.saved")}</span>}
+        {large && mode === "view" && <span className="text-muted-fg text-xs">{t("taskFiles.large")}</span>}
+        {zoom !== 100 && (
+          <Button aria-label={t("taskFiles.zoomReset", { zoom })} title={t("taskFiles.zoomReset", { zoom })}
+            onClick={() => zoomTo(0)}>{zoom}%</Button>
+        )}
+        {markdown && <Button onClick={() => setPreview(!preview)}>{t(preview ? "taskFiles.source" : "taskFiles.preview")}</Button>}
+        {editable && !editing && (
+          <Button onClick={() => { setEditing(key, true); setMode("view"); if (isMarkdown) setPreview(false); }}>{t("taskFiles.edit")}</Button>
+        )}
+        {editing && mode === "view" && (
+          <Button disabled={!canSave} title={isApple() ? "⌘S" : "Ctrl+S"} onClick={() => save.mutate()}>{t("taskFiles.saveShort")}</Button>
+        )}
+        {editing && mode === "view" && (draft
+          ? !stale && <Button onClick={() => setConfirming(true)}>{t("taskFiles.discard")}</Button>
+          : !editFiles && <Button onClick={() => setEditing(key, false)}>{t("taskFiles.stopEditing")}</Button>)}
         {change && mode === "view" && <Button {...targetAction(fileTarget, "diff").button}>{t("taskFiles.diff")}</Button>}
         {available && mode === "diff" && change && !deleted && !change.binary && (
           <Button {...targetAction(fileTarget, "view").button}>{t("taskFiles.view")}</Button>
@@ -516,12 +786,32 @@ function OpenFile({ files, tab }: { files: FilesContext; tab: FileTab }) {
         )}
       </div></ActionMenu>
       {/* A nova leitura falhou: o texto abaixo é o da última que deu certo. */}
-      {available && !deleted && content && query.isError && (
+      {save.isError && !stale && !gone && <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{save.error.message}</p>}
+      {gone && <p role="alert" className="border-line shrink-0 border-b px-3 py-1.5 text-sm">{t("taskFiles.gone")}</p>}
+      {stale && (
+        <div role="alert" className="border-line flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
+          <p className="min-w-60 flex-1">{t("taskFiles.conflict")}</p>
+          <Button onClick={() => setDraft(key, undefined)}>{t("taskFiles.useDisk")}</Button>
+          <Button onClick={() => setDraft(key, { ...draft, revision: content.revision })}>{t("taskFiles.keepEdit")}</Button>
+        </div>
+      )}
+      {available && !deleted && !gone && content && query.isError && (
         <p role="alert" className="text-failed border-line shrink-0 border-b px-3 py-1.5 text-sm">{query.error.message}</p>
       )}
-      <div className="relative min-h-0 flex-1">
+      <div ref={panel} className="relative min-h-0 flex-1" style={{ "--av-file-zoom": zoom / 100 } as CSSProperties}>
         <Suspense fallback={<Loading />}>{body}</Suspense>
       </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogBackdrop />
+        <AlertDialogContent className="modal-confirm">
+          <AlertDialogTitle className="text-lg font-semibold">{t("taskFiles.discardTitle")}</AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-fg text-sm break-words">{t("taskFiles.discardDescription", { path })}</AlertDialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogClose>{t("task.cancel")}</AlertDialogClose>
+            <Button className="text-failed" onClick={() => { dropDraft(key); setConfirming(false); }}>{t("taskFiles.discard")}</Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </TabsPanel>
   );
 }
@@ -597,7 +887,8 @@ function FileTreeItems({ parent, listings, ...actions }: {
         <TreeItemLabel title={name} className="min-w-0">
           {directory ? (
             <>
-              <TreeItemIndicator><ChevronRightIcon aria-hidden /></TreeItemIndicator>
+              {/* Fechada, o tema gira a seta para o lado. */}
+              <TreeItemIndicator><ChevronDownIcon aria-hidden /></TreeItemIndicator>
               <FolderIcon aria-hidden />
             </>
           ) : <FileIcon aria-hidden />}

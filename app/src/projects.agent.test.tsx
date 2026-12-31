@@ -137,13 +137,13 @@ test("sem o desktop, preserva o caminho escolhido e mantém o foco ao navegar e 
   const chosen = "/home/eu/Projetos/meu-app ";
   const browse = vi.spyOn(api, "browseDirectories").mockImplementation(async (path) => {
     if (path === "/home/eu/Projetos") {
-      return { path, parent: "/home/eu", dirs: [
+      return { path, parent: "/home/eu", workspaces: [], dirs: [
         { name: "meu-app", path: "/home/eu/Projetos/meu-app" },
         { name: "repo com espaço final", path: chosen },
       ] };
     }
-    if (path === chosen) return { path, parent: "/home/eu/Projetos", dirs: [] };
-    return { path: "/home/eu", parent: null, dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
+    if (path === chosen) return { path, parent: "/home/eu/Projetos", workspaces: [], dirs: [] };
+    return { path: "/home/eu", parent: null, workspaces: [], dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
   });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Adicionar projeto" }));
@@ -173,9 +173,9 @@ test("volta à última pasta acessível quando uma subpasta não pode ser aberta
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([]);
   vi.spyOn(api, "browseDirectories").mockImplementation(async (path) => {
-    if (!path) return { path: "/home/eu", parent: "/home", dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
+    if (!path) return { path: "/home/eu", parent: "/home", workspaces: [], dirs: [{ name: "Projetos", path: "/home/eu/Projetos" }] };
     if (path === "/home/eu/Projetos") {
-      return { path, parent: "/home/eu", dirs: [{ name: "Restrita", path: `${path}/Restrita` }] };
+      return { path, parent: "/home/eu", workspaces: [], dirs: [{ name: "Restrita", path: `${path}/Restrita` }] };
     }
     throw new ApiError("Permissão negada", 400);
   });
@@ -422,7 +422,7 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
     }],
     omitted: 0, additions: 1, deletions: 1, target_branch: "main",
   });
-  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n" });
+  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n", revision: "r1" });
   const base = vi.spyOn(api, "projectFileBase").mockResolvedValue("antes\n");
   renderApp("/sessions/claude_code/s1");
 

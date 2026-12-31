@@ -1,4 +1,4 @@
-//! Pastas abertas sem seguir links, para ler dentro de uma raiz
+//! Pastas abertas sem seguir links, para ler, gravar e mudar nomes dentro de uma raiz
 //! que um agent pode estar mexendo ao mesmo tempo.
 //!
 //! Quem usa: a leitura dos perfis de serviço (`service_profiles::ProjectFiles`) e os arquivos do
@@ -16,9 +16,7 @@
 //!   pastas acima da raiz não são conferidas (no Unix, um link ali já recusa a raiz).
 
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-#[cfg(windows)]
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::io;
 use std::path::Path;
 
@@ -54,6 +52,7 @@ pub use imp::Dir;
 #[cfg(unix)]
 mod imp {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Component;
 
     use rustix::fd::OwnedFd;
@@ -140,6 +139,67 @@ mod imp {
             let file = File::from(fs::openat(&self.0, name, flags, Mode::empty())?);
             Ok(file.metadata()?.is_file().then_some(file))
         }
+
+        /// Cria um arquivo vazio. `AlreadyExists` se o nome já está em uso, até por um link.
+        pub fn create_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            fs::openat(&self.0, name, flags, Mode::from_raw_mode(0o666))?;
+            Ok(())
+        }
+
+        /// Cria uma pasta. `AlreadyExists` se o nome já está em uso.
+        pub fn create_dir(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::mkdirat(&self.0, name, Mode::from_raw_mode(0o777))?)
+        }
+
+        /// Leva `name` para `to` com o nome `target`. Nunca troca o que já está lá (`AlreadyExists`).
+        pub fn rename(&self, name: &OsStr, to: &Self, target: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            check_name(target)?;
+            match fs::renameat_with(&self.0, name, &to.0, target, fs::RenameFlags::NOREPLACE) {
+                // Sistema de arquivos sem `RENAME_NOREPLACE` (alguns de rede): confere antes.
+                Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS) => {
+                    match fs::statat(&to.0, target, AtFlags::SYMLINK_NOFOLLOW) {
+                        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                        Err(rustix::io::Errno::NOENT) => Ok(fs::renameat(&self.0, name, &to.0, target)?),
+                        Err(err) => Err(err.into()),
+                    }
+                }
+                other => Ok(other?),
+            }
+        }
+
+        /// Erro se o usuário do daemon não pode gravar no nome. Trocar um arquivo só depende da pasta, então isto é conferido antes.
+        pub fn check_writable(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::accessat(&self.0, name, fs::Access::WRITE_OK, AtFlags::SYMLINK_NOFOLLOW)?)
+        }
+
+        /// Cria um arquivo para gravar, só do dono. `AlreadyExists` se o nome já está em uso.
+        pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
+            check_name(name)?;
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            Ok(File::from(fs::openat(&self.0, name, flags, Mode::RUSR | Mode::WUSR)?))
+        }
+
+        /// Dá a `file` as permissões (`rwx` de dono, grupo e outros) de `like`.
+        pub fn copy_permissions(file: &File, like: &Metadata) -> io::Result<()> {
+            file.set_permissions(std::fs::Permissions::from_mode(like.permissions().mode() & 0o777))
+        }
+
+        /// Põe `from` no lugar de `to`, os dois nesta pasta, de uma vez só.
+        pub fn replace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+            check_name(from)?;
+            check_name(to)?;
+            Ok(fs::renameat(&self.0, from, &self.0, to)?)
+        }
+
+        pub fn remove_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            Ok(fs::unlinkat(&self.0, name, AtFlags::empty())?)
+        }
     }
 }
 
@@ -180,6 +240,16 @@ mod imp {
             return Err(not_dir());
         }
         Ok(handle)
+    }
+
+    /// Um arquivo novo. No nome de uma pasta, o Windows responde "acesso negado": aqui, é o mesmo `AlreadyExists` do Linux.
+    fn create(path: &Path) -> io::Result<File> {
+        File::options().write(true).create_new(true).open(path).map_err(|err| {
+            if err.kind() == io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(path).is_ok() {
+                return io::ErrorKind::AlreadyExists.into();
+            }
+            err
+        })
     }
 
     fn kind_of(meta: &Metadata) -> Kind {
@@ -262,6 +332,63 @@ mod imp {
             let file = File::open(&path)?;
             let meta = file.metadata()?;
             Ok((kind_of(&meta) == Kind::File).then_some(file))
+        }
+
+        /// Cria um arquivo vazio. `AlreadyExists` se o nome já está em uso, até por um link.
+        pub fn create_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            create(&self.path.join(name)).map(drop)
+        }
+
+        /// Cria uma pasta. `AlreadyExists` se o nome já está em uso.
+        pub fn create_dir(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            std::fs::create_dir(self.path.join(name))
+        }
+
+        /// Leva `name` para `to` com o nome `target`. Nunca troca o que já está lá (`AlreadyExists`).
+        pub fn rename(&self, name: &OsStr, to: &Self, target: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            check_name(target)?;
+            let (from, dest) = (self.path.join(name), to.path.join(target));
+            // Mudar só maiúsculas de um nome é o mesmo arquivo no Windows: não é conflito.
+            let same = self.path == to.path && name.to_string_lossy().to_lowercase() == target.to_string_lossy().to_lowercase();
+            if !same && std::fs::symlink_metadata(&dest).is_ok() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(from, dest)
+        }
+
+        /// Erro se o arquivo está marcado só leitura.
+        pub fn check_writable(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            if std::fs::symlink_metadata(self.path.join(name))?.permissions().readonly() {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "arquivo só leitura"));
+            }
+            Ok(())
+        }
+
+        /// Cria um arquivo para gravar. `AlreadyExists` se o nome já está em uso.
+        pub fn create_new(&self, name: &OsStr) -> io::Result<File> {
+            check_name(name)?;
+            create(&self.path.join(name))
+        }
+
+        /// No Windows não há bits de permissão a copiar; o arquivo novo herda a ACL da pasta.
+        pub fn copy_permissions(_file: &File, _like: &Metadata) -> io::Result<()> {
+            Ok(())
+        }
+
+        /// Põe `from` no lugar de `to`, os dois nesta pasta (`MoveFileEx` com substituição).
+        pub fn replace(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
+            check_name(from)?;
+            check_name(to)?;
+            std::fs::rename(self.path.join(from), self.path.join(to))
+        }
+
+        pub fn remove_file(&self, name: &OsStr) -> io::Result<()> {
+            check_name(name)?;
+            std::fs::remove_file(self.path.join(name))
         }
     }
 }

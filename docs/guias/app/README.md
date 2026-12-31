@@ -105,6 +105,15 @@ Para editar ou excluir o espaço ativo, abra o seletor e escolha **Editar espaç
 Na aba **Projetos**, busque por nome ou pasta. A busca mantém a seleção.
 As abas **Padrões** e **Ferramentas** reúnem as opções compartilhadas. Os projetos e o histórico ficam intactos.
 
+Para trazer um espaço do VS Code, use **Importar do VS Code** no seletor e escolha o arquivo `.code-workspace`. O espaço
+leva o nome do arquivo, e as pastas que ainda não são projetos são cadastradas. Se já houver um espaço com esse nome, os
+projetos são acrescentados a ele. As pastas que não existem no computador ficam de fora, com aviso. Do arquivo, só entra a
+lista de pastas.
+
+Com um espaço escolhido, **Exportar para o VS Code** grava o arquivo na pasta que você indicar. Se ele já existir, o app
+pergunta antes, troca só a lista de pastas e mantém o resto, como `settings`; os comentários se perdem. Os dois lados não
+ficam em sincronia: importe ou exporte de novo depois de mudar.
+
 O primeiro espaço fornece os padrões. No projeto, use **Usar padrões de** para trocar a
 origem ou escolher **Somente projeto**. Se remover a origem, o projeto volta a usar só
 suas configurações. As instruções do espaço vêm antes das do projeto. As escolhas locais
@@ -284,7 +293,7 @@ ferramentas** ficam em volta da tela atual:
   vai ficar: na da esquerda, a parte de cima é a posição da esquerda e a de baixo, a de baixo. Você também pode soltar perto de uma borda da
   tela: a prévia mostra o espaço, e a janela já abre ali. No meio da tela nada muda, e `Esc` desiste. **Mover para**, no menu ⋮ da
   janela ou no clique direito do botão, faz o mesmo.
-- Uma janela por posição aparece de cada vez, e a largura (ou altura) de cada uma fica salva.
+- Uma janela por posição aparece de cada vez (as telas de plugins do mesmo lado [dividem a delas](../plugins.md#integrar-uma-tela-ao-app)), e a largura (ou altura) de cada uma fica salva.
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por
   baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**.
 - Abrir ou fechar uma janela nunca recarrega a tela atual.

@@ -7,9 +7,13 @@
 //! - [`Caller::Master`] (token mestre: o app e a CLI) alcança tudo.
 //! - [`Caller::External`] (token com escopo, de um sistema externo) e [`Caller::Plugin`] só alcançam as
 //!   rotas de [`ROUTES`] cujo escopo têm, mais as de [`PUBLIC`]. **Negar por padrão:** rota fora da
-//!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava arquivos, mexe
+//!   tabela responde `403` com `code: "forbidden"`. Tudo o que abre shell, lê ou grava o conteúdo de arquivos, mexe
 //!   em serviços, terminais, configurações do daemon, tokens, plugins, no cofre de segredos (`/api/vault*`:
 //!   os valores viram credencial das conexões) ou no sistema fica de fora de propósito: só o mestre alcança.
+//!
+//! Dos arquivos de um projeto, os escopos dão só os nomes: `files:read` lista, e `files:write` cria vazio, renomeia e manda
+//! para a lixeira (ADR 0095). O conteúdo só sai e só muda por uma pesquisa, com escopos próprios: `files:search` devolve as linhas
+//! encontradas, e `files:replace` troca o texto delas (ADR 0097). Abrir ou gravar um arquivo inteiro continua só do mestre.
 //!
 //! Rota nova precisa de uma linha em [`ROUTES`] (ou fica só do mestre); um teste de `lib.rs` confere
 //! que toda linha da tabela é uma rota de verdade e que o resto responde `403` a um token com todos
@@ -33,6 +37,10 @@ pub const ALL: &[(&str, &str)] = &[
     ("projects:read", "Ler os projetos cadastrados, o estado do git e os commits"),
     ("projects:write", "Cadastrar, mudar, pausar e remover projetos"),
     ("projects:clone", "Clonar projetos dos servidores de AV_CLONE_HOSTS com o login do git da máquina e buscar as novidades deles"),
+    ("files:read", "Ver os nomes dos arquivos e pastas dos projetos e quais mudaram no git, sem o conteúdo"),
+    ("files:write", "Criar arquivos vazios e pastas, renomear, mover e mandar para a lixeira nos projetos"),
+    ("files:search", "Pesquisar no texto dos arquivos dos projetos e ler as linhas encontradas, menos nos que o git ignora"),
+    ("files:replace", "Trocar texto dentro dos arquivos dos projetos, a partir de uma pesquisa"),
     ("presets:read", "Ler presets e modelos de tarefa"),
     ("presets:write", "Criar, mudar, duplicar e apagar presets e modelos de tarefa"),
     ("events:read", "Seguir o feed de mudanças (/api/changes), o WebSocket do barramento e ver os jobs dos escopos que o token tem"),
@@ -117,6 +125,7 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/projects", "projects:read"),
     ("GET", "/api/projects/{id}/git", "projects:read"),
     ("GET", "/api/projects/{id}/commits", "projects:read"),
+    ("GET", "/api/projects/{id}/history", "projects:read"),
     ("GET", "/api/providers", "projects:read"),
     ("GET", "/api/repos/status", "projects:read"),
     // projects:write
@@ -127,6 +136,19 @@ pub const ROUTES: &[(&str, &str, &str)] = &[
     // A pasta de destino (`into`) e os servidores fora de `AV_CLONE_HOSTS` são só do mestre (`routes/projects.rs`).
     ("POST", "/api/projects/clone", "projects:clone"),
     ("POST", "/api/projects/{id}/fetch", "projects:clone"),
+    // files:read. O conteúdo (`/file`, `/base`, `/changes`) fica sem linha.
+    ("GET", "/api/projects/{id}/files", "files:read"),
+    ("GET", "/api/projects/{id}/file-index", "files:read"),
+    ("GET", "/api/projects/{id}/file-status", "files:read"),
+    // A mensagem e os nomes dos arquivos do commit, sem o diff.
+    ("GET", "/api/projects/{id}/commits/{commit}", "files:read"),
+    // files:write
+    ("POST", "/api/projects/{id}/entries", "files:write"),
+    ("PUT", "/api/projects/{id}/entries", "files:write"),
+    ("POST", "/api/projects/{id}/entries/trash", "files:write"),
+    // files:search e files:replace: o único caminho até o conteúdo (ADR 0097). São `POST` só pelo tamanho do pedido.
+    ("POST", "/api/projects/{id}/search", "files:search"),
+    ("POST", "/api/projects/{id}/replace", "files:replace"),
     // presets:read
     ("GET", "/api/presets", "presets:read"),
     ("GET", "/api/templates", "presets:read"),

@@ -528,7 +528,14 @@ export interface TaskFileListing {
 
 export interface TaskFile {
   text: string;
+  /** Identifica esta versão do arquivo; volta ao gravar, para não passar por cima da mudança de outro programa. */
+  revision: string;
+  /** Grande demais para gravar: abre só para ler. */
+  large?: boolean;
 }
+
+/** Sem `revision`, o arquivo é criado e não pode existir. */
+export type TaskFileSave = Pick<TaskFile, "text"> & Partial<Pick<TaskFile, "revision">>;
 
 /** O que `POST /tasks/{id}/annotate` aceita; campos ausentes não mudam. */
 export interface AnnotateBody {
@@ -955,11 +962,13 @@ export interface PluginAction {
   navigation?: boolean;
   /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
   native_browser?: boolean;
-  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler";
+  icon?: "list_checks" | "notebook" | "calendar" | "timer" | "puzzle" | "globe" | "pencil_ruler" | "files" | "git_branch" | "search";
   /** Aceito, mas sem lugar próprio no app: a tela que só tem ele aparece no menu do topo. */
   sidebar?: boolean;
   badge?: boolean;
   window?: boolean;
+  /** O lado em que a janela aparece. Sem ele, à direita. */
+  side?: "left" | "right";
   id: string;
   label: string;
   location: "palette" | "project" | "file" | "session" | "task" | "screen" | "dashboard" | "chat" | "message";
@@ -1412,6 +1421,12 @@ async function avatarBlob(id: string): Promise<Blob> {
 }
 
 /** O arquivo de um anexo, para mostrar (`GET /tasks/{id}/attachments/{name}`). */
+async function fileImage(path: string): Promise<Blob> {
+  const resp = await send(base() + path, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 async function attachmentBlob(id: string, name: string): Promise<Blob> {
   const resp = await send(`${base()}/tasks/${id}/attachments/${encodeURIComponent(name)}`, { headers: await authHeaders() });
   if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
@@ -1461,6 +1476,15 @@ export interface DirListing {
   path: string;
   parent: string | null;
   dirs: { name: string; path: string }[];
+  /** Os `.code-workspace` do VS Code na pasta. */
+  workspaces: { name: string; path: string }[];
+}
+
+/** O que a importação de um `.code-workspace` fez: `added` projetos novos; `missing`, as pastas que não existem aqui. */
+export interface WorkspaceImport {
+  workspace: Workspace;
+  added: number;
+  missing: string[];
 }
 
 /** Projeto achado dentro de uma pasta; `git` falso: só tem manifesto (`package.json`, `pom.xml`...). */
@@ -1778,7 +1802,8 @@ export const api = {
     request<ImportReport>("/config/import", { method: "POST", body: JSON.stringify(bundle) }),
   /** Abre a pasta da tarefa (a worktree, se houver) ou do projeto no editor do daemon (`AV_EDITOR`). */
   openTaskInEditor: (id: string) => request<{ opened: string }>(`/tasks/${id}/open-editor`, { method: "POST" }),
-  openProjectInEditor: (id: string) => request<{ opened: string }>(`/projects/${id}/open-editor`, { method: "POST" }),
+  openProjectInEditor: (id: string, path?: string) =>
+    request<{ opened: string }>(`/projects/${id}/open-editor${path ? `?path=${encodeURIComponent(path)}` : ""}`, { method: "POST" }),
   /** Cancela as tarefas ativas do usuário (com subtarefas), de um projeto ou de todos. */
   cancelAll: (project?: string | null) =>
     request<{ cancelled: number }>("/tasks/cancel-all", { method: "POST", body: JSON.stringify({ project: project ?? null }) }),
@@ -1804,6 +1829,10 @@ export const api = {
   saveWorkspace: (space: Partial<Workspace>) => request<Workspace>(space.id ? `/workspaces/${space.id}` : "/workspaces", {
     method: space.id ? "PUT" : "POST", body: JSON.stringify(space),
   }),
+  importWorkspace: (path: string) =>
+    request<WorkspaceImport>("/workspaces/import", { method: "POST", body: JSON.stringify({ path }) }),
+  exportWorkspace: (id: string, path: string, overwrite: boolean) =>
+    request<{ path: string }>(`/workspaces/${id}/export`, { method: "POST", body: JSON.stringify({ path, overwrite }) }),
   deleteWorkspace: (id: string) => request<void>(`/workspaces/${id}`, { method: "DELETE" }),
   workspaceSource: (id: string, source: string | null) =>
     request<void>(`/projects/${id}/workspace-source`, { method: "PUT", body: JSON.stringify(source) }),
@@ -1895,11 +1924,9 @@ export const api = {
     request<WorkItem>(`/projects/${projectId}/work-items/${encodeURIComponent(id)}?provider=${encodeURIComponent(provider)}`),
   workItemImage,
   taskRemoteImage,
-  taskFileImage: async (id: string, path: string, attachments = false): Promise<Blob> => {
-    const resp = await send(`${base()}/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`, { headers: await authHeaders() });
-    if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
-    return resp.blob();
-  },
+  taskFileImage: (id: string, path: string, attachments = false) =>
+    fileImage(`/tasks/${id}/file-image?${new URLSearchParams({ path, ...(attachments ? { attachments: "true" } : {}) })}`),
+  projectFileImage: (id: string, path: string) => fileImage(`/projects/${id}/file-image?${new URLSearchParams({ path })}`),
   /** Estados para os quais o item pode ir, com o atual marcado. */
   workItemStates: (projectId: string, provider: IntegrationProvider, id: string) =>
     request<WorkItemState[]>(
@@ -1996,6 +2023,8 @@ export const api = {
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>
     request<TaskFile>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`),
+  saveTaskFile: (id: string, path: string, file: TaskFileSave) =>
+    request<Pick<TaskFile, "revision">>(`/tasks/${id}/file?path=${encodeURIComponent(path)}`, { method: "PUT", body: JSON.stringify(file) }),
   /** O que mudou na pasta do projeto desde o HEAD; `null` fora de um repositório git. */
   projectChanges: (id: string) => request<TaskReview | null>(`/projects/${id}/changes`),
   /** Conteúdo do arquivo no HEAD do projeto (`null` se não existia), para o diff do editor. */
@@ -2017,6 +2046,8 @@ export const api = {
     request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
   projectFile: (id: string, path: string) =>
     request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`),
+  saveProjectFile: (id: string, path: string, file: TaskFileSave) =>
+    request<Pick<TaskFile, "revision">>(`/projects/${id}/file?path=${encodeURIComponent(path)}`, { method: "PUT", body: JSON.stringify(file) }),
   /** Sessões locais das CLIs dentro dos projetos cadastrados. */
   sessions: () => request<SessionList>("/sessions"),
   sessionStats: () => request<SessionStats[]>("/sessions/stats"),

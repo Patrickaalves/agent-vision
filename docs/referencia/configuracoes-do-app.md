@@ -279,6 +279,9 @@ para todo o sistema, nas tarefas e conversas novas. Veja [Painéis montados pelo
 | --- | --- | --- | --- |
 | **Painel de arquivos ao abrir uma tarefa** | Aberto, Fechado | Fechado | se o painel de arquivos começa aberto ao lado da conversa ([Arquivos da tarefa](../guias/arquivos-da-tarefa.md)) |
 | **Editor e conversa** | Empilhados, Lado a lado | Lado a lado | como um arquivo aberto divide a tela com a conversa; lado a lado vira empilhado em janela estreita |
+| **Abrir arquivos prontos para editar** | Ligado, Desligado | Desligado | dispensa o botão **Editar**; nada é gravado até você salvar ([Editar um arquivo](../guias/arquivos-da-tarefa.md#editar-um-arquivo)) |
+| **Abrir Markdown formatado** | Ligado, Desligado | Ligado | um arquivo `.md` abre como página, e não o código dele ([Ver um Markdown formatado](../guias/arquivos-da-tarefa.md#ver-um-markdown-formatado)) |
+| **Linguagem por nome de arquivo** | `nome: linguagem`, separados por vírgula | vazio | que linguagem colore cada arquivo, antes da detecção automática, como o `files.associations` do VS Code. Exemplo: `*.inc: php, Jenkinsfile: java` |
 
 ### Navegador
 
@@ -509,7 +512,7 @@ de processo (processo principal, interface/renderer, GPU e auxiliares do CEF), s
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
 `av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
-`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.setup` (o
+`av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.drafts`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver
 [Armazenamento](../conceitos/armazenamento.md).

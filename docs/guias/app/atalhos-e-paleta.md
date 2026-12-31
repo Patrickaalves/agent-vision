@@ -51,6 +51,8 @@ Tarefas, Ajuda, No quadro, Janela Serviços, No terminal), com uma busca por aç
 
 - **Mudar** grava a tecla pressionada: um acorde com modificador, como `Ctrl+Shift+B`, ou duas teclas
   soltas em sequência, como `G B`. Esc cancela a gravação.
+- No [tamanho do texto de um arquivo](../arquivos-da-tarefa.md#tamanho-do-texto), a gravação também aceita segurar `Ctrl`, `Alt` ou
+  `Shift` e girar a rodinha. Ela aparece como `Scroll`.
 - **Tirar** deixa a ação sem atalho.
 - **Padrão** volta ao original; **Restaurar todos os atalhos padrão** volta todos.
 - A mesma tecla em duas ações do mesmo lugar é avisada. Teclas do quadro só valem nele e podem repetir

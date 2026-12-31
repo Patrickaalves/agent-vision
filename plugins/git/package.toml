@@ -1,0 +1,5 @@
+category = "productivity"
+runtime = "TypeScript (Node.js)"
+license = "MIT"
+tags = ["git", "graph", "grafo", "commits", "branches", "mcp-apps"]
+files = ["plugin.toml", "package.json", "settings.schema.json", "av-plugin-sdk.ts", "main.ts", "tools.ts", "layout.ts", "store.ts", "ui/git.html", "LICENSE", "README.md"]

@@ -6,11 +6,12 @@ import type { CodeEditorHandle } from "@/components/CodeEditor";
 interface Common {
   uri: string;
   label: string;
+  zoom?: number;
   ask?: { label: string; run: () => void };
   ref?: Ref<CodeEditorHandle>;
 }
 
-function Field({ label, value, ask, onChange, ref }: Omit<Common, "uri"> & { value: string; onChange?: (value: string) => void }) {
+function Field({ label, zoom, value, ask, onChange, ref }: Omit<Common, "uri"> & { value: string; onChange?: (value: string) => void }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({
     selectedLines() {
@@ -32,6 +33,7 @@ function Field({ label, value, ask, onChange, ref }: Omit<Common, "uri"> & { val
     <textarea
       ref={area}
       aria-label={label}
+      data-zoom={zoom}
       value={value}
       readOnly={!onChange}
       onChange={(event) => onChange?.(event.currentTarget.value)}
@@ -46,7 +48,7 @@ function Field({ label, value, ask, onChange, ref }: Omit<Common, "uri"> & { val
   );
 }
 
-export function CodeEditor({ uri: _uri, ...props }: Common & { value: string; onChange?: (value: string) => void }) {
+export function CodeEditor({ uri: _uri, file: _file, light: _light, ...props }: Common & { value: string; file?: boolean; light?: boolean; onChange?: (value: string) => void }) {
   return <Field {...props} />;
 }
 
@@ -60,3 +62,5 @@ export function CodeDiff({ uri: _uri, original, modified, ...props }: Common & {
 }
 
 export function disposeModel(_uri: string) {}
+
+export function warmEditor() {}

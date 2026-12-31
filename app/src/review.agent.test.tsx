@@ -249,7 +249,7 @@ test("abre o diff no editor ao lado da conversa, referencia linhas sem permitir 
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   const base = vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
   vi.spyOn(api, "taskFile")
-    .mockResolvedValue({ text: "primeira\nsegunda\n" });
+    .mockResolvedValue({ text: "primeira\nsegunda\n", revision: "r1" });
   const agent = createAgent();
   renderApp();
 
@@ -307,7 +307,7 @@ test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", asyn
     entries: path ? [{ name: "titulo.ts", directory: false }] : [{ name: "src", directory: true }],
     truncated: false,
   }));
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "texto do arquivo" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "texto do arquivo", revision: "r1" });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
   const panel = screen.getByRole("complementary", { name: "Arquivos" });
@@ -329,7 +329,7 @@ test("carrega uma pasta da árvore ao expandir e abre o arquivo escolhido", asyn
 
 test("mantém o painel, o arquivo aberto e a referência ao estreitar a janela", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "original" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "original", revision: "r1" });
   const media = Object.assign(new EventTarget(), { matches: true });
   vi.stubGlobal("matchMedia", () => media);
   renderApp();
@@ -361,7 +361,7 @@ test.each([
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", delegateOptionsOpen: true, openFiles: true, editorSplit }));
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo");
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "novo", revision: "r1" });
   renderApp();
   const files = await screen.findByRole("complementary", { name: "Arquivos" });
   fireEvent.click(await within(files).findByRole("button", { name: /src\/titulo.ts/ }));
@@ -375,7 +375,7 @@ test.each([
 test("abas voltam depois de reabrir o app com o conteúdo atual do disco", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("export const titulo = \"antigo\";\n");
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\n", revision: "r1" });
   renderApp();
   fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
   fireEvent.click(await within(screen.getByRole("complementary", { name: "Arquivos" })).findByRole("button", { name: /src\/titulo.ts/ }));
@@ -386,7 +386,7 @@ test("abas voltam depois de reabrir o app com o conteúdo atual do disco", async
 
   // Fechar o app grava o workspace; um agent mudou o arquivo enquanto isso.
   cleanup();
-  read.mockResolvedValue({ text: "mudança do agent\n" });
+  read.mockResolvedValue({ text: "mudança do agent\n", revision: "r1" });
   renderApp();
   const reopened = await screen.findByRole("region", { name: "Arquivos abertos" });
   const restored = await within(reopened).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/titulo.ts" });

@@ -184,7 +184,7 @@ test("gráfico não lê caminho de fora da pasta da tarefa", async () => {
 });
 
 test("a prévia roda na página isolada, recebe o HTML e o tema, e se ajusta à altura do conteúdo", async () => {
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "<style>button{color:red}</style><button>Delegar</button><script>go()</script><script src='https://x.test/a.js'></script>" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "<style>button{color:red}</style><button>Delegar</button><script>go()</script><script src='https://x.test/a.js'></script>", revision: "r1" });
   show(fence([add("/root", "r"), add("/elements/r", el("Preview", { label: "Tecla", file: "botoes/01.html" }))].join("\n")), "t1");
   const frame = await screen.findByTitle<HTMLIFrameElement>("Tecla");
   await waitFor(() => expect(read).toHaveBeenCalledWith("t1", "botoes/01.html"));
@@ -320,7 +320,7 @@ const chart = (file: string) => fence([add("/root", "r"), add("/elements/r", el(
 const lines = (container: HTMLElement) => [...container.querySelectorAll("path.stroke-running")].map((p) => p.getAttribute("d"));
 
 test("o gráfico usa a largura toda numa série de anos e desenha a linha de zeros", async () => {
-  vi.spyOn(api, "taskFile").mockImplementation(async (_id, file) => ({ text: JSON.stringify({ x: [2020, 2023, 2026], y: file === "z.json" ? [0, 0, 0] : [1, 2, 3], v: [] }) }));
+  vi.spyOn(api, "taskFile").mockImplementation(async (_id, file) => ({ text: JSON.stringify({ x: [2020, 2023, 2026], y: file === "z.json" ? [0, 0, 0] : [1, 2, 3], v: [] }), revision: "r1" }));
   const { container } = chat([asks(1), says(2, `${chart("a.json")}\n\n${chart("z.json")}`)]);
   await waitFor(() => expect(lines(container)).toHaveLength(2));
   const [years, zeros] = lines(container);
@@ -331,7 +331,7 @@ test("o gráfico usa a largura toda numa série de anos e desenha a linha de zer
 
 test("a mensagem nova lê de novo o arquivo que o agent regravou", async () => {
   let version = 0;
-  const read = vi.spyOn(api, "taskFile").mockClear().mockImplementation(async () => ({ text: JSON.stringify({ x: [0, 1], y: [0, ++version * 10] }) }));
+  const read = vi.spyOn(api, "taskFile").mockClear().mockImplementation(async () => ({ text: JSON.stringify({ x: [0, 1], y: [0, ++version * 10] }), revision: "r1" }));
   chat([asks(1), says(2, chart("a.json")), asks(3), says(4, chart("a.json"))]);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   expect(await screen.findByRole("figure", { name: /máximo de 20/ })).toBeTruthy();

@@ -64,6 +64,36 @@ impl Manager {
             .map_err(ManagerError::Internal)
     }
 
+    /// Estado do git de cada arquivo mudado do projeto, sem o diff. `None` fora de um repositório.
+    pub async fn project_file_status(&self, id: Uuid) -> Result<Option<(Vec<git::FileStatus>, bool)>> {
+        let path = self.project_path(id)?;
+        tokio::task::spawn_blocking(move || git::file_status(&path))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(ManagerError::Internal)
+    }
+
+    /// O histórico do projeto como grafo. `known`: o resumo que o cliente já tem. `None` fora de um repositório.
+    pub async fn project_history(
+        &self,
+        id: Uuid,
+        scope: git::graph::Scope,
+        limit: usize,
+        known: Option<String>,
+    ) -> Result<Option<git::graph::History>> {
+        let path = self.project_path(id)?;
+        tokio::task::spawn_blocking(move || git::graph::history(&path, scope, limit, known.as_deref()))
+            .await
+            .map_err(anyhow::Error::from)?
+            .map_err(ManagerError::Internal)
+    }
+
+    /// A mensagem de um commit do projeto e os nomes dos arquivos que ele mudou. `None` fora de um repositório.
+    pub async fn project_commit(&self, id: Uuid, commit: String) -> Result<Option<git::graph::CommitDetail>> {
+        let path = self.project_path(id)?;
+        Ok(tokio::task::spawn_blocking(move || git::graph::commit_detail(&path, &commit)).await.map_err(anyhow::Error::from)??)
+    }
+
     /// Commits recentes do projeto, cada um com a tarefa que o gerou (merge de worktree), se houver.
     /// `None` fora de um repositório git.
     pub async fn project_commits(&self, id: Uuid, limit: usize) -> Result<Option<Vec<crate::model::ProjectCommit>>> {

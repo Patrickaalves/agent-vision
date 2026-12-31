@@ -51,7 +51,8 @@ export function overList(area: number, column: number): { width: number; covers:
 function useSizes(viewport: HTMLElement | null) {
   const [sizes, setSizes] = useState<{ area: number; column: number }>();
   useLayoutEffect(() => {
-    const column = viewport?.querySelector("ol")?.parentElement;
+    // A marca é de `ConversationScroll`: o pai da lista de mensagens pode ser um `display: contents`, sem largura.
+    const column = viewport?.querySelector<HTMLElement>("[data-conversation-column]");
     if (!viewport || !column) return;
     const measure = () => {
       const next = { area: viewport.clientWidth, column: column.offsetWidth };
@@ -60,6 +61,7 @@ function useSizes(viewport: HTMLElement | null) {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
+    observer.observe(column);
     return () => observer.disconnect();
   }, [viewport]);
   return sizes;
