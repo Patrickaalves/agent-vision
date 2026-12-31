@@ -958,6 +958,18 @@ export type PluginMenuContext =
   | { surface: "session"; project_id: string; resource: { kind: "session"; agent: AgentKind; id: string } }
   | { surface: "file"; project_id?: string; resource: { kind: "file"; path: string } };
 
+export type PluginSurface =
+  | "dashboard"
+  | "chat"
+  | "message"
+  | "task_details"
+  | "composer_toolbar"
+  | "composer_chip"
+  | "chat_header"
+  | "chat_banner"
+  | "turn_footer"
+  | "settings_section";
+
 export interface PluginAction {
   navigation?: boolean;
   /** No app desktop, a tela é o navegador da própria janela. Só vale num plugin `embedded`. */
@@ -971,7 +983,7 @@ export interface PluginAction {
   side?: "left" | "right";
   id: string;
   label: string;
-  location: "palette" | "project" | "file" | "session" | "task" | "screen" | "dashboard" | "chat" | "message";
+  location: "palette" | "project" | "file" | "session" | "task" | "screen" | PluginSurface;
 }
 
 export interface PluginInfo {
@@ -1740,7 +1752,7 @@ export const api = {
   /** O uso de plugins e ferramentas para mandar num relato, sem nomes que o usuário escolheu. */
   diagnostics: () => request<Diagnostics>("/diagnostics"),
   setPluginUsageDays: (keep_days: number) => request<PluginUsageReport>("/plugin-usage", { method: "PUT", body: JSON.stringify({ keep_days }) }),
-  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: "dashboard" | "chat" | "message"; project_id?: string }) =>
+  pluginAction: (plugin: string, action: string, task_id?: string, screen = false, interaction?: PluginInteraction, context?: PluginMenuContext | { surface: PluginSurface; project_id?: string }) =>
     request<PluginPanelData>(`/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`, {
       method: "POST", body: JSON.stringify({ task_id, screen, interaction, ...context }),
     }),

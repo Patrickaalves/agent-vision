@@ -12,7 +12,7 @@ import { fileChanges, inputFiles, workKind } from "@/lib/work-summary";
 import { cost, elapsed, toolSummary } from "@/lib/format";
 import { hasOpenPermission, messageText, metadataOf, turnOf, type PermissionEntry } from "@/lib/transcript";
 import { Markdown } from "@/components/Content";
-import { MessageButtons } from "@/components/PluginSurfaces";
+import { MessageButtons, TurnFooterButtons } from "@/components/PluginSurfaces";
 import { CopyButton } from "@/components/CopyButton";
 import { PermissionBlock } from "@/components/PermissionCard";
 import { isServiceProposal, proposalOf } from "@/lib/service-proposal";
@@ -368,6 +368,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         <div className="text-muted-fg flex items-center gap-2 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <MessageTime message={message} />
           {copyText && <MessageButtons text={copyText} />}
+          {copyText && <TurnFooterButtons text={copyText} />}
           {copyText && <CopyButton text={copyText} label={t("transcript.copyMessage")} />}
         </div>
       )}

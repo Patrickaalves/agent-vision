@@ -12,6 +12,7 @@ import type { TaskWorktree } from "@/api";
 import { cx } from "@/lib/cx";
 import type { LedOrchestration } from "@/lib/led-orchestrations";
 import { ChatServers } from "./ChatServers";
+import { PluginTaskDetails } from "./PluginSurfaces";
 import { ConversationSubagents } from "./ConversationSubagents";
 import { BranchMeta, ChangesSection, useFolderGit } from "./DetailSections";
 import { Meta } from "./DetailMeta";
@@ -126,7 +127,8 @@ export function ConversationDetails({ cwd, worktree, messages, taskId, led, runn
     <div className="flex flex-col divide-y divide-[var(--av-border-subtle)] px-4 [&>*]:py-3">
       {detailIdentity && identity}
       {visible.map(id => <Fragment key={id}>{content[id]}</Fragment>)}
-      {!visible.length &&
+      {taskId && <PluginTaskDetails task={taskId} />}
+      {!visible.length && !taskId &&
         <p className="text-muted-fg text-xs">{t("details.empty")}</p>}
       {children}
     </div>

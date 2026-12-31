@@ -1484,7 +1484,20 @@ impl Hosts {
         let location = input.location().map_err(bad)?;
         let super::panels::ActionInput { task_id: task, project_id, screen, interaction, surface, resource } = input;
         let host = self.demand_host(id, Demand::Extension).await.map_err(|e| (StatusCode::CONFLICT, e))?;
-        let contextual = matches!(location, Location::Chat | Location::Message | Location::Project | Location::Session | Location::File);
+        let contextual = matches!(
+            location,
+            Location::Chat
+                | Location::Message
+                | Location::TaskDetails
+                | Location::ComposerToolbar
+                | Location::ComposerChip
+                | Location::ChatHeader
+                | Location::ChatBanner
+                | Location::TurnFooter
+                | Location::Project
+                | Location::Session
+                | Location::File
+        );
         let project = if contextual || task.is_some() {
             let manager = self.manager.clone();
             tokio::task::spawn_blocking(move || -> anyhow::Result<Option<String>> {

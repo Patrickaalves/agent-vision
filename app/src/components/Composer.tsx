@@ -24,6 +24,7 @@ import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
+import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
 import { DueCommands, useDueCommands } from "./CommandResults";
 import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
 import type { BotContinuation } from "./BotRequestCards";
@@ -422,6 +423,9 @@ export function Composer({
           start={
             <>
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
+              {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
+                insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
+                submit={(value) => deliver(value, [], {}, () => {})} />}
               {!blocked && mention.picker}
               {!blocked && slash.picker}
             </>
@@ -464,6 +468,9 @@ export function Composer({
             </div>
           )}
           {context.chips}
+          {!blocked && <PluginComposerChips task={task.id} project={project?.id}
+            insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
+            submit={(value) => deliver(value, [], {}, () => {})} />}
           {!blocked && <DueCommands task={task.id} commands={due} />}
           <Textarea
             ref={mention.ref}

@@ -28,7 +28,16 @@ pub(super) fn validate_actions(actions: &[Action]) -> Result<(), PluginError> {
         || actions.iter().any(|a| {
             ((a.sidebar || a.window || a.navigation) && a.location != Location::Screen)
                 || (a.side.is_some() && !a.window)
-                || (a.badge && !matches!(a.location, Location::Screen | Location::Chat))
+                || (a.badge
+                    && !matches!(
+                        a.location,
+                        Location::Screen
+                            | Location::Chat
+                            | Location::TaskDetails
+                            | Location::ComposerToolbar
+                            | Location::ComposerChip
+                            | Location::ChatHeader
+                    ))
                 || (a.icon.is_some() && matches!(a.location, Location::Palette | Location::Task | Location::Project | Location::File | Location::Session))
                 || !valid_id(&a.id)
                 || !ids.insert(&a.id)
@@ -292,6 +301,13 @@ pub enum Location {
     Project,
     File,
     Session,
+    TaskDetails,
+    ComposerToolbar,
+    ComposerChip,
+    ChatHeader,
+    ChatBanner,
+    TurnFooter,
+    SettingsSection,
 }
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
