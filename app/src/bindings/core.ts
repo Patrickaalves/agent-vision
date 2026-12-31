@@ -3545,7 +3545,7 @@ export type StoreState = "ready" | "off" | "unpublished";
  */
 export type StoreView = { state: StoreState, packages: Array<StorePackage>, 
 /**
- * Só com pacotes de `packages`.
+ * Só com pacotes de `packages`. Falta na resposta de um daemon anterior à vitrine, que o `av` mais novo também lê.
  */
 collections: Array<Collection>, 
 /**
