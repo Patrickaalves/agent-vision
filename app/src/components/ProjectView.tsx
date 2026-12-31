@@ -1,11 +1,11 @@
 import { WorkspaceSource } from "./WorkspacePicker";
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { TaskMenu } from "@/components/menus/TaskMenu";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@ui-sdk/react/button";
-import { FolderOpenIcon, GitBranchIcon, ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
+import { ListTreeIcon, MessagesSquareIcon, PauseIcon, PlayIcon, PlusIcon, SquareKanbanIcon } from "lucide-react";
 import { activeCount, isSettled, type Task } from "@/api";
 import { useActiveChats, useBoardCounts, useChatSubtasks, useProjectChats, useProjectGit, useProjects, useTasks, useTemplates, useUsage } from "@/lib/daemon";
 import { useRepoStatus } from "@/lib/repo-status";
@@ -33,23 +33,20 @@ import { ProjectCommits } from "./ProjectCommits";
 import { ProjectCode } from "./ProjectCode";
 import { ProjectIcon } from "./ProjectIcon";
 import { RepoStatusSummary } from "./RepoStatusSummary";
-import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "./TaskFiles";
+import { FileBrowserButton } from "./FileBrowserButton";
+import { LocalGitSummary } from "./LocalGitSummary";
 import { ProjectBots } from "./bots/ProjectBots";
 
 const NONE: Task[] = [];
 
 /**
- * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos
- * do projeto abrem no editor ao lado (o mesmo workspace `project:<id>` das sessões locais); é aqui que
- * o link de stack trace da janela Serviços abre o arquivo.
+ * Tudo de um projeto num lugar: git, tarefas abertas, custo do mês, sessões e modelos. Os arquivos e o histórico
+ * completo do git são dos plugins da Loja; um arquivo aberto aparece no editor do centro (`CenterEditorSplit`).
  */
 export function ProjectView({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const projects = useProjects().data ?? [];
   const project = projects.find((p) => p.id === projectId);
-  const files = useProjectFiles(project);
-  const { workspace: { filesOpen }, update } = files;
-  const filesTrigger = useRef<HTMLButtonElement>(null);
   const { countChats } = useUserSettings();
   const git = useProjectGit(project?.id).data;
   const repoStatus = useRepoStatus().data?.find(({ project }) => project.id === projectId);
@@ -80,7 +77,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const projectTemplates = templates.filter((tpl) => tpl.project_id === projectId);
 
   if (!project) return <p className="text-muted-fg p-8 text-sm">{t("projectView.notFound")}</p>;
-  const overview = (
+  return (
     <section className="flex min-h-0 flex-col gap-6 overflow-y-auto px-4 py-6 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -89,17 +86,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
           </h1>
           <p className="text-muted-fg truncate font-mono text-xs">{project.path}</p>
           {project.paused && <p role="status" className="text-queued mt-1 text-sm">{t("pause.banner")}</p>}
-          {repoStatus && <div className="mt-2"><RepoStatusSummary repo={repoStatus} /></div>}
+          {/* Sem remoto conhecido, o resumo do git vem só da pasta. */}
+          {(repoStatus || git) && <div className="mt-2">{repoStatus ? <RepoStatusSummary repo={repoStatus} /> : <LocalGitSummary project={project} git={git} large />}</div>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            ref={filesTrigger}
-            aria-expanded={filesOpen}
-            aria-controls="task-files"
-            onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
-          >
-            <FolderOpenIcon aria-hidden /> {t("taskFiles.title")}
-          </Button>
+          <FileBrowserButton>{t("taskFiles.title")}</FileBrowserButton>
           <ActionButton id="project.pause" target={{ kind: "project", project, cwd: project.path }} pressed={!!project.paused} hint={t("pause.hint")}>
             {project.paused ? <PlayIcon aria-hidden /> : <PauseIcon aria-hidden />} {t(project.paused ? "pause.resume" : "pause.pause")}
           </ActionButton>
@@ -127,20 +118,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
         <Stat label={t("projectView.failed")} value={count(counts?.failed ?? 0)} />
         <Stat label={t("projectView.cost30")} value={money(monthCost)} />
       </dl>
-
-      {git !== undefined && (
-        <section aria-labelledby="pv-git" className="flex flex-col gap-1 text-sm">
-          <h2 id="pv-git" className="font-medium">{t("projectView.git")}</h2>
-          {git === null ? <p className="text-muted-fg">{t("projectView.noGit")}</p> : (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="inline-flex items-center gap-1 font-mono text-xs"><GitBranchIcon aria-hidden className="size-3.5" />{git.branch ?? t("projectView.detached")}</span>
-              {git.head && <span className="text-muted-fg truncate">{git.head.summary}</span>}
-              <span className="text-muted-fg text-xs">{t("projectView.changes", { count: git.staged + git.unstaged + git.untracked })}</span>
-              {(git.ahead > 0 || git.behind > 0) && <span className="text-xs">↑{git.ahead} ↓{git.behind}</span>}
-            </p>
-          )}
-        </section>
-      )}
 
       <ProjectCode project={project} />
 
@@ -196,23 +173,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </section>
       </div>
     </section>
-  );
-  return (
-    <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-      <FilesSplit
-        open={filesOpen}
-        main={<EditorSplit files={files}>{overview}</EditorSplit>}
-        files={
-          <FilesPanel
-            files={files}
-            onClose={() => {
-              update((state) => ({ ...state, filesOpen: false }));
-              filesTrigger.current?.focus();
-            }}
-          />
-        }
-      />
-    </div>
   );
 }
 

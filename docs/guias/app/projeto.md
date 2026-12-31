@@ -24,7 +24,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
   mescladas, com link para cada tarefa.
 - O resumo do repositório (CI, PRs e issues), quando o provedor do remote o oferece, como o
   [GitHub](../integracoes/github.md), e a seção do índice de código, quando algum plugin oferece a capacidade `code_insights`.
-- O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
+- **Arquivos**: abre o [Explorador de arquivos](../arquivos-da-tarefa.md#explorador-de-arquivos). Sem ele ligado, abre os plugins da [Loja](loja.md#plugins).
 
 ## Clonar do Git
 

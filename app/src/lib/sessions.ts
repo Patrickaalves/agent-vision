@@ -27,7 +27,7 @@ export function useLocalSession(agent: AgentKind, id: string) {
   const indexed = useQuery({
     queryKey: ["local-session-info", agent, id],
     queryFn: () => api.sessionInfo(agent, id),
-    enabled: !!list.data && !listed,
+    enabled: !!id && !!list.data && !listed,
     staleTime: 15_000,
     retry: false,
   });

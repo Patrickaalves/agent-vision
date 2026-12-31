@@ -30,7 +30,7 @@ import { zoomBy } from "@/lib/file-zoom";
 import { preloadEditor } from "@/lib/preload-editor";
 import { useUserSettings } from "@/lib/settings-context";
 import {
-  FILES_SCOPE, closeFile, openFile, useCenterWorkspace, useProjectWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
+  FILES_SCOPE, closeFile, openFile, useCenterWorkspace, useTaskWorkspace, useWorkspaceStore, openCenterFile,
   type FileTab, type Workspace, type WorkspaceUpdate,
 } from "@/lib/task-workspace";
 import { getActiveCompose } from "@/lib/mcp-apps";
@@ -50,8 +50,6 @@ const CodeDiff = lazy(() => import("./CodeEditor").then((m) => ({ default: m.Cod
 export type FileScope = { kind: "task" | "project"; id: string };
 
 const fileApi = {
-  list: (scope: FileScope, path: string) =>
-    scope.kind === "task" ? api.taskFiles(scope.id, path) : api.projectFiles(scope.id, path),
   read: (scope: FileScope, path: string) =>
     scope.kind === "task" ? api.taskFile(scope.id, path) : api.projectFile(scope.id, path),
   save: (scope: FileScope, path: string, file: TaskFileSave) =>
@@ -174,25 +172,28 @@ function useEdited(messages: readonly UIMessage[], root: string, worktree: boole
 
 const isAbsolute = (path: string) => path.startsWith("/") || isWindowsPath(path);
 
-/** Tudo o que o painel de arquivos e o editor precisam saber de uma tarefa ou de um projeto. */
+/** Tudo o que o editor precisa saber dos arquivos de uma tarefa ou de um projeto. */
 export interface FilesContext {
   scope: FileScope;
-  subtitle: string;
-  subtitleTitle: string;
-  changedLabel: string;
   changes: Changes;
   available: boolean;
   workspace: Omit<Workspace, "message">;
   update: WorkspaceUpdate;
   /** O que a conversa editou fora do que `changes` cobre: a pasta compartilhada ou outro repositório. */
   edited?: EditedEntry[];
-  /** Sem ele (sessões locais, que não têm composer) o botão de referenciar some. */
+  /** Sem ele o botão de referenciar some. */
   onReference?: (text: string) => void;
   /** "Pedir ao agent": pasta que escolhe o projeto no Delegar e o caminho relativo a ele. */
   ask?: { cwd: string; path: (path: string) => string };
 }
 
-export function useTaskFiles(task: Task, onReference: (text: string) => void, messages: readonly UIMessage[] = NO_MESSAGES): FilesContext {
+/** O painel de arquivos é só da tarefa: os do projeto ficam nos plugins da Loja. */
+export interface TaskFilesContext extends FilesContext {
+  subtitle: string;
+  subtitleTitle: string;
+}
+
+export function useTaskFiles(task: Task, onReference: (text: string) => void, messages: readonly UIMessage[] = NO_MESSAGES): TaskFilesContext {
   const { t } = useTranslation();
   const worktree = task.worktree;
   const { workspace, update } = useTaskWorkspace(task);
@@ -207,7 +208,6 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void, me
     scope: { kind: "task", id: task.id },
     subtitle: worktree?.branch ?? task.cwd,
     subtitleTitle: worktree?.path ?? task.cwd,
-    changedLabel: t("taskFiles.changed"),
     changes: (!worktree || worktree.state === "discarded")
       ? { unavailable: t(worktree ? "taskFiles.closed" : "taskFiles.shared") }
       : { query: review, empty: t("taskFiles.none") },
@@ -223,41 +223,29 @@ export function useTaskFiles(task: Task, onReference: (text: string) => void, me
   };
 }
 
-/** Arquivos do projeto de uma sessão local: mudanças desde o HEAD e a pasta inteira. */
-export function useProjectFiles(project: Project | undefined): FilesContext {
-  return useProjectContext(project, useProjectWorkspace(project?.id ?? ""));
-}
-
 /** Os arquivos do editor do centro. Citar um deles põe o caminho inteiro no rascunho da conversa aberta,
  * que pode ser de outro projeto. */
 function useCenterFiles(project: Project | undefined): FilesContext {
-  const files = useProjectContext(project, useCenterWorkspace(project?.id ?? ""));
-  return { ...files, onReference: project && ((path) => getActiveCompose()?.insert(joinPath(project.path, path))) };
+  const { t } = useTranslation();
+  const { workspace, update } = useCenterWorkspace(project?.id ?? "");
+  const changes = useProjectChanges(project?.id ?? "", !!project && workspace.files.length > 0);
+  return {
+    scope: { kind: "project", id: project?.id ?? "" },
+    changes: changes.data === null
+      ? { unavailable: t("projectView.noGit") }
+      : { query: changes, empty: t("projectFiles.none") },
+    available: true,
+    workspace,
+    update,
+    onReference: project && ((path) => getActiveCompose()?.insert(joinPath(project.path, path))),
+    ask: project && { cwd: project.path, path: (path) => path },
+  };
 }
 
 /** Os arquivos abertos no editor do centro, para `CenterEditorSplit`. */
 export function CenterFiles({ projectId }: { projectId: string }) {
   const project = useProjects().data?.find((p) => p.id === projectId);
   return <OpenFiles files={useCenterFiles(project)} />;
-}
-
-function useProjectContext(project: Project | undefined, { workspace, update }: ReturnType<typeof useProjectWorkspace>): FilesContext {
-  const { t } = useTranslation();
-  const used = !!project && (workspace.filesOpen || workspace.files.length > 0);
-  const changes = useProjectChanges(project?.id ?? "", used);
-  return {
-    scope: { kind: "project", id: project?.id ?? "" },
-    subtitle: project?.path ?? "",
-    subtitleTitle: project?.path ?? "",
-    changedLabel: t("projectFiles.changed"),
-    changes: changes.data === null
-      ? { unavailable: t("projectFiles.noGit") }
-      : { query: changes, empty: t("projectFiles.none") },
-    available: true,
-    workspace,
-    update,
-    ask: project && { cwd: project.path, path: (path) => path },
-  };
 }
 
 function fileActions(files: FilesContext, path: string) {
@@ -286,7 +274,7 @@ function askAbout(files: FilesContext, path: string) {
 }
 
 /** Painel lateral: o que mudou e a árvore da pasta. Escolher um arquivo abre uma aba no editor. */
-export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: () => void }) {
+export function FilesPanel({ files, onClose }: { files: TaskFilesContext; onClose: () => void }) {
   const { t } = useTranslation();
   const { changes, workspace: { filesOpen, tab, active }, update } = files;
   const review = "query" in changes ? changes.query : null;
@@ -315,7 +303,7 @@ export function FilesPanel({ files, onClose }: { files: FilesContext; onClose: (
         className="flex min-h-0 flex-1 flex-col px-3 py-2"
       >
         <TabsList aria-label={t("taskFiles.scope")} className="mb-2 shrink-0">
-          <TabsTab value="changed">{files.changedLabel}</TabsTab>
+          <TabsTab value="changed">{t("taskFiles.changed")}</TabsTab>
           <TabsTab value="all">{t("taskFiles.all")}</TabsTab>
         </TabsList>
         <TabsPanel value="changed" className="min-h-0 flex-1 overflow-auto">
@@ -835,8 +823,8 @@ function FileTree({ active, selected, onSelect, files }: {
   const paths = ["", ...expanded];
   const dirs = useQueries({
     queries: paths.map((path) => ({
-      queryKey: [`${scope.kind}-files`, scope.id, path],
-      queryFn: () => fileApi.list(scope, path),
+      queryKey: ["task-files", scope.id, path],
+      queryFn: () => api.taskFiles(scope.id, path),
       enabled: active,
       ...diskRead(seen, withoutChanges(files.changes)),
     })),
@@ -844,7 +832,7 @@ function FileTree({ active, selected, onSelect, files }: {
   // Só o que entra, sai ou muda de nome altera a árvore.
   const review = "query" in files.changes ? files.changes.query.data : undefined;
   const moved = review?.files.filter((file) => file.change !== "modified").map((file) => [file.change, file.path, file.old_path]);
-  useRereadOn(JSON.stringify(moved ?? []), [`${scope.kind}-files`, scope.id]);
+  useRereadOn(JSON.stringify(moved ?? []), ["task-files", scope.id]);
   const listings = new Map(paths.map((path, index) => [path, dirs[index].data]));
   // Uma pasta expandida que foi apagada falha na nova leitura, mas já saiu da listagem de quem a continha.
   const listed = (path: string) => {

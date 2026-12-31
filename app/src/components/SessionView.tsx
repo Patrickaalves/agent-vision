@@ -1,15 +1,14 @@
 import { SessionMenu } from "@/components/menus/SessionMenu";
 import { DesktopBadge } from "./DesktopBadge";
-import { useCallback, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { UIMessage } from "@tanstack/ai";
-import { EllipsisIcon, FolderOpenIcon, PanelRightIcon, SquareTerminalIcon } from "lucide-react";
+import { EllipsisIcon, PanelRightIcon, SquareTerminalIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Menu, MenuContent, MenuTrigger } from "@ui-sdk/react/menu";
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useReadingPoint } from "@/hooks/use-reading-point";
-import { useTranscriptWidth } from "@/hooks/use-transcript-width";
 import { CommsPanel } from "@/components/CommsPanel";
 import type { AgentKind, Project } from "@/api";
 import { AgentChip } from "@/components/StatusBadge";
@@ -19,7 +18,7 @@ import { SessionDetails } from "@/components/SessionDetails";
 import { MessageDraft } from "./PluginSurfaces";
 import { SelectionActions } from "./SelectionActions";
 import { ProposalFolder } from "@/components/ServiceProposal";
-import { EditorSplit, FilesPanel, FilesSplit, useProjectFiles } from "@/components/TaskFiles";
+import { FileBrowserButton } from "@/components/FileBrowserButton";
 import { ConversationScroll } from "@/components/ConversationScroll";
 import { SessionFileLinks } from "@/components/FileLinks";
 import { SessionComposer, SessionOwner } from "@/components/SessionComposer";
@@ -47,10 +46,6 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const conversation = useSessionConversation(session);
   const projects = useProjects();
   const project = projectOfDir(projects.data, session?.cwd ?? null);
-  // O estado do painel é do projeto: sessões do mesmo projeto veem os mesmos arquivos.
-  const files = useProjectFiles(project);
-  const { workspace: { filesOpen }, update } = files;
-  const filesTrigger = useRef<HTMLButtonElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const [detailsOpen, setDetailsOpen] = useSessionDetailsOpen();
   const [storedView, setView] = usePersistentState<SessionViewMode>("av.sessionView", "conversation");
@@ -60,12 +55,6 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
   const agentLink = useMemo(() => agentLinks(comms.data), [comms.data]);
   const key = `${agent}:${sessionId}`;
   const reading = useReadingPoint(`session:${key}`, conversation.data !== undefined);
-  const { host: columnHost, setViewport } = useTranscriptWidth(filesOpen || files.workspace.files.length > 0);
-  const setReadingViewport = reading.ref;
-  const viewport = useCallback((element: HTMLDivElement | null) => {
-    setViewport(element);
-    setReadingViewport(element);
-  }, [setViewport, setReadingViewport]);
   const updateDraft = useSessionDraftUpdate(agent, sessionId);
   const replying = found.main && !!session?.cwd && !!project && !session.task_id;
 
@@ -87,7 +76,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
       </div>
     </div>
   ) : (
-    <ConversationScroll key={key} viewportRef={viewport} onScroll={reading.onScroll}>
+    <ConversationScroll key={key} viewportRef={reading.ref} onScroll={reading.onScroll}>
         {conversation.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("session.conversationLoading")}</p>}
         {conversation.isError && (
           <div className="flex flex-wrap items-center gap-3">
@@ -149,17 +138,7 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
             <SegmentedControlItem value="comms">{t("session.view.comms")}</SegmentedControlItem>
           </SegmentedControl>
           {project && (
-            <Button
-              ref={filesTrigger}
-              aria-expanded={filesOpen}
-              aria-controls="task-files"
-              aria-label={t("taskFiles.title")}
-              title={t("taskFiles.title")}
-              onClick={() => update((state) => ({ ...state, filesOpen: !state.filesOpen }))}
-              className={iconButton}
-            >
-              <FolderOpenIcon aria-hidden />
-            </Button>
+            <FileBrowserButton className={iconButton} />
           )}
           <Button
             ref={detailsTrigger}
@@ -174,20 +153,8 @@ export function SessionView({ agent, sessionId }: { agent: string; sessionId: st
         </>}
       />
       <div className="relative flex min-h-0 min-w-0">
-        <div ref={columnHost} className="av-chat-reading grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
-          <FilesSplit
-            open={filesOpen && !!project}
-            main={project ? <EditorSplit files={files}>{conversationView}</EditorSplit> : conversationView}
-            files={project && (
-              <FilesPanel
-                files={files}
-                onClose={() => {
-                  update((state) => ({ ...state, filesOpen: false }));
-                  filesTrigger.current?.focus();
-                }}
-              />
-            )}
-          />
+        <div className="av-chat-reading grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
+          {conversationView}
           {session.task_id ? <SessionOwner taskId={session.task_id} />
             : replying && <SessionComposer key={key} session={session} project={project} messages={conversation.data ?? NO_MESSAGES} />}
         </div>

@@ -403,7 +403,10 @@ test("a lateral lembra projetos, seções e a última tarefa ao reabrir o app", 
   expect(JSON.parse(localStorage.getItem("av.sidebar")!).collapsed).toEqual({ "p1:tasks": true });
 });
 
-test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD em modo de leitura", async () => {
+test("a sessão local abre no centro o que mudou no projeto desde o HEAD, em modo de leitura", async () => {
+  vi.spyOn(api, "projectGit").mockResolvedValue({
+    root: project.path, branch: "main", head: null, upstream: null, ahead: 0, behind: 0, staged: 0, unstaged: 1, untracked: 0, conflicted: 0,
+  });
   vi.spyOn(api, "tasks").mockResolvedValue([]);
   vi.spyOn(api, "projects").mockResolvedValue([
     { ...project, id: "p0", name: "raiz", path: "/home/dev" },
@@ -411,7 +414,7 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
   ]);
   const session = {
     task_id: null,
-    id: "s1", agent: "claude_code" as const, title: "sessão local", cwd: `${project.path}/src`, updated_at_ms: 0, archived: false,
+    id: "s1", agent: "claude_code" as const, title: "sessão local", cwd: project.path, updated_at_ms: 0, archived: false,
   };
   vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
   vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
@@ -426,41 +429,20 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
   const base = vi.spyOn(api, "projectFileBase").mockResolvedValue("antes\n");
   renderApp("/sessions/claude_code/s1");
 
-  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
-  const files = screen.getByRole("complementary", { name: "Arquivos" });
-  expect(within(files).getByText(project.path)).toBeTruthy();
-  fireEvent.click(await within(files).findByRole("button", { name: /src\/main.ts/ }));
+  // Os detalhes da sessão listam o que mudou na pasta, e o diff abre no editor do centro.
+  fireEvent.click(await screen.findByRole("button", { name: /^Alterações/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "1 mudança fora de commit na pasta" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ver diferenças de src/main.ts" }));
   expect(changes).toHaveBeenCalledWith("p1");
+  await screen.findByRole("region", { name: "Arquivos abertos" });
   const panel = screen.getByRole("region", { name: "Arquivos abertos" });
   expect(await within(panel).findByText("antes", { exact: false })).toBeTruthy();
   expect(base).toHaveBeenCalledWith("p1", "src/main.ts");
-  // Sessão local não tem composer: não há onde referenciar o arquivo.
-  expect(within(panel).queryByRole("button", { name: "Referenciar no chat" })).toBeNull();
 
   fireEvent.click(within(panel).getByRole("button", { name: "Ver arquivo" }));
   const editor = await within(panel).findByRole<HTMLTextAreaElement>("textbox", { name: "Ver src/main.ts" });
   expect(editor.readOnly).toBe(true);
   expect(within(panel).queryByText("Salvar arquivo")).toBeNull();
-});
-
-test("sem repositório git, a sessão mostra o aviso e deixa navegar por Todos", async () => {
-  vi.spyOn(api, "tasks").mockResolvedValue([]);
-  vi.spyOn(api, "projects").mockResolvedValue([project]);
-  const session = { id: "s1", agent: "claude_code" as const, task_id: null, title: null, cwd: project.path, updated_at_ms: 0, archived: false };
-  vi.spyOn(api, "sessions").mockResolvedValue({ sessions: [session], unreadable: 0 });
-  vi.spyOn(api, "sessionConversation").mockResolvedValue([]);
-  vi.spyOn(api, "projectChanges").mockResolvedValue(null);
-  const list = vi.spyOn(api, "projectFiles").mockResolvedValue({
-    entries: [{ name: "README.md", directory: false }], truncated: false,
-  });
-  renderApp("/sessions/claude_code/s1");
-
-  fireEvent.click(await screen.findByRole("button", { name: "Arquivos" }));
-  const panel = screen.getByRole("complementary", { name: "Arquivos" });
-  expect(await within(panel).findByText(/não está num repositório git/)).toBeTruthy();
-  fireEvent.click(within(panel).getByRole("tab", { name: "Todos" }));
-  expect(await within(panel).findByRole("treeitem", { name: "README.md" })).toBeTruthy();
-  expect(list).toHaveBeenCalledWith("p1", "");
 });
 
 test("o menu age na tarefa clicada sem trocar a conversa aberta", async () => {

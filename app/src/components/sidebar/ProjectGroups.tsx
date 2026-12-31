@@ -1,6 +1,6 @@
 // O cabeçalho de cada projeto ou pasta, com a atividade, o git e as listas de dentro.
 
-import { useProjectWorkspace } from "@/lib/task-workspace";
+import { useOpenFileBrowser } from "@/lib/file-browser";
 import { memo, useEffect, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -192,17 +192,18 @@ function BacklogItems({ project, label, stateKey }: { project: Project; label: s
   );
 }
 
-/** Atalhos de navegação do projeto que não são ações do catálogo: o planejamento e os arquivos abertos. */
+/** Atalhos de navegação do projeto que não são ações do catálogo: o planejamento e os arquivos. */
 function ProjectShortcuts({ project }: { project: Project }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const params = { projectId: project.id };
-  const { update } = useProjectWorkspace(project.id);
+  const { available, open } = useOpenFileBrowser();
   return <>
     <MenuItem onSelect={() => void navigate({ to: "/board/$projectId", params, search: { view: "plan" } })}>{t("plannedWork.title")}</MenuItem>
     <MenuItem onSelect={() => {
-      update((state) => ({ ...state, filesOpen: true }));
-      void navigate({ to: "/projects/$projectId", params });
+      // O plugin mostra o projeto da tela.
+      if (available) void navigate({ to: "/projects/$projectId", params });
+      open();
     }}>{t("taskFiles.title")}</MenuItem>
   </>;
 }

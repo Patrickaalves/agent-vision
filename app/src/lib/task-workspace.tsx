@@ -234,13 +234,6 @@ export function useSessionDraftUpdate(agent: string, sessionId: string) {
   return useWorkspaceAccess(`session:${agent}:${sessionId}`, "all").update;
 }
 
-export const projectWorkspaceKey = (projectId: string) => `project:${projectId}`;
-
-/** Sessões locais compartilham os abas de arquivos do projeto. */
-export function useProjectWorkspace(projectId: string) {
-  return useWorkspace(projectWorkspaceKey(projectId), "changed");
-}
-
 /**
  * O editor do centro: os arquivos que uma janela lateral abriu, ao lado de qualquer tela. Um projeto por vez, e as abas de cada um
  * ficam guardadas para quando ele voltar.
@@ -273,11 +266,6 @@ export function openFile(state: Workspace, path: string, mode: FileMode, line?: 
     ? state.files.map((file) => (file.path === path ? { ...tab, ...(file.zoom && { zoom: file.zoom }), ...(!tab.goto && file.preview !== undefined && { preview: file.preview }) } : file))
     : [...state.files, tab];
   return { ...state, files, active: path };
-}
-
-/** Abre um arquivo do projeto no editor da visão do projeto (`project:<id>`), na linha pedida. */
-export function openProjectFile(store: WorkspaceStore, projectId: string, path: string, line?: number) {
-  openWorkspaceFile(store, projectWorkspaceKey(projectId), path, "view", line);
 }
 
 export function openWorkspaceFile(store: WorkspaceStore, key: string, path: string, mode: FileMode, line?: number) {

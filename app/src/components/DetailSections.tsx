@@ -2,7 +2,7 @@
 // contexto usado e os arquivos que a conversa mudou. Cada painel junta as dele em volta destas.
 import { useUserSettings } from "@/lib/settings-context";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useWorkspaceStore, openWorkspaceFile, projectWorkspaceKey, type FileMode } from "@/lib/task-workspace";
+import { useWorkspaceStore, openCenterFile, openWorkspaceFile, type FileMode } from "@/lib/task-workspace";
 import { CopyButton } from "./CopyButton";
 import { isWindowsPath, relativeTo, joinPath } from "@/lib/paths";
 import { useDetailOpen } from "./DetailGroup";
@@ -241,7 +241,7 @@ function PendingChanges({ projectId, pending }: { projectId: string; pending: nu
           <div className="border-line ms-2 border-s ps-2">
             {changes.isPending && <p role="status" className="text-muted-fg text-xs">{t("review.loading")}</p>}
             {changes.isError && <p role="alert" className="text-failed text-xs">{t("chat.gitChangesError")}</p>}
-            {review === null && <p className="text-muted-fg text-xs">{t("projectFiles.noGit")}</p>}
+            {review === null && <p className="text-muted-fg text-xs">{t("projectView.noGit")}</p>}
             {review && review.files.length === 0 && <p className="text-muted-fg text-xs">{t("projectFiles.none")}</p>}
             {!!review?.files.length && (
               <ReviewFiles files={review.files} label={t("chat.gitChangedList")} projectId={projectId} available />
@@ -287,9 +287,9 @@ function DetailFile({ path, label, projectId, taskId, file, available }: {
   const diff = valid && file;
   function open(mode: FileMode) {
     if (!path || !valid) return;
-    openWorkspaceFile(store, taskId ?? projectWorkspaceKey(projectId!), path, mode);
-    if (taskId) void navigate({ to: task ? conversationRoute(task) : "/tasks/$taskId", params: { taskId }, search: s => s });
-    else if (projectId) void navigate({ to: "/projects/$projectId", params: { projectId } });
+    if (!taskId) return openCenterFile(store, projectId!, path, mode);
+    openWorkspaceFile(store, taskId, path, mode);
+    void navigate({ to: task ? conversationRoute(task) : "/tasks/$taskId", params: { taskId }, search: s => s });
   }
   return (
     <>

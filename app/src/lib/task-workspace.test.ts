@@ -4,7 +4,7 @@ import {
   createWorkspaceStore,
   forgetWorkspace,
   openFile,
-  openProjectFile,
+  openWorkspaceFile,
   readWorkspaces,
   type StoredWorkspace,
   type Workspace,
@@ -82,8 +82,8 @@ test("abrir na linha: a aba guarda o pedido, e a linha não volta do armazenamen
   expect(stored.items.k.files).toEqual([{ path: "src/A.java", mode: "view" }]);
 
   const store = createWorkspaceStore();
-  openProjectFile(store, "p1", "api/src/main/java/com/x/A.java", 7);
-  expect(store.get("project:p1")).toMatchObject({
+  openWorkspaceFile(store, "editor:p1", "api/src/main/java/com/x/A.java", "view", 7);
+  expect(store.get("editor:p1")).toMatchObject({
     active: "api/src/main/java/com/x/A.java",
     files: [{ path: "api/src/main/java/com/x/A.java", mode: "view", goto: { line: 7 } }],
   });
