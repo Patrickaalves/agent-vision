@@ -703,11 +703,11 @@ Arquivo: `crates/daemon/src/routes/store.rs`. A [loja](../guias/app/loja.md) e o
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |
 | GET | `/api/store` | O catálogo visto por este app: `{state, packages, generated_at?, checked_at?, error?}`. `state` é `ready`, `off` (com `AV_STORE_URL=0`) ou `unpublished` (o app ainda não traz a chave do catálogo). Cada pacote tem os textos em `pt` e `en`, `version`, `sha256`, `size`, `items`, `needs_app` (a versão do agent-vision que ele pede, se esta não serve), `installed` e `update`. A resposta vale por 6 h (10 min se a busca falhou, com o motivo em `error` e o catálogo anterior no lugar); `?refresh=true` consulta de novo. O daemon nunca consulta sozinho. |
-| POST | `/api/store/try` | Baixa e confere `{id, sha256}` sem instalar, para o app mostrar uma prévia. Devolve o mesmo que `GET /api/packages/{id}/content`. |
-| POST | `/api/store/install` | Instala, ou troca a versão instalada, por `{id, sha256}`, com o `sha256` que o `GET /api/store` mostrou. `409` se o catálogo mudou desde então, se o pacote foi retirado ou se ele pede outra versão do app; `502` se o arquivo não chegou ou não é o do catálogo. Em qualquer erro, nada muda. |
-| GET | `/api/packages` | Os pacotes instalados: `{id, version, sha256, name, summary, author, license, items, installed_at, revoked?}`. `revoked` traz `{action, reason}` se o catálogo guardado retirou aquela versão (`disable` ou `warn`). Não vai à rede. |
+| POST | `/api/store/try` | Baixa e confere `{id, sha256}` sem instalar, para o app mostrar uma prévia. Devolve o mesmo que `GET /api/packages/{id}/content`. Um plugin não tem prévia (`409`). |
+| POST | `/api/store/install` | Instala, ou troca a versão instalada, por `{id, sha256}`, com o `sha256` que o `GET /api/store` mostrou. `409` se o catálogo mudou desde então, se o pacote foi retirado ou se ele pede outra versão do app; `502` se o arquivo não chegou ou não é o do catálogo. Em qualquer erro, nada muda. Um plugin vai desligado para a pasta dos plugins, e atualizá-lo leva a `data/`, a configuração e a aprovação, se ele pede o mesmo. A pasta que não está como a loja ou o app a deixou não é trocada (`409`), o plugin que pede um programa que falta no computador não é instalado (`409`), e o manifesto que pede algo diferente do catálogo é recusado (`502`). |
+| GET | `/api/packages` | Os pacotes instalados: `{id, version, sha256, name, summary, author, license, items, installed_at, revoked?, digest?, modified?}`. `revoked` traz `{action, reason}` se o catálogo guardado retirou aquela versão (`disable` ou `warn`). Num plugin, `digest` é o resumo da pasta como a loja a deixou, e `modified` diz que ela mudou. Um plugin que veio com o app e está no catálogo também aparece, com `sha256` vazio. Não vai à rede. |
 | GET | `/api/packages/{id}/content` | O que o app usa de um pacote: os `items` e, em `files`, cada imagem como `{mime, data}`, com `data` em base64. |
-| DELETE | `/api/packages/{id}` | Remove o pacote. |
+| DELETE | `/api/packages/{id}` | Remove o pacote. Num plugin, encerra o processo e apaga a pasta dele, com a `data/`; a configuração fica. |
 
 ## Benchmarks de modelos
 

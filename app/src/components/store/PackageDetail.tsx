@@ -5,7 +5,7 @@ import { bytes, dateTime } from "@/lib/format";
 import { useSystem } from "@/lib/daemon";
 import { localized, packageType, pluginItem, type PackageView, type PluginItem } from "@/lib/packages";
 import { scopeLabel, useApiScopes } from "@/lib/plugins";
-import { PackageActions, PackageNotice } from "./PackageCard";
+import { PackageActions, PackageNotice, PluginState } from "./PackageCard";
 import { PackagePreview } from "./PackagePreview";
 
 /** Um pacote de perto: a prévia grande, quem fez, com que licença e o que ele muda. */
@@ -25,7 +25,10 @@ export function PackageDetail({ pkg, onClose }: { pkg: PackageView; onClose: () 
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogBackdrop />
       <DialogContent className="modal-md gap-4">
-        <DialogTitle className="text-lg font-semibold">{localized(pkg.name, i18n.language)}</DialogTitle>
+        <div className="flex items-center gap-2">
+          <DialogTitle className="text-lg font-semibold">{localized(pkg.name, i18n.language)}</DialogTitle>
+          {plugin && pkg.installed && <PluginState id={plugin.id} />}
+        </div>
         <DialogDescription className="text-muted-fg text-sm">{localized(pkg.summary, i18n.language)}</DialogDescription>
         <div className="border-line overflow-hidden rounded-md border"><PackagePreview pkg={pkg} large /></div>
         <p className="text-sm">{t(plugin && windows ? "store.does.pluginWindows" : `store.does.${packageType(pkg)}`)}</p>

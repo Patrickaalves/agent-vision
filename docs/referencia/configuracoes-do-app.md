@@ -383,7 +383,7 @@ Em **Extensões → Loja**. Ver [Loja](../guias/app/loja.md).
 | Opção | Valores | Padrão | O que faz |
 | --- | --- | --- | --- |
 | **Procurar versões novas** | ligado, desligado | ligado | pergunta à loja se o que você instalou tem versão nova, ao abrir e a cada 6 horas, e marca o botão da Loja no cabeçalho. Sem nada instalado, não pergunta |
-| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes |
+| **Atualizar sozinho** | ligado, desligado | desligado | instala sem perguntar as versões novas de temas, visuais do Mundo e mascotes. Plugin sempre espera o clique |
 
 ## Manutenção
 

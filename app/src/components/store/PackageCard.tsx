@@ -16,11 +16,16 @@ function PluginActions({ id }: { id: string }) {
   if (!plugin) return null;
   const target = { kind: "plugin" as const, plugin };
   return <>
-    <StatusPill status={plugin.status} />
     <ActionButton id="plugins.approve" target={target} />
     <ActionButton id="plugins.disable" target={target} />
-    <Button onClick={() => runAction("app.settings", { tab: "plugins" })}>{t("store.managePlugin")}</Button>
+    <Button title={t("store.managePlugin")} onClick={() => runAction("app.settings", { tab: "plugins" })}>{t("store.configurePlugin")}</Button>
   </>;
+}
+
+/** Se o plugin instalado está ligado. */
+export function PluginState({ id }: { id: string }) {
+  const plugin = usePlugins().data?.find((other) => other.id === id);
+  return plugin && <StatusPill status={plugin.status} />;
 }
 
 /** O que dá para fazer com o pacote agora. Cada botão só aparece quando se aplica. */
@@ -65,7 +70,10 @@ export function PackageCard({ pkg, onOpen }: { pkg: PackageView; onOpen: () => v
       </PlainButton>
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="truncate text-sm font-semibold" title={name}>{name}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="truncate text-sm font-semibold" title={name}>{name}</h2>
+            {plugin && pkg.installed && <PluginState id={plugin.id} />}
+          </div>
           <p className="text-muted-fg text-xs">{t(`store.type.${packageType(pkg)}`)} · {pkg.author}</p>
           <p className="text-muted-fg line-clamp-2 text-sm">{localized(pkg.summary, i18n.language)}</p>
           {plugin && <p className="text-muted-fg text-xs">{plugin.asks.network ? t("store.asks.network") : t("store.asks.offline")} · {t("store.asks.scopes", { count: plugin.asks.scopes.length })}</p>}

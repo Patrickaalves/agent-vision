@@ -37,6 +37,8 @@ impl From<PluginError> for StoreError {
             PluginError::NotFound(id) => Self::NotFound(id),
             PluginError::Io(_) | PluginError::Manager(_) => Self::Disk(e.to_string()),
             PluginError::NotFromStore(_) => Self::Conflict(e.to_string()),
+            // Quase sempre o interpretador que falta: o manifesto já passou pela conferência da loja.
+            PluginError::ManifestInvalid(why) => Self::Conflict(format!("o plugin não roda neste computador: {why}")),
             _ => Self::Refused(e.to_string()),
         }
     }
