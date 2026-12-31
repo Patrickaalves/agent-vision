@@ -170,9 +170,6 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 
 | Variável | Padrão | Descrição |
 | -------- | ------ | --------- |
-| `CODE_INDEX_URL`, `CODE_INDEX_TOKEN` | vazio | Servidor e token do code-index, que vencem o arquivo do `code-index login` (ver [code-index](../guias/integracoes/code-index.md)). |
-| `CODE_INDEX_BIN` | `code-index` no PATH | CLI do code-index, usada pelo plugin **Code Index**. |
-| `CODE_INDEX_CREDENTIALS` | `$XDG_CONFIG_HOME/code-index/credentials.toml` | O arquivo do `code-index login`. |
 | `HOME` (Unix), `USERPROFILE` (Windows) | do sistema | A pasta do usuário (o `~` desta página), de onde saem `~/.claude`, `~/.codex`, `~/.omp/agent`, `~/.gemini` (Antigravity) e `~/.config/gh` (no Windows, o `gh` usa `%APPDATA%\GitHub CLI`). Vazia vale como ausente. No Windows o daemon não lê `HOME` (costuma vir do Git Bash, como `/c/Users/...`): sem `USERPROFILE`, usa a pasta do perfil que o sistema informa, a mesma das CLIs. Regra única em `crates/core/src/paths.rs`. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |

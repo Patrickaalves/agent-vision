@@ -1,7 +1,8 @@
-//! `http/request`: o pedido HTTPS que o daemon faz pelo plugin, com a credencial que o plugin não vê (ADR 0071).
+//! `http/request`: o pedido HTTP(S) que o daemon faz pelo plugin, com a credencial que o plugin não vê (ADR 0071).
 //!
-//! - **Só os domínios liberados.** De um plugin oficial, os que ele declara; dos outros, a lista `http` que o usuário
-//!   aprovou em Acessos e extensões. Só HTTPS na porta padrão, sem usuário na URL.
+//! - **Só os destinos liberados.** De um plugin oficial, os domínios que ele declara; dos outros, a lista `http` que o usuário
+//!   aprovou em Acessos e extensões. Aceita HTTPS na porta padrão (`api.exemplo.com`) ou HTTP em loopback com porta explícita
+//!   (`http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`), sempre sem usuário na URL.
 //! - **O plugin não escolhe credencial nem cabeçalho de identidade** ([`header_allowed`]).
 //! - **Redirecionamento só para o mesmo host** ([`follows`]): a credencial nunca segue para outro lugar. Um `GET` segue qualquer um;
 //!   outro método, só o 307 e o 308, que mandam repetir o pedido como ele é (um repositório renomeado no GitHub).
@@ -65,14 +66,45 @@ pub struct Grant {
     pub auth: Option<GrantAuth>,
 }
 
+fn is_loopback_host(host: Option<&str>) -> bool {
+    matches!(host, Some("127.0.0.1" | "localhost" | "[::1]"))
+}
+
+/// Origem HTTP local explicitamente aprovada (`http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`).
+/// Fixa esquema, loopback e porta exata para não abrir outros serviços da máquina.
+pub(crate) fn is_local_origin(value: &str) -> bool {
+    if !value.starts_with("http://") || value.ends_with('/') {
+        return false;
+    }
+    let Ok(url) = Url::parse(value) else { return false };
+    url.scheme() == "http"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_some()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && is_loopback_host(url.host_str())
+}
+
+/// Chave que casa uma URL com [`Grant::host`]: `http://host:porta` para loopback local, ou só `host` para HTTPS.
+pub(crate) fn grant_key(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match (url.scheme(), url.port()) {
+        ("http", Some(port)) => format!("http://{host}:{port}"),
+        _ => host.to_owned(),
+    }
+}
+
 pub fn validate(grants: &mut [Grant]) -> Result<(), String> {
     if grants.len() > MAX_GRANTS {
         return Err(format!("`http` aceita até {MAX_GRANTS} domínios"));
     }
     for grant in grants {
         let label = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        if grant.host.len() > 253 || !grant.host.contains('.') || !grant.host.split('.').all(label) || grant.host.parse::<std::net::IpAddr>().is_ok() {
-            return Err("domínio inválido em `http`: use o nome exato, em minúsculas".into());
+        let domain = grant.host.len() <= 253 && grant.host.contains('.') && grant.host.split('.').all(label) && grant.host.parse::<std::net::IpAddr>().is_err();
+        if !domain && !is_local_origin(&grant.host) {
+            return Err("domínio inválido em `http`: use o nome exato em minúsculas ou `http://127.0.0.1:<porta>`".into());
         }
         if let Some(auth) = &mut grant.auth {
             auth.source = av_core::connections::validate_credential_source(&auth.source)?;
@@ -150,7 +182,8 @@ pub(crate) fn network() -> Sender {
 }
 
 fn header_allowed(name: &str) -> bool {
-    matches!(name, "accept" | "content-type" | "accept-language" | "if-none-match" | "if-match") || name.starts_with("x-") && !name.starts_with("x-forwarded")
+    matches!(name, "accept" | "content-type" | "accept-language" | "if-none-match" | "if-match" | "mcp-session-id" | "mcp-protocol-version")
+        || name.starts_with("x-") && !name.starts_with("x-forwarded")
 }
 
 /// Confere o pedido e devolve o endereço.
@@ -164,9 +197,11 @@ pub(crate) fn check(request: &Request) -> Result<(reqwest::Method, Url), RpcErro
         _ => return Err(RpcError::new(INVALID_PARAMS, "método HTTP não aceito")),
     };
     let url = Url::parse(&request.url).map_err(|_| RpcError::new(INVALID_PARAMS, "endereço inválido"))?;
-    let plain = url.scheme() == "https" && url.port().is_none() && url.username().is_empty() && url.password().is_none();
-    if !plain || url.host_str().is_none() || request.url.len() > MAX_URL {
-        return Err(RpcError::new(REFUSED, "só endereços https, na porta padrão e sem usuário"));
+    let no_user = url.username().is_empty() && url.password().is_none();
+    let https = url.scheme() == "https" && url.port().is_none();
+    let local_http = url.scheme() == "http" && url.port().is_some() && is_loopback_host(url.host_str());
+    if !no_user || (!https && !local_http) || url.host_str().is_none() || request.url.len() > MAX_URL {
+        return Err(RpcError::new(REFUSED, "só endereços https na porta padrão ou http local (127.0.0.1/localhost com porta), sem usuário"));
     }
     Ok((method, url))
 }
@@ -227,15 +262,21 @@ pub(crate) fn prepare(
 }
 
 /// Repetir o pedido em `to`? 301, 302 e 303 trocariam o método de quem grava, e por isso só valem num `GET`.
-fn follows(method: &reqwest::Method, status: u16, host: &str, to: &Url) -> bool {
-    (*method == reqwest::Method::GET || matches!(status, 307 | 308)) && to.scheme() == "https" && to.host_str() == Some(host) && to.port().is_none()
+fn follows(method: &reqwest::Method, status: u16, from: &Url, to: &Url) -> bool {
+    (*method == reqwest::Method::GET || matches!(status, 307 | 308))
+        && to.scheme() == from.scheme()
+        && to.host_str() == from.host_str()
+        && to.port() == from.port()
 }
 
 async fn send(call: Call) -> Result<Answer, Failure> {
     let failed = |cause: UsageOutcome, message: String| Failure { message, cause };
     let host = call.url.host_str().unwrap_or_default().to_owned();
-    let mut builder = reqwest::Client::builder().https_only(true).referer(false).timeout(TIMEOUT).connect_timeout(CONNECT_TIMEOUT).redirect(reqwest::redirect::Policy::none());
-    if !call.trusted_host {
+    let https = call.url.scheme() == "https";
+    let mut builder = reqwest::Client::builder().https_only(https).referer(false).timeout(TIMEOUT).connect_timeout(CONNECT_TIMEOUT).redirect(reqwest::redirect::Policy::none());
+    if !https {
+        builder = builder.no_proxy();
+    } else if !call.trusted_host {
         let addresses = crate::remote_image::addresses(&call.url).await.map_err(|e| failed(UsageOutcome::Network, e))?;
         builder = builder.no_proxy().resolve_to_addrs(&host, &addresses);
     }
@@ -256,7 +297,7 @@ async fn send(call: Call) -> Result<Answer, Failure> {
         })?;
         let next = response.status().is_redirection().then(|| response.headers().get(reqwest::header::LOCATION)?.to_str().ok()).flatten()
             .and_then(|to| url.join(to).ok())
-            .filter(|to| hop < MAX_HOPS && follows(&call.method, response.status().as_u16(), &host, to));
+            .filter(|to| hop < MAX_HOPS && follows(&call.method, response.status().as_u16(), &url, to));
         if let Some(next) = next {
             url = next;
             continue;
@@ -280,7 +321,11 @@ pub(crate) fn reply(answer: Answer, save: bool, files: &Files, plugin: &str) -> 
     if save && (200..300).contains(&answer.status) {
         return json!({ "status": answer.status, "text": "", "file": files.put(plugin, answer.body) });
     }
-    json!({ "status": answer.status, "text": String::from_utf8_lossy(&answer.body) })
+    let mut out = json!({ "status": answer.status, "text": String::from_utf8_lossy(&answer.body) });
+    if let Some(session) = answer.headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+        out["headers"] = json!({ "mcp-session-id": session });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -292,18 +337,22 @@ mod tests {
     }
 
     #[test]
-    fn so_https_na_porta_padrao_e_sem_usuario() {
-        for url in ["http://api.x.com/", "https://api.x.com:8443/", "https://u@api.x.com/", "https://u:p@api.x.com/", "file:///etc/passwd", "x"] {
+    fn so_https_na_porta_padrao_ou_http_local_com_porta_e_sem_usuario() {
+        for url in ["http://api.x.com/", "http://10.0.0.5:49374/", "http://127.0.0.1/", "https://api.x.com:8443/", "https://u@api.x.com/", "http://u@127.0.0.1:49374/", "https://u:p@api.x.com/", "file:///etc/passwd", "x"] {
             assert!(check(&request(json!({ "method": "GET", "url": url }))).is_err(), "{url}");
         }
         assert!(check(&request(json!({ "method": "TRACE", "url": "https://api.x.com/" }))).is_err());
         assert!(check(&request(json!({ "method": "get", "url": "https://api.x.com/a?b=1" }))).is_ok());
+        for url in ["http://127.0.0.1:49374/mcp", "http://localhost:49374/mcp", "http://[::1]:49374/mcp"] {
+            assert!(check(&request(json!({ "method": "POST", "url": url }))).is_ok(), "{url}");
+        }
     }
 
     #[test]
     fn quem_grava_so_repete_no_307_e_no_308_do_mesmo_host() {
         use reqwest::Method;
-        let ok = |method: Method, status: u16, to: &str| follows(&method, status, "api.x.com", &Url::parse(to).unwrap());
+        let from = Url::parse("https://api.x.com/a").unwrap();
+        let ok = |method: Method, status: u16, to: &str| follows(&method, status, &from, &Url::parse(to).unwrap());
         for status in [301, 302, 303, 307, 308] {
             assert!(ok(Method::GET, status, "https://api.x.com/b"), "{status}");
             assert_eq!(ok(Method::POST, status, "https://api.x.com/b"), matches!(status, 307 | 308), "{status}");
@@ -311,6 +360,9 @@ mod tests {
         for to in ["https://outro.com/b", "http://api.x.com/b", "https://api.x.com:8443/b", "https://api.x.com.outro.com/"] {
             assert!(!ok(Method::GET, 307, to) && !ok(Method::PATCH, 307, to), "{to}");
         }
+        let local = Url::parse("http://127.0.0.1:49374/mcp").unwrap();
+        assert!(follows(&Method::POST, 307, &local, &Url::parse("http://127.0.0.1:49374/mcp/").unwrap()));
+        assert!(!follows(&Method::GET, 307, &local, &Url::parse("http://127.0.0.1:7317/api/tasks").unwrap()));
     }
 
     #[test]
@@ -341,10 +393,17 @@ mod tests {
     }
 
     #[test]
-    fn dominio_liberado_e_um_nome_exato() {
+    fn dominio_liberado_e_um_nome_exato_ou_origem_local() {
         let grant = |host: &str| validate(&mut [Grant { host: host.into(), auth: None }]);
         assert!(grant("empresa.atlassian.net").is_ok());
-        for host in ["*.atlassian.net", "Empresa.com", "127.0.0.1", "localhost", "a.com/x", "a.com:80", ""] {
+        assert!(grant("http://127.0.0.1:49374").is_ok());
+        assert!(grant("http://localhost:49374").is_ok());
+        assert!(grant("http://[::1]:49374").is_ok());
+        for host in [
+            "*.atlassian.net", "Empresa.com", "127.0.0.1", "localhost", "a.com/x", "a.com:80", "",
+            "http://127.0.0.1", "http://127.0.0.1:49374/", "http://127.0.0.1:49374/mcp",
+            "http://10.0.0.5:49374", "https://127.0.0.1:49374", "http://u@127.0.0.1:49374",
+        ] {
             assert!(grant(host).is_err(), "{host}");
         }
     }

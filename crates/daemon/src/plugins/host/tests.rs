@@ -1111,123 +1111,62 @@ fn machine(vars: &[(&str, String)]) -> HostOptions {
     HostOptions { timings: fast(), env: Arc::new(env), ..HostOptions::default() }
 }
 
-/// Uma CLI falsa do ai-memory: lista duas ferramentas e ecoa a pasta e os argumentos de cada chamada.
-fn fake_memory(dir: &Path) -> String {
-    let bin = av_fake_cli::sh(&dir.join("memoria"), r#"
-        if [ "$1" = doctor ]; then echo '{"server":"http://127.0.0.1:1","server_unreachable":false}'; exit 0; fi
-        if [ "$#" = 1 ]; then
-            echo '[{"name":"memory_query","inputSchema":{"type":"object"}},{"name":"memory_write_page","inputSchema":{"type":"object"}}]'
-        else
-            printf '%s|%s' "$(pwd)" "$3"
-        fi
-    "#);
-    bin.to_str().unwrap().to_owned()
-}
-
-/// Sem pacote, sandbox nem aprovação, e sem um caminho próprio no Windows: o preset escolhe o plugin, também pelo campo antigo.
+/// Um plugin de fora alcança um servidor HTTP local só na origem exata aprovada em `http`, com o token do Cofre e `Mcp-Session-Id`.
 #[tokio::test]
-async fn ai_memory_na_tarefa_segue_a_pasta_a_autonomia_e_o_projeto() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = Daemon::new(machine(&[("AV_AI_MEMORY_BIN", fake_memory(dir.path()))]));
-    let preset = |value: Value| d.manager.create_preset(serde_json::from_value(value).unwrap()).unwrap();
-    let reader = preset(json!({ "name": "Leitor", "agent": "claude_code", "autonomy": "read_only", "plugin_tools": ["ai-memory"] }));
-    let writer = preset(json!({ "name": "Escritor", "agent": "claude_code", "plugin_tools": ["ai-memory"] }));
-    let submit = |preset: &av_core::Preset| d.manager.submit(av_core::TaskSpec { autonomy: preset.autonomy, preset_id: Some(preset.id), ..d.task_spec(true) }).unwrap();
-    let (task, writable) = (submit(&reader), submit(&writer));
-    let toolbox = async |id| crate::mcp::sources(&d.state, id, None).await.toolbox().await.0;
-
-    let tools = toolbox(task.id).await;
-    let (query, write) = ("ai-memory__memory_query", "ai-memory__memory_write_page");
-    assert!(tools.skipped.iter().any(|s| s.tool.as_deref() == Some(write) && s.reason == "a tarefa só lê"), "{:?}", tools.skipped);
-    assert!(tools.call(write, &json!({})).await.is_none());
-    let result = tools.call(query, &json!({ "project": "alheio", "query": "oi" })).await.unwrap();
-    let folder = av_fake_cli::sh_path(Path::new(&task.spec.cwd));
-    assert_eq!(result["content"][0]["text"], format!("{folder}|{}", json!({ "query": "oi" })));
-    assert!(toolbox(writable.id).await.tools.iter().any(|t| t["name"] == write), "quem não é só leitura grava");
-
-    let (status, body) = d.call(Method::POST, "/api/providers/ai-memory/test", Some(json!({}))).await;
-    assert_eq!((status, body["note"].as_str()), (200, Some("CLI, com o servidor em http://127.0.0.1:1")), "{body}");
-
-    // Preso a outros projetos, ou desligado, o plugin não atende a tarefa, nem com o catálogo já lido.
-    let (status, _) = d.call(Method::PUT, "/api/plugins/ai-memory/extensions", Some(json!({ "only_listed_projects": true }))).await;
-    assert_eq!(status, 200);
-    assert!(toolbox(task.id).await.tools.iter().all(|t| t["name"] != query));
-    d.disable("ai-memory").await;
-    assert_eq!(tools.call(query, &json!({})).await.unwrap()["isError"], true);
-    d.hosts.shutdown().await;
-}
-
-/// O servidor do índice: REST e MCP no mesmo endereço, só com o token certo.
-async fn fake_index() -> String {
-    use axum::Json;
+async fn http_request_aceita_origem_local_aprovada_com_credencial_e_recusa_outra_porta() {
+    use crate::plugins::extensions::Extensions;
+    use crate::plugins::http::{Grant, GrantAuth, Scheme};
+    use crate::plugins::telemetry::Telemetry;
+    use av_core::connections::CredentialSource;
     use axum::response::IntoResponse;
+
     let app = axum::Router::new().fallback(|request: axum::extract::Request| async move {
-        let authorized = request.headers().get("authorization").is_some_and(|v| v == "Bearer cix_teste");
-        let path = request.uri().to_string();
-        let body = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
-        let message: Value = serde_json::from_slice(&body).unwrap_or_default();
-        if !authorized {
-            return axum::http::StatusCode::UNAUTHORIZED.into_response();
-        }
-        let reply = match (path.as_str(), message["method"].as_str()) {
-            ("/mcp", Some("initialize")) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "instructions": "Use search_code." } }),
-            ("/mcp", Some("tools/list")) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "tools": [{ "name": "search_code" }] } }),
-            ("/mcp", _) => json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "content": [{ "type": "text", "text": message["params"]["arguments"]["query"] }] } }),
-            ("/api/v1/repos?name=app&org=dono", _) => json!([{ "name": "dono__app", "kind": "code", "status": "indexed", "commit": "abc1234", "source": "git@github.com:dono/app.git" }]),
-            (path, _) if path.ends_with("/docs") => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            (path, _) if path.ends_with("/dependencies") => json!({ "used_by": [{ "repo": "dono__outro", "libs": [] }] }),
-            _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
-        };
-        Json(reply).into_response()
+        let auth = request.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        let sid = request.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        ([("mcp-session-id", "sess-1")], format!("{auth}|{sid}")).into_response()
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
+    let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    url
-}
 
-#[tokio::test]
-async fn code_index_atende_a_visao_do_projeto_a_ajuda_e_os_workflows() {
-    let vars = |token: &str, url: &str| [("CODE_INDEX_URL", url.to_owned()), ("CODE_INDEX_TOKEN", token.to_owned()), ("CODE_INDEX_CREDENTIALS", "/nao/existe".to_owned())];
-    let d = Daemon::new(machine(&vars("cix_teste", &fake_index().await)));
-    let project = d.manager.projects().unwrap()[0].id;
-    let code = format!("/api/projects/{project}/code");
-    let git = git2::Repository::init(d.root.join("projeto")).unwrap();
-    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "no_remote");
-    git.remote("origin", "https://github.com/dono/app.git").unwrap();
-    let other = d.root.join("outro");
-    git2::Repository::init(&other).unwrap().remote("origin", "https://github.com/dono/outro.git").unwrap();
-    let other = d.manager.add_project(other.to_str().unwrap(), None).unwrap();
+    let d = Daemon::new(HostOptions { timings: fast(), ..HostOptions::default() });
+    d.state.vault.set("ai-memory-token", "segredo-local").unwrap();
+    let origin = format!("http://{addr}");
+    let policy = Extensions {
+        http: vec![Grant {
+            host: origin.clone(),
+            auth: Some(GrantAuth { source: CredentialSource::Vault { name: "ai-memory-token".into() }, scheme: Scheme::Bearer }),
+        }],
+        ..Default::default()
+    };
+    let recorder = Telemetry::new(d.manager.clone()).recorder("ai-memory", "3.0.0");
+    let reply = d
+        .hosts
+        .http_request(
+            "ai-memory",
+            &policy,
+            (&recorder, None),
+            json!({ "method": "POST", "url": format!("{origin}/mcp"), "headers": { "mcp-session-id": "sess-0" }, "json": { "ping": 1 } }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply["status"], 200);
+    assert_eq!(reply["text"], "Bearer segredo-local|sess-0");
+    assert_eq!(reply["headers"]["mcp-session-id"], "sess-1");
 
-    let (status, found) = d.call(Method::GET, &code, None).await;
-    assert_eq!((status, &found["status"], &found["provider"]), (200, &json!("indexed"), &json!("Code Index")), "{found}");
-    assert_eq!((&found["repo"]["name"], &found["partial"]), (&json!("dono__app"), &json!(["docs"])));
-    assert_eq!(found["used_by"][0]["project_id"], json!(other.id), "ligado ao projeto daqui");
-    assert!(!found.to_string().contains("cix_teste"));
-
-    let (status, help) = d.call(Method::POST, "/api/help/assistant", None).await;
-    assert_eq!((status, &help["preset"]["plugin_tools"]), (200, &json!(["code-index"])), "{help}");
-
-    let context = json!({ "workflow_run": "r", "project_id": project, "preset_id": null });
-    let reply = d.hosts.call_tool("code-index", "search_code", &json!({ "query": "login" }), &context).await.unwrap();
-    assert_eq!(reply["content"][0]["text"], "login");
-    let listed = d.hosts.workflow_tools(Some(project)).await;
-    let names: Vec<_> = listed.tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    assert!(names.contains(&"code-index__search_code") && names.contains(&"github__comment"), "{names:?}");
-    assert!(names.iter().all(|n| !n.starts_with("ai-memory")) && listed.skipped.is_empty(), "o que não está na máquina não é falha");
-
-    let (status, _) = d.call(Method::PUT, "/api/plugins/code-index/config", Some(json!({ "transport": "cli" }))).await;
-    assert_eq!(status, 200);
-    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "disabled", "a CLI não tem a visão");
-    d.disable("code-index").await;
-    assert_eq!(d.call(Method::GET, &code, None).await.1["status"], "disabled");
-    d.hosts.shutdown().await;
-
-    let d = Daemon::new(machine(&[]));
-    git2::Repository::init(d.root.join("projeto")).unwrap().remote("origin", "https://github.com/dono/app.git").unwrap();
-    let project = d.manager.projects().unwrap()[0].id;
-    let (_, body) = d.call(Method::GET, &format!("/api/projects/{project}/code"), None).await;
-    assert_eq!((&body["status"], body["problem"].as_str().is_some_and(|p| p.contains("code-index login"))), (&json!("not_configured"), true), "{body}");
+    // Outra porta no mesmo loopback é recusada.
+    let other_port = addr.port().wrapping_add(1).max(1024);
+    let refused = d
+        .hosts
+        .http_request(
+            "ai-memory",
+            &policy,
+            (&recorder, None),
+            json!({ "method": "POST", "url": format!("http://127.0.0.1:{other_port}/mcp") }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, crate::plugins::rpc::REFUSED);
     d.hosts.shutdown().await;
 }
 

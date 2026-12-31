@@ -23,8 +23,7 @@ comandos) junta num lugar o estado de um projeto e as configurações que valem 
 - **Commits recentes**: o histórico da branch atual, marcando os commits que vieram de tarefas
   mescladas, com link para cada tarefa.
 - O resumo do repositório (CI, PRs e issues), quando o provedor do remote o oferece, como o
-  [GitHub](../integracoes/github.md), e a seção do índice de código, quando configurado (ver
-  [code-index](../integracoes/code-index.md)).
+  [GitHub](../integracoes/github.md), e a seção do índice de código, quando algum plugin oferece a capacidade `code_insights`.
 - O visualizador de arquivos do projeto (ver [Arquivos da tarefa](../arquivos-da-tarefa.md)).
 
 ## Clonar do Git

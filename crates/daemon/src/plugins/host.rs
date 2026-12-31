@@ -1242,11 +1242,12 @@ impl Hosts {
             serde_json::from_value(params).map_err(|e| RpcError::new(rpc::INVALID_PARAMS, format!("pedido inválido: {e}")))?;
         let target = http::check(&request)?;
         let host = target.1.host_str().unwrap_or_default().to_owned();
+        let target_key = http::grant_key(&target.1);
         let span = usage.http();
         let embedded = super::embedded::get(id);
         let answer = match embedded {
             Some(embedded) => self.embedded_request(embedded, &request, target, &host).await,
-            None => self.granted_request(id, policy, &request, target, &host).await,
+            None => self.granted_request(id, policy, &request, target, &target_key).await,
         };
         match &answer {
             Ok(answer) => {
@@ -1254,13 +1255,13 @@ impl Hosts {
                     Some(e) if (e.official.refused)(answer.status) => UsageOutcome::Login,
                     _ => telemetry::of_status(answer.status, names, &answer.headers),
                 };
-                span.finish(&host, outcome, i64::from(answer.status));
-                usage.pace(&host, outcome, names, &answer.headers);
-                usage.limit(&host, names, &answer.headers);
+                span.finish(&target_key, outcome, i64::from(answer.status));
+                usage.pace(&target_key, outcome, names, &answer.headers);
+                usage.limit(&target_key, names, &answer.headers);
             }
             // O domínio que o daemon não liberou é texto do plugin: conta sem nome.
             Err(e) if e.code == rpc::REFUSED && e.cause.is_none() => span.finish("", UsageOutcome::Refused, 0),
-            Err(e) => span.finish(&host, telemetry::outcome(e), 0),
+            Err(e) => span.finish(&target_key, telemetry::outcome(e), 0),
         }
         Ok(http::reply(answer?, request.save, &self.files, id))
     }
@@ -1295,7 +1296,8 @@ impl Hosts {
                     }
                 }
             };
-            let call = http::prepare(request, target.clone(), credential.as_ref(), false, &self.files, id)?;
+            let trusted = target.1.scheme() == "http";
+            let call = http::prepare(request, target.clone(), credential.as_ref(), trusted, &self.files, id)?;
             let answer = (self.options.http)(call).await?;
             // O login guardado pode ter vencido: resolve de novo, uma vez.
             if answer.status == 401 && credential.is_some() && !last {
@@ -1319,6 +1321,9 @@ impl Hosts {
         host: &str,
     ) -> Result<super::http::Answer, RpcError> {
         use super::http::{self, Credential};
+        if target.1.scheme() != "https" || target.1.port().is_some() {
+            return Err(RpcError::new(rpc::REFUSED, "só endereços https na porta padrão"));
+        }
         let id = embedded.manifest.id.as_str();
         let mut tries = super::embedded::Tries::default();
         let mut answer = None;

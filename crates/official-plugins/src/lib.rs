@@ -1,5 +1,5 @@
-//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]), ai-memory ([`ai_memory`]),
-//! Code Index ([`code_index`]), webhook ([`webhook`]), Artificial Analysis ([`artificial_analysis`]) e Navegador ([`browser`]).
+//! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]),
+//! webhook ([`webhook`]), Artificial Analysis ([`artificial_analysis`]) e Navegador ([`browser`]).
 //!
 //! Eles falam o mesmo protocolo de qualquer plugin (`docs/referencia/provedores.md`): o daemon manda pedidos JSON-RPC e
 //! eles respondem. A diferença é onde rodam: numa thread do daemon, por um canal em memória, porque são código do
@@ -8,8 +8,7 @@
 //! - **Só o protocolo.** O crate não depende do `av-core` nem do `av-daemon`: o que falta aqui falta para todo plugin.
 //! - **Nenhum segredo.** O plugin pede a requisição ([`av_plugin_sdk::Context::http`]) e o daemon põe a credencial, só
 //!   nos endereços de [`Official::auth`]. O token nunca chega aqui.
-//! - **Nenhum processo.** As CLIs `gh` e `az` são só a fonte do login, e quem as abre é o daemon ([`Auth::Command`]). O
-//!   ai-memory e o Code Index também falam pela CLI ([`Official::runs_cli`]): o plugin pede, e o daemon abre só ela. O navegador fica aberto
+//! - **Nenhum processo.** As CLIs `gh` e `az` são só a fonte do login, e quem as abre é o daemon ([`Auth::Command`]). O navegador fica aberto
 //!   enquanto o plugin roda ([`Official::runs_process`]): quem o abre e encerra também é o daemon.
 //! - **O servidor do próprio usuário** ([`Official::server`]): onde ele está e com que login sai de uma função pura, que o
 //!   daemon chama. O plugin pede um caminho dele e nunca vê o endereço nem o token.
@@ -20,14 +19,11 @@ use std::path::{Path, PathBuf};
 use av_plugin_sdk::{Error, codes};
 use serde_json::{Map, Value, json};
 
-pub mod ai_memory;
 pub mod artificial_analysis;
 pub mod azure;
 pub mod browser;
-pub mod code_index;
 pub mod github;
 mod html_markdown;
-mod local;
 pub mod webhook;
 
 /// Como o daemon consegue a credencial de um endereço. Vale a primeira que existir e que o serviço não recusar.
@@ -123,7 +119,7 @@ impl Official {
 }
 
 /// Todos, na ordem da tela.
-pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, ai_memory::OFFICIAL, code_index::OFFICIAL, webhook::OFFICIAL, artificial_analysis::OFFICIAL, browser::OFFICIAL];
+pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, webhook::OFFICIAL, artificial_analysis::OFFICIAL, browser::OFFICIAL];
 
 // ------------------------------------------------------------- ferramentas
 

@@ -186,7 +186,7 @@ async fn mcp_de_tarefa_que_so_le_nao_entrega_nem_aceita_delegacao() {
     let (status, body) = call(&app, Method::POST, "/api/help/assistant", None).await;
     assert_eq!(status, StatusCode::OK);
     let preset = &body["preset"];
-    assert_eq!(preset["plugin_tools"], json!(["code-index"]), "o plugin que conhece o código");
+    assert!(preset["plugin_tools"].is_null(), "sem plugin de code_insights ligado");
     // Sem projeto, a conversa roda numa pasta própria do assistente, criada pela rota.
     let dir = PathBuf::from(body["cwd"].as_str().unwrap());
     assert!(dir.is_dir(), "{dir:?}");

@@ -70,7 +70,7 @@ fica quando você edita ou renomeia o preset, e uma cópia feita com **Duplicar*
 - **Pode delegar para**: com a lista vazia, as tarefas do preset não recebem as ferramentas de
   delegação. Com presets marcados, só delegam para eles. Uma tarefa sem preset continua livre para
   delegar a qualquer preset ou agent.
-- Os plugins oferecem ferramentas pelo MCP do daemon: o [Code Index](integracoes/code-index.md), o [ai-memory](integracoes/ai-memory.md), o GitHub, o Azure DevOps e os que você instalar. As que gravam só chegam à tarefa que pode escrever.
+- Os plugins oferecem ferramentas pelo MCP do daemon: o GitHub, o Azure DevOps, o [ai-memory](integracoes/ai-memory.md) e os demais que você instalar. As que gravam só chegam à tarefa que pode escrever.
 
 ### Conexões e skills
 

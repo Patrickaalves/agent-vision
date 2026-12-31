@@ -454,7 +454,6 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
- "toml",
  "tungstenite 0.29.0",
  "uuid",
 ]

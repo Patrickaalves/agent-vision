@@ -7,8 +7,7 @@ tarefas do preset consultam a memória do próprio projeto pelas ferramentas `me
 ## Verificar a conexão
 
 Em **Configurações → Plugins**, abra **Configurações** no cartão **ai-memory** e clique em **Testar conexão**. A resposta diz se o
-agent-vision fala com o servidor ou com a CLI, e em que endereço. A linha **ai-memory** de **Configurações → Sistema → CLIs e
-ferramentas** mostra o executável e a versão. Se a falha não ficar clara, rode `ai-memory doctor --json` no terminal.
+plugin conseguiu listar as ferramentas do servidor MCP configurado.
 
 ## O que já acontece sem a integração
 
@@ -21,16 +20,19 @@ do daemon (ver [Autonomia](../../referencia/autonomia.md)).
 A integração resolve isso e fixa o projeto: a tarefa consulta a memória do projeto dela, em qualquer
 autonomia, sem precisar saber o nome do projeto no ai-memory.
 
-## Ligar
+## Instalar e ligar
 
-1. Instale o ai-memory e deixe o servidor rodando (`ai-memory setup`).
-2. Marque **ai-memory** em **Ferramentas de plugins**, no preset. O plugin já vem ligado com o app, no Linux e no Windows.
+O `ai-memory` é um **plugin da [Loja](../app/loja.md#plugins)** (`ai-memory-plugin`), rodando no sandbox sem rede direta e sem ver a credencial:
+
+1. Instale em **Configurações → Plugins → Plugins na loja → ai-memory** (ou `av plugin install-official ai-memory`).
+2. Guarde o token do servidor do `ai-memory` no **Cofre** (por exemplo, `ai-memory-token`).
+3. Em **Acessos e extensões → http**, libere a origem do servidor com a credencial do Cofre (ex.: `{"host": "http://127.0.0.1:49374", "auth": {"source": {"from": "vault", "name": "ai-memory-token"}, "scheme": "bearer"}}`).
+4. Ligue o plugin e marque **ai-memory** em **Ferramentas de plugins**, no preset.
 
 ## Como funciona
 
-- **Automático** tenta o servidor e recorre à CLI durante a descoberta. Uma chamada já enviada nunca é repetida por outro transporte.
-- **Servidor MCP** usa `/mcp` da instalação padrão (`AI_MEMORY_DATA_DIR` ou a pasta de dados do ai-memory). Lê `config.toml`, `AI_MEMORY_SERVER_URL` ou `AI_MEMORY_BIND` e a credencial local. HTTP sem TLS só em loopback. Para preservar o escopo, consulta `ai-memory doctor --json` na pasta da tarefa. Se o projeto apontar para outro servidor, use **CLI**. Para usar o servidor sem a CLI instalada, escreva `project` e, se precisar, `workspace` em **Acessos e extensões → Projetos**, dentro de `config` do projeto. A credencial não vai para o banco nem para o plugin.
-- **CLI** usa `ai-memory call` na pasta original da tarefa, inclusive em worktrees. A CLI resolve servidor, autenticação e projeto. O executável vem do PATH ou de [`AV_AI_MEMORY_BIN`](../../referencia/ambiente.md).
+- **Servidor MCP por `http/request`.** O plugin fala com o endpoint configurado em `url` (padrão `http://127.0.0.1:49374/mcp`) através do daemon, que injeta o cabeçalho `Authorization: Bearer` vindo do Cofre só na origem liberada em **Acessos e extensões → http**. A credencial não vai para o banco nem para o plugin.
+- **Projeto por pasta ou configuração.** Em **Acessos e extensões → Projetos**, você pode definir `workspace` (padrão `default`) e `project` dentro de `config` de cada projeto. Quando `project` fica vazio, o plugin usa o nome da pasta do projeto.
 
 - **Projeto fixo.** O daemon tira `workspace`, `project`, `project_id` e `cwd` do esquema das ferramentas
   e dos argumentos. `global: true` (todos os projetos) e `scopes` (projetos irmãos) continuam.

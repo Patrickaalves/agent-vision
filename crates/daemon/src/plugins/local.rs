@@ -252,34 +252,6 @@ mod tests {
         Arc::new(move |name| vars.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone()))
     }
 
-    /// Um servidor que devolve o caminho e o `Authorization` recebidos.
-    async fn echo() -> String {
-        let app = axum::Router::new().fallback(|request: axum::extract::Request| async move {
-            let auth = request.headers().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-            format!("{} {auth}", request.uri())
-        });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        url
-    }
-
-    #[tokio::test]
-    async fn o_servidor_recebe_o_token_e_o_plugin_so_o_endereco() {
-        let url = echo().await;
-        let env = env(&[("CODE_INDEX_URL", &url), ("CODE_INDEX_TOKEN", "cix_teste"), ("CODE_INDEX_CREDENTIALS", "/nao/existe")]);
-        let (local, index) = (Local::default(), embedded::get("code-index").unwrap());
-        assert_eq!(local.request(index, &env, "server/info", json!({})).await.unwrap(), json!({ "url": url }));
-        let reply = local.request(index, &env, "server/request", json!({ "path": "/api/v1/me?x=1" })).await.unwrap();
-        assert_eq!(reply, json!({ "status": 200, "text": "/api/v1/me?x=1 Bearer cix_teste" }));
-        for path in ["", "x", "//outro.com/", "/a/../b", "/a#b"] {
-            let refused = local.request(index, &env, "server/request", json!({ "path": path })).await.unwrap_err();
-            assert_eq!(refused.code, INVALID_PARAMS, "{path}");
-        }
-        let elsewhere = local.request(index, &env, "server/info", json!({ "config": { "url": "https://u:p@x.com" } })).await.unwrap_err();
-        assert_eq!(elsewhere.code, NOT_CONFIGURED, "endereço com usuário");
-    }
-
     #[tokio::test]
     async fn o_post_vai_ao_endereco_como_foi_escrito_e_a_falha_nao_o_mostra() {
         let app = axum::Router::new().fallback(|request: axum::extract::Request| async move {
@@ -300,16 +272,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sem_servidor_nem_programa_a_falta_tem_codigo_proprio_e_so_quem_declara_roda_a_cli() {
-        let env = env(&[("CODE_INDEX_CREDENTIALS", "/nao/existe"), ("CODE_INDEX_BIN", "/nao/existe")]);
-        let (local, index, github) = (Local::default(), embedded::get("code-index").unwrap(), embedded::get("github").unwrap());
-        for (method, params) in [("server/info", json!({})), ("cli/run", json!({ "args": ["--help"] }))] {
-            assert_eq!(local.request(index, &env, method, params).await.unwrap_err().code, NOT_CONFIGURED, "{method}");
-        }
-        assert!(!ready(index.official, &Map::new(), &env));
+    async fn so_quem_declara_roda_cli_ou_processo_e_falta_de_servidor_tem_codigo_proprio() {
+        let env = env(&[]);
+        let (local, hook, github) = (Local::default(), embedded::get("webhook").unwrap(), embedded::get("github").unwrap());
+        assert!(!ready(hook.official, &Map::new(), &env));
         assert!(ready(github.official, &Map::new(), &env));
         assert_eq!(local.request(github, &env, "cli/run", json!({ "args": ["auth", "token"] })).await.unwrap_err().code, REFUSED);
         assert_eq!(local.request(github, &env, "process/start", json!({ "program": "/bin/sh" })).await.unwrap_err().code, REFUSED);
         assert_eq!(local.request(github, &env, "server/info", json!({})).await.unwrap_err().code, NOT_CONFIGURED);
+        for path in ["", "x", "//outro.com/", "/a/../b", "/a#b"] {
+            let refused = local.request(hook, &env, "server/request", json!({ "config": { "url": "http://127.0.0.1:1" }, "path": path })).await.unwrap_err();
+            assert_eq!(refused.code, INVALID_PARAMS, "{path}");
+        }
     }
 }

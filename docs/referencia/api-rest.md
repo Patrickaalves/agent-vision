@@ -674,7 +674,7 @@ consulta de novo.
 
 ## Código, ajuda e assistente
 
-Handlers em `crates/daemon/src/routes/code.rs` e `routes/assistant.rs`. Uso em [code-index](../guias/integracoes/code-index.md).
+Handlers em `crates/daemon/src/routes/code.rs` e `routes/assistant.rs`. Atendidos por plugins com a capacidade `code_insights`.
 
 | Método | Rota | Descrição |
 | ------ | ---- | --------- |

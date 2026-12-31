@@ -62,9 +62,8 @@ roda com:
 
 O modo `plan` bloqueia as ferramentas MCP, então ela vai em `dontAsk` (nega o que não foi liberado) com só
 as ferramentas de leitura e o MCP do daemon. O `--strict-mcp-config` esconde outros servidores MCP das
-configurações do usuário (um `code-index` próprio teria as mesmas ferramentas com outro prefixo e seria
-negado; o mesmo vale para o `agent-vision` do [terminal](../guias/conexoes.md#terminal)). Ver
-[code-index](../guias/integracoes/code-index.md), [ai-memory](../guias/integracoes/ai-memory.md) e
+configurações do usuário (o mesmo vale para o `agent-vision` do [terminal](../guias/conexoes.md#terminal)). Ver
+[ai-memory](../guias/integracoes/ai-memory.md) e
 [Conexões e skills](../guias/conexoes.md).
 
 No modo `plan` (o `read-only` sem MCP), o Claude Code 2.1.334 responde com o Sonnet mesmo com `--model haiku`: o
