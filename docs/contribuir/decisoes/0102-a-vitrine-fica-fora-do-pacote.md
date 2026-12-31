@@ -36,4 +36,4 @@ seria ruim precisar de uma versão nova só para trocar um print.
 
 - Todo pacote precisa de uma página, com textos em português e inglês, e um plugin, de quatro imagens ou mais.
 - A tela da loja pede algumas centenas de KB na primeira abertura. Depois, as imagens vêm do disco, com ou sem internet.
-- Um app anterior à 0.42.0 ignora os campos novos e mostra a loja como antes.
+- A 0.42.0 e as anteriores ignoram os campos novos e mostram a loja como antes.
