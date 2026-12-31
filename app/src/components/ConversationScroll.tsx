@@ -32,7 +32,7 @@ export function ConversationScroll({ viewportRef, onScroll, controller, overlay,
         className="h-full overscroll-y-contain"
         {...pointerFocusProps}
       >
-        <ScrollAreaContent className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
+        <ScrollAreaContent data-conversation-column className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-5 md:px-8">
           <h2 className="sr-only">{t("task.view.conversation")}</h2>
           {children}
         </ScrollAreaContent>

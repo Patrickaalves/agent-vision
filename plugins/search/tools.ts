@@ -16,7 +16,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
 });
 
 export const catalog = (): Tool[] => [
-  tool("state", "Projetos e preferências da tela."),
+  tool("state", "Projetos, espaços de trabalho e preferências da tela."),
   tool("save_view", "Guarda as preferências da tela.", { fixed: { type: ["string", "null"] }, ...flags, include: string, exclude: string }),
   tool("search", "Pesquisa no texto dos arquivos do projeto.", { ...query, replacement: string }, ["project", "text"]),
   tool("replace", "Substitui as ocorrências escolhidas de uma pesquisa.", {
@@ -29,6 +29,7 @@ export const catalog = (): Tool[] => [
 ];
 
 interface Project { id: string; name: string; path: string }
+interface Workspace { id: string; name: string; projects: string[] }
 
 export class SearchView {
   #view: JsonFile<View>;
@@ -50,9 +51,15 @@ export class SearchView {
   async #run(ctx: Context, name: string, args: Record<string, unknown>): Promise<unknown> {
     const word = (key: string) => (typeof args[key] === "string" ? args[key] : "");
     /** O id vai no caminho da rota: nada além de hexadecimal passa. */
-    const project = (key = "project") => {
-      if (!/^[0-9a-f-]{36}$/.test(word(key))) throw new Error(`\`${key}\` inválido`);
-      return word(key);
+    const project = () => {
+      if (!/^[0-9a-f-]{36}$/.test(word("project"))) throw new Error("`project` inválido");
+      return word("project");
+    };
+    /** Onde a tela pesquisa: um projeto, um espaço de trabalho (`ws:<id>`), todos (`all`) ou, com `null`, onde o app estiver. */
+    const fixed = () => {
+      if (args.fixed === null || args.fixed === "all") return args.fixed;
+      if (!/^(ws:)?[0-9a-f-]{36}$/.test(word("fixed"))) throw new Error("`fixed` inválido");
+      return word("fixed");
     };
     const search = () => ({
       text: word("text"), regex: args.regex === true, match_case: args.match_case === true, whole_word: args.whole_word === true,
@@ -63,13 +70,14 @@ export class SearchView {
     switch (name) {
       case "state": {
         // Com o acesso limitado a alguns projetos, a lista é negada: a tela usa o projeto que o app disser.
-        const reply = await ctx.get("/api/projects");
+        const [reply, spaces] = await Promise.all([ctx.get("/api/projects"), ctx.get("/api/workspaces")]);
         const projects = reply.status === 200 ? (reply.body as Project[]).map(({ id, name, path }) => ({ id, name, path })) : [];
-        return { projects, view: this.#view.value, while_typing: whileTyping(ctx.config) };
+        const workspaces = spaces.status === 200 ? (spaces.body as Workspace[]).map(({ id, name, projects }) => ({ id, name, projects })) : [];
+        return { projects, workspaces, view: this.#view.value, while_typing: whileTyping(ctx.config) };
       }
       case "save_view": {
         const on = Object.fromEntries(FLAGS.map((key) => [key, args[key] === true])) as Record<(typeof FLAGS)[number], boolean>;
-        this.#view.save({ fixed: args.fixed === null ? null : project("fixed"), ...on, include: word("include"), exclude: word("exclude") });
+        this.#view.save({ fixed: fixed(), ...on, include: word("include"), exclude: word("exclude") });
         return {};
       }
       case "search":

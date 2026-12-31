@@ -28,7 +28,10 @@ export class JsonFile<T extends object> {
   }
 }
 
-/** A tela: a pasta fixada pelo usuário (`null` segue o projeto atual do app), as pastas abertas de cada projeto e o tema de ícones. */
+/**
+ * A tela: a pasta ou o espaço (`ws:<id>`) fixado pelo usuário (`null` segue o app), as pastas abertas de cada um e o tema de ícones.
+ * Num projeto os caminhos partem dele; num espaço, começam pelo id do projeto (`<id>/src`), e o id sozinho é a raiz aberta.
+ */
 export interface Views {
   fixed: string | null;
   expanded: Record<string, string[]>;

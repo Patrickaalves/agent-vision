@@ -17,7 +17,9 @@
     .ex-head select { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px; border-radius: var(--ui-radius); cursor: pointer; overflow: hidden; white-space: nowrap; }
     .ex-head select:hover { background: var(--ui-muted); }
     .ex-head select::picker-icon { content: ""; flex-shrink: 0; margin-left: auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
-    .ex-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); max-height: 60vh; overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    .ex-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); overflow: hidden; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    /* Quem rola é um elemento comum: a barra da lista nativa não aceita o estilo das outras do app. */
+    .ex-options { max-height: 60vh; overflow: auto; padding: 4px; }
     .ex-head option { min-height: 0; padding: 5px 8px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
     .ex-head option:hover, .ex-head option:focus-visible { background: var(--ui-muted); outline: none; }
     .ex-head option:checked { font-weight: 600; }
@@ -42,6 +44,7 @@
   .ex-arrow svg { width: 14px; height: 14px; }
   .ex-row[aria-expanded="true"] .ex-arrow svg { transform: rotate(90deg); }
   .ex-row img, .ex-blank { width: 16px; height: 16px; flex-shrink: 0; }
+  .ex-row.root .ex-name { font-weight: 600; }
   .ex-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .ex-dir { overflow: hidden; text-overflow: ellipsis; color: var(--ui-muted-foreground); font-size: .75rem; flex: 1; min-width: 0; }
   .ex-mark { margin-left: auto; padding-left: 6px; font-size: .6875rem; font-weight: 600; flex-shrink: 0; }
@@ -101,7 +104,7 @@
 (() => {
   "use strict";
   const PT = {
-    project: "Projeto", newFile: "Novo arquivo", newDir: "Nova pasta", refresh: "Atualizar", collapse: "Recolher tudo", search: "Procurar arquivo pelo nome",
+    project: "Projeto ou espaço de trabalho", newFile: "Novo arquivo", newDir: "Nova pasta", refresh: "Atualizar", collapse: "Recolher tudo", search: "Procurar arquivo pelo nome",
     tree: "Arquivos do projeto", open: "Abrir", diff: "Ver o que mudou", external: "Abrir no editor externo", cite: "Citar na conversa", copy: "Copiar caminho",
     copyRel: "Copiar caminho relativo", rename: "Renomear", trash: "Excluir", icon: "Trocar ícone", copied: "Caminho copiado.", copyFail: "Não deu para copiar.",
     empty: "Pasta vazia.", none: "Nenhum arquivo com esse nome.", loading: "Carregando…", noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta que quer ver.",
@@ -109,11 +112,11 @@
     trashDir: "A pasta e tudo o que há nela vão para a lixeira do sistema, de onde dá para recuperar.", cancel: "Cancelar", trashed: "“{0}” foi para a lixeira.",
     iconTitle: "Trocar ícone", iconFile: "Só arquivos chamados {0}", iconExt: "Todos os .{0}", iconFolder: "Pastas chamadas {0}", iconSearch: "Procurar ícone",
     iconOwn: "Usar meu SVG", iconReset: "Voltar ao padrão", iconNone: "Nenhum ícone com esse nome.", name: "Nome", badName: "Nome inválido.", current: "Projeto atual", folders: "Pastas", other: "Escolher outra pasta…", pick: "Qual pasta você quer abrir?", pickText: "Nenhum projeto está aberto no app. Escolha uma pasta aqui, ou abra um projeto ou uma conversa.",
-    more: "Mais opções", theme: "Tema de ícones", material: "Material Icon Theme", simple: "Simples (uma cor)", noIcons: "Sem ícones",
+    more: "Mais opções", spaces: "Espaços de trabalho", currentSpace: "Espaço atual", newSpace: "Criar espaço de trabalho…", editSpace: "Editar espaço de trabalho…", emptySpace: "Este espaço de trabalho ainda não tem projetos. Use Mais opções para adicionar.", theme: "Tema de ícones", material: "Material Icon Theme", simple: "Simples (uma cor)", noIcons: "Sem ícones",
     modified: "modificado", added: "novo", untracked: "novo, fora do git", deleted: "excluído", conflicted: "em conflito", changes: "com mudanças",
   };
   const EN = {
-    project: "Project", newFile: "New file", newDir: "New folder", refresh: "Refresh", collapse: "Collapse all", search: "Find file by name",
+    project: "Project or workspace", newFile: "New file", newDir: "New folder", refresh: "Refresh", collapse: "Collapse all", search: "Find file by name",
     tree: "Project files", open: "Open", diff: "See changes", external: "Open in external editor", cite: "Mention in conversation", copy: "Copy path",
     copyRel: "Copy relative path", rename: "Rename", trash: "Delete", icon: "Change icon", copied: "Path copied.", copyFail: "Could not copy.",
     empty: "Empty folder.", none: "No file with that name.", loading: "Loading…", noProject: "No projects yet. Choose the folder you want to see.",
@@ -121,7 +124,7 @@
     trashDir: "The folder and everything in it go to the system trash, where you can restore them.", cancel: "Cancel", trashed: "“{0}” moved to the trash.",
     iconTitle: "Change icon", iconFile: "Only files named {0}", iconExt: "Every .{0}", iconFolder: "Folders named {0}", iconSearch: "Find icon",
     iconOwn: "Use my SVG", iconReset: "Back to default", iconNone: "No icon with that name.", name: "Name", badName: "Invalid name.", current: "Current project", folders: "Folders", other: "Choose another folder…", pick: "Which folder do you want to open?", pickText: "No project is open in the app. Choose a folder here, or open a project or a conversation.",
-    more: "More options", theme: "Icon theme", material: "Material Icon Theme", simple: "Simple (one color)", noIcons: "No icons",
+    more: "More options", spaces: "Workspaces", currentSpace: "Current workspace", newSpace: "Create workspace…", editSpace: "Edit workspace…", emptySpace: "This workspace has no projects yet. Use More options to add some.", theme: "Icon theme", material: "Material Icon Theme", simple: "Simple (one color)", noIcons: "No icons",
     modified: "modified", added: "added", untracked: "untracked", deleted: "deleted", conflicted: "conflicted", changes: "has changes",
   };
   let T = PT;
@@ -156,11 +159,21 @@
     if (result?.isError) throw new Error(text);
     return JSON.parse(text);
   }
-  const openFile = (path, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode } });
+  const openFile = (path, mode) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: projectOf(path), path: relOf(path), mode } });
 
   // ---------------- Estado ----------------
-  let projects = [], project = null, light = false, refreshSecs = 3, theme = "material";
-  /** Caminho da pasta ("" é a raiz) → { entries, truncated, error }. Só as abertas ficam na memória. */
+  let projects = [], spaces = [], light = false, refreshSecs = 3, theme = "material";
+  /**
+   * O que a árvore mostra: um projeto (o id) ou um espaço de trabalho (`ws:<id>`), e os projetos dele. Todo caminho aqui dentro
+   * começa pelo id do projeto (`<id>/src/a.ts`; o id sozinho é a raiz), para duas raízes com os mesmos nomes não se misturarem.
+   */
+  let view = null, roots = [];
+  const isSpace = (id) => !!id && id.startsWith("ws:");
+  const projectOf = (path) => path.split("/", 1)[0];
+  const relOf = (path) => path.slice(projectOf(path).length + 1);
+  const at = (path) => ({ project: projectOf(path), path: relOf(path) });
+  const infoOf = (id) => projects.find((p) => p.id === id);
+  /** Caminho da pasta → { entries, truncated, error }. Só as abertas ficam na memória. */
   let dirs = new Map();
   let expanded = new Set(), saved = {};
   let status = new Map(), dirty = new Map();
@@ -170,7 +183,7 @@
   const images = new Map();
   const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
   const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
-  const join = (dir, name) => (dir ? dir + "/" + name : name);
+  const join = (dir, name) => (dir && name ? dir + "/" + name : dir || name);
   const order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const sorted = (list) => list.sort((a, b) => order.compare(a.name, b.name));
 
@@ -206,15 +219,22 @@
 
   async function loadDirs(paths) {
     const mine = turn;
-    const reply = await call("list", { project, paths, light });
+    const groups = Map.groupBy(paths, projectOf);
+    const read = await Promise.allSettled([...groups].map(async ([project, list]) => {
+      const reply = await call("list", { project, paths: list.map(relOf), light });
+      return reply.dirs.map((dir) => ({ ...dir, path: join(project, dir.path) }));
+    }));
     if (mine !== turn) return;
-    for (const dir of reply.dirs) {
-      if (dir.error && dir.path && !dirs.has(dir.path)) { expanded.delete(dir.path); toast(dir.error, true); continue; }
-      if (dir.error && dir.path) { forget(dir.path); continue; }
+    for (const dir of read.flatMap((r) => r.value ?? [])) {
+      const root = roots.includes(dir.path);
+      if (dir.error && !root && !dirs.has(dir.path)) { expanded.delete(dir.path); toast(dir.error, true); continue; }
+      if (dir.error && !root) { forget(dir.path); continue; }
       const entries = (dir.entries ?? []).map(([name, directory, icon]) => ({ name, dir: !!directory, icon }));
       entries.sort((a, b) => b.dir - a.dir || order.compare(a.name, b.name));
       dirs.set(dir.path, { entries, truncated: dir.truncated, error: dir.error });
     }
+    const failed = read.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
   }
 
   function forget(path) {
@@ -224,9 +244,11 @@
 
   async function loadStatus() {
     const mine = turn;
-    const reply = await call("status", { project });
+    // Um projeto fora do git, ou que não respondeu, só fica sem as cores.
+    const read = await Promise.allSettled(roots.map(async (project) =>
+      (await call("status", { project })).files.map((f) => [join(project, f.path), f.status])));
     if (mine !== turn) return;
-    status = new Map(reply.files.map((f) => [f.path, f.status]));
+    status = new Map(read.flatMap((r) => r.value ?? []));
     dirty = new Map();
     // A pasta herda a cor do que tem dentro; conflito e mudança vencem arquivo novo.
     const weight = { conflicted: 3, modified: 2, deleted: 2, added: 1, untracked: 1 };
@@ -241,16 +263,17 @@
   let reading = null, failure = "";
   /** Relê o que está aberto. Uma leitura por vez: o relógio não empilha pedidos num disco lento. */
   function reload() {
-    if (!project) return Promise.resolve();
+    if (!view) return Promise.resolve();
     if (reading) return reading;
     const mine = (async () => {
       try {
-        const [listed, git] = await Promise.allSettled([loadDirs(["", ...expanded]), loadStatus()]);
-        if (listed.status === "rejected") throw listed.reason;
-        if (git.status === "rejected") status = new Map();
-        failure = "";
+        // Num espaço, a raiz fechada não é lida.
+        const wanted = new Set([...(isSpace(view) ? [] : roots), ...expanded]);
+        const [listed] = await Promise.allSettled([loadDirs([...wanted]), loadStatus()]);
         const next = JSON.stringify([[...dirs], [...status]]);
         if (next !== signature) { signature = next; build(); }
+        if (listed.status === "rejected") throw listed.reason;
+        failure = "";
       } catch (error) {
         // O relógio tenta de novo: o mesmo erro não volta a cada releitura.
         if (error.message !== failure) toast(failure = error.message, true);
@@ -259,12 +282,24 @@
     return (reading = mine);
   }
 
-  async function setProject(id, keep) {
+  /** As pastas abertas como vão para o disco: as de um projeto partem dele. */
+  const openFolders = () => (isSpace(view) ? [...expanded] : [...expanded].map(relOf));
+  function savedFolders(id) {
+    if (!id) return [];
+    if (!isSpace(id)) return (saved[id] ?? []).map((path) => join(id, path));
+    // Na primeira vez, as raízes vêm abertas.
+    return saved[id]?.filter((path) => roots.includes(projectOf(path))) ?? roots;
+  }
+
+  async function show(id) {
     if (id) pick(false);
-    if (id === project && !keep) return;
-    if (project) saved[project] = [...expanded];
+    const next = !id ? [] : isSpace(id) ? membersOf(id) : [id];
+    if (id === view && next.join() === roots.join()) { draw(); return; }
+    if (view) saved[view] = openFolders();
+    // O projeto que acabou de entrar no espaço à vista aparece aberto.
+    if (id && id === view) saved[id].push(...next.filter((root) => !roots.includes(root)));
     turn++;
-    project = id; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set((id && saved[id]) ?? []);
+    view = id; roots = next; dirs = new Map(); status = new Map(); dirty = new Map(); expanded = new Set(savedFolders(id));
     selected = null; edit = null; found = null; query = ""; signature = ""; reading = null; failure = "";
     $("search").value = "";
     fillProjects();
@@ -275,7 +310,7 @@
   let saveTimer;
   function saveView() {
     clearTimeout(saveTimer);
-    const args = { project, fixed, expanded: [...expanded] };
+    const args = { view, fixed, expanded: openFolders() };
     saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 600);
   }
 
@@ -283,8 +318,18 @@
   function build() {
     rows = [];
     if (found) {
-      for (const [path, icon] of found.files) rows.push({ path, name: nameOf(path), where: parentOf(path), dir: false, icon, level: 1 });
-    } else if (project) walk("", 1);
+      for (const [path, icon, project] of found.files) {
+        const where = join(isSpace(view) ? infoOf(project)?.name ?? "" : "", parentOf(path));
+        rows.push({ path: join(project, path), name: nameOf(path), where, dir: false, icon, level: 1 });
+      }
+    } else if (isSpace(view)) {
+      const icon = { material: "folder-root", simple: "simple-folder" }[theme] ?? "";
+      for (const id of roots) {
+        const open = expanded.has(id);
+        rows.push({ path: id, name: infoOf(id)?.name ?? id, where: (open && dirs.get(id)?.error) || "", dir: true, root: true, icon, open, level: 1 });
+        if (open) walk(id, 2);
+      }
+    } else if (view) walk(view, 1);
     if (edit && !edit.old && !rows.some((r) => r.edit)) {
       const at = edit.parent ? rows.findIndex((r) => r.path === edit.parent) + 1 : 0;
       const level = edit.parent ? (rows[at - 1]?.level ?? 0) + 1 : 1;
@@ -322,7 +367,7 @@
       const key = (editing ? "e:" : "r:") + row.path;
       keep.add(key);
       let el = drawn.get(key);
-      const look = editing ? "edit" : JSON.stringify([row.open, row.level, row.where, row.path === selected, images.get(iconOf(row)) !== undefined, row.icon, status.get(row.path) ?? dirty.get(row.path), light]);
+      const look = editing ? "edit" : JSON.stringify([row.open, row.level, row.where, row.path === selected, images.get(iconOf(row)) !== undefined, row.icon, row.name, status.get(row.path) ?? dirty.get(row.path), light]);
       if (!el || el.look !== look) {
         const fresh = editing ? editRow(row) : fileRow(row, i);
         if (el) el.replaceWith(fresh); else space.append(fresh);
@@ -343,9 +388,9 @@
 
   let noteEl;
   function note() {
-    const root = dirs.get("");
-    const text = !project ? (ready ? "" : T.loading) : found ? (found.files.length ? (found.truncated ? T.cut : "") : T.none)
-      : !root ? T.loading : root.error ? root.error : rows.length === 0 ? T.empty : [...dirs.values()].some((d) => d.truncated) ? T.cut : "";
+    const root = isSpace(view) ? {} : dirs.get(view);
+    const text = !view ? (ready ? "" : T.loading) : found ? (found.files.length ? (found.truncated ? T.cut : "") : T.none)
+      : !root ? T.loading : root.error ? root.error : rows.length === 0 ? (isSpace(view) ? T.emptySpace : T.empty) : [...dirs.values()].some((d) => d.truncated) ? T.cut : "";
     noteEl ??= tree.appendChild(Object.assign(document.createElement("div"), { className: "ex-note" }));
     noteEl.hidden = !text; noteEl.textContent = text;
   }
@@ -376,14 +421,15 @@
 
   function fileRow(row) {
     const el = lead(row);
+    if (row.root) el.classList.add("root");
     const state = status.get(row.path) ?? (row.dir ? dirty.get(row.path) : undefined);
     el.setAttribute("role", "treeitem");
     el.setAttribute("aria-level", String(row.level));
     el.setAttribute("aria-selected", String(row.path === selected));
     if (row.dir) el.setAttribute("aria-expanded", String(!!row.open));
     const say = state && (row.dir && !status.has(row.path) ? T.changes : T[state]);
-    el.setAttribute("aria-label", row.name + (say ? ", " + say : ""));
-    el.title = row.path + (say ? " • " + say : "");
+    el.setAttribute("aria-label", row.name + (say ? ", " + say : "") + (row.root && row.where ? ", " + row.where : ""));
+    el.title = (row.root ? infoOf(row.path)?.path ?? row.name : relOf(row.path)) + (say ? " • " + say : "");
     el.dataset.path = row.path;
     if (row.icon) el.append(picture(iconOf(row)));
     el.append(span("ex-name" + (state ? " g-" + state : ""), row.name));
@@ -458,11 +504,15 @@
   }
 
   async function startCreate(dir) {
-    if (!project) return;
+    if (!roots.length) return;
     clearSearch();
     const row = rowOf(selected);
-    const parent = !row ? "" : row.dir ? row.path : parentOf(row.path);
-    if (parent && !expanded.has(parent)) { const at = rowOf(parent); if (at) await toggle(at, true); }
+    // Escolhido na busca, o arquivo pode estar numa pasta fechada: ela abre. Sem nada escolhido, vale a primeira raiz, como no VS Code.
+    const hidden = !row && selected && roots.includes(projectOf(selected));
+    let parent = row ? (row.dir ? row.path : parentOf(row.path)) : hidden ? parentOf(selected) : roots[0];
+    const steps = parent.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+    for (const step of steps) if (!expanded.has(step)) { const folder = rowOf(step); if (folder) await toggle(folder, true); }
+    if (!roots.includes(parent) && !rowOf(parent)) parent = projectOf(parent);
     edit = { parent, dir, value: "", focus() {} };
     build();
     const at = rows.findIndex((r) => r.edit);
@@ -470,6 +520,7 @@
     edit?.focus();
   }
   function startRename(row) {
+    if (row.root) return;
     edit = { old: row.path, dir: row.dir, parent: parentOf(row.path), value: row.name, focus() {} };
     draw();
   }
@@ -485,17 +536,17 @@
     const path = join(parent, parts.join("/"));
     try {
       if (old) {
-        await call("rename", { project, from: old, to: path });
+        await call("rename", { project: projectOf(old), from: relOf(old), to: relOf(path) });
         const moved = (p) => (p === old || p.startsWith(old + "/") ? path + p.slice(old.length) : p);
         expanded = new Set([...expanded].map(moved));
         forgetDirs(old);
       } else {
         for (let i = 1; i < parts.length; i++) {
           const step = join(parent, parts.slice(0, i).join("/"));
-          await call("create", { project, path: step, directory: true }).catch(() => {}); // Já existir é o normal; outro erro volta ao criar o que vai dentro.
+          await call("create", { ...at(step), directory: true }).catch(() => {}); // Já existir é o normal; outro erro volta ao criar o que vai dentro.
           expanded.add(step);
         }
-        await call("create", { project, path, directory: dir });
+        await call("create", { ...at(path), directory: dir });
       }
       selected = path;
       await fresh();
@@ -514,15 +565,16 @@
   }
 
   function askTrash(row) {
+    if (row.root) return;
     dialog(fmt(T.trashTitle, row.name), (box, close) => {
       box.append(Object.assign(document.createElement("p"), { textContent: row.dir ? T.trashDir : T.trashText }));
       const cancel = button(T.cancel, "", close);
       box.append(actions(cancel, button(T.trash, "danger", async () => {
         close();
         try {
-          await call("trash", { project, path: row.path });
+          await call("trash", at(row.path));
           forget(row.path);
-          if (selected === row.path) selected = parentOf(row.path) || null;
+          if (selected === row.path) selected = rowOf(parentOf(row.path))?.path ?? null;
           await fresh();
           toast(fmt(T.trashed, row.name));
         } catch (error) { toast(error.message, true); }
@@ -543,7 +595,8 @@
     toast(done ? T.copied : T.copyFail, !done);
   }
   function fullPath(path) {
-    const root = projects.find((p) => p.id === project)?.path;
+    const root = infoOf(projectOf(path))?.path;
+    path = relOf(path);
     if (!root) return path;
     const windows = /^[A-Za-z]:|^\\\\/.test(root);
     return path ? root.replace(/[\\/]$/, "") + (windows ? "\\" + path.replaceAll("/", "\\") : "/" + path) : root;
@@ -598,10 +651,12 @@
       items.push([T.external, () => openFile(row.path, "external")], [T.cite, () => cite(row.path)], null);
     } else {
       items.push([T.newFile, () => startCreate(false)], [T.newDir, () => startCreate(true)], null);
-      if (row) items.push([T.cite, () => cite(row.path)]); else items.push([T.external, () => openFile("", "external")]);
+      if (row) items.push([T.cite, () => cite(row.path)]);
+      if (row ? row.root : !isSpace(view)) items.push([T.external, () => openFile(row?.path ?? view, "external")]);
     }
-    items.push([T.copy, () => copy(fullPath(row?.path ?? ""))]);
-    if (row) items.push([T.copyRel, () => copy(row.path)], null, ...(theme === "none" ? [] : [[T.icon, () => pickIcon(row)]]), [T.rename, () => startRename(row)], [T.trash, () => askTrash(row)]);
+    if (row || !isSpace(view)) items.push([T.copy, () => copy(fullPath(row?.path ?? view))]);
+    if (isSpace(view) && (!row || row.root)) items.push(null, [T.editSpace, () => void editSpace(view)]);
+    if (row && !row.root) items.push([T.copyRel, () => copy(relOf(row.path))], null, ...(theme === "none" ? [] : [[T.icon, () => pickIcon(row)]]), [T.rename, () => startRename(row)], [T.trash, () => askTrash(row)]);
     menu(items, x, y);
   }
   const cite = (path) => void request("ui/message", { role: "user", content: [{ type: "text", text: fullPath(path) }] }).catch((e) => toast(e.message, true));
@@ -689,12 +744,11 @@
   async function search(keep) {
     const wanted = query, mine = turn;
     try {
-      const reply = await call("search", { project, query: wanted, light });
+      const reply = await call("search", { projects: roots, query: wanted, light });
       if (wanted !== query || mine !== turn) return;
-      found = reply;
-      if (!keep || !reply.files.some(([path]) => path === selected)) selected = reply.files[0]?.[0] ?? null;
-      if (!keep) tree.scrollTop = 0;
+      found = reply; if (!keep) tree.scrollTop = 0;
       build();
+      select(rows[0]?.path ?? null);
     } catch (error) { toast(error.message, true); }
   }
   function clearSearch() {
@@ -720,7 +774,7 @@
     if (event.target.closest("input")) return;
     const row = hit(event), box = $("ex").getBoundingClientRect();
     select(row?.path ?? null);
-    if (project) rowMenu(row, event.clientX - box.left, event.clientY - box.top);
+    if (view) rowMenu(row, event.clientX - box.left, event.clientY - box.top);
   });
   tree.addEventListener("keydown", (event) => {
     const at = rows.findIndex((r) => r.path === selected), row = rows[at];
@@ -730,7 +784,7 @@
       ArrowDown: () => go(at + 1), ArrowUp: () => go(at < 0 ? 0 : at - 1), Home: () => go(0), End: () => go(rows.length - 1),
       PageDown: () => go(at + page), PageUp: () => go(at - page),
       ArrowRight: () => row?.dir && (row.open ? go(at + 1) : toggle(row, true)),
-      ArrowLeft: () => { if (row?.dir && row.open) void toggle(row, false); else if (row && !found && parentOf(row.path)) select(parentOf(row.path), true); },
+      ArrowLeft: () => { if (row?.dir && row.open) void toggle(row, false); else if (row && !found && rowOf(parentOf(row.path))) select(parentOf(row.path), true); },
       Enter: () => row && activate(row), " ": () => row && activate(row),
       F2: () => row && startRename(row), Delete: () => row && askTrash(row),
       ContextMenu: () => keyMenu(row, at),
@@ -756,16 +810,21 @@
   $("project").onchange = (event) => void choose(event.target.value);
   $("newFile").onclick = () => void startCreate(false);
   $("newDir").onclick = () => void startCreate(true);
-  $("refresh").onclick = () => void fresh();
+  $("refresh").onclick = async () => { await readState(); await follow(); await fresh(); };
   $("collapse").onclick = () => {
     clearSearch();
-    expanded = new Set(); dirs = new Map([["", dirs.get("")]].filter(([, d]) => d)); signature = "";
+    // Num espaço, o primeiro clique recolhe o que há dentro das raízes, e o segundo, as raízes.
+    const inner = [...expanded].some((path) => !roots.includes(path));
+    expanded = new Set(isSpace(view) && inner ? roots.filter((id) => expanded.has(id)) : []);
+    const keep = isSpace(view) ? expanded : new Set(roots);
+    dirs = new Map([...dirs].filter(([path]) => keep.has(path))); signature = "";
     build(); saveView();
   };
 
   $("more").onclick = () => {
     const at = $("more");
-    menu([T.theme, ...[["material", T.material], ["simple", T.simple], ["none", T.noIcons]].map(([id, label]) => [label, () => setTheme(id), id === theme])], at.offsetLeft, at.offsetTop + at.offsetHeight);
+    const edit = isSpace(view) ? [[T.editSpace, () => void editSpace(view)], null] : [];
+    menu([...edit, T.theme, ...[["material", T.material], ["simple", T.simple], ["none", T.noIcons]].map(([id, label]) => [label, () => setTheme(id), id === theme])], at.offsetLeft, at.offsetTop + at.offsetHeight);
   };
   async function setTheme(next) {
     try {
@@ -776,20 +835,46 @@
   }
 
   // ---------------- De qual projeto ----------------
-  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
-  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
-  const NEW = "+";
+  /** Muda no app a cada projeto ou espaço de trabalho criado, editado ou removido. */
+  let revision;
+  /** A pasta ou o espaço que o usuário fixou; `null` segue o app. */
+  let fixed = null, screenProject = null, screenSpace = null, scopeProject = null, ready = false, clearing;
+  /** A escolha em comum com os outros painéis de arquivos, guardada pelo app; `undefined` se ninguém escolheu ainda. */
+  let shared;
+  const announce = () => { shared = fixed; post({ method: "ui/notifications/agent-vision/folder", params: { folder: fixed } }); };
+  const NEW = "+", NEW_SPACE = "+ws";
+  const spaceOf = (id) => spaces.find((w) => "ws:" + w.id === id);
+  /** Os projetos do espaço, na ordem dos nomes. */
+  const membersOf = (id) => projects.filter((p) => spaceOf(id)?.projects.includes(p.id)).map((p) => p.id);
   const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
-  const current = () => [screenProject, scopeProject].find(known) ?? null;
-  const wanted = () => (known(fixed) ? fixed : current());
+  const exists = (id) => (isSpace(id) ? !!spaceOf(id) : known(id));
+  /** Seguindo o app: o espaço do topo, e o projeto da tela quando ele é de fora do espaço ou não há espaço. */
+  function current() {
+    const space = screenSpace && "ws:" + screenSpace.id;
+    if (space && membersOf(space).length && !(known(screenProject) && !membersOf(space).includes(screenProject))) return space;
+    return [screenProject, scopeProject].find(known) ?? null;
+  }
+  const wanted = () => (exists(fixed) ? fixed : current());
   const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
 
+  /** As opções da lista. Num motor sem `base-select` elas precisam ser filhas diretas. */
+  function fillList(select, ...options) {
+    if (!CSS.supports("appearance", "base-select")) return select.replaceChildren(...options);
+    const list = select.querySelector(".ex-options") ?? Object.assign(document.createElement("div"), { className: "ex-options" });
+    list.replaceChildren(...options);
+    if (!list.parentNode) select.replaceChildren(list);
+  }
+
   function fillProjects() {
-    const now = projects.find((p) => p.id === current())?.name;
+    const following = current();
+    const now = (isSpace(following) ? spaceOf(following) : infoOf(following))?.name;
+    const label = isSpace(following) ? T.currentSpace : T.current;
+    const groups = Object.assign(document.createElement("optgroup"), { label: T.spaces });
+    groups.append(...spaces.map((w) => option("ws:" + w.id, w.name, "ws:" + w.id === fixed)), option(NEW_SPACE, T.newSpace, false));
     const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
     folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
-    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
-    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
+    fillList($("project"), option("", now ? `${label}: ${now}` : label, !exists(fixed)), ...(projects.length ? [groups, folders] : []), option(NEW, T.other, false));
+    $("project").title = (isSpace(view) ? roots.map((id) => infoOf(id)?.path ?? "").join("\n") : infoOf(view)?.path) ?? "";
   }
 
   /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
@@ -798,8 +883,8 @@
     if (!ready) return Promise.resolve();
     fillProjects();
     const next = wanted();
-    if (next) return setProject(next);
-    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    if (next) return show(next);
+    clearing = setTimeout(() => { void show(null); pick(true); }, 400);
     return Promise.resolve();
   }
 
@@ -809,13 +894,32 @@
       try {
         const { projectId } = await request("ui/agent-vision/add-project", {});
         if (!projectId) return;
-        projects = sorted((await call("state")).projects);
+        await readState();
         value = projectId;
       } catch (error) { return toast(error.message, true); }
     }
+    if (value === NEW_SPACE) { fillProjects(); return editSpace(); }
     fixed = value || null;
+    announce();
     saveView();
     await follow();
+  }
+
+  async function readState() {
+    const state = await call("state");
+    projects = sorted(state.projects); spaces = sorted(state.workspaces);
+    return state;
+  }
+
+  /** Quem edita é o app, no diálogo dele. Um espaço criado daqui fica escolhido. */
+  async function editSpace(id) {
+    try {
+      const { workspaceId } = await request("ui/agent-vision/edit-workspace", id ? { workspaceId: id.slice(3) } : {});
+      await readState();
+      if (!id && workspaceId) return choose("ws:" + workspaceId);
+      await follow();
+      build();
+    } catch (error) { toast(error.message, true); }
   }
 
   /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
@@ -831,6 +935,9 @@
       return el;
     };
     $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...(spaces.length ? [text("h2", T.spaces)] : []),
+      ...spaces.map((w) => button(w.name, membersOf("ws:" + w.id).map((id) => infoOf(id).name).join(", "), "ws:" + w.id)),
+      ...(spaces.length ? [text("h2", T.folders)] : []),
       ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
   }
 
@@ -843,13 +950,22 @@
     $("project").setAttribute("aria-label", T.project); tree.setAttribute("aria-label", T.tree);
     screenProject = ctx["agent-vision/screen-project"] ?? null;
     scopeProject = ctx.projectId ?? null;
+    const topSpace = ctx["agent-vision/workspace"] ?? null, listed = ctx["agent-vision/projects-revision"];
+    // Outro painel ou o app mudou um projeto ou um espaço de trabalho, que pode ser o que está à vista.
+    const edited = JSON.stringify(topSpace) !== JSON.stringify(screenSpace) || listed !== revision;
+    revision = listed;
+    screenSpace = topSpace;
+    const chosen = ctx["agent-vision/folder"], moved = chosen !== undefined && chosen !== shared;
+    if (moved) { shared = chosen; if (ready) { fixed = chosen; saveView(); } }
     const top = tree.scrollTop / ROW;
     if (measure()) {
       space.style.height = rows.length * ROW + "px";
       tree.scrollTop = top * ROW;
     }
     if (first) return;
-    void follow();
+    // O espaço do topo, ou o que outro painel escolheu, pode ser novo ou ter outros projetos.
+    if ((edited || (moved && !exists(fixed))) && ready) void readState().then(follow, (error) => toast(error.message, true)).then(build);
+    else void follow();
     if (light !== wasLight) void fresh();
     else draw();
   }
@@ -884,10 +1000,11 @@
     post({ method: "ui/notifications/initialized" });
     draw();
     try {
-      const state = await call("state");
-      projects = sorted(state.projects);
+      const state = await readState();
       saved = state.view.expanded; refreshSecs = state.refresh; theme = state.theme;
-      fixed = state.view.fixed; ready = true;
+      fixed = shared === undefined ? state.view.fixed : shared; ready = true;
+      // Na primeira vez, vale para todos o que estava escolhido aqui.
+      if (shared === undefined) announce();
       await follow();
       tick();
     } catch (error) { toast(error.message, true); }

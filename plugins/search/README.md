@@ -1,6 +1,6 @@
 # Pesquisar
 
-Plugin oficial do agent-vision que pesquisa e substitui texto nos arquivos do projeto, no estilo do **Search** do VS Code. O botão fica na faixa da esquerda.
+Plugin oficial do agent-vision que pesquisa e substitui texto nos arquivos de um projeto, de um espaço de trabalho ou de todos os projetos, no estilo do **Search** do VS Code. O botão fica na faixa da esquerda.
 
 ```sh
 av plugin install-official search
@@ -18,9 +18,19 @@ Escreva no campo **Pesquisar**: os resultados aparecem enquanto você digita, ag
 
 No teclado: setas, `Enter` para abrir, `Delete` para tirar da lista e `Shift+F10` para o menu, que também copia e cita na conversa.
 
+## Onde pesquisar
+
+O seletor do topo da janela diz onde a pesquisa acontece:
+
+- **Projeto atual** ou **Espaço atual**: segue o app. Com um espaço de trabalho escolhido no topo do app, pesquisa nos projetos dele.
+- **Todos os projetos**: todos os cadastrados no agent-vision.
+- Um **espaço de trabalho** ou uma **pasta**: fica ali, seja qual for a tela aberta.
+
+Com mais de um projeto, os resultados vêm agrupados por projeto e aparecem conforme cada um termina. Um projeto que está dentro de outro mostra os arquivos dele uma vez só. Se um deles falhar, a tela diz qual, e os outros continuam.
+
 ## Substituir
 
-A seta à esquerda do campo mostra **Substituir**. A lista passa a mostrar o texto que sai e o que entra. Dá para trocar uma ocorrência, um arquivo, uma pasta ou tudo, que pede confirmação.
+A seta à esquerda do campo mostra **Substituir**. A lista passa a mostrar o texto que sai e o que entra. Dá para trocar uma ocorrência, um arquivo, uma pasta, um projeto ou tudo, que pede confirmação e diz em quantos projetos vai mexer.
 
 - `AB` preserva as maiúsculas: `foo`, `Foo` e `FOO` viram `bar`, `Bar` e `BAR`.
 - Com expressão regular, `$1` é o primeiro grupo, `$&` o texto encontrado, e `\n` e `\t` valem.
@@ -33,7 +43,7 @@ A seta à esquerda do campo mostra **Substituir**. A lista passa a mostrar o tex
 - O que você ainda não salvou no editor: a pesquisa lê o disco.
 - O editor de pesquisa do VS Code (**Open New Search Editor**).
 
-A lista vai até 2.000 ocorrências. Um arquivo acima de 256 KiB abre só para ler.
+A lista vai até 2.000 ocorrências por projeto. Entre vários, a pesquisa para no projeto em que a soma chega a esse número, e a tela avisa. Um arquivo acima de 256 KiB abre só para ler.
 
 ## Permissões e peso
 

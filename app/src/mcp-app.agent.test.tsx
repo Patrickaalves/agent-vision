@@ -1,3 +1,4 @@
+import { setPanelFolder, usePanelFolder } from "@/lib/panel-folder";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import i18n from "@/lib/i18n";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -133,6 +134,40 @@ describe("McpAppHost", () => {
     await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 2, result: { projectId: "p2" } }, "*"));
     ask(3);
     await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 3, result: { projectId: null } }, "*"));
+  });
+
+  it("o painel recebe o espaço de trabalho do topo e, em uso, pede para editar um", async () => {
+    const edit = vi.fn().mockResolvedValue("w1");
+    const space = { id: "w1", name: "Loja", projects: ["p1", "p2"] };
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed screenWorkspace={space} projectsRevision={3} onEditWorkspace={edit} />);
+    app.say({ id: 1, method: "ui/initialize", params: {} });
+    expect(app.sent(1)!.result!.hostContext).toMatchObject({ "agent-vision/workspace": space, "agent-vision/projects-revision": 3 });
+    const answers = vi.spyOn(app.frame.contentWindow!, "postMessage");
+    const ask = (id: number) => app.say({ id, method: "ui/agent-vision/edit-workspace", params: { workspaceId: "w1" } });
+    ask(2);
+    expect(edit).not.toHaveBeenCalled();
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(app.frame);
+    ask(3);
+    await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 3, result: { workspaceId: "w1" } }, "*"));
+    expect(edit).toHaveBeenCalledExactlyOnceWith("w1");
+  });
+
+  it("a pasta escolhida num painel chega aos outros e continua ao reabrir", async () => {
+    const id = "0198f0a4-7b7e-7d0e-9d5b-0123456789ab";
+    const Panel = () => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed screenFolder={usePanelFolder()} onFolder={setPanelFolder} />;
+    const app = await mounted(() => <Panel />);
+    app.say({ id: 1, method: "ui/initialize", params: {} });
+    expect(app.sent(1)!.result!.hostContext).not.toHaveProperty("agent-vision/folder");
+    app.say({ method: "ui/notifications/initialized" });
+    app.post({ __av_mcp_frame: { mounted: true } });
+    for (const folder of [`ws:${id}`, "../tokens", undefined]) app.say({ method: "ui/notifications/agent-vision/folder", params: { folder } });
+    await waitFor(() => expect(app.postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      method: "ui/notifications/host-context-changed", params: expect.objectContaining({ "agent-vision/folder": `ws:${id}` }),
+    }), "*"));
+    expect(localStorage.getItem("av.panelFolder")).toBe(`"ws:${id}"`);
+    app.say({ method: "ui/notifications/agent-vision/folder", params: { folder: null } });
+    app.say({ id: 2, method: "ui/initialize", params: {} });
+    expect(app.sent(2)!.result!.hostContext).toMatchObject({ "agent-vision/folder": null });
   });
 
   it("o aviso de medida do navegador não aparece como erro do app", async () => {

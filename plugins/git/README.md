@@ -14,11 +14,21 @@ av plugin enable git
 - **Grafo**: os commits com as trilhas das branches e dos merges. O anel grande é o commit atual, e o anel com um ponto é um merge. Azul é a branch atual, roxo a remota dela e laranja a principal do remoto.
 - **Um commit**: clique nele para abrir a mensagem inteira e os arquivos que ele mudou. Clicar num arquivo abre a versão de agora, e não a do commit.
 
+Mudanças e Grafo têm cada um a sua barra de rolagem. Arraste a divisória entre os dois para mudar a altura, ou use as setas com o foco nela. Dois cliques voltam ao automático: as mudanças ocupam só o que precisam, até a metade. Clique no título para recolher uma das partes.
+
+## Vários repositórios
+
+Num espaço de trabalho, cada projeto que está no git vira um grupo em **Mudanças**, com a branch, o que falta enviar e receber, e o número de arquivos. Clique nele para recolher.
+
+O **Grafo** mostra um repositório por vez: escolha no seletor do título, ou use **Ver no grafo** no botão direito do grupo. A escolha é lembrada em cada espaço.
+
+## Atalhos e opções
+
 Por padrão o grafo traz a branch atual, a remota dela e a principal. O primeiro botão do topo mostra **todas as branches**, e o alvo leva ao commit atual. O histórico vem de 100 em 100 commits, até 2.000.
 
 O menu do botão direito copia o hash, a mensagem ou o caminho, e cita na conversa. No teclado: setas, `Enter` e `Shift+F10`.
 
-O seletor do topo escolhe entre o projeto atual e uma pasta fixa, [como no Explorador](../explorer/README.md#qual-pasta-aparece). Cada janela tem a sua escolha.
+O seletor do topo escolhe entre seguir o app, um espaço de trabalho e uma pasta fixa, [como no Explorador](../explorer/README.md#qual-pasta-aparece). A escolha é a mesma nos dois: mudou no Explorador, o Git muda junto, mesmo que esteja fechado, e o contrário também vale.
 
 ## Só leitura
 

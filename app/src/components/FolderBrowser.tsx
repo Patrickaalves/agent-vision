@@ -1,15 +1,17 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpIcon, FolderIcon } from "lucide-react";
+import { ArrowUpIcon, FileIcon, FolderIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { useDirectoryListing } from "@/lib/daemon";
 
 /**
  * Navegador de pastas do host, para o diálogo de adicionar projeto no navegador (sem o seletor nativo
  * do Tauri). Lista só subpastas, pelo daemon, que roda nesta máquina: sobe, desce e devolve a pasta escolhida.
+ * Com `files`, mostra também os `.code-workspace` do VS Code e devolve o arquivo clicado.
  */
-export function FolderBrowser({ start, onChoose, onCancel }: {
+export function FolderBrowser({ start, files, onChoose, onCancel }: {
   start: string;
+  files?: boolean;
   onChoose: (path: string) => void;
   onCancel: () => void;
 }) {
@@ -73,13 +75,25 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
                 </Button>
               </li>
             ))}
-            {data.dirs.length === 0 && <li className="text-muted-fg p-2 text-xs">{t("projects.noSubfolders")}</li>}
+            {files && data.workspaces.map((file) => (
+              <li key={file.path}>
+                <Button
+                  type="button"
+                  onClick={() => onChoose(file.path)}
+                  className="hover:bg-muted flex w-full justify-start gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-sm"
+                >
+                  <FileIcon aria-hidden className="text-muted-fg size-4 shrink-0" />
+                  <span className="truncate">{file.name}</span>
+                </Button>
+              </li>
+            ))}
+            {data.dirs.length === 0 && !(files && data.workspaces.length) && <li className="text-muted-fg p-2 text-xs">{t("projects.noSubfolders")}</li>}
           </ul>
         )}
       </div>
       <div className="border-line flex justify-end gap-2 border-t p-2">
         <Button type="button" onClick={onCancel}>{t("projects.browseClose")}</Button>
-        <Button
+        {!files && <Button
           type="button"
           onClick={() => {
             if (data) onChoose(data.path);
@@ -87,7 +101,7 @@ export function FolderBrowser({ start, onChoose, onCancel }: {
           className="bg-primary text-primary-fg border-primary"
         >
           {t("projects.useFolder")}
-        </Button>
+        </Button>}
       </div>
     </div>
   );

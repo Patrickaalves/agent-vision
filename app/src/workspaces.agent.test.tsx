@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, expect, test, vi } from "vitest";
-import { api, type Project, type Workspace } from "@/api";
+import { api, ApiError, type Project, type Workspace } from "@/api";
 import { WorkspacePicker, WorkspaceSource } from "@/components/WorkspacePicker";
 import { effectiveProject, inScope, setProjectScope, useProjectScope } from "@/lib/workspaces";
 
@@ -101,4 +101,37 @@ test("a busca de espaços filtra por nome e troca o recorte", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Loja 1" }));
   expect(screen.getByRole("status").textContent).toBe("workspace:loja");
   expect(screen.getByRole("button", { name: "Espaço de trabalho · Loja" })).toBeTruthy();
+});
+
+test("importa um .code-workspace escolhido na pasta e passa a mostrar o espaço", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setup([space]);
+  const file = "/home/eu/loja.code-workspace";
+  vi.spyOn(api, "browseDirectories").mockResolvedValue({ path: "/home/eu", parent: "/home", dirs: [], workspaces: [{ name: "loja.code-workspace", path: file }] });
+  const load = vi.spyOn(api, "importWorkspace").mockResolvedValue({ workspace: space, added: 2, missing: [] });
+  fireEvent.click(screen.getByRole("button", { name: /Espaço de trabalho · Todos/ }));
+  expect(screen.queryByRole("button", { name: "Exportar para o VS Code" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Importar do VS Code" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Escolher arquivo…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "loja.code-workspace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Importar" }));
+  await waitFor(() => expect(screen.getByText("workspace:loja")).toBeTruthy());
+  expect(load).toHaveBeenCalledExactlyOnceWith(file);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("exportar por cima de um arquivo que existe pede confirmação", async () => {
+  await i18n.changeLanguage("pt-BR");
+  setup([space]);
+  setProjectScope("workspace:loja");
+  const save = vi.spyOn(api, "exportWorkspace").mockRejectedValueOnce(new ApiError("já existe", 409)).mockResolvedValueOnce({ path: "/w/Loja.code-workspace" });
+  fireEvent.click(await screen.findByRole("button", { name: "Espaço de trabalho · Loja" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Exportar para o VS Code" }));
+  fireEvent.input(await screen.findByRole("textbox", { name: "Pasta do arquivo" }), { target: { value: "/w" } });
+  fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+  expect(await screen.findByText(/Esse arquivo já existe/)).toBeTruthy();
+  expect(save.mock.calls).toEqual([["loja", "/w", false]]);
+  fireEvent.click(screen.getByRole("button", { name: "Atualizar arquivo" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(save.mock.calls[1]).toEqual(["loja", "/w", true]);
 });
