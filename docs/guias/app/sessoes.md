@@ -54,9 +54,9 @@ com outros agents aparecem como mensagens do agent, e a aba **Comunicação** mo
 mensagens (ver [Comunicação entre agents](comunicacao.md)). A conversa abre no fim e, ao voltar a ela, na mensagem em que você
 parou. Um arquivo do projeto citado na resposta abre ao lado.
 
-O botão **Arquivos** da sessão abre a pasta do projeto: a aba **Alterados** mostra o que mudou desde o
-último commit (com arquivos novos) e **Todos** navega pela pasta. Os arquivos abrem no mesmo editor da
-tarefa, dividindo a tela com a conversa da sessão.
+O botão **Arquivos** da sessão abre o [Explorador de arquivos](../arquivos-da-tarefa.md#explorador-de-arquivos) ou, sem ele
+ligado, os plugins da [Loja](loja.md#plugins). O que mudou desde o último commit está em **Alterações**, nos
+[detalhes da sessão](#detalhes-da-sessão). Os arquivos abrem no editor do centro, ao lado da conversa.
 
 Para buscar no texto das sessões, use a [Busca](tarefas.md#sessões-locais).
 

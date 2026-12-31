@@ -41,7 +41,7 @@ import { openExternal } from "@/lib/links";
 import { LogFormatter, NO_PATTERNS, logPatterns } from "@/lib/log-format";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { findFrames, framePatterns } from "@/lib/stack-trace";
-import { openProjectFile, useWorkspaceStore } from "@/lib/task-workspace";
+import { openCenterFile, useWorkspaceStore } from "@/lib/task-workspace";
 import { useProjects, useTask } from "@/lib/daemon";
 import { taskName } from "@/lib/task-name";
 import { elapsed } from "@/lib/format";
@@ -698,7 +698,6 @@ function useStackTraceLinks(projectId: string, cwd: string) {
   const { t } = useTranslation();
   const profiles = useServiceProfiles().data;
   const store = useWorkspaceStore();
-  const navigate = useNavigate();
   const patterns = useRef(framePatterns(profiles));
   useEffect(() => {
     patterns.current = framePatterns(profiles);
@@ -713,13 +712,12 @@ function useStackTraceLinks(projectId: string, cwd: string) {
             .resolveSource(projectId, { profile: frame.profile, symbol: frame.symbol, file: frame.file, cwd })
             .then((found) => {
               if (!found) return;
-              openProjectFile(store, projectId, found.path, frame.line ?? undefined);
-              void navigate({ to: "/projects/$projectId", params: { projectId } });
+              openCenterFile(store, projectId, found.path, "view", frame.line ?? undefined);
             })
             .catch((e: Error) => toast.error(t("services.openSourceError", { file: frame.file, message: e.message })));
         },
       })),
-    [projectId, cwd, store, navigate, t],
+    [projectId, cwd, store, t],
   );
 }
 

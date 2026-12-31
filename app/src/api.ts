@@ -2039,8 +2039,6 @@ export const api = {
       body: JSON.stringify({ refs, task_id: taskId }),
     }),
   projectFileIndex: (id: string) => request<{ files: string[]; truncated: boolean }>(`/projects/${id}/file-index`),
-  projectFiles: (id: string, path: string) =>
-    request<TaskFileListing>(`/projects/${id}/files?path=${encodeURIComponent(path)}`),
   projectFile: (id: string, path: string) =>
     request<TaskFile>(`/projects/${id}/file?path=${encodeURIComponent(path)}`),
   saveProjectFile: (id: string, path: string, file: TaskFileSave) =>

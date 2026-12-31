@@ -451,7 +451,7 @@ Delegar e clique em **Pedir à IA**.
   recolhe a lista para o log ocupar a janela; a escolha fica em `av.services.list`.
 - Depois de rolar para cima, **Ir para o fim do log** volta a acompanhar a saída.
 - **Stack trace com link:** linhas como `at com.loja.Pedido.salvar(Pedido.java:42)` viram link. Clicar abre
-  o arquivo do projeto (preferindo `src/main/java`) no editor da visão do projeto, na linha. Classe de
+  o arquivo do projeto (preferindo `src/main/java`) no editor do centro, na linha, sem sair da tela. Classe de
   biblioteca não abre nada.
 - **Busca:** `Ctrl+F` com o foco na janela (ou a lupa acima do log). `Enter` e `Shift+Enter` vão para a
   próxima e a anterior, a contagem aparece ao lado e `Esc` fecha.

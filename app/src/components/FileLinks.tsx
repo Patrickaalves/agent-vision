@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { Project, Task } from "@/api";
 import { conversationRoute } from "@/lib/chats";
 import { insideRoots, selectedFile } from "@/lib/file-links";
-import { openProjectFile, openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
+import { openCenterFile, openWorkspaceFile, useWorkspaceStore } from "@/lib/task-workspace";
 import { PlainButton } from "@/components/PlainButton";
 
 interface Opener {
@@ -38,14 +38,14 @@ export function TaskFileLinks({ task, children }: { task: Task; children: ReactN
   return <FileOpener value={opener}>{children}</FileOpener>;
 }
 
-/** Os arquivos citados numa sessão local abrem no editor do projeto dela, ao lado da conversa. */
+/** Os arquivos citados numa sessão local abrem no editor do centro, ao lado da conversa. */
 export function SessionFileLinks({ cwd, project, children }: { cwd: string | null; project: Project | undefined; children: ReactNode }) {
   const store = useWorkspaceStore();
   const [id, path] = [project?.id, project?.path];
   const opener = useMemo<Opener | null>(() => id && path ? {
     roots: [path],
     base: cwd ?? path,
-    open: (file, line) => openProjectFile(store, id, file, line),
+    open: (file, line) => openCenterFile(store, id, file, "view", line),
   } : null, [id, path, cwd, store]);
   return <FileOpener value={opener}>{children}</FileOpener>;
 }
