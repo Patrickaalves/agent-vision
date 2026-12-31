@@ -36,8 +36,8 @@ e a pasta de workflows.
 
 ## Consequências
 
-- Os servidores que o app sugeria no código (Context7, Sentry e Playwright) saem dele. O diálogo **Adicionar** ainda sugere os dos plugins ligados, e os outros
-  estão na loja, com a variável da chave conferida a cada versão.
+- O app não sugere mais servidores fixos no código: o Context7 vem da loja, e o Sentry e o Playwright deixam de ser sugeridos. O diálogo **Adicionar** ainda
+  sugere os dos plugins ligados, e qualquer servidor pode ser cadastrado à mão.
 - Renomear uma conexão ou skill não a solta da loja, porque a origem vai junto. Um workflow renomeado à mão, na pasta, vira só da pessoa.
 - Remover o pacote apaga o que está como a loja deixou. O que a pessoa editou fica.
 - Uma versão do app sem estes tipos ignora os pacotes, sem perder os outros.

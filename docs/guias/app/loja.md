@@ -19,7 +19,7 @@ A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esp
 | **Visual do Mundo** | as ilhas, as construções, o barco e o céu | no [Mundo](ao-vivo.md#mundo), na tela Ao vivo |
 | **Mascote** | o [companheiro do campo](tarefa.md#companheiro-no-campo) e os agents do Mundo | nas conversas e no Mundo |
 | **Plugin** | acrescenta telas, ferramentas para os agents e outros recursos | depende do plugin; veja [Plugins](../plugins.md) |
-| **Servidor MCP** | dá aos agents as ferramentas de um serviço, como o Notion ou o Sentry | em [Conexões](../conexoes.md) |
+| **Servidor MCP** | dá aos agents as ferramentas de um serviço, como a documentação de bibliotecas do Context7 | em [Conexões](../conexoes.md) |
 | **Skill** | ensina os agents a fazer algo | na [biblioteca de skills](../conexoes.md#skills) |
 | **Preset** | um agent pronto para um tipo de trabalho | em [Presets](../presets-e-modelos.md) |
 | **Workflow** | uma sequência de passos com agents | em [Workflows](workflows.md) |
@@ -67,7 +67,7 @@ O que chega fica junto do que você já tem, e se edita do mesmo jeito. Nada age
 - **Preset:** aparece na lista e só roda quando você o escolhe. A CLI e o modelo são os do [nível](../niveis-de-modelo.md) que o trabalho pede.
 - **Workflow:** entra na sua biblioteca, parado.
 
-Se você já tem algo com o mesmo nome, o que chega ganha um número, como `notion-2`, e a leitura avisa.
+Se você já tem algo com o mesmo nome, o que chega ganha um número, como `context7-2`, e a leitura avisa.
 
 ### Quando sai uma versão nova
 
