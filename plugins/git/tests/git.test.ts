@@ -97,7 +97,7 @@ test("guarda as preferências da tela", async () => {
 
 test("o script da tela compila", () => {
   const html = readFileSync(new URL("../ui/git.html", import.meta.url), "utf8");
-  assert.doesNotThrow(() => new Script(html.match(/<script>([^]*)<\/script>/)![1]!));
+  assert.doesNotThrow(() => new Script(html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"))));
 });
 
 test("com milhares de arquivos mudados, a resposta cabe numa linha do protocolo e diz que foi cortada", async () => {

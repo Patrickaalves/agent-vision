@@ -124,7 +124,7 @@
         },
         {
           "path": "icons.ts",
-          "sha256": "27473c133b5aba2d5edf24b690056911dadea9cddf215449c11dd15eb8c561b8",
+          "sha256": "88127739702dad2de8cc265326ad01a35ce6fb11b63f3a4089741f4d1930ece0",
           "executable": false
         },
         {
@@ -182,7 +182,8 @@
         "sha256:fe0383b5a4fcb96eb5dfb9fb68f1f1f536441462587531d7d63b6c9b4c06dc33",
         "sha256:63535e2d176d091f65175a5f9f06044caf1b2b4cd073fa6350de74854164e3a8",
         "sha256:bc331aae7e926b74a8a201f41b389eba099ae7bde7c702de4c042d88e57c1379",
-        "sha256:189e194e5a51e18d6b32b8b5b9da980dcdfb5076e529d826d0b53ae82022cee7"
+        "sha256:189e194e5a51e18d6b32b8b5b9da980dcdfb5076e529d826d0b53ae82022cee7",
+        "sha256:d3a11b036bbaa8fe885d0193ccb32470390eec066cd571d4033aa4a40d8d514b"
       ]
     },
     {

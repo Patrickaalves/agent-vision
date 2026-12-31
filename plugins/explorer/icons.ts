@@ -94,13 +94,13 @@ export class Icons {
 
   /** Troca o ícone de um nome ou extensão. Sem `icon` nem `svg`, volta ao do tema. */
   set(kind: IconKind, rawKey: string, icon: string | null, svg: string | null): void {
-    const key = rawKey.trim().toLowerCase().replace(kind === "extensions" ? /^\./ : /^$/, "");
+    const key = rawKey.trim().toLowerCase().slice(kind === "extensions" && rawKey.trim().startsWith(".") ? 1 : 0);
     if (!key || key.length > 255 || /[/\\\0]/.test(key)) throw new Error("Nome ou extensão inválida.");
     const next = structuredClone(this.#own.value);
     delete next[kind][key];
     if (svg !== null) {
       if (Buffer.byteLength(svg) > MAX_SVG) throw new Error("O SVG pode ter até 64 KB.");
-      if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?<svg[\s>]/i.test(svg)) throw new Error("O arquivo não é um SVG.");
+      if (!isSvg(svg)) throw new Error("O arquivo não é um SVG.");
       const id = `custom:${createHash("sha256").update(svg).digest("hex").slice(0, 16)}`;
       next.custom[id] = svg;
       next[kind][key] = id;
@@ -114,4 +114,15 @@ export class Icons {
     for (const id of Object.keys(next.custom)) if (!used.has(id)) delete next.custom[id];
     this.#own.save(next);
   }
+}
+
+/** Se o texto começa como um SVG, depois do cabeçalho e dos comentários. Um passo por vez: numa expressão só, muitos comentários travariam. */
+function isSvg(text: string): boolean {
+  let rest = text.trimStart().replace(/^<\?xml[^>]*>/i, "").trimStart();
+  while (rest.startsWith("<!--")) {
+    const end = rest.indexOf("-->", 4);
+    if (end < 0) return false;
+    rest = rest.slice(end + 3).trimStart();
+  }
+  return /^<svg[\s>]/i.test(rest.replace(/^<!DOCTYPE svg[^>]*>/i, "").trimStart());
 }

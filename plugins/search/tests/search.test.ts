@@ -56,7 +56,7 @@ test("as preferências voltam ao reabrir", async () => {
 
 test("a tela compila e tem os mesmos textos nas duas línguas", () => {
   const html = readFileSync(new URL("../ui/search.html", import.meta.url), "utf8");
-  const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
+  const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
   new Script(script);
   const keys = (name: string) => {
     const block = new RegExp(`const ${name} = (\\{[\\s\\S]*?\\n  \\});`).exec(script)![1]!;
