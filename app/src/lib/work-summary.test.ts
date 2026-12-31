@@ -1,6 +1,6 @@
 import type { UIMessage } from "@tanstack/ai";
 import { expect, test } from "vitest";
-import { changePath, conversationChanges, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
+import { changePath, conversationChanges, conversationEdits, fileChanges, inputFiles, workCounts, workKind } from "./work-summary";
 
 test("o arquivo mudado aparece relativo à pasta conhecida mais funda; fora dela, inteiro", () => {
   const roots = ["/home/dev/.wt/abc", "/home/dev/repo", "/home/dev/repo"];
@@ -95,4 +95,21 @@ test("a conversa soma as edições de todos os turnos, sem as que falharam", () 
     ] },
   ] as unknown as UIMessage[];
   expect(conversationChanges(messages)).toEqual([{ path: "/p/a.ts", added: 3, removed: 2 }]);
+});
+
+test("cada arquivo editado leva o diff das edições dele, na ordem, sem as que falharam", () => {
+  const call = (id: string, name: string, input: object, state = "complete") => [
+    { type: "tool-call", id, name, input }, { type: "tool-result", toolCallId: id, content: "", state },
+  ];
+  const messages = [{ id: "a1", role: "assistant", parts: [
+    ...call("e1", "Edit", { file_path: "/p/a.ts", old_string: "x", new_string: "y" }),
+    ...call("e2", "Write", { file_path: "/p/b.ts", content: "um\ndois\n" }),
+    ...call("e3", "Edit", { file_path: "/p/a.ts", old_string: "p", new_string: "q" }),
+    ...call("e4", "Edit", { file_path: "/p/c.ts", old_string: "1", new_string: "2" }, "error"),
+    ...call("e5", "Read", { file_path: "/p/d.ts" }),
+  ] }] as unknown as UIMessage[];
+  expect(conversationEdits(messages)).toEqual([
+    { path: "/p/a.ts", added: 2, removed: 2, patch: "@@ @@\n-x\n+y\n@@ @@\n-p\n+q" },
+    { path: "/p/b.ts", added: 2, removed: 0, patch: "@@ @@\n+um\n+dois" },
+  ]);
 });

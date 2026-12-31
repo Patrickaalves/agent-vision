@@ -1,0 +1,18 @@
+{
+  "fields": [
+    {
+      "key": "while_typing",
+      "label": "Pesquisar enquanto digita",
+      "type": "boolean",
+      "default": true,
+      "description": "Desligado, a pesquisa só começa com Enter."
+    },
+    {
+      "key": "exclude",
+      "label": "Nunca pesquisar em",
+      "type": "text",
+      "default": "",
+      "description": "Padrões separados por vírgula, somados aos da tela. Exemplo: *.lock, docs/**. Os arquivos que o git ignora já ficam de fora."
+    }
+  ]
+}

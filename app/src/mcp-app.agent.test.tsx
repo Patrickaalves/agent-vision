@@ -103,6 +103,47 @@ describe("McpAppHost", () => {
     expect(app.results()).toHaveLength(2);
   });
 
+  it("o painel só abre arquivo com o foco nele, e nunca com um caminho que sai do projeto", async () => {
+    const open = vi.fn();
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed onOpenFile={open} />);
+    const ask = (params: object) => app.say({ method: "ui/notifications/agent-vision/open-file", params });
+    const file = { projectId: "p1", path: "src/a.ts", mode: "view" };
+    ask(file);
+    expect(open).not.toHaveBeenCalled();
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(app.frame);
+    ask({ ...file, line: 3 });
+    expect(open).toHaveBeenCalledWith({ ...file, line: 3 });
+    for (const path of ["../fora", "/etc/passwd", "src//a.ts", "./a.ts", ""]) ask({ ...file, path });
+    ask({ ...file, mode: "apagar" });
+    expect(open).toHaveBeenCalledTimes(1);
+    ask({ projectId: "p1", path: "", mode: "external" });
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("o painel em uso pede um projeto novo e recebe o que o usuário adicionou, ou nada", async () => {
+    const add = vi.fn().mockResolvedValueOnce("p2").mockResolvedValueOnce(null);
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed onAddProject={add} />);
+    const answers = vi.spyOn(app.frame.contentWindow!, "postMessage");
+    const ask = (id: number) => app.say({ id, method: "ui/agent-vision/add-project", params: {} });
+    ask(1);
+    expect(add).not.toHaveBeenCalled();
+    expect(answers).toHaveBeenLastCalledWith(expect.objectContaining({ id: 1, error: expect.anything() }), "*");
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(app.frame);
+    ask(2);
+    await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 2, result: { projectId: "p2" } }, "*"));
+    ask(3);
+    await waitFor(() => expect(answers).toHaveBeenLastCalledWith({ jsonrpc: "2.0", id: 3, result: { projectId: null } }, "*"));
+  });
+
+  it("o aviso de medida do navegador não aparece como erro do app", async () => {
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" fullBleed />);
+    const frame = (error: string) => act(() => void window.dispatchEvent(new MessageEvent("message", { source: app.frame.contentWindow, data: { __av_mcp_frame: { error } } })));
+    frame("ResizeObserver loop completed with undelivered notifications.");
+    expect(screen.queryByText(/ResizeObserver/)).toBeNull();
+    frame("SyntaxError: quebrou");
+    expect(screen.getByText(/quebrou/)).toBeTruthy();
+  });
+
   it("um link pedido pelo app só abre com o clique do usuário", async () => {
     const open = vi.spyOn(links, "openExternal").mockResolvedValue(undefined);
     const app = await mounted(() => <McpAppHost kind="connection" sourceId="a" uri="ui://a/b" title="App" />);
@@ -136,6 +177,24 @@ describe("McpAppHost", () => {
       cleanup();
     }
     document.documentElement.style.removeProperty("--ui-background");
+  });
+
+  it("mudar o tamanho da letra do app chega ao iframe aberto", async () => {
+    // Sem `matchMedia`, como no jsdom, o app não acompanha a aparência.
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+    const root = document.documentElement;
+    root.style.fontSize = "16px";
+    const app = await mounted(() => <McpAppHost kind="plugin" sourceId="a" uri="ui://a/b" title="App" />);
+    act(() => void window.dispatchEvent(new MessageEvent("message", { source: app.frame.contentWindow, data: { __av_mcp_frame: { mounted: true } } })));
+    const sent = vi.spyOn(app.frame.contentWindow!, "postMessage");
+    root.style.fontSize = "18px";
+    root.setAttribute("data-av-font-size", "lg");
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(
+      { __av_mcp_boot: { theme: expect.objectContaining({ fontSize: "18px" }) } }, "*"));
+    root.style.removeProperty("font-size");
+    root.removeAttribute("data-av-font-size");
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("ignora o que vem de outra janela", async () => {

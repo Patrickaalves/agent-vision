@@ -91,7 +91,7 @@ beforeEach(() => {
   vi.spyOn(api, "terminals").mockResolvedValue([]);
   vi.spyOn(api, "taskReview").mockResolvedValue(review);
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antigo\n");
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\nsegunda\nterceira\n" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "primeira\nsegunda\nterceira\n", revision: "r1" });
 });
 
 afterEach(() => vi.unstubAllGlobals());

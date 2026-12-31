@@ -284,7 +284,7 @@ ferramentas** ficam em volta da tela atual:
   vai ficar: na da esquerda, a parte de cima é a posição da esquerda e a de baixo, a de baixo. Você também pode soltar perto de uma borda da
   tela: a prévia mostra o espaço, e a janela já abre ali. No meio da tela nada muda, e `Esc` desiste. **Mover para**, no menu ⋮ da
   janela ou no clique direito do botão, faz o mesmo.
-- Uma janela por posição aparece de cada vez, e a largura (ou altura) de cada uma fica salva.
+- Uma janela por posição aparece de cada vez (as telas de plugins do mesmo lado [dividem a delas](../plugins.md#integrar-uma-tela-ao-app)), e a largura (ou altura) de cada uma fica salva.
 - O menu ⋮ também tem **Ocupar a tela** (a janela toma o lugar da tela atual, que continua aberta por
   baixo), **Flutuar**/**Encaixar** (a Ajuda) e **Ocultar**.
 - Abrir ou fechar uma janela nunca recarrega a tela atual.

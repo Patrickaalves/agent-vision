@@ -164,15 +164,49 @@ export function changePath(path: string, roots: ReadonlyArray<string | null | un
   return relative ? relative : trimPath(path);
 }
 
-/** O que a conversa inteira mudou nos arquivos: as edições de todos os turnos, sem as que falharam. */
-export function conversationChanges(messages: ReadonlyArray<UIMessage>): FileChange[] {
+type EditCall = { name: string; input: unknown; failed: boolean; patch?: ToolPatch };
+
+function conversationCalls(messages: ReadonlyArray<UIMessage>): EditCall[] {
   const failed = new Set<string>();
   for (const message of messages) {
     for (const part of message.parts) if (part.type === "tool-result" && part.state === "error") failed.add(part.toolCallId);
   }
-  return fileChanges(messages.flatMap((message) => {
+  return messages.flatMap((message) => {
     const patches = (message as { metadata?: { patches?: Record<string, ToolPatch> } }).metadata?.patches;
     return message.parts.flatMap((part) =>
       part.type === "tool-call" ? [{ name: part.name, input: part.input, failed: failed.has(part.id), patch: patches?.[part.id] }] : []);
-  }));
+  });
+}
+
+/** O que a conversa inteira mudou nos arquivos: as edições de todos os turnos, sem as que falharam. */
+export function conversationChanges(messages: ReadonlyArray<UIMessage>): FileChange[] {
+  return fileChanges(conversationCalls(messages));
+}
+
+/** Um arquivo que a conversa editou, com o texto de cada edição, na ordem. Sem trecho registrado, `patch` é vazio. */
+export type EditedFile = FileChange & { patch: string };
+
+/**
+ * As edições da conversa por arquivo, com o diff do que o agent mandou às ferramentas. Vale em qualquer pasta e mesmo depois de um
+ * commit, porque não depende do git; o que um comando mudou (`sed`, script) não aparece.
+ */
+export function conversationEdits(messages: ReadonlyArray<UIMessage>): EditedFile[] {
+  const calls = conversationCalls(messages);
+  const patches = new Map<string, string[]>();
+  for (const { name, input, failed, patch } of calls) {
+    if (failed || workKind(name) !== "edit") continue;
+    const files = inputFiles(input);
+    const record = (input ?? {}) as Record<string, unknown>;
+    const texts = patch ? [patch.diff]
+      : (name === "Write" || name === "write") && typeof record.content === "string"
+        ? [record.content.replace(/\n$/, "").split("\n").map((line) => `+${line}`).join("\n")]
+      : (Array.isArray(record.edits) ? record.edits : [record])
+        .filter((edit): edit is Record<string, unknown> => edit != null && typeof edit === "object")
+        .map((edit) => editDiff(edit).lines.join("\n"));
+    // Um diff de vários arquivos numa chamada só não diz de quem é cada linha.
+    if (files.length !== 1) continue;
+    const found = texts.filter(Boolean);
+    if (found.length) patches.set(files[0]!, [...(patches.get(files[0]!) ?? []), ...found]);
+  }
+  return fileChanges(calls).map((change) => ({ ...change, patch: (patches.get(change.path) ?? []).map((text) => `@@ @@\n${text}`).join("\n") }));
 }

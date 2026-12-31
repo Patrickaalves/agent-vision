@@ -36,7 +36,7 @@ test("uma por posição, mover muda a ordem na faixa, e esconder todas restaura 
   toolWindows.show("console");
   toolWindows.move("console", "left", 0);
   let layout = toolWindows.get();
-  expect(windowsAt(layout, "left")).toEqual(["console", "projects"]);
+  expect(windowsAt(layout, "left")).toEqual(["console", "projects", "pluginsLeft"]);
   // Aberta, ela continua aberta na posição nova e tira a outra da frente.
   expect(layout.visible).toEqual({ left: "console", right: null, bottom: null });
 

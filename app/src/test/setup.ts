@@ -7,6 +7,7 @@ import { workbenchTabs } from "@/lib/workbench-tabs";
 import { resetDrafts } from "@/lib/drafts";
 import { panel } from "@/lib/bottom-panel";
 import { mockRunDefaults } from "./run-choice";
+import { resetFileDrafts } from "@/lib/file-drafts";
 import { forgetSeen } from "@/lib/last-seen";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
@@ -18,6 +19,8 @@ vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 beforeEach(() => {
   // Workspace e janelas são gravados ao desmontar o app; cada teste começa do zero.
   localStorage.removeItem("av.workspace");
+  localStorage.removeItem("av.drafts");
+  resetFileDrafts();
   // O assistente de configuração abre sozinho na primeira abertura e ficaria por cima de toda tela testada
   // sem projetos. Por padrão ele já foi dispensado; quem testa o assistente apaga a chave.
   localStorage.setItem("av.setup", JSON.stringify({ status: "dismissed" }));

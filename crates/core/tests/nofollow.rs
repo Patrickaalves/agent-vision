@@ -33,6 +33,29 @@ fn le_e_lista_dentro_da_pasta() {
     assert!(sub.open_regular(OsStr::new("nada")).is_err());
 }
 
+#[test]
+fn cria_e_renomeia_sem_trocar_o_que_ja_existe() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Dir::open(dir.path()).unwrap();
+    let name = OsStr::new;
+    root.create_dir(name("sub")).unwrap();
+    root.create_file(name("a.txt")).unwrap();
+    std::fs::write(dir.path().join("a.txt"), "a").unwrap();
+    for taken in ["sub", "a.txt"] {
+        assert_eq!(root.create_file(name(taken)).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(root.create_dir(name(taken)).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
+    assert_eq!(root.create_file(name("../fora")).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+
+    let sub = root.open_dir(name("sub")).unwrap();
+    sub.create_file(name("b.txt")).unwrap();
+    assert_eq!(root.rename(name("a.txt"), &sub, name("b.txt")).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "a");
+    root.rename(name("a.txt"), &sub, name("c.txt")).unwrap();
+    assert!(!dir.path().join("a.txt").exists());
+    assert_eq!(std::fs::read_to_string(dir.path().join("sub/c.txt")).unwrap(), "a");
+}
+
 #[cfg(unix)]
 #[test]
 fn link_nao_abre_como_pasta_nem_como_arquivo() {

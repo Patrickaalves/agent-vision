@@ -1,11 +1,17 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { toast } from "@ui-sdk/react/toast";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api";
+import { useProjects } from "@/lib/daemon";
+import { useScreenProject } from "@/lib/screen-project";
+import { openCenterFile, useWorkspaceStore } from "@/lib/task-workspace";
+import type { OpenFileRequest } from "./mcp-apps/McpAppHost";
 import { usePlugins } from "@/lib/plugins";
 import { tauri } from "@/lib/tauri";
 import { useUserSettings } from "@/lib/settings-context";
-import { useProjectScope } from "@/lib/workspaces";
+import { useScope } from "@/lib/workspaces";
+import { ControlledAddProjectDialog } from "./AddProjectDialog";
 import { PluginPanel } from "./PluginActions";
 
 const McpAppHost = lazy(() => import("./mcp-apps/McpAppHost"));
@@ -15,8 +21,30 @@ const WebBrowser = lazy(() => import("./NativeBrowser").then((m) => ({ default: 
 export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins();
-  const scope = useProjectScope();
+  const { scope, includes } = useScope();
   const activeProjectId = scope.startsWith("project:") ? scope.slice(8) : undefined;
+  const projects = useProjects().data;
+  const onScreen = useScreenProject(projects ?? []);
+  // Sem projeto na tela, o espaço de trabalho com um projeto só também diz qual é o atual.
+  const inSpace = scope.startsWith("workspace:") ? projects?.filter((p) => includes(p.id)) : undefined;
+  const screenProject = onScreen ?? (inSpace?.length === 1 ? inSpace[0] : null);
+  const store = useWorkspaceStore();
+  const openFile = useCallback(({ projectId, path, mode, line }: OpenFileRequest) => {
+    if (!projects?.some((p) => p.id === projectId)) return;
+    if (mode !== "external") return openCenterFile(store, projectId, path, mode, line);
+    void api.openProjectInEditor(projectId, path || undefined).then(
+      (r) => toast.success(t("editor.opened"), { description: r.opened }),
+      (e: Error) => toast.error(t("editor.error"), { description: e.message }),
+    );
+  }, [projects, store, t]);
+  // Quem pediu espera o diálogo fechar. Um pedido por vez: com um aberto, o segundo volta sem projeto.
+  const [adding, setAdding] = useState(false);
+  const answer = useRef<(projectId: string | null) => void>(null);
+  const addProject = useCallback(() => new Promise<string | null>((resolve) => {
+    if (answer.current) return resolve(null);
+    answer.current = resolve;
+    setAdding(true);
+  }), []);
   const { nativeBrowser } = useUserSettings();
   const plugin = plugins.data?.find((p) => p.id === pluginId && p.status === "enabled");
   const screen = plugin?.actions?.find((a) => a.location === "screen" && a.id === screenId);
@@ -51,9 +79,17 @@ export function PluginScreen({ pluginId, screenId }: { pluginId: string; screenI
             uri={singleApp.uri}
             title={singleApp.title || screen.label}
             projectId={activeProjectId}
+            screenProjectId={screenProject?.id}
+            onOpenFile={openFile}
+            onAddProject={addProject}
             fullBleed
           />
         </Suspense>
+        <ControlledAddProjectDialog open={adding} onClose={(project) => {
+          answer.current?.(project?.id ?? null);
+          answer.current = null;
+          setAdding(false);
+        }} />
       </section>
     );
   }

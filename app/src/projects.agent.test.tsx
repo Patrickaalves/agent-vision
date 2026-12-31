@@ -422,7 +422,7 @@ test("a sessão local abre os arquivos do projeto, com as mudanças desde o HEAD
     }],
     omitted: 0, additions: 1, deletions: 1, target_branch: "main",
   });
-  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n" });
+  vi.spyOn(api, "projectFile").mockResolvedValue({ text: "depois\n", revision: "r1" });
   const base = vi.spyOn(api, "projectFileBase").mockResolvedValue("antes\n");
   renderApp("/sessions/claude_code/s1");
 

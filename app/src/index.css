@@ -1307,12 +1307,37 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   outline: none;
 }
 
-/* Barras de rolagem nativas seguem o tema e ficam finas no Chromium/CEF (o ScrollArea define
-   `scrollbar-width: none` inline quando tem barra própria). */
+/* Barras de rolagem nativas seguem o tema: finas, sem setas e sem trilho (o ScrollArea define `scrollbar-width: none`
+   inline quando tem barra própria). No Chromium/CEF, `scrollbar-width` e `scrollbar-color` desligam o `::-webkit-scrollbar`
+   e trazem as setas do Linux de volta: não os use fora do `@supports`. A casca dos plugins (`mcp-app-frame.html`) repete a regra. */
 @layer base {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--ui-input) transparent;
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    min-width: 32px;
+    border: 2px solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--ui-input) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--ui-muted-foreground);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--ui-input) transparent;
+    }
   }
 }
 
@@ -1472,11 +1497,57 @@ pre code {
   }
 }
 
-[data-streamdown="mermaid-block"], [data-streamdown="mermaid-block"] .border {
+/* Diagrama do Markdown: uma moldura só, com o nome e todos os botões numa barra em cima, fora do desenho. */
+[data-streamdown="mermaid-block"] {
+  gap: 0;
+  padding: 0;
   border-color: var(--ui-border);
+  border-radius: var(--ui-radius);
   background: var(--ui-background);
+
+  & > div:first-child {
+    padding-inline: 0.75rem;
+    border-block-end: 1px solid var(--ui-border);
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+    background: var(--ui-muted);
+  }
+  & > div:has(> [data-streamdown="mermaid-block-actions"]) {
+    inset-block-start: 0;
+    inset-inline-end: 0.5rem;
+    height: calc(var(--spacing) * 8);
+  }
+  & [data-streamdown="mermaid-block-actions"] { gap: 0; padding: 0; border: 0; background: transparent; backdrop-filter: none; }
+  & [data-streamdown="mermaid-block-actions"] > .relative { display: flex; }
+  & > div:has(> [data-streamdown="mermaid"]) { border: 0; border-radius: 0; background: transparent; }
+  & [data-streamdown="mermaid"] { padding: 1rem; overflow-wrap: normal; word-break: normal; }
+  /* Sem posição própria, os botões de zoom se guiam pelo bloco e sobem para a barra, ao lado dos outros. */
+  & [data-streamdown="mermaid"] > .relative { position: static; }
+  & [data-streamdown="mermaid"] > .relative > .absolute {
+    inset-block: 0 auto;
+    inset-inline: auto calc(42px + var(--spacing) * 6 + 1rem);
+    gap: 0;
+    flex-direction: row;
+    align-items: center;
+    height: calc(var(--spacing) * 8);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+    & > button { padding: var(--spacing); }
+    & svg { width: 14px; height: 14px; }
+  }
 }
-[data-streamdown="mermaid-block-actions"] > div { background: var(--ui-muted); }
+/* Na página de um arquivo, um diagrama largo passa da coluna do texto em vez de encolher até não dar para ler. */
+.av-file-page { container-type: inline-size; }
+.av-file-page .av-markdown > [data-streamdown="mermaid-block"],
+.av-file-page .av-markdown > * > [data-streamdown="mermaid-block"] {
+  inset-inline-start: 50%;
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100cqi / var(--av-file-zoom, 1) - 3rem);
+  translate: -50%;
+}
 /* Nos vidros o `--ui-background` é translúcido; a tela cheia precisa cobrir o app (`--av-pane` é o tom cheio). */
 [data-streamdown="mermaid-fullscreen"], [data-streamdown="table-fullscreen"] {
   background: var(--av-pane, var(--ui-background));

@@ -43,6 +43,7 @@ import {
   PuzzleIcon,
   RadioIcon,
   RotateCcwIcon,
+  SaveIcon,
   SearchIcon,
   ServerIcon,
   SettingsIcon,
@@ -52,6 +53,8 @@ import {
   WandSparklesIcon,
   XIcon,
   WorkflowIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
   StoreIcon,
 } from "lucide-react";
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
@@ -59,6 +62,7 @@ import { defineActions, runAction, type ActionContext, type ActionDef } from "@/
 import { panel } from "@/lib/bottom-panel";
 import { TERMINAL_SCOPE, terminalAt } from "@/lib/terminal-target";
 import { toolWindows } from "@/lib/tool-windows";
+import { FILES_SCOPE } from "@/lib/task-workspace";
 import { TASK_ACTIONS } from "@/lib/actions/tasks";
 import { SESSION_ACTIONS } from "@/lib/actions/sessions";
 import { PROJECT_ACTIONS, projectOfTarget } from "@/lib/actions/projects";
@@ -432,6 +436,12 @@ export const APP_ACTIONS: ActionDef[] = [
     category: "window",
   },
   {
+    id: "view.togglePluginWindowLeft",
+    title: "plugins.toggleWindowLeft",
+    icon: PuzzleIcon,
+    category: "window",
+  },
+  {
     id: "window.hideAll",
     title: "toolWindow.hideAll",
     icon: PanelsTopLeftIcon,
@@ -591,6 +601,25 @@ export const APP_ACTIONS: ActionDef[] = [
       terminal.find();
     },
   },
+  {
+    // Só com um arquivo em edição (`TaskFiles` trata); fora disso, a tecla segue para a página.
+    id: "files.save",
+    title: "taskFiles.save",
+    icon: SaveIcon,
+    category: "view",
+    keys: ["mod+s"],
+    scope: FILES_SCOPE,
+    allowIn: ["input", "editor"],
+  },
+  ...(
+    [
+      ["files.zoomIn", "taskFiles.zoomIn", ["mod+wheelup", "mod+="], ZoomInIcon],
+      ["files.zoomOut", "taskFiles.zoomOut", ["mod+wheeldown", "mod+-"], ZoomOutIcon],
+      ["files.zoomReset", "taskFiles.zoomNormal", ["mod+0"], undefined],
+    ] as const
+  ).map(([id, title, keys, icon]): ActionDef => ({
+    id, title, icon, category: "view", keys: [...keys], wheel: true, scope: FILES_SCOPE, allowIn: ["input", "editor"],
+  })),
   {
     id: "terminal.clear",
     title: "terminal.clear",

@@ -1,10 +1,10 @@
 // Aparência do app vista por componentes que desenham fora do CSS (terminal, editor de código):
-// tema, cor de destaque, fonte e tamanho da fonte de código. Quando mudam, eles se redesenham.
+// tema, cor de destaque, fontes e tamanhos. Quando mudam, eles se redesenham.
 
 const DARK = "(prefers-color-scheme: dark)";
-const ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-main-surface", "data-av-main-tone", "data-av-code-size", "data-av-code-font"];
-/** A fonte de código instalada fica numa variável do `style` do `<html>` (`INSTALLED_FONTS`). */
-const INSTALLED_CODE = "--av-installed-code";
+const ATTRIBUTES = ["data-av-preset", "data-av-accent", "data-av-main-surface", "data-av-main-tone", "data-av-code-size", "data-av-code-font", "data-av-ui-font", "data-av-font-size"];
+/** As fontes instaladas ficam em variáveis do `style` do `<html>` (`INSTALLED_FONTS`). */
+const INSTALLED = ["--av-installed-code", "--av-installed-ui"];
 const MAIN_BG = "--av-main-bg";
 
 export function currentAppearance() {
@@ -14,7 +14,7 @@ export function currentAppearance() {
   return [
     scheme,
     ...ATTRIBUTES.map((name) => root.getAttribute(name)),
-    root.style.getPropertyValue(INSTALLED_CODE),
+    ...INSTALLED.map((name) => root.style.getPropertyValue(name)),
     root.style.getPropertyValue(MAIN_BG),
   ].join("|");
 }

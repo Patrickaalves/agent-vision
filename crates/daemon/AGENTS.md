@@ -16,8 +16,8 @@ O core continua sem rede: HTTP de saída fica no daemon. **Leia o `//!` de cada 
   (`blocking`, `respond`, `error`, `manager_error`). Rota nova vai no arquivo do assunto e entra em
   `docs/referencia/api-rest.md` com o caminho exato do `.route(...)` (conferido por `cargo test -p av-daemon --test docs`).
   **Rota nova precisa de uma decisão na tabela de escopos** (`scopes.rs`, `ROUTES`): com a linha, tokens com
-  escopo e plugins a alcançam; sem ela, só o token mestre. O que abre shell, lê ou grava arquivos ou mexe em
-  configuração do daemon fica sem linha.
+  escopo e plugins a alcançam; sem ela, só o token mestre. O que abre shell, lê ou grava o **conteúdo** de arquivos ou mexe em
+  configuração do daemon fica sem linha. Nomes de arquivos têm escopo próprio (`files:read` e `files:write`, ADR 0095). A exceção é a pesquisa (ADR 0097): `files:search` devolve linhas e `files:replace` troca o texto delas, sempre sem o que o git ignora.
 - `routes/ws.rs`: o barramento. Erros do `Manager` saem com `code` (`ManagerError::code`), que o app traduz
   em `api.ts`.
 - Arquivos, imagens e prévia de painéis: o daemon serve imagem e anexo com `nosniff` e `FILE_CSP` (`routes/mod.rs`), e HTML/script de painel do agent só roda na página isolada de `routes/panels.rs`, e a interface `ui://` de um plugin ou servidor MCP, na de `routes/mcp_apps.rs` — **não afrouxe a CSP delas**.

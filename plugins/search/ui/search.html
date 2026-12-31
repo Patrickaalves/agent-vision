@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Pesquisar</title>
+<style>
+  .g { --del: #ad0707; --new: #1a7f37; --hit: rgb(234 92 0 / .33); display: flex; flex-direction: column; height: 100%; font-size: .875rem; position: relative; }
+  [data-theme="dark"] .g { --del: #e06c5a; --new: #73c991; }
+  * { box-sizing: border-box; }
+  .g button, .g select { font: inherit; color: inherit; }
+  .g :focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+  .g-head { display: flex; align-items: center; gap: 2px; padding: 6px 6px 4px 8px; }
+  .g-head select { flex: 1; min-width: 0; border: 0; background: var(--ui-background); font-weight: 600; padding: 4px 0; text-overflow: ellipsis; }
+  /* A lista aberta segue o app. Num motor sem `base-select`, fica a do sistema. */
+  @supports (appearance: base-select) {
+    .g-head select, .g-head select::picker(select) { appearance: base-select; }
+    .g-head select { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px; border-radius: var(--ui-radius); cursor: pointer; overflow: hidden; white-space: nowrap; }
+    .g-head select:hover { background: var(--ui-muted); }
+    .g-head select::picker-icon { content: ""; flex-shrink: 0; margin-left: auto; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
+    .g-head select::picker(select) { margin-top: 4px; max-width: calc(100vw - 16px); max-height: 60vh; overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); color: var(--ui-foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-weight: 400; }
+    .g-head option { min-height: 0; padding: 5px 8px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
+    .g-head option:hover, .g-head option:focus-visible { background: var(--ui-muted); outline: none; }
+    .g-head option:checked { font-weight: 600; }
+    .g-head option::checkmark { display: none; }
+    .g-head optgroup { padding-top: 4px; font-size: .75rem; color: var(--ui-muted-foreground); }
+    .g-head optgroup option { font-size: .875rem; color: var(--ui-foreground); }
+  }
+  .g-icon { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--ui-radius); background: transparent; flex-shrink: 0; cursor: pointer; }
+  .g-icon:hover, .g-icon[aria-pressed="true"] { background: var(--ui-muted); }
+  .g svg.line { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .g-list { flex: 1; min-height: 0; overflow: auto; position: relative; outline: none; overscroll-behavior: contain; }
+  .g-list:focus-visible { outline: none; }
+  .g-space { position: relative; }
+  .g-row { position: absolute; left: 0; right: 0; height: var(--row); display: flex; align-items: center; gap: 6px; padding-right: 10px; cursor: pointer; white-space: nowrap; user-select: none; }
+  .g-row:hover { background: color-mix(in srgb, var(--ui-muted) 70%, transparent); }
+  .g-row[aria-selected="true"] { background: var(--ui-muted); }
+  .g-list:focus-visible .g-row[aria-selected="true"] { outline: 1px solid var(--ui-primary); outline-offset: -1px; }
+  .g-arrow { width: 16px; height: 16px; display: grid; place-items: center; color: var(--ui-muted-foreground); flex-shrink: 0; }
+  .g .g-arrow svg { width: 14px; height: 14px; }
+  .g-row[aria-expanded="true"] .g-arrow svg { transform: rotate(90deg); }
+  .g-count { color: var(--ui-muted-foreground); font-weight: 400; }
+  .g-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1; }
+  .g-dim { color: var(--ui-muted-foreground); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 4 0; }
+  .g-note { padding: 8px 12px; color: var(--ui-muted-foreground); line-height: 1.45; }
+  .g-toast { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 10px; border-radius: var(--ui-radius); border: 1px solid var(--ui-border); background: var(--ui-background); box-shadow: 0 4px 16px rgb(0 0 0 / .25); line-height: 1.4; }
+  .g-toast.bad { border-color: var(--ui-destructive); }
+  .g-menu { position: absolute; z-index: 5; min-width: 190px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
+  .g-menu button { display: block; width: 100%; text-align: start; border: 0; background: transparent; padding: 5px 10px; border-radius: calc(var(--ui-radius) * .7); cursor: pointer; }
+  .g-menu button:hover, .g-menu button:focus { background: var(--ui-muted); outline: none; }
+  .g-pick { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+  .g-pick h2 { margin: 4px 2px; font-size: .875rem; }
+  .g-pick p { margin: 0 2px 8px; color: var(--ui-muted-foreground); line-height: 1.45; }
+  .g-pick button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--ui-radius); background: transparent; text-align: start; cursor: pointer; }
+  .g-pick button:hover { background: var(--ui-muted); }
+  .g-pick b, .g-pick span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-pick b { font-weight: 500; }
+  .g-pick span { color: var(--ui-muted-foreground); font-size: .6875rem; }
+  .g [hidden] { display: none; }
+  .g-form { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 5px 2px; padding: 0 8px 4px 2px; }
+  .g-form > :not(.g-side) { grid-column: 2; }
+  .g .g-side { grid-row: 1; padding: 0; border: 0; border-radius: var(--ui-radius); background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--ui-muted-foreground); }
+  .g-form.replacing .g-side { grid-row: 1 / span 2; }
+  .g-side:hover { background: var(--ui-muted); }
+  .g-side svg { transition: none; }
+  .g-form.replacing .g-side svg { transform: rotate(90deg); }
+  .g-line { display: flex; gap: 2px; align-items: center; min-width: 0; }
+  .g-field { flex: 1; display: flex; align-items: center; min-width: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); padding-right: 2px; }
+  .g-field:focus-within { border-color: var(--ui-primary); }
+  .g .g-field input:focus-visible { outline: none; }
+  .g-field.bad { border-color: var(--ui-destructive); }
+  .g input { font: inherit; color: inherit; flex: 1; width: 100%; min-width: 0; border: 0; background: transparent; padding: 4px 6px; outline: none; }
+  .g-opt { min-width: 22px; height: 22px; padding: 0 3px; border: 1px solid transparent; border-radius: calc(var(--ui-radius) * .7); background: transparent; font-size: .75rem; cursor: pointer; flex-shrink: 0; color: var(--ui-muted-foreground); }
+  .g-opt:hover { background: var(--ui-muted); }
+  .g-opt[aria-pressed="true"] { border-color: var(--ui-primary); color: var(--ui-foreground); background: color-mix(in srgb, var(--ui-primary) 25%, transparent); }
+  .g-form label { display: block; color: var(--ui-muted-foreground); font-size: .75rem; }
+  .g-form label .g-field { margin-top: 2px; color: var(--ui-foreground); font-size: .875rem; }
+  .g-more { display: flex; justify-content: flex-end; height: 14px; }
+  .g-more button { border: 0; background: transparent; padding: 0 4px; line-height: 10px; cursor: pointer; color: var(--ui-muted-foreground); border-radius: var(--ui-radius); }
+  .g-more button:hover { background: var(--ui-muted); }
+  .g-total { padding: 2px 10px 6px; color: var(--ui-muted-foreground); line-height: 1.4; overflow-wrap: anywhere; }
+  .g-total.bad { color: var(--ui-destructive); }
+  .g-num { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-muted); font-size: .6875rem; line-height: 1.125rem; text-align: center; flex-shrink: 0; }
+  .g-row[aria-selected="true"] .g-num { background: var(--ui-background); }
+  .g-code { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; white-space: pre; }
+  .g-code mark { color: inherit; background: var(--hit); border-radius: 2px; }
+  .g-code del { background: color-mix(in srgb, var(--del) 25%, transparent); }
+  .g-code ins { background: color-mix(in srgb, var(--new) 25%, transparent); text-decoration: none; }
+  .g-acts { display: none; margin-left: auto; flex-shrink: 0; }
+  .g-row:hover .g-acts, .g-row[aria-selected="true"] .g-acts { display: flex; }
+  .g-row:hover .g-num, .g-row[aria-selected="true"] .g-num { margin-left: 0; }
+  .g-acts .g-icon { width: 22px; height: 22px; }
+  .g-acts .g-icon:hover { background: var(--ui-background); }
+  .g .g-acts svg.line { width: 14px; height: 14px; }
+  .g-icon:disabled { opacity: .4; cursor: default; }
+  .g-over { position: absolute; inset: 0; z-index: 6; background: rgb(0 0 0 / .45); display: grid; place-items: center; padding: 10px; }
+  .g-dialog { width: 100%; max-width: 420px; padding: 14px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-background); }
+  .g-dialog p { margin: 0 0 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .g-dialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .g-dialog button { border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-muted); padding: 5px 10px; cursor: pointer; }
+  .g .g-dialog .main { background: var(--ui-primary); color: var(--ui-primary-foreground); border-color: transparent; }
+  .g [hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="g" id="g">
+  <div class="g-head">
+    <select id="project"></select>
+    <button class="g-icon" id="refresh"><svg class="line" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" /></svg></button>
+    <button class="g-icon" id="clear"><svg class="line" viewBox="0 0 24 24"><path d="M4 6h16M4 11h9M4 16h7M15 14l5 5M20 14l-5 5" /></svg></button>
+    <button class="g-icon" id="tree"><svg class="line" viewBox="0 0 24 24"><path d="M4 5h6M8 5v14h5M8 12h5M15 12h5M15 19h5" /></svg></button>
+    <button class="g-icon" id="collapse"><svg class="line" viewBox="0 0 24 24"><path d="M8 8V4h12v12h-4M4 8h12v12H4zM7 14h6" /></svg></button>
+  </div>
+  <div class="g-form" id="form">
+    <button class="g-side" id="showReplace"><svg class="line" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg></button>
+    <div class="g-field" id="textField">
+      <input id="text" type="text" spellcheck="false" autocomplete="off" />
+      <button class="g-opt" id="match_case">Aa</button><button class="g-opt" id="whole_word"><u>ab</u></button><button class="g-opt" id="regex">.*</button>
+    </div>
+    <div class="g-line" id="replaceLine" hidden>
+      <div class="g-field"><input id="replacement" type="text" spellcheck="false" autocomplete="off" /><button class="g-opt" id="preserve_case">AB</button></div>
+      <button class="g-icon" id="replaceAll"><svg class="line" viewBox="0 0 24 24"><path d="M4 5h7M4 9h5M13 13h7v7h-7zM4 13v3a2 2 0 0 0 2 2h4M8 16l2 2-2 2" /></svg></button>
+    </div>
+    <div class="g-more"><button id="showFiles">•••</button></div>
+    <label id="includeLabel" hidden><span></span><div class="g-field"><input id="include" type="text" spellcheck="false" autocomplete="off" /></div></label>
+    <label id="excludeLabel" hidden><span></span><div class="g-field"><input id="exclude" type="text" spellcheck="false" autocomplete="off" /></div></label>
+  </div>
+  <div class="g-total" id="count" role="status"></div>
+  <div class="g-list" id="list" role="tree" tabindex="0"><div class="g-space" id="space"></div></div>
+  <div class="g-pick" id="pick" hidden></div>
+  <div class="g-toast" id="toast" role="status" hidden></div>
+</div>
+<script>
+(() => {
+  "use strict";
+  const PT = {
+    project: "Projeto", refresh: "Atualizar", clear: "Limpar a pesquisa", tree: "Ver como árvore", collapse: "Recolher tudo", list: "Resultados da pesquisa",
+    text: "Pesquisar", replacement: "Substituir", showReplace: "Mostrar a substituição", replaceAll: "Substituir tudo", showFiles: "Escolher os arquivos",
+    match_case: "Diferenciar maiúsculas de minúsculas", whole_word: "Palavra inteira", regex: "Usar expressão regular", preserve_case: "Preservar maiúsculas",
+    include: "arquivos a incluir", exclude: "arquivos a excluir", example: "ex.: *.ts, src/**",
+    none: "Nenhum resultado. Os arquivos que o git ignora ficam de fora.", searching: "Pesquisando…", results: ["{0} resultado em {1}", "{0} resultados em {1}"], files: ["{0} arquivo", "{0} arquivos"],
+    cut: "A lista parou no limite: refine a pesquisa para ver o resto.", skipped: ["{0} arquivo ficou de fora por ser grande demais ou não ser UTF-8.", "{0} arquivos ficaram de fora por serem grandes demais ou não serem UTF-8."],
+    confirm: "Substituir {0} por “{1}”? Não dá para desfazer por aqui.", confirmEmpty: "Apagar {0}? Não dá para desfazer por aqui.", times: ["{0} ocorrência em {1}", "{0} ocorrências em {1}"], cancel: "Cancelar", replace: "Substituir",
+    replaced: "Substituído: {0}.", failed: "Não deu para substituir em {0}: {1}",
+    open: "Abrir na linha", openFile: "Abrir o arquivo", external: "Abrir no editor externo", cite: "Citar na conversa", copyPath: "Copiar caminho relativo", copyLine: "Copiar a linha", dismiss: "Tirar da lista",
+    copied: "Copiado.", copyFail: "Não deu para copiar.", loading: "Carregando…",
+    noProject: "Nenhum projeto cadastrado ainda. Escolha a pasta em que quer pesquisar.", current: "Projeto atual", folders: "Pastas", other: "Escolher outra pasta…", pick: "Em qual pasta você quer pesquisar?", pickText: "Nenhum projeto está aberto no app. Escolha uma pasta aqui, ou abra um projeto ou uma conversa.",
+  };
+  const EN = {
+    project: "Project", refresh: "Refresh", clear: "Clear search", tree: "View as tree", collapse: "Collapse all", list: "Search results",
+    text: "Search", replacement: "Replace", showReplace: "Toggle replace", replaceAll: "Replace all", showFiles: "Choose files",
+    match_case: "Match case", whole_word: "Match whole word", regex: "Use regular expression", preserve_case: "Preserve case",
+    include: "files to include", exclude: "files to exclude", example: "e.g. *.ts, src/**",
+    none: "No results. Files ignored by git are left out.", searching: "Searching…", results: ["{0} result in {1}", "{0} results in {1}"], files: ["{0} file", "{0} files"],
+    cut: "The list hit its limit: refine the search to see the rest.", skipped: ["{0} file was left out for being too large or not UTF-8.", "{0} files were left out for being too large or not UTF-8."],
+    confirm: "Replace {0} with “{1}”? This cannot be undone here.", confirmEmpty: "Delete {0}? This cannot be undone here.", times: ["{0} occurrence in {1}", "{0} occurrences in {1}"], cancel: "Cancel", replace: "Replace",
+    replaced: "Replaced: {0}.", failed: "Could not replace in {0}: {1}",
+    open: "Open at line", openFile: "Open file", external: "Open in external editor", cite: "Mention in conversation", copyPath: "Copy relative path", copyLine: "Copy line", dismiss: "Dismiss",
+    copied: "Copied.", copyFail: "Could not copy.", loading: "Loading…",
+    noProject: "No projects yet. Choose the folder you want to search.", current: "Current project", folders: "Folders", other: "Choose another folder…", pick: "Which folder do you want to search?", pickText: "No project is open in the app. Choose a folder here, or open a project or a conversation.",
+  };
+  let T = PT, locale = "pt-BR";
+  const fmt = (text, ...args) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
+  const plural = (texts, n, ...rest) => fmt(texts[n === 1 ? 0 : 1], n.toLocaleString(locale), ...rest);
+  const $ = (id) => document.getElementById(id);
+  // A linha acompanha a letra do app: 24px no tamanho normal.
+  let ROW = 0;
+  /** Lê o tamanho da letra; `true` se a altura das linhas mudou. */
+  function measure() {
+    const row = Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) * 1.5);
+    if (row === ROW) return false;
+    ROW = row;
+    document.documentElement.style.setProperty("--row", row + "px");
+    return true;
+  }
+  measure();
+  const ARROW = '<svg class="line" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+  const SWAP = '<svg class="line" viewBox="0 0 24 24"><path d="M4 6h8M4 6v6M13 13h7v7h-7zM5 15l3 3-3 3"/></svg>';
+  const CROSS = '<svg class="line" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const FLAGS = ["match_case", "whole_word", "regex", "preserve_case"];
+
+  // ---------------- Ponte com o app (JSON-RPC por postMessage) ----------------
+  const waiting = new Map();
+  let nextId = 1;
+  const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    waiting.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  async function call(name, args = {}) {
+    const result = await request("tools/call", { name, arguments: args });
+    const text = result?.content?.[0]?.text ?? "";
+    if (result?.isError) throw new Error(text);
+    return JSON.parse(text);
+  }
+  const openFile = (path, mode, line) => post({ method: "ui/notifications/agent-vision/open-file", params: { projectId: project, path, mode, ...(line && { line }) } });
+  const cite = (text) => void request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch((e) => toast(e.message, true));
+
+  /** O caminho inteiro: a conversa que o recebe pode ser de outro projeto. */
+  function fullPath(path) {
+    const root = projects.find((p) => p.id === project)?.path;
+    if (!root) return path;
+    const windows = /^[A-Za-z]:|^\\\\/.test(root);
+    return root.replace(/[\\/]$/, "") + (windows ? "\\" + path.replaceAll("/", "\\") : "/" + path);
+  }
+
+  // ---------------- Estado ----------------
+  let projects = [], project = null, whileTyping = true;
+  const on = { match_case: false, whole_word: false, regex: false, preserve_case: false, tree: false };
+  /** O pedido que gerou a lista: é com ele que se substitui, mesmo se o campo já mudou. */
+  let asked = null;
+  /** `null`: nada pesquisado. Cada ocorrência leva o número dela no arquivo (`i`), que não muda ao tirar outras da lista. */
+  let files = null, cut = false, skipped = 0, failure = "";
+  let closed = new Set(), rows = [], selected = null, turn = 0, busy = false;
+
+  // ---------------- Pesquisa ----------------
+  let searching = null, again = false, typing;
+  const replacing = () => !$("replaceLine").hidden;
+  const filled = () => ({
+    project, text: $("text").value, include: $("include").value, exclude: $("exclude").value, match_case: on.match_case, whole_word: on.whole_word, regex: on.regex,
+  });
+  const withText = () => ({ replacement: $("replacement").value, preserve_case: on.preserve_case });
+  function later() {
+    clearTimeout(typing);
+    typing = setTimeout(search, 300);
+  }
+  /** Uma pesquisa por vez: o que muda no meio pede outra ao fim, e o daemon não acumula pedidos velhos. */
+  function search() {
+    clearTimeout(typing);
+    if (searching) { again = true; return searching; }
+    const query = filled(), at = turn;
+    if (!project || !query.text) { reset(); return Promise.resolve(); }
+    const wait = setTimeout(() => { $("count").textContent = T.searching; }, 250);
+    searching = (async () => {
+      try {
+        const found = await call("search", { ...query, ...(replacing() && withText()) });
+        if (at !== turn) return;
+        const same = asked && JSON.stringify(asked) === JSON.stringify(query);
+        asked = query; failure = ""; cut = found.truncated; skipped = found.skipped;
+        files = found.files.map((file) => ({ ...file, matches: file.matches.map((match, i) => ({ ...match, i })) }));
+        if (!same) { closed = new Set(); selected = null; list.scrollTop = 0; }
+      } catch (error) {
+        if (at !== turn) return;
+        failure = error.message; files = null; asked = null;
+      } finally {
+        clearTimeout(wait);
+        searching = null;
+        build();
+      }
+    })();
+    return searching.then(() => { if (again) { again = false; return search(); } });
+  }
+  function reset() {
+    turn++; asked = null; files = null; failure = ""; selected = null; closed = new Set();
+    build();
+  }
+  async function setProject(id) {
+    if (id) pick(false);
+    if (id === project) return;
+    project = id;
+    reset();
+    fillProjects();
+    await search();
+  }
+  let saveTimer;
+  function save() {
+    clearTimeout(saveTimer);
+    const args = { fixed, ...on, include: $("include").value, exclude: $("exclude").value };
+    saveTimer = setTimeout(() => call("save_view", args).catch(() => {}), 400);
+  }
+
+  // ---------------- Substituir ----------------
+  const total = (some) => some.reduce((sum, file) => sum + file.matches.length, 0);
+  /** O pedido e o texto novo são os do clique: o que se digita depois não muda uma troca já aceita. */
+  async function replace(some, query = asked, text = withText()) {
+    if (busy || !query || !some.length) return;
+    busy = true;
+    build();
+    try {
+      const done = await call("replace", {
+        ...query, ...text, files: some.map(({ path, revision, matches }) => ({ path, revision, matches: matches.map((m) => m.i) })),
+      });
+      const [bad] = done.failed;
+      if (bad) toast(fmt(T.failed, bad.path + (done.failed.length > 1 ? ` (+${done.failed.length - 1})` : ""), bad.error), true);
+      else toast(fmt(T.replaced, plural(T.times, done.matches, plural(T.files, done.files))));
+    } catch (error) { toast(error.message, true); } finally { busy = false; }
+    await search();
+    build();
+  }
+  async function confirmAll() {
+    if (busy) return;
+    // A lista ainda é da pesquisa anterior: a pergunta sai com a nova.
+    if (searching || JSON.stringify(asked) !== JSON.stringify(filled())) await search();
+    if (busy || !files?.length || document.querySelector(".g-over")) return;
+    // Uma pesquisa pode terminar com a pergunta aberta: vale o que ela mostrou.
+    const chosen = files, query = asked, wanted = withText();
+    const what = plural(T.times, total(chosen), plural(T.files, chosen.length)), text = wanted.replacement;
+    const over = Object.assign(document.createElement("div"), { className: "g-over" });
+    const box = Object.assign(document.createElement("div"), { className: "g-dialog" });
+    box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", T.replaceAll);
+    const actions = document.createElement("div");
+    const button = (label, run, className = "") => Object.assign(document.createElement("button"), { type: "button", textContent: label, className, onclick: () => { over.remove(); $("replaceAll").focus(); run(); } });
+    const cancel = button(T.cancel, () => {}), go = button(T.replace, () => void replace(chosen, query, wanted), "main");
+    actions.append(cancel, go);
+    box.append(Object.assign(document.createElement("p"), { textContent: text ? fmt(T.confirm, what, text) : fmt(T.confirmEmpty, what) }), actions);
+    over.append(box);
+    over.onkeydown = (event) => {
+      if (event.key === "Escape") cancel.click();
+      else if (event.key === "Tab") { event.preventDefault(); (document.activeElement === go ? cancel : go).focus(); }
+    };
+    $("g").append(over);
+    go.focus();
+  }
+
+  // ---------------- Linhas ----------------
+  const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
+  const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+  function build() {
+    rows = [];
+    const add = (file, depth) => {
+      const key = "f:" + file.path, open = !closed.has(key);
+      rows.push({ key, type: "file", file, depth, open });
+      if (open) for (const match of file.matches) rows.push({ key: `${key}:${match.i}`, type: "match", file, match, depth: depth + 1 });
+    };
+    if (files && on.tree) {
+      const root = { dirs: new Map(), files: [] };
+      for (const file of files) {
+        let node = root;
+        for (const part of parentOf(file.path).split("/").filter(Boolean)) {
+          if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
+          node = node.dirs.get(part);
+        }
+        node.files.push(file);
+      }
+      const all = (node) => [...node.files, ...[...node.dirs.values()].flatMap(all)];
+      const walk = (node, at, depth) => {
+        for (let [name, dir] of node.dirs) {
+          // Pastas de um filho só aparecem juntas, como no VS Code.
+          while (!dir.files.length && dir.dirs.size === 1) { const [[next, inner]] = dir.dirs; name += "/" + next; dir = inner; }
+          const path = at + name, key = "d:" + path, open = !closed.has(key);
+          rows.push({ key, type: "dir", name, path, files: all(dir), depth, open });
+          if (open) walk(dir, path + "/", depth + 1);
+        }
+        for (const file of node.files) add(file, depth);
+      };
+      walk(root, "", 0);
+    } else for (const file of files ?? []) add(file, 0);
+
+    const lines = failure ? [failure] : !files ? [] : !files.length ? [T.none] : [plural(T.results, total(files), plural(T.files, files.length))];
+    if (files && cut) lines.push(T.cut);
+    if (files && skipped) lines.push(plural(T.skipped, skipped));
+    $("count").textContent = lines.join(" ");
+    $("count").classList.toggle("bad", !!failure);
+    $("textField").classList.toggle("bad", !!failure);
+    $("replaceAll").disabled = busy || !files?.length;
+    $("collapse").disabled = !files?.length;
+    $("clear").disabled = !files && !$("text").value;
+    draw();
+  }
+
+  const list = $("list"), space = $("space");
+  function range() {
+    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 8);
+    return [first, Math.min(rows.length, first + Math.ceil((list.clientHeight || 600) / ROW) + 16)];
+  }
+  const drawn = new Map();
+  /** Só as linhas à vista existem no DOM. */
+  function draw() {
+    space.style.height = rows.length * ROW + "px";
+    const [first, last] = range();
+    const keep = new Set();
+    for (let i = first; i < last; i++) {
+      const row = rows[i];
+      keep.add(row.key);
+      let el = drawn.get(row.key);
+      const count = row.type === "match" ? 0 : total(row.files ?? [row.file]);
+      const look = JSON.stringify([row.match, count, row.depth, row.open, row.key === selected, replacing(), busy, locale]);
+      if (!el || el.look !== look) {
+        const fresh = element(row, count);
+        if (el) el.replaceWith(fresh); else space.append(fresh);
+        el = fresh; el.look = look; drawn.set(row.key, el);
+      }
+      el.style.top = i * ROW + "px";
+      el.id = "row-" + i;
+      el.setAttribute("aria-posinset", String(i + 1));
+      el.setAttribute("aria-setsize", String(rows.length));
+    }
+    for (const [key, el] of drawn) if (!keep.has(key)) { el.remove(); drawn.delete(key); }
+    const at = rows.findIndex((row) => row.key === selected);
+    if (at >= first && at < last) list.setAttribute("aria-activedescendant", "row-" + at); else list.removeAttribute("aria-activedescendant");
+  }
+  const span = (className, textContent, tag = "span") => Object.assign(document.createElement(tag), { className, textContent });
+  function element(row, count) {
+    const el = document.createElement("div");
+    el.className = "g-row";
+    el.dataset.key = row.key;
+    el.setAttribute("role", "treeitem");
+    el.setAttribute("aria-level", String(row.depth + 1));
+    el.setAttribute("aria-selected", String(row.key === selected));
+    if (row.open !== undefined) el.setAttribute("aria-expanded", String(row.open));
+    el.style.paddingLeft = 4 + row.depth * 12 + (row.type === "match" ? 12 : 0) + "px";
+    if (row.type === "match") {
+      const { before, hit, after, replaced, line } = row.match;
+      const code = span("g-code", before);
+      if (replacing() && replaced !== undefined) code.append(span("", hit, "del"), span("", replaced, "ins"));
+      else code.append(span("", hit, "mark"));
+      code.append(after);
+      el.append(code);
+      el.title = `${line}: ${before}${hit}${after}`;
+      el.setAttribute("aria-label", el.title);
+    } else {
+      const arrow = span("g-arrow", ""); arrow.innerHTML = ARROW;
+      const path = row.file?.path ?? row.path;
+      el.append(arrow, span("g-name", row.name ?? nameOf(path)));
+      if (row.file && !on.tree) el.append(span("g-dim", parentOf(path)));
+      el.append(span("g-num", count.toLocaleString(locale)));
+      el.title = path;
+      el.setAttribute("aria-label", `${path}, ${plural(T.results, count, plural(T.files, (row.files ?? [0]).length))}`);
+    }
+    const acts = span("g-acts", "");
+    const act = (label, svg, run) => {
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "g-icon", title: label, tabIndex: -1, disabled: busy, innerHTML: svg });
+      button.setAttribute("aria-label", label);
+      button.onclick = (event) => { event.stopPropagation(); run(); };
+      acts.append(button);
+    };
+    if (replacing()) act(row.type === "match" ? T.replace : T.replaceAll, SWAP, () => void replace(filesOf(row)));
+    act(T.dismiss, CROSS, () => dismiss(row));
+    el.append(acts);
+    return el;
+  }
+
+  let toastTimer;
+  function toast(text, bad) {
+    const el = $("toast");
+    el.textContent = text; el.classList.toggle("bad", !!bad); el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, bad ? 6000 : 2500);
+  }
+
+  // ---------------- Ações ----------------
+  /** Os arquivos de uma linha, só com as ocorrências dela. */
+  const filesOf = (row) => row.type === "match" ? [{ ...row.file, matches: [row.match] }] : row.files ?? [row.file];
+  function dismiss(row) {
+    if (busy) return;
+    const at = rows.indexOf(row), gone = new Set(filesOf(row).flatMap((file) => file.matches));
+    for (const file of filesOf(row)) {
+      const mine = files.find((other) => other.path === file.path);
+      mine.matches = mine.matches.filter((match) => !gone.has(match));
+    }
+    files = files.filter((file) => file.matches.length);
+    build();
+    if (rows.length) select(rows[Math.min(at, rows.length - 1)].key, true);
+  }
+  function select(key, reveal) {
+    selected = key;
+    const at = rows.findIndex((row) => row.key === key);
+    if (reveal && at >= 0) {
+      if (at * ROW < list.scrollTop) list.scrollTop = at * ROW;
+      else if ((at + 1) * ROW > list.scrollTop + list.clientHeight) list.scrollTop = (at + 1) * ROW - list.clientHeight;
+    }
+    draw();
+  }
+  function toggle(row) {
+    if (!closed.delete(row.key)) closed.add(row.key);
+    build();
+  }
+  const activate = (row) => row.type === "match" ? openFile(row.file.path, "view", row.match.line) : toggle(row);
+  async function copy(text) {
+    // O iframe isolado não tem `navigator.clipboard`.
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand("copy");
+    area.remove();
+    list.focus();
+    toast(done ? T.copied : T.copyFail, !done);
+  }
+
+  let closeMenu = () => {};
+  function menu(items, left, top) {
+    closeMenu();
+    const el = Object.assign(document.createElement("div"), { className: "g-menu" });
+    el.setAttribute("role", "menu");
+    for (const [label, run] of items) {
+      const entry = Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick: () => { closeMenu(); run(); } });
+      entry.setAttribute("role", "menuitem");
+      el.append(entry);
+    }
+    const host = $("g");
+    host.append(el);
+    el.style.left = Math.max(4, Math.min(left, host.clientWidth - el.offsetWidth - 4)) + "px";
+    el.style.top = Math.max(4, Math.min(top, host.clientHeight - el.offsetHeight - 4)) + "px";
+    const entries = [...el.children];
+    entries[0].focus();
+    el.onkeydown = (event) => {
+      event.stopPropagation();
+      const at = entries.indexOf(document.activeElement);
+      if (event.key === "ArrowDown") entries[(at + 1) % entries.length].focus();
+      else if (event.key === "ArrowUp") entries[(at - 1 + entries.length) % entries.length].focus();
+      else if (event.key === "Escape" || event.key === "Tab") { closeMenu(); list.focus(); }
+      else return;
+      event.preventDefault();
+    };
+    const outside = (event) => { if (!el.contains(event.target)) closeMenu(); };
+    const blur = () => closeMenu();
+    closeMenu = () => {
+      el.remove();
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("blur", blur);
+      closeMenu = () => {};
+    };
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", blur);
+  }
+  function rowMenu(row, left, top) {
+    if (!row) return;
+    const path = row.file?.path ?? row.path, items = [];
+    if (row.type === "match") items.push([T.open, () => activate(row)], [T.copyLine, () => copy(row.match.before + row.match.hit + row.match.after)]);
+    if (row.type === "file") items.push([T.openFile, () => openFile(path, "view")], [T.external, () => openFile(path, "external")]);
+    if (replacing() && !busy) items.push([row.type === "match" ? T.replace : T.replaceAll, () => void replace(filesOf(row))]);
+    items.push([T.cite, () => cite(fullPath(path) + (row.match ? `:${row.match.line}` : ""))], [T.copyPath, () => copy(path)], [T.dismiss, () => dismiss(row)]);
+    menu(items, left, top);
+  }
+
+  // ---------------- Eventos ----------------
+  list.addEventListener("scroll", draw, { passive: true });
+  new ResizeObserver(draw).observe(list);
+  const hit = (event) => rows.find((row) => row.key === event.target.closest("[data-key]")?.dataset.key);
+  list.addEventListener("click", (event) => {
+    const row = hit(event);
+    if (!row) return;
+    list.focus();
+    selected = row.key;
+    activate(row);
+    draw();
+  });
+  list.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const row = hit(event), box = $("g").getBoundingClientRect();
+    if (!row) return;
+    select(row.key);
+    rowMenu(row, event.clientX - box.left, event.clientY - box.top);
+  });
+  list.addEventListener("keydown", (event) => {
+    const at = rows.findIndex((row) => row.key === selected), row = rows[at];
+    const go = (i) => { const next = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (next) select(next.key, true); };
+    const page = Math.max(1, Math.floor(list.clientHeight / ROW) - 1);
+    const keyMenu = () => rowMenu(row, 24, list.offsetTop + at * ROW - list.scrollTop + ROW);
+    const parent = () => { for (let i = at - 1; i >= 0; i--) if (rows[i].depth < row.depth) return go(i); };
+    const keys = {
+      ArrowDown: () => go(at + 1), ArrowUp: () => at <= 0 ? $("text").focus() : go(at - 1), Home: () => go(0), End: () => go(rows.length - 1),
+      PageDown: () => go(at + page), PageUp: () => go(at - page),
+      ArrowRight: () => row?.open === false ? toggle(row) : go(at + 1),
+      ArrowLeft: () => row?.open ? toggle(row) : row && parent(),
+      Enter: () => row && activate(row), " ": () => row && activate(row), Delete: () => row && dismiss(row), ContextMenu: keyMenu,
+    };
+    const run = event.key === "F10" && event.shiftKey ? keyMenu : !event.ctrlKey && !event.metaKey && !event.altKey ? keys[event.key] : null;
+    if (!run) return;
+    event.preventDefault();
+    run();
+  });
+  for (const id of ["text", "replacement", "include", "exclude"]) {
+    $(id).oninput = () => {
+      // O texto novo só muda a prévia, e só interessa com uma lista na tela.
+      if (id === "replacement" ? asked : whileTyping || !$("text").value) later();
+      if (id === "include" || id === "exclude") save();
+      $("clear").disabled = false;
+    };
+    $(id).onkeydown = (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Enter") void search();
+      else if (event.key === "ArrowDown" && rows.length) { event.preventDefault(); list.focus(); if (!rows.some((row) => row.key === selected)) select(rows[0].key, true); }
+    };
+  }
+  for (const id of FLAGS) $(id).onclick = () => { on[id] = !on[id]; pressed(); save(); if (id !== "preserve_case" || asked) void search(); };
+  $("tree").onclick = () => { on.tree = !on.tree; pressed(); save(); build(); };
+  $("showReplace").onclick = () => {
+    $("replaceLine").hidden = !$("replaceLine").hidden;
+    pressed();
+    if (replacing()) $("replacement").focus();
+    if (asked) void search(); else build();
+  };
+  $("showFiles").onclick = () => {
+    for (const id of ["include", "exclude"]) $(id + "Label").hidden = !$(id + "Label").hidden;
+    pressed();
+    if (!$("includeLabel").hidden) $("include").focus();
+  };
+  $("replaceAll").onclick = () => void confirmAll();
+  $("refresh").onclick = () => void search();
+  $("clear").onclick = () => { $("text").value = ""; $("replacement").value = ""; clearTimeout(typing); again = false; reset(); $("text").focus(); };
+  $("collapse").onclick = () => {
+    const all = rows.filter((row) => row.open !== undefined);
+    if (all.some((row) => row.open)) for (const row of all) closed.add(row.key); else closed = new Set();
+    build();
+  };
+  $("project").onchange = (event) => void choose(event.target.value);
+  function pressed() {
+    for (const id of [...FLAGS, "tree"]) $(id).setAttribute("aria-pressed", String(on[id]));
+    $("showReplace").setAttribute("aria-expanded", String(replacing()));
+    $("showFiles").setAttribute("aria-expanded", String(!$("includeLabel").hidden));
+    $("form").classList.toggle("replacing", replacing());
+  }
+
+  // ---------------- De qual projeto ----------------
+  const sorted = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
+  /** A pasta que o usuário fixou; `null` segue o projeto atual do app: o da tela ao lado, senão o do espaço de trabalho. */
+  let fixed = null, screenProject = null, scopeProject = null, ready = false, clearing;
+  const NEW = "+";
+  const known = (id) => !!id && (!projects.length || projects.some((p) => p.id === id));
+  const current = () => [screenProject, scopeProject].find(known) ?? null;
+  const wanted = () => (known(fixed) ? fixed : current());
+  const option = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
+
+  function fillProjects() {
+    const now = projects.find((p) => p.id === current())?.name;
+    const folders = Object.assign(document.createElement("optgroup"), { label: T.folders });
+    folders.append(...projects.map((p) => option(p.id, p.name, p.id === fixed)));
+    $("project").replaceChildren(option("", now ? `${T.current}: ${now}` : T.current, !known(fixed)), ...(projects.length ? [folders] : []), option(NEW, T.other, false));
+    $("project").title = projects.find((p) => p.id === project)?.path ?? "";
+  }
+
+  /** Vai para a pasta fixada ou para o projeto atual. Entre duas telas o app fica um instante sem projeto: só depois disso pede a escolha. */
+  function follow() {
+    clearTimeout(clearing);
+    if (!ready) return Promise.resolve();
+    fillProjects();
+    const next = wanted();
+    if (next) return setProject(next);
+    clearing = setTimeout(() => { void setProject(null); pick(true); }, 400);
+    return Promise.resolve();
+  }
+
+  async function choose(value) {
+    if (value === NEW) {
+      fillProjects();
+      try {
+        const { projectId } = await request("ui/agent-vision/add-project", {});
+        if (!projectId) return;
+        projects = sorted((await call("state")).projects);
+        value = projectId;
+      } catch (error) { return toast(error.message, true); }
+    }
+    fixed = value || null;
+    save();
+    await follow();
+  }
+
+  /** Sem projeto atual ("Todos os projetos" no topo), a janela mostra as pastas para o usuário escolher. */
+  function pick(show) {
+    $("pick").hidden = !show;
+    for (const id of ["form", "count", "list"]) $(id).hidden = show;
+    if (!show) return;
+    const text = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
+    const button = (label, path, value) => {
+      const el = Object.assign(document.createElement("button"), { type: "button", title: path });
+      el.append(text("b", label), text("span", path));
+      el.onclick = () => void choose(value);
+      return el;
+    };
+    $("pick").replaceChildren(text("h2", T.pick), text("p", projects.length ? T.pickText : T.noProject),
+      ...projects.map((p) => button(p.name, p.path, p.id)), button(T.other, "", NEW));
+  }
+
+  function context(ctx, first) {
+    if (typeof ctx.locale === "string") { locale = ctx.locale; T = locale.startsWith("pt") ? PT : EN; }
+    for (const id of [...FLAGS, "refresh", "clear", "tree", "collapse", "showReplace", "replaceAll", "showFiles"]) { $(id).title = T[id]; $(id).setAttribute("aria-label", T[id]); }
+    for (const id of ["text", "replacement"]) { $(id).placeholder = T[id]; $(id).setAttribute("aria-label", T[id]); }
+    for (const id of ["include", "exclude"]) { $(id + "Label").firstElementChild.textContent = T[id]; $(id).placeholder = T.example; }
+    $("project").setAttribute("aria-label", T.project); list.setAttribute("aria-label", T.list);
+    screenProject = ctx["agent-vision/screen-project"] ?? null;
+    scopeProject = ctx.projectId ?? null;
+    const top = list.scrollTop / ROW;
+    if (measure()) { space.style.height = rows.length * ROW + "px"; list.scrollTop = top * ROW; }
+    if (first) return;
+    void follow();
+    build();
+  }
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent || event.data?.jsonrpc !== "2.0") return;
+    const { id, method, params, result, error } = event.data;
+    if (method === "ui/notifications/host-context-changed") return context(params ?? {}, false);
+    if (method === "ui/resource-teardown") return post({ id, result: {} });
+    const pending = !method && waiting.get(id);
+    if (!pending) return;
+    waiting.delete(id);
+    if (error) pending.reject(new Error(error.message)); else pending.resolve(result);
+  });
+
+  (async () => {
+    const { hostContext } = await request("ui/initialize", { protocolVersion: "2025-11-21", appInfo: { name: "search", version: "0.1.0" }, appCapabilities: {} });
+    context(hostContext ?? {}, true);
+    post({ method: "ui/notifications/initialized" });
+    pressed();
+    build();
+    try {
+      const { view, ...state } = await call("state");
+      projects = sorted(state.projects);
+      whileTyping = state.while_typing;
+      for (const id of [...FLAGS, "tree"]) on[id] = view[id];
+      for (const id of ["include", "exclude"]) $(id).value = view[id];
+      // Um filtro guardado muda o resultado: ele não pode ficar escondido.
+      for (const id of ["include", "exclude"]) $(id + "Label").hidden = !view.include && !view.exclude;
+      pressed();
+      fixed = view.fixed; ready = true;
+      await follow();
+    } catch (error) { toast(error.message, true); }
+  })();
+})();
+</script>
+</body>
+</html>

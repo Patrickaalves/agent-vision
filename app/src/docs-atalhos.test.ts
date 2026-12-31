@@ -21,6 +21,7 @@ const SCOPES: Record<string, string> = {
   "tool:services": "Valem com o foco na janela **Serviços** e agem no serviço escolhido nela.",
   terminal: "Valem com o foco num terminal (a tela dele ou a aba do painel) e agem nele. Copiar, colar e quebrar linha estão em [Terminais](../guias/app/terminais.md#atalhos-no-terminal).",
   conversation: "Valem com o foco no campo de uma conversa (tela da tarefa, painel de chats, conversa do projeto).",
+  files: "Valem com o foco num arquivo aberto no app, e a rodinha (`Scroll`), com o mouse sobre ele. Salvar é só para um arquivo [em edição](../guias/arquivos-da-tarefa.md#editar-um-arquivo).",
 };
 
 const SCOPE_TITLES: Record<string, string> = {
@@ -28,6 +29,7 @@ const SCOPE_TITLES: Record<string, string> = {
   board: "Quadro",
   "tool:services": "Janela Serviços",
   terminal: "Terminal",
+  files: "Arquivo aberto",
   conversation: "Campo da conversa",
 };
 

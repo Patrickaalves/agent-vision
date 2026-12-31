@@ -35,7 +35,7 @@ import { ChatView } from "./ChatView";
 import { NewChatForm, useFolders } from "./NewChatForm";
 import { TerminalMenu, terminalActions } from "./menus/TerminalMenu";
 import { TerminalScreen } from "./TerminalView";
-import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose } from "./TabStrip";
+import { TAB_BAR_CLASS, TAB_BUTTON_CLASS, TAB_CLOSE_CLASS, TAB_WRAP_CLASS, middleClickClose, wheelSideways } from "./TabStrip";
 import { ToolWindowMenu } from "./workbench/ToolWindowMenu";
 import { PlainButton } from "@/components/PlainButton";
 
@@ -104,6 +104,7 @@ export function BottomPanel() {
         >
           {state.tabs.length > 0 ? (
             <TabsList
+              ref={wheelSideways}
               aria-label={t("panel.tabs")}
               className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden border-0"
               onDoubleClick={(e) => { if (e.target === e.currentTarget) quickOpenTerminal(); }}

@@ -43,6 +43,7 @@ Escopo `global`. Valem no app todo, com o foco fora de campos de texto, do edito
 | Mostrar ou ocultar a janela Atividade | `Alt+6` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleActivity` |
 | Mostrar ou ocultar a janela Revisão | `Alt+7` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `view.toggleReview` |
 | Alternar janela de plugins | - | Janelas de ferramentas | - | sim | `view.togglePluginWindow` |
+| Alternar janela de plugins à esquerda | - | Janelas de ferramentas | - | sim | `view.togglePluginWindowLeft` |
 | Esconder ou restaurar todas as janelas de ferramentas | `Ctrl+Shift+F12` | Janelas de ferramentas | campo de texto, editor, terminal | sim | `window.hideAll` |
 | Esconder a janela de ferramentas em foco | `Shift+Esc` | Janelas de ferramentas | campo de texto, editor, terminal | não | `window.hideActive` |
 | Restaurar o layout padrão das janelas | - | Janelas de ferramentas | - | sim | `window.reset` |
@@ -99,6 +100,17 @@ Escopo `conversation`. Valem com o foco no campo de uma conversa (tela da tarefa
 |---|---|---|---|---|---|
 | Parar o turno do agent (no campo da conversa) | `Esc` | Tarefas | campo de texto | não | `conversation.stop` |
 | Alternar a autonomia da próxima mensagem entre total e somente leitura (no campo da conversa) | `Alt+M` | Tarefas | campo de texto | não | `conversation.cycleMode` |
+
+## Arquivo aberto
+
+Escopo `files`. Valem com o foco num arquivo aberto no app, e a rodinha (`Scroll`), com o mouse sobre ele. Salvar é só para um arquivo [em edição](../guias/arquivos-da-tarefa.md#editar-um-arquivo).
+
+| Ação | Teclas padrão | Grupo | Também com o foco em | Na paleta | Id |
+|---|---|---|---|---|---|
+| Salvar arquivo | `Ctrl+S` | Exibição | campo de texto, editor | sim | `files.save` |
+| Aumentar o texto do arquivo | `Ctrl+Scroll ↑` ou `Ctrl+=` | Exibição | campo de texto, editor | sim | `files.zoomIn` |
+| Diminuir o texto do arquivo | `Ctrl+Scroll ↓` ou `Ctrl+-` | Exibição | campo de texto, editor | sim | `files.zoomOut` |
+| Texto do arquivo no tamanho normal | `Ctrl+0` | Exibição | campo de texto, editor | sim | `files.zoomReset` |
 
 ## Terminal
 

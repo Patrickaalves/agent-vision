@@ -88,19 +88,19 @@ const editor = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "
 
 test("a mudança do agent aparece no texto e no diff, mesmo com as mesmas contagens de linhas", async () => {
   const list = vi.spyOn(api, "taskReview").mockResolvedValue(reviewOf(diff("um")));
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n", revision: "r1" });
   const base = vi.spyOn(api, "taskFileBase").mockResolvedValue("antes\n");
   openApp(task, { mode: "view" });
   await waitFor(async () => expect((await editor()).value).toBe("um\n"));
 
-  read.mockResolvedValue({ text: "dois\n" });
+  read.mockResolvedValue({ text: "dois\n", revision: "r1" });
   list.mockResolvedValue(reviewOf(diff("dois")));
   await pass(4100);
   await waitFor(async () => expect((await editor()).value).toBe("dois\n"));
 
   fireEvent.click(within(screen.getByRole("region", { name: "Arquivos abertos" })).getByRole("button", { name: "Ver diff" }));
   expect((await screen.findByTestId("diff-original")).textContent).toBe("antes\n");
-  read.mockResolvedValue({ text: "três\n" });
+  read.mockResolvedValue({ text: "três\n", revision: "r1" });
   base.mockResolvedValue("antes, em outro commit\n");
   list.mockResolvedValue(reviewOf(diff("três")));
   await pass(4100);
@@ -110,7 +110,7 @@ test("a mudança do agent aparece no texto e no diff, mesmo com as mesmas contag
 
 test("com a mudança parada, o arquivo aberto não é relido", async () => {
   const list = vi.spyOn(api, "taskReview").mockImplementation(async () => reviewOf(diff("um")));
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n", revision: "r1" });
   openApp(task, { mode: "view" });
   await editor();
   show(true);
@@ -127,7 +127,7 @@ test.each([
   ["com o patch cortado", task, reviewOf(diff("um", { truncated: true }))],
 ])("%s, relê por intervalo só com o arquivo à vista", async (_name, opened, changes) => {
   vi.spyOn(api, "taskReview").mockResolvedValue(changes);
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n", revision: "r1" });
   openApp(opened, { mode: "view" });
   await editor();
   show(false);
@@ -137,7 +137,7 @@ test.each([
   expect(read.mock.calls.length).toBe(hidden);
 
   show(true);
-  read.mockResolvedValue({ text: "dois\n" });
+  read.mockResolvedValue({ text: "dois\n", revision: "r1" });
   await pass(4100);
   await waitFor(async () => expect((await editor()).value).toBe("dois\n"));
 
@@ -149,7 +149,7 @@ test.each([
 
 test("a nova leitura que falha avisa e mantém o texto; a seguinte recupera", async () => {
   vi.spyOn(api, "taskReview").mockResolvedValue(reviewOf());
-  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n" });
+  const read = vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n", revision: "r1" });
   openApp(shared, { mode: "view" });
   await editor();
   show(true);
@@ -158,7 +158,7 @@ test("a nova leitura que falha avisa e mantém o texto; a seguinte recupera", as
   const panel = within(screen.getByRole("region", { name: "Arquivos abertos" }));
   expect((await panel.findByRole("alert")).textContent).toBe("arquivo sumiu");
   expect((await editor()).value).toBe("um\n");
-  read.mockResolvedValue({ text: "voltou\n" });
+  read.mockResolvedValue({ text: "voltou\n", revision: "r1" });
   await pass(4100);
   await waitFor(async () => expect((await editor()).value).toBe("voltou\n"));
   expect(panel.queryByRole("alert")).toBeNull();
@@ -166,7 +166,7 @@ test("a nova leitura que falha avisa e mantém o texto; a seguinte recupera", as
 
 test("o arquivo apagado com a aba aberta passa a mostrar o que saiu", async () => {
   const list = vi.spyOn(api, "taskReview").mockResolvedValue(reviewOf(diff("um")));
-  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n" });
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "um\n", revision: "r1" });
   vi.spyOn(api, "taskFileBase").mockResolvedValue("antes\n");
   openApp(task, { mode: "view" });
   await waitFor(async () => expect((await editor()).value).toBe("um\n"));
@@ -196,4 +196,31 @@ test("a árvore mostra o arquivo criado pelo agent e não acusa a pasta apagada"
   expect(await panel.findByRole("treeitem", { name: "novo.ts" })).toBeTruthy();
   expect(panel.queryByRole("treeitem", { name: "src" })).toBeNull();
   expect(panel.queryByRole("alert")).toBeNull();
+});
+
+test("sem worktree, a aba mostra o que a conversa editou, inclusive em outro repositório, com o diff", async () => {
+  const other: Project = { ...project, id: "p2", name: "outro", path: "/home/dev/outro" };
+  const edit = (id: string, file_path: string, new_string: string) => [
+    { task_id: shared.id, seq: 0, ts: shared.created_at, type: "tool_call", id, name: "Edit", input: { file_path, old_string: "antes", new_string } },
+    { task_id: shared.id, seq: 0, ts: shared.created_at, type: "tool_result", id, output: "ok", is_error: false },
+  ];
+  vi.mocked(api.projects).mockResolvedValue([project, other]);
+  vi.mocked(api.events).mockResolvedValue([...edit("e1", "/home/dev/projeto/src/b.ts", "b novo"), ...edit("e2", "/home/dev/outro/src/c.ts", "c novo")]
+    .map((event, seq) => ({ ...event, seq: seq + 1 })) as never);
+  vi.spyOn(api, "taskFile").mockResolvedValue({ text: "a\n", revision: "r1" });
+  const read = vi.spyOn(api, "projectFile").mockResolvedValue({ text: "c inteiro\n", revision: "r1" });
+  openApp(shared, { mode: "view" });
+
+  const group = await screen.findByRole("region", { name: "outro" });
+  fireEvent.click(within(group).getByRole("button", { name: /src\/c\.ts/ }));
+  const open = screen.getByRole("region", { name: "Arquivos abertos" });
+  // O destaque da palavra trocada parte a linha em pedaços.
+  await waitFor(() => expect(open.textContent).toContain("c novo"));
+  expect(await screen.findByRole("button", { name: /src\/b\.ts/ })).toBeTruthy();
+
+  // O arquivo inteiro abre no editor do centro, lido pelo projeto dele, e a conversa continua montada.
+  const chat = open.closest("main") ?? open;
+  fireEvent.click(within(open).getByRole("button", { name: "Ver arquivo" }));
+  await waitFor(() => expect(read).toHaveBeenCalledWith("p2", "src/c.ts"));
+  expect(chat.isConnected).toBe(true);
 });

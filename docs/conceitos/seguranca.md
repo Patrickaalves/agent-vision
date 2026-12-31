@@ -107,13 +107,21 @@ daemon para garantir isso.
 | Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
-- **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava arquivos (terminais,
+- **Fora de qualquer escopo** (só o mestre): tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais,
   arquivos da tarefa e do projeto, diff da worktree e do projeto, `@arquivo`), serviços, abrir no
   editor, configurações do daemon (plugins, contas, favoritos, regras de
   etiqueta, exportar e importar), os próprios tokens, o sistema (`/api/system`, `/api/usage`, versões,
   modelos e login das CLIs, que abrem processos), as pastas sugeridas pelas sessões, a reindexação das sessões e tudo das
   [conexões e skills](#conexões-e-skills): cadastro, teste, importação, ligar as CLIs e o MCP do terminal
   (`/api/hub/mcp`). Só `GET /api/tasks/{id}/tools` tem escopo (`tasks:read`).
+- **Nomes de arquivos não são o conteúdo.** `files:read` lista pastas, nomes e o estado no git; `files:write` cria um arquivo vazio
+  ou uma pasta, renomeia, move e manda para a lixeira. Nenhum dos dois lê ou grava texto, segue links, sai da pasta do projeto,
+  toca no `.git` ou troca o que já existe ([ADR 0095](../contribuir/decisoes/0095-explorador-de-arquivos-por-plugin.md)).
+- **A pesquisa é a exceção que alcança o conteúdo.** `files:search` devolve as linhas encontradas nos arquivos de um projeto, e uma expressão
+  ampla encontra todas: aprove como quem deixa ler o código. `files:replace` troca o texto de uma pesquisa. Os dois ignoram o que o git
+  ignora, como um `.env` no `.gitignore`, e um segredo commitado continua ao alcance deles. Quem pesquisa também não muda o que o git
+  ignora: a troca recusa o `.gitignore`, e com `files:search` a identidade não renomeia, move nem exclui, mesmo com `files:write`
+  ([ADR 0097](../contribuir/decisoes/0097-pesquisa-por-plugin-e-edicao-de-arquivos.md)).
 - **Escolher conexões e skills também é só do mestre**: o escopo de tarefas, projetos ou presets não serve de
   atalho. Com outro token, `POST /api/tasks` com `connections` ou `skills`, `PUT /api/projects/{id}` com
   essas listas, e criar ou mudar um preset trocando essas listas (ou mandando `mcp_servers`, que vira

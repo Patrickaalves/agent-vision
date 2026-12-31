@@ -4,9 +4,11 @@ import {
   chordOf,
   findConflicts,
   formatBinding,
+  isModified,
   matchBindings,
   normalizeChord,
   readKeymap,
+  wheelChordOf,
 } from "./keymap";
 
 const key = (key: string, extra: Partial<KeyboardEvent> = {}) =>
@@ -71,4 +73,14 @@ test("o keymap salvo é conferido e normalizado", () => {
 test("os atalhos padrão do app não brigam entre si", async () => {
   const { APP_ACTIONS } = await import("./app-actions");
   expect(findConflicts(bindingsFor(APP_ACTIONS, {})).map(([a, b]) => [a.action, b.action])).toEqual([]);
+});
+
+test("a rodinha com modificador é um acorde; sozinha, não", () => {
+  const wheel = { deltaX: 0, deltaY: -100, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+  expect(wheelChordOf(wheel)).toBeNull();
+  expect(wheelChordOf({ ...wheel, ctrlKey: true })).toBe("mod+wheelup");
+  // Com Shift, o navegador entrega a rodinha na horizontal.
+  expect(wheelChordOf({ ...wheel, shiftKey: true, deltaY: 0, deltaX: 100 })).toBe("shift+wheeldown");
+  expect(isModified("shift+wheeldown")).toBe(true);
+  expect(formatBinding("mod+alt+wheelup", false)).toEqual(["Ctrl+Alt+Scroll ↑"]);
 });

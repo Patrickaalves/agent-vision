@@ -49,9 +49,9 @@ Arquivo: `crates/daemon/src/routes/tokens.rs`. Só o token mestre alcança estas
 
 A tabela fica em `crates/daemon/src/scopes.rs` (`ROUTES`), que vale para tokens com escopo e para
 plugins. **Negar por padrão:** rota que não está aqui é só do token mestre. Fora de qualquer escopo ficam
-tudo o que abre shell, lê ou grava arquivos (terminais, `/files`, `/file`, `/base`, `/review`, `/patch`,
-`/changes` do projeto, `/file-index`), serviços, abrir no editor, configurações do daemon, tokens,
-sistema (incluindo desligar o daemon) e versões e modelos das CLIs. `GET /api/health` responde a qualquer identidade (o detalhe é só do
+tudo o que abre shell, lê ou grava o conteúdo de arquivos (terminais, `/file`, `/base`, `/review`, `/patch`,
+`/changes` do projeto, os arquivos da tarefa), serviços, abrir no editor, configurações do daemon, tokens,
+sistema (incluindo desligar o daemon) e versões e modelos das CLIs. A exceção no conteúdo é a pesquisa, com `files:search` e `files:replace`. `GET /api/health` responde a qualquer identidade (o detalhe é só do
 mestre).
 
 | Escopo | O que alcança | Rotas |
@@ -60,9 +60,13 @@ mestre).
 | `tasks:write` | Criar e controlar tarefas (executa código: o agent roda com a autonomia pedida) | `POST /api/tasks`, `/api/tasks/preview`, `/api/run-choice`, `/api/tasks/cancel-all`, `/api/tasks/{id}/messages`, `/api/tasks/{id}/warm`, `DELETE /api/tasks/{id}/queue/{item}`, `/api/tasks/{id}/watches/{watch}`, `POST /api/tasks/{id}/queue/{item}/send`, `/move`, `/api/tasks/{id}/background`, `/cancel`, `/retry`, `/start-now`, `/annotate`, `/close`, `/promote`, `/api/templates/{id}/run`, `/api/sessions/{agent}/{id}/continue`; `PUT /api/tasks/{id}/meta` |
 | `tasks:delete` | Apagar tarefas | `DELETE /api/tasks/{id}`; `POST /api/tasks/prune` |
 | `worktrees:write` | Mesclar e descartar worktrees | `POST /api/tasks/{id}/worktree/merge`, `/worktree/discard` |
-| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/api/repos/status`, `/api/providers` |
+| `projects:read` | Ler projetos | `GET /api/projects`, `/api/workspaces`, `/api/projects/{id}/git`, `/commits`, `/history`, `/api/repos/status`, `/api/providers` |
 | `projects:write` | Mudar projetos | `POST /api/workspaces`, `PUT /api/workspaces/{id}` (com restrições abaixo), `POST /api/projects`, `PUT` e `DELETE /api/projects/{id}`, `POST /api/projects/{id}/pause` |
 | `projects:clone` | Clonar projetos (usa o login do Git da máquina) | `POST /api/projects/clone` (só dos servidores de `AV_CLONE_HOSTS`, sem `into`), `POST /api/projects/{id}/fetch` |
+| `files:read` | Ver nomes de arquivos e pastas e o estado deles no git, sem o conteúdo | `GET /api/projects/{id}/files`, `/file-index`, `/file-status`, `/commits/{commit}` |
+| `files:write` | Criar, renomear, mover e mandar arquivos e pastas para a lixeira. Junto de `files:search`, só criar | `POST` e `PUT /api/projects/{id}/entries`, `POST /api/projects/{id}/entries/trash` |
+| `files:search` | Pesquisar no texto dos arquivos e ler as linhas encontradas | `POST /api/projects/{id}/search` |
+| `files:replace` | Trocar texto nos arquivos a partir de uma pesquisa | `POST /api/projects/{id}/replace` |
 | `presets:read` | Ler presets e modelos de tarefa | `GET /api/presets`, `/api/templates` |
 | `presets:write` | Mudar presets e modelos de tarefa | `POST /api/presets`, `PUT` e `DELETE /api/presets/{id}`, `POST /api/presets/{id}/duplicate`, e o mesmo em `/api/templates` |
 | `events:read` | Seguir as mudanças | `GET /api/changes`, `GET /api/ws` (WebSocket do barramento), `GET /api/jobs` e `/api/jobs/{id}` (só os jobs dos escopos que o token tem) |
@@ -298,7 +302,8 @@ Regras de caminho e limites em [Arquivos da tarefa](../guias/arquivos-da-tarefa.
 | ------ | ---- | --------- |
 | GET | `/api/tasks/{id}/file-image?path=` | Imagem da pasta da tarefa (PNG, JPEG, GIF, WebP, AVIF ou SVG, até 10 MiB; SVG até 5 MiB), só com o token mestre. Com `attachments=true`, o caminho parte da pasta de anexos da tarefa. |
 | GET | `/api/tasks/{id}/files?path=` | Lista uma pasta da tarefa como `{entries: [{name, directory}], truncated}`; caminho vazio lista a raiz. |
-| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo existente como `{text}`. |
+| GET | `/api/tasks/{id}/file?path=` | Lê um arquivo de texto de até 5 MiB como `{text, revision, large?}`. `revision` identifica essa versão do arquivo. `large: true` avisa que ele passa do que o `PUT` grava. |
+| PUT | `/api/tasks/{id}/file?path=` | Grava um arquivo de texto de até 256 KiB: `{text, revision}`, com a `revision` lida. Devolve a nova, em `{revision}`. `409` se o arquivo mudou ou saiu do disco. Sem `revision`, cria o arquivo, e `409` se ele já existe. |
 | GET | `/api/tasks/{id}/base?path=` | Texto do arquivo no commit de partida da worktree (`null` se não existia), para o diff do editor. |
 
 ## Projetos
@@ -328,11 +333,21 @@ Arquivo: `crates/daemon/src/routes/projects.rs` (mais arquivos, editor, integra�
 | GET | `/api/projects/{id}/git` | Branch, último commit, mudanças locais e distância do upstream (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/changes` | Diff da pasta do projeto contra o HEAD (com arquivos novos), no formato de `/api/tasks/{id}/review` (`null` fora de um repositório). |
 | GET | `/api/projects/{id}/commits?limit=` | Commits recentes da branch atual (`limit` padrão 30), cada um com a tarefa que o mesclou (`task`), ou `null` fora do git. |
+| GET | `/api/projects/{id}/commits/{commit}` | Um commit, pelo hash inteiro: `{id, parents, message, author, email, time, files: [{path, status}], truncated}`. Os arquivos são os que mudaram desde o primeiro pai, dentro da pasta do projeto e sem o texto; `status` pode ser também `renamed`. |
+| GET | `/api/projects/{id}/history` | O histórico como grafo, do mais novo ao mais velho: `{tips, branch, head, upstream, base, commits, more}` (`null` fora do git). Cada commit traz `parents` e `refs` (`{name, kind}`, com `kind` `branch`, `remote` ou `tag`). Parte da branch atual, da remota dela (`upstream`) e da principal do remoto (`base`); `?all=true` parte de todas. `limit` vai de 1 a 2.000 (padrão 100). Com `known=<tips>` da resposta anterior, `commits` vem `null` se nada mudou. |
 | GET | `/api/projects/{id}/base?path=` | Texto do arquivo no HEAD do projeto (`null` se não existia). |
 | GET | `/api/projects/{id}/file-index` | Caminhos dos arquivos do projeto para o `@arquivo` do prompt `{files, truncated}` (até 50.000). |
 | GET | `/api/projects/{id}/files?path=` | Lista uma pasta do projeto, como `/api/tasks/{id}/files`. |
 | GET | `/api/projects/{id}/file?path=` | Lê um arquivo do projeto, como `/api/tasks/{id}/file`. |
-| POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. |
+| GET | `/api/projects/{id}/file-image?path=` | Imagem da pasta do projeto, como `/api/tasks/{id}/file-image`. |
+| PUT | `/api/projects/{id}/file?path=` | Grava um arquivo do projeto, como `/api/tasks/{id}/file`. |
+| POST | `/api/projects/{id}/search` | Pesquisa nos arquivos que o git não ignora: `{search: {text, regex, match_case, whole_word, include, exclude}, replacement?: {text, preserve_case}}`. Só `text` é obrigatório; `include` e `exclude` são padrões separados por vírgula. Devolve `{files: [{path, revision, matches: [{line, before, hit, after, replaced?}]}], truncated, skipped}`, com `replaced` se veio `replacement` e até 2.000 ocorrências. `400` numa expressão inválida. |
+| POST | `/api/projects/{id}/replace` | Substitui ocorrências de uma pesquisa: `{search, replacement, files: [{path, revision, matches}]}`, com a `revision` da pesquisa e, em `matches`, a posição de cada ocorrência na lista do arquivo, a partir de 0. Devolve `{files, matches, failed: [{path, error}]}`: o arquivo que mudou desde a pesquisa fica em `failed`, sem alteração. |
+| GET | `/api/projects/{id}/file-status` | Estado de cada arquivo mudado desde o HEAD, com caminhos relativos ao projeto e sem o texto: `{git, files: [{path, status}], truncated}`. `status`: `modified`, `added`, `untracked`, `deleted` ou `conflicted`. Fora de um repositório, `git` é `false`. |
+| POST | `/api/projects/{id}/entries` | Cria um arquivo vazio ou uma pasta: `{path, directory}`. As pastas do caminho que faltam são criadas. `409` se o nome já existe. |
+| PUT | `/api/projects/{id}/entries` | Renomeia ou move dentro do projeto: `{from, to}`. Nunca troca o que já existe (`409`). |
+| POST | `/api/projects/{id}/entries/trash` | Manda um arquivo ou pasta para a lixeira do sistema: `{path}`. Se a lixeira falhar, nada é apagado (`500`). As três rotas recusam links, o `.git` e caminhos que saem do projeto. |
+| POST | `/api/projects/{id}/open-editor` | Abre a pasta do projeto no editor `AV_EDITOR`. Com `?path=`, abre também esse arquivo do projeto. |
 
 ### Planejamento
 

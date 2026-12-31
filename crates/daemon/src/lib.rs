@@ -646,9 +646,14 @@ pub(crate) fn router_parts(
     let app = Router::new()
         .route("/api/tasks/{id}/file-image", get(files::image))
         .route("/api/tasks/{id}/files", get(files::list))
-        .route("/api/tasks/{id}/file", get(files::read))
+        .route("/api/tasks/{id}/file", get(files::read).put(files::save))
         .route("/api/projects/{id}/files", get(files::project_list))
-        .route("/api/projects/{id}/file", get(files::project_read));
+        .route("/api/projects/{id}/file-image", get(files::project_image))
+        .route("/api/projects/{id}/file", get(files::project_read).put(files::project_save))
+        .route("/api/projects/{id}/search", post(files::search::project_search))
+        .route("/api/projects/{id}/replace", post(files::search::project_replace))
+        .route("/api/projects/{id}/entries", post(files::project_create).put(files::project_rename))
+        .route("/api/projects/{id}/entries/trash", post(files::project_trash));
 
     let app = app
         .merge(routes::system::routes())
