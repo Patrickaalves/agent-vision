@@ -31,7 +31,6 @@ export type ActionTarget =
   | ConnectionTarget
   | SkillTarget
   | PluginTarget
- 
   | PackageTarget
   | ApiTokenTarget
   | PresetTarget
