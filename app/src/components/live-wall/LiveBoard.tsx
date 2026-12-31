@@ -1,4 +1,4 @@
-import { cloneElement, Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { cloneElement, Fragment, lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -53,6 +53,9 @@ import { sessionNow } from "./session-now";
 
 // O React Flow só carrega para quem vê o fluxo.
 const LiveCanvas = lazy(() => import("./LiveCanvas"));
+const LiveWorld = lazy(() => import("./world/LiveWorld"));
+
+type Layout = "canvas" | "world" | "list";
 
 const NO_TASKS: Task[] = [];
 const FINISHED_ROWS = 5;
@@ -86,7 +89,8 @@ export function LiveBoard() {
   const sessionsQuery = useActiveSessions(Number(settings.liveSessionMinutes));
   const [dismissed, setDismissed] = useDismissedAttention();
   const [opened, setOpened] = useState<Opened>(null);
-  const [layout, setLayout] = usePersistentState<"canvas" | "list">("av.live.layout", "canvas");
+  const [layout, setLayout] = usePersistentState<Layout>("av.live.layout", "canvas");
+  const panels = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
 
   const projectName = (cwd: string | null | undefined) => (cwd ? projectOf(cwd, projects ?? [])?.name ?? basename(cwd) : null);
@@ -126,9 +130,10 @@ export function LiveBoard() {
   const open = (next: NonNullable<Opened>) => setOpened(opened?.id === next.id ? null : next);
 
   const layouts = (
-    <SegmentedControl aria-label={t("live.view")} value={layout} onValueChange={(v) => v && setLayout(v as "canvas" | "list")} className="text-xs">
+    <SegmentedControl aria-label={t("live.view")} value={layout} onValueChange={(v) => v && setLayout(v as Layout)} className="text-xs">
       <SegmentedControlIndicator />
       <SegmentedControlItem value="canvas">{t("live.board.canvas")}</SegmentedControlItem>
+      <SegmentedControlItem value="world">{t("live.board.world")}</SegmentedControlItem>
       <SegmentedControlItem value="list">{t("comms.layout.list")}</SegmentedControlItem>
     </SegmentedControl>
   );
@@ -142,7 +147,7 @@ export function LiveBoard() {
       <ul className="border-waiting/50 divide-line divide-y rounded-lg border bg-[color-mix(in_oklab,var(--color-waiting)_6%,var(--color-bg))]">
         {answers.map(({ task, kind }) => (
           <AskRow key={task.id} task={task} kind={kind} root={tasks.find((other) => other.id === task.root_id)} startOpen={answers.length === 1 && layout === "list"}
-            onLocate={layout === "canvas" && busy.has(task.id) ? () => setFocus({ id: task.id, n: (focus?.n ?? 0) + 1 }) : undefined}
+            onLocate={layout !== "list" && busy.has(task.id) ? () => setFocus({ id: task.id, n: (focus?.n ?? 0) + 1 }) : undefined}
             onDismiss={() => setDismissed({ ...dismissed, [attentionTaskKey(task.id)]: attentionTaskStamp(task) })} />
         ))}
       </ul>
@@ -165,16 +170,18 @@ export function LiveBoard() {
   const aside = task ? <SubtaskPanel key={task.id} task={task} label={t("live.board.chat", { name: taskHeading(task) })} onClose={() => setOpened(null)} />
     : session ? <SessionLog key={session.id} session={session} onClose={() => setOpened(null)} /> : null;
 
-  if (layout === "canvas") {
+  if (layout !== "list") {
     return (
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <Suspense fallback={<p role="status" className="av-shimmer text-muted-fg p-6 text-sm">{t("comms.loading")}</p>}>
-            <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
-              helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />
+            {layout === "world"
+              ? <LiveWorld teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} panels={panels} helpers={helpers} onHelper={openHelper} services={services} stalled={stalled} />
+              : <LiveCanvas teams={teams} sessions={sessions} finished={finished} opened={opened} onOpen={open} focus={focus} covered={answers.length > 0}
+                helpers={helpers} helperLink={helperLink} onHelper={openHelper} stalled={stalled} />}
           </Suspense>
           {/* Só os painéis recebem o mouse: no vão entre eles, arrasta-se o canvas. */}
-          <div className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
+          <div ref={panels} className="pointer-events-none absolute start-3 top-3 flex max-h-[calc(100%-5rem)] w-[min(25rem,calc(100%-1.5rem))] flex-col gap-3 *:pointer-events-auto">
             <div className="border-line bg-bg flex items-center justify-between gap-3 rounded-lg border px-3 py-2 shadow-sm">{title}{layouts}</div>
             {broken && <div className="border-line bg-bg rounded-lg border px-3 py-2 shadow-sm">{broken}</div>}
             {asks && <div className="border-line bg-bg min-h-0 overflow-y-auto rounded-lg border p-3 shadow-sm">{asks}</div>}

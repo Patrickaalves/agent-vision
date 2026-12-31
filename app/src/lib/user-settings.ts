@@ -53,6 +53,9 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
+/** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
+export const MASCOTS = ["robot", "cat", "octopus", "owl", "fox", "turtle", "bee"] as const;
+export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
@@ -141,6 +144,9 @@ export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ToolImages = (typeof TOOL_IMAGES)[number];
+export type Mascot = (typeof MASCOTS)[number];
+export type CliMascots = Partial<Record<AgentKind, Mascot>>;
+export type CompanionChoice = (typeof COMPANIONS)[number];
 export type ToolDiffs = (typeof TOOL_DIFFS)[number];
 export type ConversationIndexMode = (typeof CONVERSATION_INDEX)[number];
 export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
@@ -166,6 +172,10 @@ export type UserSettings = {
   planOpen: boolean;
   /** A última linha da saída de um comando demorado, na linha acima do campo. */
   commandOutput: boolean;
+  /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
+  companion: CompanionChoice;
+  /** O mascote de cada CLI em **Um por CLI** e no Mundo; sem escolha, o de `lib/companion.ts`. */
+  cliMascots: CliMascots;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -331,6 +341,8 @@ export type UserSettings = {
   updateNews: boolean;
   /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
   liveJobs: boolean;
+  /** O pacote visual do Mundo: o nome de uma pasta de `src/skins`. Um que não existe mais cai no padrão (`skinOf`). */
+  liveSkin: string;
   sidebarDensity: Density;
   sidebarTitleLines: "1" | "2";
   sidebarDates: "relative" | "full" | "hidden";
@@ -431,6 +443,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   detailsOpen: true,
   planOpen: true,
   commandOutput: true,
+  companion: "off",
+  cliMascots: {},
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -514,6 +528,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   updateCheck: true,
   updateNews: true,
   liveJobs: true,
+  liveSkin: "island",
   sidebarDensity: "compact",
   sidebarTitleLines: "2",
   sidebarDates: "relative",
@@ -626,6 +641,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
+    companion: oneOf(COMPANIONS, values.companion, d.companion),
+    cliMascots: readCliMascots(values.cliMascots),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
@@ -718,6 +735,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     updateCheck: bool(values.updateCheck, d.updateCheck),
     updateNews: bool(values.updateNews, d.updateNews),
     liveJobs: bool(values.liveJobs, d.liveJobs),
+    liveSkin: typeof values.liveSkin === "string" && /^[a-z0-9-]{1,40}$/.test(values.liveSkin) ? values.liveSkin : d.liveSkin,
     sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
     sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),
     sidebarDates: oneOf(["relative", "full", "hidden"] as const, values.sidebarDates, d.sidebarDates),
@@ -763,6 +781,11 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
     if (isAgentKind(agent) && typeof model === "string" && model.trim() && model.length <= 120) out[agent] = model.trim();
   }
   return out;
+}
+
+function readCliMascots(value: unknown): CliMascots {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([agent, mascot]) => isAgentKind(agent) && (MASCOTS as readonly unknown[]).includes(mascot)));
 }
 
 /** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */

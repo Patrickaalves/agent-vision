@@ -13,9 +13,10 @@ routes: ["/live"]
 O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra o que está rodando agora e o que espera por você:
 tarefas, conversas, sessões das CLIs no terminal e serviços. Tudo se atualiza sozinho.
 
-A tela tem duas formas, e o app lembra a última (`av.live.layout`):
+A tela tem três formas, e o app lembra a última (`av.live.layout`):
 
 - **Canvas** (padrão): um desenho sem bordas, com você no topo e cada equipe embaixo de quem delegou;
+- **Mundo**: a mesma coisa como um arquipélago, com um mascote no lugar de cada agent;
 - **Lista**: o mesmo conteúdo em linhas, melhor em janela estreita e para usar só o teclado.
 
 O seletor de espaço ou projeto do cabeçalho vale aqui também.
@@ -39,6 +40,37 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
   direito traz as ações da tarefa.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo.
+
+## Mundo
+
+Cada equipe ou sessão do terminal tem um terreno, com uma placa que diz o nome e o que acontece ali. Os mascotes são os do
+[companheiro do campo](tarefa.md#companheiro-no-campo), com os mesmos gestos.
+
+| No desenho | O que quer dizer |
+| --- | --- |
+| Casa, no alto | você |
+| Luz do farol sobre um mascote | ele espera por você |
+| Campo, pinheiros, deserto ou neve | o projeto: cada um fica sempre com a mesma ilha, e com mais de quatro projetos elas se repetem |
+| Ilha que sobe do mar | uma equipe começou |
+| Mascote que pula, com confete | acabou bem há poucos segundos; depois ele descansa |
+| Barco que parte e ilha que afunda | a equipe acabou, e a tarefa passa para **Terminou agora** |
+| Nuvem com chuva | o provedor do modelo falhou e a CLI tenta de novo |
+| Barco | subagentes da CLI trabalhando |
+| Mascote cochilando, com **z z z** | passou do limite de **tarefa parada** sem dar sinal |
+| Envelope voando | mensagem de um agent para outro, nos primeiros 20 segundos |
+| Envelope ao lado da ilha | houve mensagem na equipe nos últimos 2 minutos |
+| Moinho | serviços com processo |
+| Barraca | sessão aberta no terminal |
+| Bandeira e caixas | o que terminou na última hora |
+
+- Clique num mascote para abrir a [conversa ao lado](#conversa-ao-lado). O botão direito traz as ações da tarefa.
+- Passe o mouse para ver quem é e o que faz. Numa equipe, uma trilha liga o mascote a quem delegou a ele e a quem ele delegou, e os
+  outros ficam apagados.
+- Arraste um terreno para mudá-lo de lugar. A posição fica em `av.live.world`, e **Arrumar** devolve todos.
+- A ilha cresce com a equipe, até 12 mascotes. Passando disso, a placa mostra quantos ficaram de fora, e a Lista mostra todos. Quem
+  espera por você ou tem um problema aparece antes dos outros; quem já acabou é o primeiro a sair.
+- O controle no canto troca o visual, entre **Ilha** e **Pixel art**; é a mesma opção de Configurações → Trabalho → Monitoramento.
+  No modo escuro, é noite. Para criar outro visual, veja [Pacotes visuais](../../contribuir/pacotes-visuais.md).
 
 ## Equipes
 
