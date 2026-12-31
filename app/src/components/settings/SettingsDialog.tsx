@@ -61,6 +61,7 @@ import { Input } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab, TabsTabIcon } from "@ui-sdk/react/tabs";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { SettingsImpactMap } from "@/components/settings/SettingsImpactMap";
+import { PluginSettingsSection, useContributions, type PluginContribution } from "@/components/PluginSurfaces";
 import { SETTINGS_PANELS } from "@/components/settings/panels";
 import { runAction, useDialogAction } from "@/lib/actions";
 import { VersionLine } from "@/components/VersionStatus";
@@ -177,15 +178,20 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
   const topics = tab ? areaTopics(tab) : [];
   const topic = tab && sub && (topics as readonly string[]).includes(sub) ? (sub as SettingsTopic) : undefined;
   const agentPage = section === "models" && isAgentKind(sub) ? sub : undefined;
+  const pluginSections = useContributions("settings_section", open);
+  const pluginSectionId = (item: PluginContribution) => `plugin:${item.plugin}:${item.id}`;
+  const pluginPage = section === "extensions" ? pluginSections.find((item) => pluginSectionId(item) === sub) : undefined;
   const searching = !!query.trim();
   const listing = index && !searching && !solo;
   const title = searching
     ? t("settings.searchResults")
     : agentPage
       ? AGENT_LABEL[agentPage]
-      : topic
-        ? t(`settings.topic.${topic}`)
-        : t(`settings.tab.${section}`);
+      : pluginPage
+        ? pluginPage.label
+        : topic
+          ? t(`settings.topic.${topic}`)
+          : t(`settings.tab.${section}`);
   const modifiedDefs = SETTINGS.filter((def) => isModified(def, settings));
   const found = searching ? searchSettings(query, t)
     : view === "modified" ? modifiedDefs
@@ -280,11 +286,13 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
     ? SearchIcon
     : view === "modified"
       ? ListFilterIcon
-      : topic
-        ? TOPIC_ICON[topic]
-        : tab
-          ? SECTION_ICON[tab]
-          : undefined;
+      : pluginPage
+        ? pluginPage.Icon
+        : topic
+          ? TOPIC_ICON[topic]
+          : tab
+            ? SECTION_ICON[tab]
+            : undefined;
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
@@ -345,7 +353,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                 <DialogTitle className={cx("text-xs font-normal", listing && "@max-xl/settings:text-fg @max-xl/settings:text-lg @max-xl/settings:font-semibold")}>
                   {t("settings.title")}
                 </DialogTitle>
-                {!searching && tab && (topic || agentPage) && (
+                {!searching && tab && (topic || agentPage || pluginPage) && (
                   <span className="truncate @max-xl/settings:hidden">
                     / {t(`settings.tab.${tab}`)}
                   </span>
@@ -365,7 +373,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                   <span className="@max-3xl/settings:sr-only">{t("settings.resetAll")}</span>
                 </Button>
               )}
-              {!searching && tab && !agentPage && (
+              {!searching && tab && !agentPage && !pluginPage && (
                 <span className={cx("flex", listing && "@max-xl/settings:hidden")}>
                   <SectionReset section={tab} topic={topic} settings={settings} update={update} />
                 </span>
@@ -423,7 +431,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                           <span className={cx("flex min-w-0 flex-1 flex-col", RAIL_SR)}>
                             <span className="truncate">{t(`settings.tab.${key}`)}</span>
                             <span aria-hidden="true" className="text-muted-fg hidden truncate text-xs font-normal @max-xl/settings:block">
-                              {pages.map(([, label]) => label).join(", ")}
+                              {[...pages.map(([, label]) => label), ...(key === "extensions" ? pluginSections.map((item) => item.label) : [])].join(", ")}
                             </span>
                           </span>
                           {areaSeverity && (
@@ -438,7 +446,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                             )} />
                           )}
                         </TabsTab>
-                        {section === key && pages.length > 0 && (
+                        {section === key && (pages.length > 0 || (key === "extensions" && pluginSections.length > 0)) && (
                           <div className={cx("border-primary/30 ms-4 flex flex-col gap-0.5 border-s py-0.5 ps-2 @max-xl/settings:hidden", RAIL_HIDDEN)}>
                             {pages.map(([id, label]) => {
                               const subSeverity = attention.topics[`${key}/${id}`];
@@ -456,6 +464,13 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                                 </TabsTab>
                               );
                             })}
+                            {key === "extensions" && pluginSections.map((item) => (
+                              <TabsTab key={item.key} value={`extensions/${pluginSectionId(item)}`} onClick={() => { setIndex(false); setQuery(""); }}
+                                className={cx(navClass, "justify-start text-muted-fg h-7 gap-2 px-2 text-xs")}>
+                                <item.Icon aria-hidden className="group-data-selected:text-primary size-3.5 shrink-0 opacity-80 group-data-selected:opacity-100" />
+                                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                              </TabsTab>
+                            ))}
                           </div>
                         )}
                       </Fragment>
@@ -518,6 +533,13 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                         </Button>
                       );
                     })}
+                  {tab === "extensions" && pluginSections.map((item) => (
+                    <Button key={item.key} aria-pressed={item === pluginPage} onClick={() => navigate(`extensions/${pluginSectionId(item)}`)}
+                      className={cx("h-7 shrink-0 gap-1.5 px-2.5 text-xs shadow-none", item === pluginPage ? "bg-primary/10 border-primary/30 text-fg" : "text-muted-fg border-transparent bg-transparent")}>
+                      <item.Icon aria-hidden className={cx("size-3.5 shrink-0", item === pluginPage ? "text-primary" : "opacity-80")} />
+                      <span>{item.label}</span>
+                    </Button>
+                  ))}
                 </div>
               )}
               <SettingQuery.Provider value={query}>
@@ -527,6 +549,8 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                       onOpen={(def) => navigate(settingView(def, settings), def.id)} onOpenSystem={openSystem} />
                   ) : agentPage ? (
                     <AgentPage key={`${agentPage}:${target}`} agent={agentPage} settings={settings} update={update} target={target} />
+                  ) : pluginPage ? (
+                    <PluginSettingsSection key={pluginPage.key} item={pluginPage} />
                   ) : tab && <SectionView target={target} section={tab} topic={topic} settings={settings} update={update} onOpen={navigate} />}
                 </TabsPanel>
               </SettingQuery.Provider>

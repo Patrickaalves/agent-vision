@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { PluginPanelData, PluginInteraction, PluginMenuContext } from "@/api";
+import type { PluginPanelData, PluginInteraction, PluginMenuContext, PluginSurface } from "@/api";
 import { toast } from "@ui-sdk/react/toast";
 import { api, type PluginAction, type PluginInfo } from "@/api";
 import { PLUGINS_KEY, usePlugins } from "@/lib/plugins";
@@ -53,8 +53,11 @@ export function PluginActionHost() {
   }, [data, panel]);
 
   // Só o que muda o catálogo: reler a mesma lista não registra tudo de novo (cada troca re-renderiza quem usa ações).
+  const surfaceLocations = new Set<string>([
+    "dashboard", "chat", "message", "task_details", "composer_toolbar", "composer_chip", "chat_header", "chat_banner", "turn_footer", "settings_section",
+  ]);
   const signature = JSON.stringify((data ?? []).flatMap((plugin) => plugin.status !== "enabled" ? [] :
-    (plugin.actions ?? []).filter((a) => a.location !== "dashboard" && a.location !== "chat" && a.location !== "message")
+    (plugin.actions ?? []).filter((a) => !surfaceLocations.has(a.location))
       .map((a) => [plugin.id, a.id, a.location, a.label] as const)));
 
   useEffect(() => {
@@ -103,9 +106,9 @@ export function PluginActionHost() {
 
 const PluginBlocks = lazy(() => import("./PluginBlocks"));
 
-export type PanelContext = { surface: "dashboard" | "chat"; project_id?: string };
-export const surfaceKey = (plugin: string, action: string, task?: string, project?: string) =>
-  ["plugin-surface", plugin, action, task, project];
+export type PanelContext = { surface: Exclude<PluginSurface, "message" | "turn_footer">; project_id?: string };
+export const surfaceKey = (plugin: string, action: string, task?: string, project?: string, surface?: string) =>
+  ["plugin-surface", plugin, action, task, project, surface];
 
 export function PluginPanel({ data: original, plugin, action, task, screen = false, dismiss, context, menuContext }: {
   menuContext?: PluginMenuContext;
@@ -116,7 +119,7 @@ export function PluginPanel({ data: original, plugin, action, task, screen = fal
   const client = useQueryClient();
   const update = useMutation({
     onSuccess: (value) => {
-      const key = surfaceKey(plugin, action, task, context?.project_id);
+      const key = surfaceKey(plugin, action, task, context?.project_id, context?.surface);
       if (context) client.setQueryData(key, value);
       void client.invalidateQueries({ queryKey: ["plugin-surface", plugin],
         predicate: (q) => !context || !key.every((v, i) => v === q.queryKey[i]) });

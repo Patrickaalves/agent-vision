@@ -34,7 +34,7 @@ import { McpAppConversation, useMcpAppConversation } from "@/lib/mcp-apps";
 import { subtaskFace, TaskCli, TaskFace, TaskFaceLine } from "./TaskFace";
 import { Composer, useActiveSubtasks } from "./Composer";
 import { PromoteChatButton, RenameTaskButton } from "./ConversationActions";
-import { PluginChat, MessageActions, MessageDraft } from "./PluginSurfaces";
+import { PluginChat, PluginChatBanner, PluginChatHeader, MessageActions, MessageDraft } from "./PluginSurfaces";
 import { SelectionActions } from "./SelectionActions";
 import { LiveTranscript } from "./Transcript";
 import { RewindScope } from "./RewindMessage";
@@ -124,6 +124,9 @@ export function ChatView({ task, compact = false, details, subagent }: {
           {!compact && <PluginChat key={task.id} task={task.id}
             insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
             submit={closed ? undefined : chat.send} />}
+          {!compact && <PluginChatHeader key={`hdr-${task.id}`} task={task.id}
+            insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+            submit={closed ? undefined : chat.send} />}
           {cancelAll && (
             <ActionButton id="task.cancel" target={{ kind: "task", task }} className={cx(ghost, "text-failed text-xs")}>
               <SquareIcon aria-hidden className="size-3.5" /> {t("task.cancelAll")}
@@ -174,7 +177,11 @@ export function ChatView({ task, compact = false, details, subagent }: {
             )}
           </>
         )}
-      />
+      >
+        {!compact && <PluginChatBanner task={task.id}
+          insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+          submit={closed ? undefined : chat.send} />}
+      </ConversationHeader>
       <ScrollArea stickToEnd controller={controller} aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport

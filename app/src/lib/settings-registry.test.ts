@@ -109,3 +109,8 @@ test("o painel descarta seções desconhecidas e duplicadas, completa as ausente
     else localStorage.setItem("av.settings", previous);
   }
 });
+
+test("resolveSettingsView preserva páginas de settings_section de plugins em extensions", () => {
+  expect(resolveSettingsView("extensions/plugin:demo-slots:sync")).toBe("extensions/plugin:demo-slots:sync");
+  expect(resolveSettingsView("extensions/desconhecido")).toBe("extensions/plugins");
+});

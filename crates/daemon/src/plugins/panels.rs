@@ -448,8 +448,15 @@ impl ActionInput {
             (None, false, Some(_), None) => Ok(Task),
             (None, true, None, None) => Ok(Screen),
             (Some(Dashboard), true, None, None) => Ok(Dashboard),
+            (Some(SettingsSection), true, None, None) => Ok(SettingsSection),
             (Some(Chat), true, None, _) | (Some(Chat), true, Some(_), None) => Ok(Chat),
+            (Some(ComposerToolbar), true, None, _) | (Some(ComposerToolbar), true, Some(_), None) => Ok(ComposerToolbar),
+            (Some(ComposerChip), true, None, _) | (Some(ComposerChip), true, Some(_), None) => Ok(ComposerChip),
+            (Some(TaskDetails), true, Some(_), None) => Ok(TaskDetails),
+            (Some(ChatHeader), true, Some(_), None) => Ok(ChatHeader),
+            (Some(ChatBanner), true, Some(_), None) => Ok(ChatBanner),
             (Some(Message), false, Some(_), None) if self.interaction.is_some() => Ok(Message),
+            (Some(TurnFooter), false, Some(_), None) if self.interaction.is_some() => Ok(TurnFooter),
             _ => Err("contexto de ação inválido".into()),
         }
     }
@@ -472,6 +479,21 @@ fn contexto_nao_permite_trocar_o_projeto_da_conversa() {
     assert!(location(json!({"screen":true,"surface":"chat","task_id":id,"project_id":id})).is_err());
     assert!(location(json!({"surface":"message","task_id":id})).is_err());
     assert!(location(json!({"surface":"dashboard","screen":true,"task_id":id})).is_err());
+    assert_eq!(location(json!({"screen":true,"surface":"task_details","task_id":id})), Ok(Location::TaskDetails));
+    assert!(location(json!({"screen":true,"surface":"task_details"})).is_err());
+    assert_eq!(location(json!({"screen":true,"surface":"composer_toolbar","task_id":id})), Ok(Location::ComposerToolbar));
+    assert_eq!(location(json!({"screen":true,"surface":"composer_toolbar","project_id":id})), Ok(Location::ComposerToolbar));
+    assert!(location(json!({"screen":true,"surface":"composer_toolbar","task_id":id,"project_id":id})).is_err());
+    assert_eq!(location(json!({"screen":true,"surface":"composer_chip","task_id":id})), Ok(Location::ComposerChip));
+    assert_eq!(location(json!({"screen":true,"surface":"composer_chip"})), Ok(Location::ComposerChip));
+    assert_eq!(location(json!({"screen":true,"surface":"chat_header","task_id":id})), Ok(Location::ChatHeader));
+    assert!(location(json!({"screen":true,"surface":"chat_header"})).is_err());
+    assert_eq!(location(json!({"screen":true,"surface":"chat_banner","task_id":id})), Ok(Location::ChatBanner));
+    assert!(location(json!({"screen":true,"surface":"chat_banner"})).is_err());
+    assert_eq!(location(json!({"surface":"turn_footer","task_id":id,"interaction":{"id":"save"}})), Ok(Location::TurnFooter));
+    assert!(location(json!({"surface":"turn_footer","task_id":id})).is_err());
+    assert_eq!(location(json!({"screen":true,"surface":"settings_section"})), Ok(Location::SettingsSection));
+    assert!(location(json!({"screen":true,"surface":"settings_section","task_id":id})).is_err());
 }
 
 #[test]

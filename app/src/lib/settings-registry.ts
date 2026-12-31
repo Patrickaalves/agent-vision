@@ -618,6 +618,7 @@ export function resolveSettingsView(value: unknown): string | undefined {
   if (tail && SETTINGS_SECTIONS.includes(head as SettingsSection)) {
     const section = head as SettingsSection;
     if (section === "models" && isAgentKind(tail)) return agentView(tail);
+    if (section === "extensions" && tail.startsWith("plugin:")) return `${section}/${tail}`;
     if ((areaTopics(section) as readonly string[]).includes(tail)) return `${section}/${tail}`;
     return defaultAreaView(section);
   }

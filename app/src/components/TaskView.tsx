@@ -1,7 +1,7 @@
 import { TaskMenu } from "./menus/TaskMenu";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
 import { runAction } from "@/lib/actions";
-import { MessageActions, MessageDraft, PluginChat } from "./PluginSurfaces";
+import { MessageActions, MessageDraft, PluginChat, PluginChatBanner, PluginChatHeader } from "./PluginSurfaces";
 import { PluginMenuItems } from "./PluginActions";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -254,6 +254,9 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
           <PluginChat key={task.id} task={task.id}
             insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
             submit={archived || worktreeClosed ? undefined : chat.send} />
+          <PluginChatHeader key={`hdr-${task.id}`} task={task.id}
+            insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+            submit={archived || worktreeClosed ? undefined : chat.send} />
           {worktree && <ReviewDialog task={task} worktree={worktree} />}
           {(running ? inTerminal : !archived && task.session_id && !worktreeClosed) && (
             <OpenTerminalButton
@@ -300,6 +303,9 @@ export function TaskView({ task, events, subagent }: { task: Task; events: TaskE
         </>}
       >
         <ConversationNotices task={task} />
+        <PluginChatBanner task={task.id}
+          insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
+          submit={archived || worktreeClosed ? undefined : chat.send} />
       </ConversationHeader>
 
       <FilesSplit

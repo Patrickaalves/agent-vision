@@ -75,11 +75,21 @@ Para oferecer uma opção no menu de contexto, registre a ação com a `location
 Por exemplo, `{"id":"historico","label":"Ver histórico","location":"file"}`. O clique chama
 `ui/action` com `surface` igual à localização, além do `id` da ação.
 
-| Localização | Identificação enviada |
-| --- | --- |
-| `project` | `project_id` do projeto cadastrado |
-| `file` | `resource: {"kind":"file","path":"src/main.rs"}` e o projeto ou a tarefa da aba |
-| `session` | `project_id` e `resource: {"kind":"session","agent":"codex","id":"abc"}` |
+| Localização | Onde aparece | Método e contexto |
+| --- | --- | --- |
+| `project` | menu de contexto do projeto | `ui/action` com `project_id` |
+| `file` | menu de contexto do arquivo | `ui/action` com `resource: {"kind":"file","path":"src/main.rs"}` e `task_id` ou `project_id` |
+| `session` | menu de contexto da sessão | `ui/action` com `project_id` e `resource: {"kind":"session","agent":"codex","id":"abc"}` |
+| `dashboard` | cartão na tela Início | `ui/render` com `surface: "dashboard"` |
+| `chat` | botão no cabeçalho da conversa (abre painel lateral) | `ui/render` com `surface: "chat"` e `task_id` ou `project_id` |
+| `message` | menu e botão de captura em cada mensagem | `ui/action` com `surface: "message"`, `task_id` e `interaction` |
+| `task_details` | seção dobrável na barra lateral direita (**Detalhes**) | `ui/render` com `surface: "task_details"` e `task_id` (aceita `icon` e `badge`) |
+| `composer_toolbar` | botão na barra do campo de envio (abre painel lateral) | `ui/render` com `surface: "composer_toolbar"` e `task_id` ou `project_id` (aceita `icon` e `badge`) |
+| `composer_chip` | pílula de contexto acima do campo de envio (some se vazia) | `ui/render` com `surface: "composer_chip"` e `task_id` ou `project_id` (aceita `icon` e `badge`) |
+| `chat_header` | botão/badge no cabeçalho da conversa (abre painel lateral) | `ui/render` com `surface: "chat_header"` e `task_id` (aceita `icon` e `badge`) |
+| `chat_banner` | faixa discreta no topo da conversa (some se vazia) | `ui/render` com `surface: "chat_banner"` e `task_id` (aceita `icon`) |
+| `turn_footer` | botão no rodapé de cada turno concluído | `ui/action` com `surface: "turn_footer"`, `task_id` e `interaction: {id, values: {text}}`, com o id da ação e o texto da resposta, cortado em 4096 bytes (aceita `icon`) |
+| `settings_section` | página dedicada em **Configurações → Extensões** | `ui/render` com `surface: "settings_section"` (aceita `icon`) |
 
 O app envia um único vínculo por arquivo, `task_id` ou `project_id`. Com tarefa, o daemon
 resolve o projeto a partir da pasta dela. O daemon confere o cadastro, a localização aprovada e
