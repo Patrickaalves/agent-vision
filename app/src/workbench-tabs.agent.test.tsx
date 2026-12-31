@@ -231,6 +231,32 @@ test("arrastar o nome do grupo leva o grupo inteiro, e soltar não o recolhe", a
   expect([tabs.map((tab) => tab.key), groups[0]!.collapsed]).toEqual([["/tasks/task-b", "/tasks/task-a"], undefined]);
 });
 
+test("arrastar um grupo depois de um recolhido criado mais tarde leva as abas dele junto", async () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const items = [...(this.closest("[role=tablist]")?.querySelectorAll("[data-flip-id]") ?? [])];
+    return items.includes(this) ? new DOMRect(items.indexOf(this) * 100, 0, 100, 32) : new DOMRect();
+  });
+  const tab = (id: string, group?: string) => ({ key: `/tasks/${id}`, href: `/tasks/${id}`, group });
+  // Na barra, "Docs" vem antes; na lista gravada, que segue a criação, vem depois.
+  localStorage.setItem("av.workbenchTabs", JSON.stringify({
+    tabs: [tab("task-c", "docs"), tab("task-a", "loja"), tab("task-b")],
+    groups: [{ id: "loja", title: "Loja", color: "blue" }, { id: "docs", title: "Docs", color: "pink", collapsed: true }],
+    activeKey: "/tasks/task-b", splitKey: null,
+  }));
+  workbenchTabs.reset();
+  renderApp(["/tasks/task-b"]);
+  const chip = await screen.findByRole("button", { name: /^Grupo Loja/ });
+  const piece = (key: string) => document.querySelector<HTMLElement>(key)!.style.transform;
+  chip.setPointerCapture = vi.fn();
+  const pointer = { pointerId: 1, pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(chip, { ...pointer, clientX: 110 });
+  fireEvent.pointerMove(chip, { ...pointer, clientX: 190 });
+  expect(['[data-tab-group="docs"]', '[data-tab-group="loja"]', '[data-tab-key="/tasks/task-a"]', '[data-tab-key="/tasks/task-b"]'].map(piece))
+    .toEqual(["", "translateX(80px)", "translateX(80px)", "translateX(-200px)"]);
+  fireEvent.pointerUp(chip, { ...pointer, clientX: 190 });
+  expect(workbenchTabs.get().tabs.map(({ key }) => key)).toEqual(["/tasks/task-c", "/tasks/task-b", "/tasks/task-a"]);
+});
+
 /** Duas conversas abertas, com a segunda na visão principal. */
 async function twoTabs() {
   const { router } = renderApp(["/tasks/task-a"]);

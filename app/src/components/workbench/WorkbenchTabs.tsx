@@ -497,7 +497,9 @@ export function WorkbenchTabs({ pluginNavigation = [] }: { pluginNavigation?: re
   const state = useWorkbenchTabs();
   const { tabs, activeKey, splitKey, closed } = state;
   const shown = visibleTabs(state);
-  const groups = state.groups.filter((g) => tabs.some((tab) => tab.group === g.id));
+  // Na ordem da barra, e não na de criação: o arraste mede as peças por ela.
+  const startOf = (group: TabGroup) => tabs.findIndex((tab) => tab.group === group.id);
+  const groups = state.groups.filter((group) => startOf(group) !== -1).sort((a, b) => startOf(a) - startOf(b));
   const [editing, setEditing] = useState<string | null>(null);
   const { data: tasks = [] } = useTasks();
   const { data: projects = [] } = useProjects();
