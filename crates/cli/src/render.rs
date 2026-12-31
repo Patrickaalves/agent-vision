@@ -15,18 +15,22 @@ mod catalog;
 mod diff;
 mod events;
 mod plugins;
+mod problems;
 mod tasks;
 mod usage;
 mod watch;
+mod workflows;
 
 pub use bots::*;
 pub use catalog::*;
 pub use diff::*;
 pub use events::*;
 pub use plugins::*;
+pub use problems::*;
 pub use tasks::*;
 pub use usage::*;
 pub use watch::*;
+pub use workflows::*;
 
 pub fn short(id: Uuid) -> String {
     id.to_string()[..8].to_string()
