@@ -1265,7 +1265,6 @@ const ERROR_CODES = new Set([
   "plugin_not_found",
   "approval_mismatch",
   "plugin_not_enabled",
-  "plugin_already_installed",
   "bot_not_found",
   "schedule_not_found",
   "workflow_not_found",
@@ -1753,8 +1752,6 @@ export const api = {
   packages: () => request<InstalledPackage[]>("/packages"),
   packageContent: (id: string) => request<PackageContent>(`/packages/${encodeURIComponent(id)}/content`),
   removePackage: (id: string) => request<void>(`/packages/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  pluginCatalog: () => request<{ version: number; plugins: { id: string; name: string; version: string; description: string; runtime: string }[] }>("/plugins/catalog"),
-  installOfficialPlugin: (id: string) => request<PluginInfo>(`/plugins/catalog/${encodeURIComponent(id)}/install`, { method: "POST" }),
   plugins: () => request<PluginInfo[]>("/plugins"),
   /** Liga com as permissões que o usuário viu; se o manifesto mudou nesse meio-tempo, o daemon recusa (409). */
   enablePlugin: (id: string, approval: PluginPermissions & { windows_trusted?: boolean; command: string[]; digest?: string; actions?: string[]; tools_without_preset?: boolean }) =>

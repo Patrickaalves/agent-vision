@@ -10,10 +10,9 @@ import { AreaPage } from "@/components/bots/BotsArea";
 import { cx } from "@/lib/cx";
 import { dateTime } from "@/lib/format";
 import { PACKAGE_TYPES } from "@/lib/package-id";
-import { localized, packagesInUse, packageType, packageViews, pluginItem, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
+import { localized, packagesInUse, packageType, packageViews, usePackages, usePackageShell, useRefreshStore, useStore, type PackageView } from "@/lib/packages";
 import { useUserSettings } from "@/lib/settings-context";
 import type { StoreSearch, StoreType } from "@/router-search";
-import { OfficialPlugins } from "./OfficialPlugins";
 import { PackageCard } from "./PackageCard";
 import { PackageDetail } from "./PackageDetail";
 
@@ -38,7 +37,7 @@ function PackageGrid({ label, list, onOpen }: { label: string; list: readonly Pa
 }
 
 /**
- * `#/store`: a loja. Descobrir mostra o catálogo e os plugins oficiais; Instalados, o que está aqui, com ou sem internet. A aba, o tipo e o
+ * `#/store`: a loja. Descobrir mostra o catálogo; Instalados, o que está aqui, com ou sem internet. A aba, o tipo e o
  * pacote aberto ficam na URL, para as Configurações levarem direto a um deles.
  */
 export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }: StoreSearch & { onNavigate: (next: StoreSearch) => void }) {
@@ -56,7 +55,6 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
   const words = search.trim().toLowerCase();
   const matches = (pkg: PackageView) => (type === "all" || packageType(pkg) === type)
     && `${localized(pkg.name, i18n.language)} ${localized(pkg.summary, i18n.language)} ${pkg.author} ${pkg.id}`.toLowerCase().includes(words);
-  const offered = new Set(all.flatMap((pkg) => (pkg.listed ? pluginItem(pkg)?.id ?? [] : [])));
   const listed = all.filter((pkg) => pkg.listed && matches(pkg));
   const here = all.filter((pkg) => pkg.installed);
   const open = item === undefined ? undefined : all.find((pkg) => pkg.id === item);
@@ -93,8 +91,6 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
             : store.isPending ? <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>
             : listed.length > 0 ? <PackageGrid label={t("store.tab.discover")} list={listed} onOpen={show} />
             : all.some((pkg) => pkg.listed) && <p className="text-muted-fg text-sm">{t("store.noMatch")}</p>}
-          {/* Enquanto a loja não responde, não dá para saber quais plugins do app ela também oferece. */}
-          {(type === "all" || type === "plugin") && !store.isPending && <OfficialPlugins search={search} offered={offered} />}
         </TabsPanel>
         <TabsPanel value="installed" className="flex flex-col gap-4">
           {updates > 0 && <p role="status" className="text-sm">{t("store.updates", { count: updates })}</p>}

@@ -46,7 +46,8 @@ Depois, o cartão mostra se ele está ligado, com **Desligar** e **Configurar**,
   sem sandbox, cada versão pede. **Atualizar sozinho** não vale para plugins.
 - **Remover** apaga também os dados que ele guardou, como as pendências do My TODO. A configuração fica, para o caso de você instalar de novo.
 - Se você mudou os arquivos dele à mão, a loja avisa e não atualiza, para não apagar o que você fez.
-- Quem já usava o My TODO ou o Excalidraw que vêm com o app não precisa reinstalar: a loja os reconhece e passa a atualizá-los.
+- Até a 0.41, alguns plugins vinham dentro do app. Se você instalou um deles, não precisa reinstalar: a loja o reconhece e mostra **Atualizar** quando há
+  versão nova. O app não o atualiza mais sozinho.
 
 ## O que está instalado
 

@@ -157,19 +157,18 @@ async fn um_plugin_de_fora_com_o_mesmo_nome_fica_como_esta() {
 #[tokio::test]
 async fn o_que_veio_com_o_app_passa_para_a_loja_sem_perder_nada() {
     let Some(shop) = Shop::new() else { return };
-    std::fs::create_dir_all(shop.dir.path().join("plugins")).unwrap();
-    let staged = catalog::stage(&shop.dir.path().join("plugins"), "todo").unwrap();
-    std::fs::rename(staged.root.join("todo"), shop.folder()).unwrap();
+    // O último My TODO que o app instalou, byte a byte.
+    let package = flate2::read::GzDecoder::new(include_bytes!("../fixtures/plugin/todo-do-app-0.3.0.tar.gz").as_slice());
+    tar::Archive::new(package).unpack(shop.dir.path().join("plugins")).unwrap();
     std::fs::create_dir(shop.folder().join("data")).unwrap();
     std::fs::write(shop.folder().join("data/todo.db"), "tudo").unwrap();
     let seen = shop.publish(1).await;
     let have = shop.only().await;
     assert_eq!((seen.installed, seen.update, have.sha256.as_str(), have.modified), (Some(have.version.clone()), true, "", false));
-    assert!(shop.packages.plugins_from_store().is_empty(), "até a loja trocar, é o app que cuida dele");
 
     assert_eq!(shop.install().await.unwrap().version, "1.0.0");
     assert_eq!(std::fs::read_to_string(shop.folder().join("data/todo.db")).unwrap(), "tudo");
-    assert_eq!(shop.packages.plugins_from_store(), ["todo"]);
+    assert!(!shop.only().await.sha256.is_empty(), "agora é a loja que cuida dele");
 }
 
 #[tokio::test]

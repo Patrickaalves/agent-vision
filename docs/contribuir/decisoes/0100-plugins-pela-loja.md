@@ -5,7 +5,7 @@
 
 ## Contexto
 
-Os plugins oficiais em pasta ([My TODO](../../../plugins/todo/README.md) e [Excalidraw](../../../plugins/excalidraw/README.md)) vão dentro do
+Os plugins oficiais em pasta ([My TODO](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/todo-plugin/plugin/README.md) e [Excalidraw](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/excalidraw-plugin/plugin/README.md)) vão dentro do
 binário do daemon. Corrigir um deles pede uma versão do app, e o Excalidraw sozinho tem 8 MB. A [loja](0099-loja-com-catalogo-assinado.md)
 já tem um catálogo assinado, mas só entregava aparência, que não executa nada.
 
@@ -27,9 +27,12 @@ já tem um catálogo assinado, mas só entregava aparência, que não executa na
 
 ## Consequências
 
-- Por enquanto há dois caminhos: o que a loja oferece some da lista dos que vêm com o app. Quando o catálogo estiver publicado, a pasta `plugins/` sai do
-  binário e só a loja os entrega. O código, os testes e a tela do Excalidraw já ficam no
+- Na 0.41 houve dois caminhos: a loja e a cópia dentro do binário. Com o catálogo no ar, a cópia saiu, e a pasta `plugins/` também. O código, os
+  testes e as telas do My TODO, do Excalidraw, do Explorador, do Git e do Pesquisar ficam no
   [agent-vision-store](https://github.com/pedroluizmossi/agent-vision-store).
-- Na subida, o daemon não troca mais pelo do binário o plugin que a loja instalou.
+- Do que vinha no binário restam os resumos (`crates/daemon/src/plugins/distributed.json`), para a loja reconhecer quem instalou por ali. Essa lista
+  não cresce.
+- Instalar um deles passa a pedir internet, e o app não os atualiza mais ao subir: atualizar é um clique na loja, como nos outros.
+- `av plugin catalog` e `av plugin install-official` usam a loja.
 - O comando começa por um interpretador do sistema. Plugin com binário próprio pediria um pacote por sistema, que a loja ainda não tem.
 - Os oficiais compilados (GitHub, Azure DevOps e os outros) continuam no app: eles rodam no processo do daemon, e a loja não os troca.

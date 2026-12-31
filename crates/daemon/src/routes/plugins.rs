@@ -24,8 +24,6 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/plugins/{id}/actions/{action}", post(action))
         .route("/api/plugins/{id}/diagnostics", get(diagnostics))
         .route("/api/plugins/{id}/extensions", get(extensions).put(set_extensions))
-        .route("/api/plugins/catalog", get(|| async { Json(crate::plugins::catalog::list()) }))
-        .route("/api/plugins/catalog/{id}/install", post(install_official))
         .route("/api/plugins", get(list))
         .route("/api/plugins/{id}/enable", post(enable))
         .route("/api/plugins/{id}/disable", post(disable))
@@ -105,12 +103,6 @@ async fn action(State(s): State<AppState>, Path((id, action)): Path<(String, Str
     Ok(Json(crate::plugins::extensions::panel(&value)))
 }
 
-async fn install_official(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<PluginInfo>> {
-    let installed = change(&s, move |registry, manager| registry.install_official(manager, &id)).await?;
-    s.manager.notify_plugins_changed();
-    Ok(installed)
-}
-
 async fn diagnostics(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let known = id.clone();
     blocking(&s, move |registry, _| registry.exists(&known)).await?;
@@ -168,8 +160,7 @@ fn plugin_error(e: PluginError) -> Response {
         | PluginError::ApprovalMismatch
         | PluginError::NotEnabled(_)
         | PluginError::NotFromStore(_)
-        | PluginError::Revoked(_)
-        | PluginError::AlreadyInstalled(_) => StatusCode::CONFLICT,
+        | PluginError::Revoked(_) => StatusCode::CONFLICT,
         PluginError::Io(message) => {
             tracing::error!("plugins: {message}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -304,8 +295,6 @@ scopes = ["tasks:read"]
         let scoped = token["token"].as_str().unwrap();
         for (method, uri, body) in [
             (Method::GET, "/api/plugins", None),
-            (Method::GET, "/api/plugins/catalog", None),
-            (Method::POST, "/api/plugins/catalog/fluxo/install", None),
             (Method::GET, "/api/plugins/fluxo/extensions", None),
             (Method::GET, "/api/plugins/fluxo/diagnostics", None),
             (Method::PUT, "/api/plugins/fluxo/extensions", Some(json!({}))),

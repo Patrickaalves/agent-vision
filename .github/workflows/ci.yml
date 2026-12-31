@@ -64,10 +64,6 @@ jobs:
           python3 scripts/release-version.py
           python3 scripts/test_release_version.py
           python3 scripts/test_beta_channel.py
-      - name: Conferir catálogo e empacotar plugins oficiais
-        run: |
-          python3 scripts/test_plugin_catalog.py
-          python3 scripts/plugin-catalog.py --check --output target/plugin-packages
       # Sandbox dos plugins (`crates/daemon/src/sandbox/`): bubblewrap, com user namespaces sem
       # privilégio liberados (o AppArmor do Ubuntu 24.04 bloqueia por padrão; sem o sysctl, segue).
       - name: Bubblewrap para os testes do sandbox
@@ -139,7 +135,7 @@ jobs:
         with:
           node-version: 24
       - if: matrix.part == 'clippy e e2e'
-        run: node --test plugins/todo/tests/*.test.ts plugins/excalidraw/tests/*.test.ts plugins/explorer/tests/*.test.ts plugins/git/tests/*.test.ts plugins/search/tests/*.test.ts
+        run: node --test crates/plugin-sdk/ts/tests/*.test.ts
       - if: matrix.part == 'clippy e e2e'
         run: cargo build --locked -p av
       - name: Testar Todo com daemon temporário no Windows
@@ -179,16 +175,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Conferir os plugins em TypeScript e a cópia do SDK
+      - name: Conferir o SDK dos plugins em TypeScript
         run: |
-          cmp ../plugins/todo/av-plugin-sdk.ts ../crates/plugin-sdk/ts/av-plugin-sdk.ts ||
-            { echo "::error::Cópia do SDK desatualizada: rode python3 scripts/plugin-catalog.py e commite o resultado."; exit 1; }
-          pnpm exec tsc -p ../plugins/todo
-          pnpm exec tsc -p ../plugins/excalidraw
-          pnpm exec tsc -p ../plugins/explorer
-          pnpm exec tsc -p ../plugins/git
-          pnpm exec tsc -p ../plugins/search
-          node --test ../plugins/todo/tests/*.test.ts ../plugins/excalidraw/tests/*.test.ts ../plugins/explorer/tests/*.test.ts ../plugins/git/tests/*.test.ts ../plugins/search/tests/*.test.ts
+          pnpm exec tsc -p ../crates/plugin-sdk/ts
+          node --test ../crates/plugin-sdk/ts/tests/*.test.ts
       # `pnpm build` roda `tsc -b` (typecheck) antes do `vite build`.
       - run: pnpm build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

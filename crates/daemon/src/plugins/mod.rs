@@ -29,7 +29,7 @@ pub(crate) mod embedded;
 pub(crate) mod files;
 pub mod http;
 pub(crate) mod providers;
-pub(crate) mod catalog;
+pub(crate) mod distributed;
 pub(crate) mod cli;
 pub(crate) mod local;
 pub(crate) mod programs;

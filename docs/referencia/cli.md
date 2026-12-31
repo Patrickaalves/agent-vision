@@ -1049,7 +1049,7 @@ Subcomandos: `av plugin catalog`, `av plugin install-official`, `av plugin exten
 
 ### `av plugin catalog`
 
-Lista os plugins oficiais incluídos nesta versão do daemon.
+Lista os plugins que a loja oferece, com a versão instalada aqui.
 
 ```sh
 av plugin catalog
@@ -1057,7 +1057,7 @@ av plugin catalog
 
 ### `av plugin install-official`
 
-Instala um plugin do catálogo oficial, sem substituir nem ligar.
+Instala um plugin da loja, sem ligar. Se ele já está instalado, passa para a versão da loja, com os dados e a configuração.
 
 ```sh
 av plugin install-official <ID>
@@ -1065,7 +1065,7 @@ av plugin install-official <ID>
 
 | Argumento | Obrigatório | Descrição |
 |---|---|---|
-| `<ID>` | sim | - |
+| `<ID>` | sim | Id do plugin ou do pacote dele (veja `av plugin catalog`). |
 
 ### `av plugin extensions`
 

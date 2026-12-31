@@ -90,18 +90,19 @@ linguagem do VS Code, que o app não roda.
 
 ## Explorador de arquivos
 
-Para navegar por qualquer projeto sem abrir uma tarefa, ligue o plugin
-[Explorador de arquivos](../../plugins/explorer/README.md). Ele abre os arquivos no editor do centro, ao lado da tela em que você está.
+Para navegar por qualquer projeto sem abrir uma tarefa, instale pela [Loja](app/loja.md#plugins) o plugin
+[Explorador de arquivos](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/explorer-plugin/plugin/README.md). Ele abre os arquivos no editor do centro, ao lado da tela em que você está.
 Com um espaço de trabalho, mostra os projetos dele juntos, cada um como uma raiz.
 
 ## Ver o git dos projetos
 
-O plugin [Git](../../plugins/git/README.md) mostra as mudanças e o grafo dos commits. Num espaço de trabalho, cada repositório é um
+O plugin [Git](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/git-plugin/plugin/README.md), também da Loja, mostra as mudanças e o grafo dos commits. Num espaço de trabalho, cada repositório é um
 grupo. Ele acompanha o Explorador: a pasta ou o espaço que você escolher num vale no outro.
 
 ## Pesquisar no projeto
 
-Para achar e substituir texto em todos os arquivos, como no Search do VS Code, ligue o plugin [Pesquisar](../../plugins/search/README.md).
+Para achar e substituir texto em todos os arquivos, como no Search do VS Code, instale pela Loja o plugin
+[Pesquisar](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/search-plugin/plugin/README.md).
 Ele pesquisa num projeto, num espaço de trabalho ou em todos os projetos.
 
 ## Pedir ao agent

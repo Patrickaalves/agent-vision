@@ -32,7 +32,6 @@ beforeEach(() => {
     ...store, packages: store.packages.map((pkg) => ({ ...pkg, installed: here.find((other) => other.id === pkg.id)?.version ?? null })),
   }));
   vi.spyOn(api, "packages").mockImplementation(async () => here);
-  vi.spyOn(api, "pluginCatalog").mockResolvedValue({ contract: 1, plugins: [{ id: "av.github", name: "GitHub", version: "1.0.0", description: "Pull requests e issues.", runtime: "builtin" }] } as never);
   vi.spyOn(api, "plugins").mockResolvedValue([]);
   const content = { version: "1.0.0", files: { "axo.png": { mime: "image/png", data: btoa("x") } } };
   vi.spyOn(api, "tryPackage").mockImplementation(async ({ id }) => ({ ...content, id, items: id === axolotl.id ? axoItems : snowItems }));
@@ -206,26 +205,21 @@ test("a atualização automática não vale para plugin, e uma que pede algo nov
   expect(await screen.findByRole("dialog", { name: /My TODO/ })).toBeTruthy();
 });
 
-test("o plugin que a loja oferece não se repete entre os do app, e o mexido à mão diz por que não atualiza", async () => {
-  vi.mocked(api.pluginCatalog).mockResolvedValue({ version: 1, plugins: ["todo", "outro"].map((id) => ({ id, name: `Oficial ${id}`, version: "1.0.0", description: "", runtime: "" })) });
+test("o plugin mexido à mão diz por que a loja não o atualiza", async () => {
   here = [{ ...asInstalled(todo), modified: true }];
   store = view([todo]);
   vi.mocked(api.plugins).mockResolvedValue([plugin("disabled")]);
   open("/store?type=plugin");
-  expect(await screen.findByRole("listitem", { name: "Oficial outro" })).toBeTruthy();
-  expect(screen.queryByRole("listitem", { name: "Oficial todo" })).toBeNull();
   expect((await card("My TODO")).textContent).toContain("Os arquivos deste plugin foram mudados neste computador, então a loja não o atualiza.");
 });
 
-test("o filtro e a busca acham por tipo e por palavra, e os plugins oficiais ficam na mesma tela", async () => {
+test("o filtro e a busca acham por tipo e por palavra", async () => {
   const router = open();
   await card("Neve");
-  expect(await screen.findByRole("listitem", { name: "GitHub" })).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Mascotes" }));
   await waitFor(() => expect(screen.queryByRole("listitem", { name: "Neve" })).toBeNull());
   expect(router.state.location.search).toMatchObject({ type: "mascot" });
   expect(await card("Axolote")).toBeTruthy();
-  expect(screen.queryByRole("listitem", { name: "GitHub" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Tudo" }));
   await card("Neve");
   fireEvent.change(screen.getByRole("searchbox", { name: "Buscar na loja" }), { target: { value: "cachecol" } });
@@ -242,7 +236,6 @@ test.each([
   store = view([snow], extra as Partial<StoreView>);
   open();
   expect(await screen.findByText(text)).toBeTruthy();
-  expect(await screen.findByRole("listitem", { name: "GitHub" })).toBeTruthy();
 });
 
 test("um pacote que pede um app mais novo mostra a versão no lugar dos botões", async () => {

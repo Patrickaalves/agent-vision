@@ -38,7 +38,8 @@ não ofereciam ferramenta alguma. Um passo não conseguia comentar numa issue.
 ## Consequências
 
 - Na primeira subida, o que estava escolhido no pacote antigo (ligado, configuração e projetos) passa para o oficial, e a pasta sai se
-  ninguém mexeu nela. `plugins/catalog.json` guarda em `retired` os resumos dos pacotes que o app já instalou.
+  ninguém mexeu nela. O catálogo do binário guardava em `retired` os resumos dos pacotes que o app já instalou; ele saiu com a
+  [0100](0100-plugins-pela-loja.md).
 - As ferramentas têm prefixo também no Windows: `code-index__search_code`, e não mais `search_code`.
 - Um oficial aceita restrição e configuração por projeto. Um campo do esquema com `project_only` só aparece ali.
 - O texto que uma ferramenta manda a um site passa pelo filtro de segredos. As menções não são desarmadas: o comentário é um pedido

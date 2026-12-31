@@ -5,9 +5,9 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
+import tarfile
 import tempfile
 import time
 from urllib.error import URLError
@@ -15,6 +15,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 AV = ROOT / "target/debug/av.exe"
+# O último My TODO que veio dentro do app. As versões novas são testadas na loja.
+TODO = ROOT / "crates/daemon/src/packages/fixtures/plugin/todo-do-app-0.3.0.tar.gz"
 
 
 def github(api, tmp):
@@ -84,7 +86,8 @@ def run(tmp, check_github):
         sock.bind(("127.0.0.1", 0))
         addr = f"127.0.0.1:{sock.getsockname()[1]}"
     plugins = tmp / "plugins"
-    shutil.copytree(ROOT / "plugins/todo", plugins / "todo", ignore=shutil.ignore_patterns("data", "node_modules"))
+    with tarfile.open(TODO) as package:
+        package.extractall(plugins, filter="data")
     env = dict(os.environ, USERPROFILE=str(tmp), HOME=str(tmp), AV_ADDR=addr, AV_DB=str(tmp / "av.db"),
                AV_PLUGINS_DIR=str(plugins), CODEX_HOME=str(tmp / ".codex"), CLAUDE_CONFIG_DIR=str(tmp / ".claude"),
                AV_LIMITS_DIR=str(tmp / "limits"))

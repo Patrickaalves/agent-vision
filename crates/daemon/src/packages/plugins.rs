@@ -21,7 +21,7 @@ use chrono::{DateTime, Utc};
 
 use super::{Files, Packages, Result, StoreError, blocking, discard, list, save_package};
 use crate::plugins::host::Hosts;
-use crate::plugins::{PluginError, Registry, catalog};
+use crate::plugins::{PluginError, Registry, distributed};
 
 /// Quem cuida dos plugins do daemon.
 #[derive(Clone)]
@@ -66,7 +66,7 @@ impl Plugins {
             };
             let Some((version, digest)) = self.registry.on_disk(&id) else { continue };
             if digest != record.digest {
-                if digest.as_deref().is_some_and(|digest| catalog::is_official(&id, digest)) {
+                if digest.as_deref().is_some_and(|digest| distributed::came_with_app(&id, digest)) {
                     record.version = version;
                 } else {
                     record.modified = true;
@@ -80,7 +80,7 @@ impl Plugins {
             }
             let Some(id) = packages::plugin_of(&package.items).map(|item| item.id.as_str()) else { continue };
             if let Some((version, Some(digest))) = self.registry.on_disk(id)
-                && catalog::is_official(id, &digest)
+                && distributed::came_with_app(id, &digest)
             {
                 out.push(InstalledPackage { version, sha256: String::new(), digest: Some(digest), ..InstalledPackage::new(package, self.installed_at(id)) });
             }
@@ -154,12 +154,6 @@ impl Packages {
         let installed = self.installed().await.ok()?;
         let package = installed.into_iter().find(|package| packages::plugin_of(&package.items).is_some_and(|item| item.id == id))?;
         package.revoked.filter(|found| found.action == RevokedAction::Disable).map(|found| found.reason.pt)
-    }
-
-    /// Os ids dos plugins que a loja instalou. Na subida do daemon, antes de qualquer consulta.
-    pub(crate) fn plugins_from_store(&self) -> Vec<String> {
-        let found = self.dir.as_deref().map(list).and_then(std::result::Result::ok).unwrap_or_default();
-        found.iter().filter_map(|package| packages::plugin_of(&package.items)).map(|item| item.id.clone()).collect()
     }
 }
 

@@ -50,4 +50,4 @@ Se houver quebra, detalhe quem precisa agir, como migrar e se é seguro voltar �
 - [ ] Incluí um teste que detecta a regressão ou expliquei a lacuna na validação.
 - [ ] Atualizei a documentação do comportamento visível e as referências afetadas.
 - [ ] Conferi textos em português e inglês, acessibilidade e temas nas mudanças de interface.
-- [ ] Regenerei os tipos com `cargo bindings` ou o catálogo com `python3 scripts/plugin-catalog.py`, conforme a mudança.
+- [ ] Regenerei os tipos com `cargo bindings`, conforme a mudança.
