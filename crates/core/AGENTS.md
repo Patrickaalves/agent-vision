@@ -180,6 +180,7 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   fora, anexo de work item e avatar usam `Svg::Refuse`.
 - `packages/` (ADR 0099) + `packages/` do daemon: a loja. O core confere o catálogo assinado e o que cada item diz; busca, disco e rotas são
   do daemon. **Só vale o que a assinatura cobre**, o tipo do item decide o que ele pode fazer, e a pasta instalada é o registro (sem tabela).
+  `packages/showcase.rs` (ADR 0102): a vitrine, que só informa. Um problema nela nunca tira o pacote, e nenhuma decisão sai dela.
   `packages/library.rs` + `manager/packages.rs` (ADR 0101): servidor MCP, skill, preset e workflow. **Nada age ao chegar, e o que a pessoa mudou só troca se ela
   pedir.** Campo novo que ela possa escolher segue a loja só enquanto estiver como a loja o deixou (`follow`).
 - `continuous.rs` + `manager/work/continuous.rs` (ADR 0045): o trabalho contínuo por projeto. A regra que decide

@@ -267,9 +267,9 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   da máquina. As notas das versões vêm da lista pública de releases (`api.github.com`), quando você as abre ou procura uma versão,
   e são tratadas como texto de fora. O app desktop e o `av update` baixam o pacote e só instalam com a assinatura do projeto
   ([Atualizar](../guias/app/atualizar.md)).
-- **Loja** (`crates/daemon/src/packages/`): o catálogo público e os pacotes do agent-vision-store, só quando você abre a [Loja](../guias/app/loja.md) ou
+- **Loja** (`crates/daemon/src/packages/`): o catálogo público, as imagens das páginas e os pacotes do agent-vision-store, só quando você abre a [Loja](../guias/app/loja.md) ou
   quando há algo instalado para procurar versão nova. O pedido não leva dado seu nem da máquina. O catálogo só vale com a assinatura do projeto, e
-  o pacote, com o SHA-256 que está nele.
+  cada pacote e cada imagem, com o SHA-256 que está nele.
 
 - **[Provedores](../referencia/provedores.md):** o plugin de uma integração pede a requisição e o daemon a faz (`http/request`), só nos
   domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou, nos outros. A credencial é posta pelo daemon e o

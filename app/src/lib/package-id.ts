@@ -13,6 +13,17 @@ export type PackageClass = "look" | "plugin" | "owned";
 export const classOf = (type: PackageType): PackageClass =>
   type === "plugin" ? "plugin" : type === "theme" || type === "skin" || type === "mascot" ? "look" : "owned";
 
+/** Como a loja junta os tipos no filtro. */
+export const STORE_GROUPS = {
+  plugin: ["plugin"], connection: ["connection"], guide: ["skill", "preset"], workflow: ["workflow"], look: ["theme", "skin", "mascot"],
+} as const satisfies Record<string, readonly PackageType[]>;
+export type StoreGroup = keyof typeof STORE_GROUPS;
+export const STORE_GROUP_IDS = Object.keys(STORE_GROUPS) as StoreGroup[];
+
+/** O grupo de um valor da URL, que pode ser o próprio grupo ou um tipo de dentro dele. */
+export const storeGroup = (value: unknown): StoreGroup | undefined =>
+  STORE_GROUP_IDS.find((group) => group === value || (STORE_GROUPS[group] as readonly unknown[]).includes(value));
+
 export type PackageItemId = `pkg:${string}/${string}`;
 
 const FORMAT = /^pkg:([a-z][a-z0-9-]{0,39})\/([a-z][a-z0-9-]{0,39})$/;

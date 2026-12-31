@@ -14,6 +14,8 @@ import { PLUGINS_KEY } from "@/lib/plugins";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { useOpenGuide, type GuideType } from "./PackageContents";
 import { PackageReview } from "./PackageReview";
+import { PluginUpdate } from "./PluginUpdate";
+import { mainItem } from "./PackageCard";
 
 /** Quem executa as ações de um pacote da loja (`lib/actions/packages.ts`), montado uma vez no shell. */
 export function PackageActionHost() {
@@ -26,6 +28,7 @@ export function PackageActionHost() {
   const openGuide = useOpenGuide();
   const [removing, setRemoving] = useState<PackageView>();
   const [reviewing, setReviewing] = useState<PackageView>();
+  const [updating, setUpdating] = useState<PackageView>();
   const free = ({ pkg }: PackageTarget) => !busy.has(pkg.id);
   const attempt = (pkg: PackageView, work: () => Promise<unknown>) => void track(pkg.id, work).catch((error: unknown) =>
     toast.error(t("store.failed", { name: localized(pkg.name, i18n.language) }), { description: error instanceof Error ? error.message : String(error) }));
@@ -35,7 +38,7 @@ export function PackageActionHost() {
     const item = pluginItem(pkg);
     if (item) return approve(item.id, !pkg.installed);
     // A prévia do mesmo pacote já cumpriu o papel dela.
-    if (shell.trial?.id === pkg.id) shell.stop();
+    if (shell.trial?.some((part) => part.id === pkg.id)) shell.stop();
   };
   // Instalar não liga: a aprovação vem em seguida, e fechá-la deixa o plugin desligado. Numa atualização, só se ele pede algo diferente.
   const approve = async (id: string, fresh: boolean) => {
@@ -46,10 +49,9 @@ export function PackageActionHost() {
   const settled = async (pkg: PackageView, record: InstalledPackage, flagged: boolean) => {
     setReviewing(undefined);
     const name = localized(pkg.name, i18n.language);
-    // Num pacote com um preset, é ele que se usa: a skill já vale nele.
-    const first = record.items.find((item) => item.type === "preset") ?? record.items[0];
-    const target = record.placed?.find((placed) => placed.item === first?.id)?.target;
-    if (pkg.installed || !first || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
+    const first = mainItem(record.items);
+    const target = record.placed?.find((placed) => placed.item === first.id)?.target;
+    if (pkg.installed || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
     if (first.type === "connection") {
       const connection = (await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections })).find((other) => other.name === target);
       if (connection) runAction("connection.edit", { kind: "connection", connection });
@@ -62,16 +64,17 @@ export function PackageActionHost() {
     });
   };
   const owned = (pkg: PackageView) => packageClass(pkg) === "owned";
-  useTargetHandler("packages.try", packageTargetOf, ({ pkg }) => attempt(pkg, () => shell.start(pkg)), free);
+  useTargetHandler("packages.try", packageTargetOf, ({ pkg }) => attempt(pkg, () => shell.start([pkg])), free);
   useTargetHandler("packages.install", packageTargetOf, ({ pkg }) => owned(pkg) ? setReviewing(pkg) : attempt(pkg, async () => {
     await get(pkg);
     if (!pluginItem(pkg)) toast.success(t("store.installed", { name: localized(pkg.name, i18n.language) }), { action: { label: t("store.useNow"), onAction: () => use(pkg) } });
   }), free);
-  useTargetHandler("packages.update", packageTargetOf, ({ pkg }) => owned(pkg) ? setReviewing(pkg) : attempt(pkg, () => get(pkg)), free);
+  useTargetHandler("packages.update", packageTargetOf, ({ pkg }) => owned(pkg) ? setReviewing(pkg) : pluginItem(pkg) ? setUpdating(pkg) : attempt(pkg, () => get(pkg)), free);
   useTargetHandler("packages.use", packageTargetOf, ({ pkg }) => use(pkg), free);
   useTargetHandler("packages.remove", packageTargetOf, ({ pkg }) => setRemoving(pkg), free);
   return <>
     {removing && <RemovePackage key={removing.id} pkg={removing} close={() => setRemoving(undefined)} />}
+    {updating && <PluginUpdate key={updating.sha256} pkg={updating} onClose={() => setUpdating(undefined)} onConfirm={() => { setUpdating(undefined); attempt(updating, () => get(updating)); }} />}
     {reviewing && <PackageReview key={reviewing.sha256} pkg={reviewing} onClose={() => setReviewing(undefined)} onDone={(record, flagged) => void settled(reviewing, record, flagged)} />}
   </>;
 }

@@ -165,7 +165,7 @@ function Preset({ settings, update, label }: CustomProps) {
         )}
       </RadioGroup>
       {use(LinksToStore) && <div className="mt-1 flex flex-wrap items-center gap-2">
-        <StoreLink type="theme" label={t("store.moreThemes")} />
+        <StoreLink type="look" label={t("store.moreThemes")} />
         <Button className="text-xs" title={t("store.exportThemeHint")} onClick={exportTheme}><DownloadIcon aria-hidden className="size-3.5" /> {t("store.exportTheme")}</Button>
       </div>}
     </Field>
@@ -679,7 +679,7 @@ function CompanionPicker({ settings, update, label, description }: CustomProps) 
           </label>
         ))}
       </RadioGroup>
-      <StoreLink type="mascot" label={t("store.moreMascots")} />
+      <StoreLink type="look" label={t("store.moreMascots")} />
     </Field>
   );
 }

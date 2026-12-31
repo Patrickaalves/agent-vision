@@ -12,10 +12,10 @@ const colors = Object.fromEntries(Object.keys(THEME_VARS).map((key) => [key, ["o
 const about = { version: "1.0.0", author: "agent-vision", license: "MIT" };
 const snowItems: PackageItem[] = [{ id: "snow", name: both("Neve", "Snow"), type: "theme", colors }];
 const axoItems: PackageItem[] = [{ id: "axolotl", name: both("Axolote", "Axolotl"), type: "mascot", path: "", spec: { art: "axo.png", size: [162, 162], frames: 2, moods: ["resting", "working"] } }];
-const listed = { size: 10_263, needs_app: null, installed: null, update: false };
+const listed = { size: 10_263, needs_app: null, installed: null, update: false, page: null };
 const snow: StorePackage = { ...about, ...listed, id: "snow-theme", sha256: "s1", name: both("Neve", "Snow"), summary: both("Azul bem claro."), items: snowItems };
 const axolotl: StorePackage = { ...about, ...listed, id: "axolotl-mascot", sha256: "a1", name: both("Axolote", "Axolotl"), summary: both("Um axolote de cachecol."), items: axoItems };
-const view = (packages: StorePackage[], extra: Partial<StoreView> = {}): StoreView => ({ state: "ready", packages, generated_at: "2026-12-30T12:00:00Z", checked_at: "2026-12-30T12:00:00Z", error: null, ...extra });
+const view = (packages: StorePackage[], extra: Partial<StoreView> = {}): StoreView => ({ state: "ready", packages, collections: [], featured: [], generated_at: "2026-12-30T12:00:00Z", checked_at: "2026-12-30T12:00:00Z", error: null, ...extra });
 const asInstalled = ({ id, version, sha256, name, summary, author, license, items }: StorePackage): InstalledPackage =>
   ({ id, version, sha256, name, summary, author, license, items, installed_at: "2026-12-30T12:00:00Z" });
 
@@ -152,7 +152,7 @@ test("o Mundo espera o visual da loja chegar, e mostra o do app se ele falhar", 
 const asks = { network: false, scopes: ["tasks:read"], max_autonomy: null, command: ["/usr/bin/node", "../main.ts"] };
 const todo: StorePackage = {
   ...about, ...listed, id: "todo-plugin", sha256: "t1", name: both("My TODO"), summary: both("As suas pendências."),
-  items: [{ id: "todo", name: both("My TODO"), type: "plugin", path: "plugin", asks, offers: { tools: true, events: false, screens: ["Meus TODOs"], icon: "list_checks" }, needs: both("Node.js 22.18 ou mais novo") }],
+  items: [{ id: "todo", name: both("My TODO"), type: "plugin", path: "plugin", asks, offers: { tools: true, events: false, screens: ["Meus TODOs"], places: ["chat_banner", "lugar_de_amanha"], icon: "list_checks" }, needs: both("Node.js 22.18 ou mais novo") }],
 };
 const plugin = (status: PluginInfo["status"]): PluginInfo => ({
   id: "todo", status, enabled: status !== "disabled", dir: "/plugins/todo", has_settings: false, embedded: false, digest: "sha256:abc", content_changed: false, changes: [], actions: [], runtime: "not_started",
@@ -163,17 +163,18 @@ test("um plugin mostra o que pede antes de baixar, e a aprovação abre logo dep
   store = view([todo]);
   open();
   const item = await card("My TODO");
-  expect(item.textContent).toContain("Sem rede · 1 permissão na API");
+  // O lugar que esta versão do app não conhece fica de fora.
+  expect(item.textContent).toContain("Aparece em: Tela própria, Faixa no topo da conversa");
+  expect(item.textContent).not.toContain("lugar_de_amanha");
   expect(within(item).queryByRole("button", { name: "Experimentar" })).toBeNull();
   press(item, "Ver My TODO de perto");
-  const dialog = await screen.findByRole("dialog", { name: "My TODO" });
-  const wants = within(within(dialog).getByRole("region", { name: "O que ele pede" }));
+  const wants = within(await screen.findByRole("region", { name: "O que ele pede" }));
   for (const text of ["Node.js 22.18 ou mais novo", "Desligada", "/usr/bin/node ../main.ts"]) expect(wants.getByText(text)).toBeTruthy();
-  expect(wants.getByText(/telas no app \(Meus TODOs\); ferramentas que os agents podem chamar/)).toBeTruthy();
+  expect(wants.getByText(/ferramentas que os agents podem chamar/)).toBeTruthy();
   expect(api.tryPackage).not.toHaveBeenCalled();
 
   vi.mocked(api.plugins).mockResolvedValue([plugin("disabled")]);
-  press(dialog, "Instalar");
+  fireEvent.click(screen.getByRole("button", { name: "Instalar" }));
   expect(await screen.findByRole("dialog", { name: /Ligar .*My TODO|My TODO.*\?/ })).toBeTruthy();
   expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t1", language: "pt", replace: [] });
 });
@@ -201,6 +202,7 @@ test("a atualização automática não vale para plugin, e uma que pede algo nov
   await screen.findByText("1 pacote tem versão nova.");
   expect(api.installPackage).not.toHaveBeenCalled();
   press(item, "Atualizar");
+  press(await screen.findByRole("dialog", { name: "Atualizar My TODO para a 1.1.0?" }), "Atualizar");
   await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t2", language: "pt", replace: [] }));
   expect(await screen.findByRole("dialog", { name: /My TODO/ })).toBeTruthy();
 });
@@ -214,17 +216,18 @@ test("o plugin mexido à mão diz por que a loja não o atualiza", async () => {
 });
 
 test("o filtro e a busca acham por tipo e por palavra", async () => {
+  store = view([snow, axolotl, todo]);
   const router = open();
   await card("Neve");
-  fireEvent.click(screen.getByRole("radio", { name: "Mascotes" }));
-  await waitFor(() => expect(screen.queryByRole("listitem", { name: "Neve" })).toBeNull());
-  expect(router.state.location.search).toMatchObject({ type: "mascot" });
+  fireEvent.click(screen.getByRole("radio", { name: "Aparência" }));
+  await waitFor(() => expect(screen.queryByRole("listitem", { name: "My TODO" })).toBeNull());
+  expect(router.state.location.search).toMatchObject({ type: "look" });
   expect(await card("Axolote")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Tudo" }));
   await card("Neve");
-  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar na loja" }), { target: { value: "cachecol" } });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar na loja" }), { target: { value: "PENDENCIAS" } });
   await waitFor(() => expect(screen.queryByRole("listitem", { name: "Neve" })).toBeNull());
-  expect(await card("Axolote")).toBeTruthy();
+  expect(await card("My TODO")).toBeTruthy();
 });
 
 test.each([
@@ -295,7 +298,7 @@ test("as opções da loja ficam em Extensões, e o tema leva da escolha até ela
   fireEvent.click(await screen.findByRole("radio", { name: "Neve" }));
   await waitFor(() => expect(preset()).toBe("pkg:snow-theme/snow"));
   fireEvent.click(screen.getByRole("link", { name: "Mais temas na loja" }));
-  await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/store", search: { type: "theme" } }));
+  await waitFor(() => expect(router.state.location).toMatchObject({ pathname: "/store", search: { type: "look" } }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Configurações" })).toBeNull());
 });
 

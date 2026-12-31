@@ -1,16 +1,19 @@
 import { useState } from "react";
+import type { TFunction } from "i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { api, type InstalledPackage, type PackageItem, type PlannedItem } from "@/api";
+import type { InstalledPackage, PackageItem, PlannedItem } from "@/api";
 import { Disclosure } from "@/components/Disclosure";
 import { cx } from "@/lib/cx";
 import { lineDiff } from "@/lib/line-diff";
 import { useSaveSkill } from "@/lib/connections";
-import { localized, packageType, storeLanguage, useInstallPackage, type PackageView } from "@/lib/packages";
+import { localized, packagePlanQuery, packageType, storeLanguage, useInstallPackage, type PackageView } from "@/lib/packages";
+import { changesSince } from "@/lib/store-page";
+import { PackageChanges } from "./PackageChanges";
 import { itemAccess, ServerFacts } from "./PackageContents";
 
 type File = PlannedItem["files"][number];
@@ -30,7 +33,7 @@ function FileText({ file: { path, before, after } }: { file: File }) {
   </div>;
 }
 
-function Files({ files, change }: { files: File[]; change: PlannedItem["change"] }) {
+export function Files({ files, change }: { files: File[]; change: PlannedItem["change"] }) {
   // Numa atualização, o que não mudou só faria procurar o que mudou.
   const shown = change === "update" ? files.filter((file) => file.before !== file.after) : files;
   const [first, ...rest] = shown;
@@ -57,23 +60,27 @@ interface ItemProps {
   onFlag: (key: "everywhere" | "terminal", on: boolean) => void;
 }
 
-function ReviewItem({ item, plan, replace, onReplace, flags, onFlag }: ItemProps) {
-  const { t, i18n } = useTranslation();
-  const { change, mine, target, twin } = plan;
-  const access = itemAccess(item);
-  const wanted = item.type === "preset" ? localized(item.name, i18n.language) : item.id;
-  const kept = mine && change !== "same";
-  const notes = [
+/** O que a pessoa precisa saber de um item antes de aceitar, além do texto dele. */
+export function itemNotes(t: TFunction, language: string, item: PackageItem, { change, mine, target, twin }: PlannedItem): string[] {
+  const wanted = item.type === "preset" ? localized(item.name, language) : item.id;
+  return [
     change === "create" && !mine && target !== wanted && t("store.review.renamed", { name: wanted, target }),
     twin && t("store.review.twin", { name: twin }),
     change === "same" && t("store.review.same"),
     change === "remove" && t(mine ? "store.review.removedKept" : "store.review.removed"),
-    access === "full" && change !== "remove" && t(`store.review.full.${item.type}`),
-  ].filter(Boolean);
+    itemAccess(item) === "full" && change !== "remove" && t(`store.review.full.${item.type}`),
+  ].filter((note) => typeof note === "string" && note !== "") as string[];
+}
+
+function ReviewItem({ item, plan, replace, onReplace, flags, onFlag }: ItemProps) {
+  const { t, i18n } = useTranslation();
+  const { change, mine, target } = plan;
+  const kept = mine && change !== "same";
+  const notes = itemNotes(t, i18n.language, item, plan);
   return (
     <section aria-label={target} className="border-line flex flex-col gap-3 rounded-lg border p-3">
       <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium"><span className="break-all">{target}</span> <span className="text-muted-fg text-xs font-normal">{t(`store.type.${item.type}`)}</span></h3>
-      {notes.map((note) => <p key={String(note)} className="text-muted-fg text-sm">{note}</p>)}
+      {notes.map((note) => <p key={note} className="text-muted-fg text-sm">{note}</p>)}
       {item.type === "connection" && <ServerFacts item={item} />}
       {change !== "same" && !(item.type === "connection" && change === "create") && <Files files={plan.files} change={change} />}
       {kept && change !== "remove" && (
@@ -106,13 +113,14 @@ export function PackageReview({ pkg, onClose, onDone }: { pkg: PackageView; onCl
   const { t, i18n } = useTranslation();
   const language = storeLanguage(i18n.language);
   const wanted = { id: pkg.id, sha256: pkg.sha256, language };
-  const plan = useQuery({ queryKey: ["package-plan", wanted], queryFn: () => api.planPackage({ ...wanted, replace: [] }), retry: false, staleTime: 0, gcTime: 0 });
+  const plan = useQuery(packagePlanQuery(wanted));
   const install = useInstallPackage();
   const save = useSaveSkill();
   const [replace, setReplace] = useState<readonly string[]>([]);
   const [flags, setFlags] = useState<Record<string, typeof NOWHERE>>({});
   const name = localized(pkg.name, i18n.language);
   const updating = pkg.installed !== null;
+  const changes = pkg.installed ? changesSince(pkg.page, pkg.installed.version) : [];
   const items = plan.data?.items ?? [];
   const busy = install.isPending || save.isPending;
   const known = [...pkg.items, ...(pkg.installed?.items ?? [])];
@@ -140,6 +148,7 @@ export function PackageReview({ pkg, onClose, onDone }: { pkg: PackageView; onCl
         </div>
         {/* Só o texto rola: quem lê vê sempre onde aceitar ou desistir. */}
         <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
+        {changes.length > 0 && <section aria-label={t("store.page.changes")}><h3 className="mb-2 text-sm font-medium">{t("store.page.changes")}</h3><PackageChanges changes={changes} /></section>}
         {plan.isPending && <p role="status" className="av-shimmer text-muted-fg text-sm">{t("store.loading")}</p>}
         {items.map((one) => {
           const item = known.find((other) => other.id === one.id);

@@ -1,0 +1,270 @@
+{
+  "contract": 1,
+  "sequence": 1,
+  "generated_at": "2026-12-31T05:21:29Z",
+  "packages": [
+    {
+      "id": "pines-theme",
+      "name": {
+        "pt": "Pinheiros",
+        "en": "Pines"
+      },
+      "summary": {
+        "pt": "Verde de mata fechada, com o claro de clareira e o escuro de noite no bosque",
+        "en": "Deep forest greens: a bright clearing by day, the woods by night"
+      },
+      "author": "pedroluizmossi",
+      "license": "MIT",
+      "types": [
+        "theme"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/pines-theme-1.0.0/pines-theme-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "27f4660e0a0ea1c6f6222d2f19257068a160867fb69731352d96ef4ec42f8d22"
+        }
+      ],
+      "items": [
+        {
+          "type": "theme",
+          "id": "pines",
+          "colors": {
+            "background": [
+              "oklch(0.955 0.014 145)",
+              "oklch(0.21 0.018 158)"
+            ],
+            "foreground": [
+              "oklch(0.22 0.025 155)",
+              "oklch(0.945 0.012 145)"
+            ],
+            "muted": [
+              "oklch(0.918 0.02 146)",
+              "oklch(0.295 0.022 158)"
+            ],
+            "muted-foreground": [
+              "oklch(0.44 0.032 152)",
+              "oklch(0.79 0.022 150)"
+            ],
+            "border": [
+              "oklch(0.845 0.024 147)",
+              "oklch(0.37 0.024 158)"
+            ],
+            "input": [
+              "oklch(0.58 0.035 150)",
+              "oklch(0.6 0.026 155)"
+            ],
+            "surface": [
+              "oklch(0.99 0.006 140)",
+              "oklch(0.252 0.02 158)"
+            ],
+            "primary": [
+              "oklch(0.45 0.105 150)",
+              "oklch(0.8 0.12 146)"
+            ],
+            "primary-foreground": [
+              "oklch(0.99 0.008 145)",
+              "oklch(0.2 0.035 155)"
+            ],
+            "ring": [
+              "oklch(0.5 0.1 150)",
+              "oklch(0.72 0.11 146)"
+            ]
+          }
+        }
+      ],
+      "page": {
+        "about": {
+          "pt": "Um tema de cores inspirado na terra dos pinheiros do Mundo.",
+          "en": "A color theme inspired by the pine land in the World."
+        },
+        "uses": [
+          {
+            "pt": "Vale no modo claro e no escuro.",
+            "en": "Works in light and dark mode."
+          }
+        ],
+        "example": null,
+        "cover": null,
+        "shots": [],
+        "changes": [
+          {
+            "version": "1.0.0",
+            "date": "2026-12-30",
+            "notes": [
+              {
+                "pt": "Primeira versão na loja.",
+                "en": "First version in the store."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "snow-theme",
+      "name": {
+        "pt": "Neve",
+        "en": "Snow"
+      },
+      "summary": {
+        "pt": "Branco gelado e azul de geleira, com um escuro de noite polar",
+        "en": "Icy white and glacier blue, with a polar night for dark mode"
+      },
+      "author": "pedroluizmossi",
+      "license": "MIT",
+      "types": [
+        "theme"
+      ],
+      "latest": "1.0.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "min_app": "0.41.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/snow-theme-1.0.0/snow-theme-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "6ca0226a262a9fa79bb13dff989b8f6b2625ffc57add2f2c8b933466b5a549e1"
+        }
+      ],
+      "items": [
+        {
+          "type": "theme",
+          "id": "snow",
+          "colors": {
+            "background": [
+              "oklch(0.968 0.009 240)",
+              "oklch(0.205 0.022 250)"
+            ],
+            "foreground": [
+              "oklch(0.22 0.028 250)",
+              "oklch(0.955 0.009 235)"
+            ],
+            "muted": [
+              "oklch(0.932 0.014 240)",
+              "oklch(0.292 0.028 248)"
+            ],
+            "muted-foreground": [
+              "oklch(0.45 0.03 248)",
+              "oklch(0.79 0.02 240)"
+            ],
+            "border": [
+              "oklch(0.86 0.018 242)",
+              "oklch(0.37 0.03 248)"
+            ],
+            "input": [
+              "oklch(0.59 0.03 245)",
+              "oklch(0.6 0.03 245)"
+            ],
+            "surface": [
+              "oklch(0.996 0.003 240)",
+              "oklch(0.248 0.025 250)"
+            ],
+            "primary": [
+              "oklch(0.47 0.095 238)",
+              "oklch(0.83 0.075 222)"
+            ],
+            "primary-foreground": [
+              "oklch(0.99 0.004 240)",
+              "oklch(0.21 0.035 245)"
+            ],
+            "ring": [
+              "oklch(0.53 0.1 236)",
+              "oklch(0.74 0.08 225)"
+            ]
+          }
+        }
+      ],
+      "page": {
+        "about": {
+          "pt": "Um tema de cores inspirado na terra da neve do Mundo.",
+          "en": "A color theme inspired by the snow land in the World."
+        },
+        "uses": [
+          {
+            "pt": "Vale no modo claro e no escuro.",
+            "en": "Works in light and dark mode."
+          }
+        ],
+        "example": null,
+        "cover": {
+          "kind": "image",
+          "image": {
+            "alt": {
+              "pt": "Neve",
+              "en": "Snow"
+            },
+            "light": {
+              "sha256": "a930dce92c6bb30c1b0b272ec75ca952ad58c1e30c52397ce68f1c09039beab0",
+              "size": 986
+            },
+            "dark": {
+              "sha256": "fc6582767acab78996836683f845443153c92b0bd3e1e8f9e06fa41fc8bb5e5d",
+              "size": 908
+            }
+          }
+        },
+        "shots": [],
+        "changes": [
+          {
+            "version": "1.0.0",
+            "date": "2026-12-30",
+            "notes": [
+              {
+                "pt": "Primeira versão na loja.",
+                "en": "First version in the store."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "revoked": [],
+  "collections": [
+    {
+      "id": "terras",
+      "name": {
+        "pt": "Terras",
+        "en": "Lands"
+      },
+      "summary": {
+        "pt": "Duas terras",
+        "en": "Two lands"
+      },
+      "about": {
+        "pt": "Combinam",
+        "en": "They match"
+      },
+      "packages": [
+        {
+          "id": "snow-theme",
+          "why": {
+            "pt": "Fria",
+            "en": "Cold"
+          }
+        },
+        {
+          "id": "pines-theme",
+          "why": {
+            "pt": "Verde",
+            "en": "Green"
+          }
+        }
+      ]
+    }
+  ],
+  "featured": [
+    {
+      "id": "snow-theme"
+    },
+    {
+      "id": "pines-theme"
+    },
+    {
+      "id": "snow-theme"
+    }
+  ]
+}

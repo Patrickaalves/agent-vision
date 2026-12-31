@@ -343,7 +343,7 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   só o nome e o tipo, em `images`, nunca o base64 ([0029](../contribuir/decisoes/0029-imagens-das-ferramentas.md)).
   Nas tarefas do Antigravity, a subpasta tem também `.agents/rules/`, com a função e as instruções da tarefa
   ([Autonomia](../referencia/autonomia.md#função-e-instruções)).
-- **Loja:** pasta `packages` ao lado do banco. `catalog.json` é o último catálogo conferido, com a assinatura, e cada pacote instalado
+- **Loja:** pasta `packages` ao lado do banco. `catalog.json` é o último catálogo conferido, com a assinatura, `.media` guarda as imagens das páginas da loja, que dá para apagar, e cada pacote instalado
   é uma subpasta com o `package.json` (o que ele é, a versão e o SHA-256) e as imagens em `files/`. A pasta é o registro: não há nada
   da loja no banco ([Loja](../guias/app/loja.md)). Os arquivos de um plugin ficam na pasta dos plugins, e aqui só o `package.json`, com o resumo
   dela. Um servidor MCP, skill, preset ou workflow fica no lugar de sempre (o banco, `skills` e `workflows`), e o `package.json` diz o que a loja criou e

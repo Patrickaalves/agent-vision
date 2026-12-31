@@ -182,6 +182,48 @@ async fn a_resposta_guardada_evita_outra_consulta() {
     assert_eq!(shop.asked.lock().unwrap().len(), 2, "o índice e a assinatura, uma vez só");
 }
 
+/// O `showcase/index.json` traz a Neve com uma capa, os Pinheiros e uma coleção com os dois.
+#[tokio::test]
+async fn a_imagem_da_vitrine_e_conferida_guardada_e_esquecida() {
+    const LIGHT: &str = "a930dce92c6bb30c1b0b272ec75ca952ad58c1e30c52397ce68f1c09039beab0";
+    const DARK: &str = "fc6582767acab78996836683f845443153c92b0bd3e1e8f9e06fa41fc8bb5e5d";
+    let light = include_bytes!("fixtures/showcase/a930dce92c6bb30c1b0b272ec75ca952ad58c1e30c52397ce68f1c09039beab0.webp");
+    let shop = Shop::new();
+    shop.put(URL, include_bytes!("fixtures/showcase/index.json"));
+    shop.put(&format!("{URL}.minisig"), include_bytes!("fixtures/showcase/index.json.minisig"));
+    let media = |sha256: &str| format!("https://loja.teste/media/{sha256}.webp");
+    shop.put(&media(LIGHT), light);
+    // Do tamanho certo, mas outra.
+    shop.put(&media(DARK), &[0; 908]);
+    let packages = shop.open();
+
+    let view = packages.view(false).await.unwrap();
+    assert_eq!(view.collections.iter().map(|one| (one.id.as_str(), one.packages.len())).collect::<Vec<_>>(), [("terras", 2)]);
+    assert_eq!(view.featured[0].id, "snow-theme");
+    assert!(view.packages.iter().all(|package| package.page.is_some()));
+
+    assert_eq!(packages.media(LIGHT).await.unwrap(), light);
+    assert!(matches!(packages.media(DARK).await, Err(StoreError::Refused(_))), "o que veio não é o que o catálogo diz");
+    let asked = shop.asked.lock().unwrap().len();
+    for unknown in ["0".repeat(64), "../catalog.json".into()] {
+        assert!(matches!(packages.media(&unknown).await, Err(StoreError::NotFound(_))));
+    }
+    assert_eq!(shop.asked.lock().unwrap().len(), asked, "o que o catálogo não cita nem chega à rede");
+
+    // Sem rede, vale a do disco; a que foi mexida ali não.
+    shop.net.lock().unwrap().remove(&media(LIGHT));
+    let packages = shop.open();
+    assert_eq!(packages.media(LIGHT).await.unwrap(), light);
+    let kept = shop.dir.path().join("packages/.media");
+    std::fs::write(kept.join(LIGHT), b"outra coisa").unwrap();
+    assert!(matches!(packages.media(LIGHT).await, Err(StoreError::Network(_))));
+
+    // O catálogo seguinte não a cita mais.
+    shop.first();
+    packages.view(true).await.unwrap();
+    assert_eq!(std::fs::read_dir(kept).unwrap().count(), 0);
+}
+
 #[tokio::test]
 async fn registro_estragado_e_sobra_de_queda_ficam_fora_da_lista() {
     let shop = Shop::new();

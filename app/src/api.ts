@@ -189,8 +189,8 @@ import type {
   WorktreeState,
 } from "@/bindings/core";
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
-import type { InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePlan, PackageRef, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
-export type { InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePlan, PackageRef, PlannedItem, StorePackage, StoreView };
+import type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
+export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
@@ -1461,6 +1461,12 @@ async function taskRemoteImage(id: string, url: string): Promise<Blob> {
   return resp.blob();
 }
 
+async function storeImage(sha256: string): Promise<Blob> {
+  const resp = await send(`${base()}/store/media/${encodeURIComponent(sha256)}`, { headers: await authHeaders() });
+  if (!resp.ok) throw apiError(await resp.text().catch(() => ""), resp.status);
+  return resp.blob();
+}
+
 /** O diff inteiro da worktree para `git apply` (`GET /tasks/{id}/patch`), nos bytes originais: pode não ser UTF-8. */
 async function taskPatch(id: string): Promise<Blob> {
   const resp = await send(`${base()}/tasks/${id}/patch`, { headers: await authHeaders() });
@@ -1758,6 +1764,8 @@ export const api = {
     }),
   /** A loja, vista por este app. Sem `refresh`, a resposta que o daemon guardou serve por algumas horas. */
   store: (refresh = false) => request<StoreView>(`/store${refresh ? "?refresh=true" : ""}`),
+  /** Uma imagem da vitrine, conferida pelo daemon. */
+  storeImage,
   /** Baixa e confere um pacote sem instalar. */
   tryPackage: (wanted: PackageRef) => request<PackageContent>("/store/try", { method: "POST", body: JSON.stringify(wanted) }),
   /** O que instalar faria aqui, com os textos inteiros. Não muda nada. */
