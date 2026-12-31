@@ -61,9 +61,19 @@ const CACHED_SNAPSHOT: BenchmarkSnapshot = {
   },
 };
 
+const ARTIFICIAL_ANALYSIS: Provider = {
+  ...(official as Provider[])[0]!,
+  id: "artificial-analysis",
+  plugin: "artificial-analysis",
+  label: "Artificial Analysis",
+  capabilities: ["models"],
+  enabled: true,
+  models: { site: "https://artificialanalysis.ai", keys: "https://artificialanalysis.ai/data-api" },
+};
+
 beforeEach(async () => {
   await i18n.changeLanguage("pt-BR");
-  vi.spyOn(api, "providers").mockResolvedValue(official as Provider[]);
+  vi.spyOn(api, "providers").mockResolvedValue([...(official as Provider[]), ARTIFICIAL_ANALYSIS]);
   vi.spyOn(api, "plugins").mockResolvedValue([]);
 });
 

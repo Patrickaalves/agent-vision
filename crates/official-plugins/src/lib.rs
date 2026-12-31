@@ -1,5 +1,5 @@
 //! Os plugins oficiais que o daemon já traz: GitHub ([`github`]), Azure DevOps ([`azure`]),
-//! webhook ([`webhook`]), Artificial Analysis ([`artificial_analysis`]) e Navegador ([`browser`]).
+//! webhook ([`webhook`]) e Navegador ([`browser`]).
 //!
 //! Eles falam o mesmo protocolo de qualquer plugin (`docs/referencia/provedores.md`): o daemon manda pedidos JSON-RPC e
 //! eles respondem. A diferença é onde rodam: numa thread do daemon, por um canal em memória, porque são código do
@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use av_plugin_sdk::{Error, codes};
 use serde_json::{Map, Value, json};
 
-pub mod artificial_analysis;
 pub mod azure;
 pub mod browser;
 pub mod github;
@@ -119,7 +118,7 @@ impl Official {
 }
 
 /// Todos, na ordem da tela.
-pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, webhook::OFFICIAL, artificial_analysis::OFFICIAL, browser::OFFICIAL];
+pub const ALL: &[Official] = &[github::OFFICIAL, azure::OFFICIAL, webhook::OFFICIAL, browser::OFFICIAL];
 
 // ------------------------------------------------------------- ferramentas
 

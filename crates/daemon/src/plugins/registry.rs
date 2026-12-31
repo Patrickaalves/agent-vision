@@ -1341,7 +1341,7 @@ max_autonomy = "full"
         escrever(tmp.path(), "github", MANIFESTO);
         let (registry, m) = (Registry::new(Some(tmp.path().to_owned())), manager());
         let ids = |m: &Manager| registry.approved(m).unwrap().into_iter().map(|p| (p.manifest.id, p.embedded)).collect::<Vec<_>>();
-        let all = ["artificial-analysis", "azure-devops", "browser", "github", "webhook"].map(|id| (id.to_owned(), true));
+        let all = ["azure-devops", "browser", "github", "webhook"].map(|id| (id.to_owned(), true));
         assert_eq!(ids(&m), all);
         assert!(registry.list(&m).unwrap().iter().any(|p| p.id == "github" && p.status == PluginStatus::Invalid), "a pasta aparece com o motivo");
         registry.set_config(&m, "github", Map::from_iter([("hosts".into(), "git.empresa.com".into())])).unwrap();
