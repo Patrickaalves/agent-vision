@@ -5,8 +5,10 @@ import { ActionButton } from "@/components/ActionButton";
 import { PlainButton } from "@/components/PlainButton";
 import { StatusPill } from "@/components/settings/PluginsPanel";
 import { runAction } from "@/lib/actions";
-import { localized, packageType, pluginItem, type PackageView } from "@/lib/packages";
+import { useConnections } from "@/lib/connections";
+import { localized, packageType, pluginItem, serverItem, type PackageView } from "@/lib/packages";
 import { usePlugins } from "@/lib/plugins";
+import { useContentsLine } from "./PackageContents";
 import { PackagePreview } from "./PackagePreview";
 
 /** O plugin instalado de um pacote da loja: o estado, ligar e desligar são os de Configurações → Plugins. */
@@ -22,10 +24,30 @@ function PluginActions({ id }: { id: string }) {
   </>;
 }
 
-/** Se o plugin instalado está ligado. */
-export function PluginState({ id }: { id: string }) {
-  const plugin = usePlugins().data?.find((other) => other.id === id);
-  return plugin && <StatusPill status={plugin.status} />;
+/** A conexão que o pacote criou, com o nome que ela tiver agora. */
+function usePackageConnection(pkg: PackageView) {
+  const item = pkg.installed ? serverItem(pkg) : undefined;
+  const list = useConnections(!!item).data;
+  return item && list?.find((connection) => connection.package === `${pkg.id}/${item.id}`);
+}
+
+function ServerActions({ pkg }: { pkg: PackageView }) {
+  const connection = usePackageConnection(pkg);
+  if (!connection) return null;
+  const target = { kind: "connection" as const, connection };
+  return <>
+    <ActionButton id="connection.toggle" target={target} />
+    <ActionButton id="connection.edit" target={target} />
+  </>;
+}
+
+/** Se o plugin ou o servidor instalado está ligado. */
+export function PackageState({ pkg }: { pkg: PackageView }) {
+  const plugins = usePlugins().data;
+  const connection = usePackageConnection(pkg);
+  const plugin = pkg.installed && pluginItem(pkg);
+  const status = plugin ? plugins?.find((other) => other.id === plugin.id)?.status : connection && (connection.enabled ? "enabled" : "disabled");
+  return status ? <StatusPill status={status} /> : null;
 }
 
 /** O que dá para fazer com o pacote agora. Cada botão só aparece quando se aplica. */
@@ -40,6 +62,7 @@ export function PackageActions({ pkg }: { pkg: PackageView }) {
       <ActionButton id="packages.install" target={target} />
       <ActionButton id="packages.use" target={target} />
       {plugin && pkg.installed && <PluginActions id={plugin.id} />}
+      {pkg.installed && serverItem(pkg) && <ServerActions pkg={pkg} />}
       {pkg.used && <span className="text-muted-fg text-sm">{t("store.used")}</span>}
       <ActionButton id="packages.remove" target={target} variant="ghost" iconOnly className="ms-auto" />
     </div>
@@ -50,9 +73,11 @@ export function PackageActions({ pkg }: { pkg: PackageView }) {
 export function PackageNotice({ pkg }: { pkg: PackageView }) {
   const { t, i18n } = useTranslation();
   const revoked = pkg.installed?.revoked;
-  const text = revoked ? t(`store.revoked.${revoked.action}`, { reason: localized(revoked.reason, i18n.language) })
+  const passive = pkg.items.some((item) => item.type === "preset" || item.type === "workflow");
+  const text = revoked ? t(revoked.action === "disable" && passive ? "store.revoked.passive" : `store.revoked.${revoked.action}`, { reason: localized(revoked.reason, i18n.language) })
     : pkg.needsApp ? t("store.needsApp", { version: pkg.needsApp })
     : pkg.installed?.modified ? t("store.modified")
+    : (pkg.installed?.edited?.length ?? 0) > 0 ? t("store.edited")
     : pkg.installed && !pkg.listed ? t("store.unlisted")
     : null;
   if (!text) return null;
@@ -63,6 +88,7 @@ export function PackageCard({ pkg, onOpen }: { pkg: PackageView; onOpen: () => v
   const { t, i18n } = useTranslation();
   const name = localized(pkg.name, i18n.language);
   const plugin = pluginItem(pkg);
+  const contents = useContentsLine(pkg);
   return (
     <li aria-label={name} className="border-line flex flex-col overflow-hidden rounded-lg border bg-[var(--av-surface)]">
       <PlainButton aria-label={t("store.open", { name })} title={t("store.open", { name })} onClick={onOpen} className="border-line block cursor-pointer border-b">
@@ -72,11 +98,12 @@ export function PackageCard({ pkg, onOpen }: { pkg: PackageView; onOpen: () => v
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex items-center gap-2">
             <h2 className="truncate text-sm font-semibold" title={name}>{name}</h2>
-            {plugin && pkg.installed && <PluginState id={plugin.id} />}
+            <PackageState pkg={pkg} />
           </div>
           <p className="text-muted-fg text-xs">{t(`store.type.${packageType(pkg)}`)} · {pkg.author}</p>
           <p className="text-muted-fg line-clamp-2 text-sm">{localized(pkg.summary, i18n.language)}</p>
           {plugin && <p className="text-muted-fg text-xs">{plugin.asks.network ? t("store.asks.network") : t("store.asks.offline")} · {t("store.asks.scopes", { count: plugin.asks.scopes.length })}</p>}
+          {contents && <p className="text-muted-fg text-xs">{contents}</p>}
         </div>
         <PackageNotice pkg={pkg} />
         <div className="mt-auto"><PackageActions pkg={pkg} /></div>

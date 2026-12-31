@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::line;
 use crate::Autonomy;
 
 /// O que o plugin pede. Um pedido que esta versão não conhece tira o pacote da lista: não dá para mostrar o que não se entende.
@@ -33,10 +34,6 @@ pub struct PluginOffers {
     /// O ícone da primeira tela, com o nome que o manifesto usa.
     #[serde(default)]
     pub icon: Option<String>,
-}
-
-fn line(text: &str, most: usize) -> bool {
-    !text.is_empty() && text.chars().count() <= most && !text.chars().any(char::is_control)
 }
 
 impl PluginAsks {

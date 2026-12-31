@@ -907,7 +907,15 @@ terminal: boolean, enabled: boolean,
 /**
  * Aviso para o usuário: credencial que não veio na importação, conexão que veio de um arquivo.
  */
-note?: string | null, created_at: string, updated_at: string, };
+note?: string | null, 
+/**
+ * Veio da loja: `<pacote>/<item>`. Acompanha a conexão quando ela muda de nome.
+ */
+package?: string | null, 
+/**
+ * Por que a loja tirou este servidor do ar. Enquanto ele for o da loja, não liga.
+ */
+blocked?: string | null, created_at: string, updated_at: string, };
 
 /**
  * Um servidor achado numa CLI.
@@ -1116,6 +1124,23 @@ export type ConversationLinkKind = "pull" | "issue";
 export type CreatorRule = { kind: ConversationLinkKind, command: string, };
 
 export type Credential = { source: CredentialSource, target: CredentialTarget, };
+
+/**
+ * A credencial que o servidor pede.
+ */
+export type CredentialAsk = { 
+/**
+ * O nome da variável, como o serviço a chama.
+ */
+var: string, target: CredentialTarget, 
+/**
+ * O servidor funciona sem ela.
+ */
+optional: boolean, 
+/**
+ * Onde a pessoa consegue uma.
+ */
+help?: Localized | null, };
 
 /**
  * De onde vem o segredo.
@@ -1495,7 +1520,15 @@ digest?: string | null,
 /**
  * Só de plugin: a pasta não está mais como a loja a deixou, e por isso ela não o atualiza. Nunca gravado.
  */
-modified?: boolean, };
+modified?: boolean, 
+/**
+ * Servidor MCP, skill, preset e workflow: o que a loja criou aqui.
+ */
+placed?: Array<Placed>, 
+/**
+ * Os itens de `placed` cujo texto a pessoa mudou. Nunca gravado.
+ */
+edited?: Array<string>, };
 
 /**
  * Uma fonte de itens disponível para um projeto, para a UI.
@@ -1600,7 +1633,7 @@ export type ItemKind = { "type": "theme", colors: { [key in string]: [string, st
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
-needs?: Localized | null, };
+needs?: Localized | null, } | { "type": "connection", server: ServerSpec, needs?: Localized | null, } | { "type": "skill", path: string, files: Array<string>, } | { "type": "preset", preset: PresetSpec, } | { "type": "workflow", path: string, access: Autonomy, };
 
 /**
  * Os textos nos idiomas do app. Sem o texto em português, vale o inglês.
@@ -1671,6 +1704,11 @@ export type LabelCount = { label: string, count: number, };
  * pasta de um projeto (vale para ela e as subpastas).
  */
 export type LabelRule = { label: string, prompt_contains?: string | null, project?: string | null, agent?: AgentKind | null, };
+
+/**
+ * O idioma do que a loja escreve ao instalar: o nome de um preset, a descrição de um servidor.
+ */
+export type Language = "pt" | "en";
 
 /**
  * Quem atende um nível.
@@ -1819,6 +1857,8 @@ export type MessageStatus = "failed" | "sent" | "delivered" | "read";
  * O papel de uma mensagem entre tarefas do av.
  */
 export type MessageTag = "instruction" | "question" | "notice" | "urgent_notice" | "finding" | "user" | "reply";
+
+export type Mine = "edited" | "gone";
 
 /**
  * Métricas de qualidade, velocidade e preço de um modelo.
@@ -2015,6 +2055,19 @@ export type PackageFile = { mime: string,
 data: string, };
 
 /**
+ * Instalar um pacote, ou atualizar o que está aqui.
+ */
+export type PackageInstall = { id: string, sha256: string, 
+/**
+ * O idioma do que a loja escreve aqui.
+ */
+language: Language, 
+/**
+ * Os itens que a pessoa mudou ou apagou e quer como a loja os traz.
+ */
+replace: Array<string>, };
+
+/**
  * O que um pacote traz.
  */
 export type PackageItem = { 
@@ -2025,7 +2078,12 @@ id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
-needs?: Localized | null, });
+needs?: Localized | null, } | { "type": "connection", server: ServerSpec, needs?: Localized | null, } | { "type": "skill", path: string, files: Array<string>, } | { "type": "preset", preset: PresetSpec, } | { "type": "workflow", path: string, access: Autonomy, });
+
+/**
+ * O que instalar ou atualizar um pacote faz aqui, para a pessoa ler antes.
+ */
+export type PackagePlan = { id: string, version: string, items: Array<PlannedItem>, };
 
 /**
  * Qual pacote o usuário viu ao clicar. Se o catálogo mudou desde então, o daemon recusa.
@@ -2078,6 +2136,23 @@ homes: Array<string>,
 items: Array<string>, };
 
 /**
+ * Um item que virou algo do usuário.
+ */
+export type Placed = { 
+/**
+ * O `id` do item no pacote.
+ */
+item: string, 
+/**
+ * O nome da conexão, da skill ou do workflow, ou o id do preset.
+ */
+target: string, 
+/**
+ * O resumo do texto como a loja o deixou.
+ */
+hash: string, };
+
+/**
  * Um passo do plano do agent ([`EventKind::Plan`]).
  */
 export type PlanItem = { text: string, status: PlanStatus, };
@@ -2093,6 +2168,32 @@ export type PlanStageRun = { stage_id: string, label: string, status: PlanStageS
 export type PlanStageStatus = "pending" | "waiting_approval" | "running" | "done" | "failed" | "skipped";
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
+
+export type PlannedChange = "create" | "update" | "same" | "remove";
+
+export type PlannedFile = { 
+/**
+ * O arquivo da skill. Vazio nos outros, que têm um texto só.
+ */
+path: string, before: string | null, after: string | null, };
+
+export type PlannedItem = { id: string, 
+/**
+ * O nome que ele tem, ou vai ter, aqui. Um nome já usado ganha um número.
+ */
+target: string, change: PlannedChange, 
+/**
+ * O que a pessoa fez com ele. Só troca se ela pedir (`PackageInstall::replace`).
+ */
+mine: Mine | null, 
+/**
+ * Os textos, com o que está aqui e o que a loja traz.
+ */
+files: Array<PlannedFile>, 
+/**
+ * Uma conexão que já fala com o mesmo servidor.
+ */
+twin: string | null, };
 
 /**
  * Quem deu o aceite de um item. A coordenadora só desfaz o automático (ADR 0018).
@@ -2371,6 +2472,19 @@ avatar?: Avatar | null, created_at: string, updated_at: string, };
  * O que o usuário edita num preset; o daemon cuida de id e datas.
  */
 export type PresetInput = { name: string, description: string, agent: AgentKind, model: string | null, effort: string | null, autonomy: Autonomy, isolated: boolean, instructions: string, delegates_to: Array<string>, mcp_servers?: Array<McpServerRef>, plugin_tools?: Array<string>, connections?: Array<string>, skills?: Array<string>, avatar?: Avatar | null, };
+
+/**
+ * Um preset de agent.
+ */
+export type PresetSpec = { description: Localized, instructions: string, autonomy: Autonomy, isolated: boolean, 
+/**
+ * Que modelo o trabalho pede. Sem ele, a CLI padrão, com o modelo dela.
+ */
+level?: ModelLevel | null, 
+/**
+ * Os itens `skill` deste pacote que ele usa.
+ */
+skills?: Array<string>, };
 
 /**
  * Uso de um preset num período (`GET /api/stats/presets`).
@@ -2932,6 +3046,19 @@ snippet: string, };
 export type SearchResult = { task: Task, hits: Array<SearchHit>, };
 
 /**
+ * Um servidor MCP: como falar com ele e o que ele oferece.
+ */
+export type ServerSpec = { transport: ConnectionTransport, credential?: CredentialAsk | null, 
+/**
+ * Só estas ferramentas. Vazio: todas.
+ */
+tools?: Array<string>, 
+/**
+ * As que só leem. Sem a lista, vale a marcação do servidor.
+ */
+read_tools?: Array<string> | null, };
+
+/**
  * Configuração de execução de um projeto (a janela Serviços): um comando que o daemon roda num
  * PTY, como dono do processo. Só a configuração fica no banco; o estado de execução é do daemon.
  */
@@ -3222,7 +3349,7 @@ export type SkillPlace = "user" | "plugin" | "project";
  */
 export type SkillSource = { 
 /**
- * `claude`, `codex`, `omp` ou `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi).
+ * `claude`, `codex`, `omp`, `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi) ou [`STORE_ORIGIN`].
  */
 origin: string, place: SkillPlace, 
 /**
@@ -3236,7 +3363,11 @@ path: string,
 /**
  * [`tree_hash`] da cópia logo depois de importar.
  */
-hash: string, imported_at: string, };
+hash: string, imported_at: string, 
+/**
+ * Por que a loja tirou esta skill do ar. Bloqueada, ela não chega a nenhum agent.
+ */
+blocked?: string | null, };
 
 export type SkillState = "missing" | "current" | "outdated" | "foreign";
 

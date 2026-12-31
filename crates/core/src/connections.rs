@@ -134,6 +134,12 @@ pub struct Connection {
     /// Aviso para o usuário: credencial que não veio na importação, conexão que veio de um arquivo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Veio da loja: `<pacote>/<item>`. Acompanha a conexão quando ela muda de nome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    /// Por que a loja tirou este servidor do ar. Enquanto ele for o da loja, não liga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -703,6 +709,8 @@ mod tests {
             terminal: false,
             enabled: true,
             note: None,
+            package: None,
+            blocked: None,
             created_at: now,
             updated_at: now,
         };

@@ -582,6 +582,7 @@ pub(crate) fn router_parts(
     plugin_hosts.vault.set(vault.clone()).ok();
     services.set_vault(vault.clone());
     let store_plugins = packages::Plugins { registry: registry.clone(), manager: manager.clone(), hosts: plugin_hosts.clone() };
+    let store_library = packages::Library { manager: manager.clone(), connections: connections.clone() };
     let state = AppState {
         integrations: manager.integrations(),
         code: std::sync::Arc::default(),
@@ -621,7 +622,7 @@ pub(crate) fn router_parts(
         sessions,
         benchmarks: std::sync::Arc::new(benchmarks::Benchmarks::new(&config.db_path, config.benchmarks_ttl_hours, vault.clone(), plugin_hosts.clone())),
         updates: update::Updates::from_env(&config.db_path),
-        packages: packages::Packages::from_env(&config.db_path, store_plugins),
+        packages: packages::Packages::from_env(&config.db_path, store_plugins, store_library),
         usage: std::sync::Arc::default(),
         plugins: registry,
         plugin_hosts: plugin_hosts.clone(),

@@ -62,6 +62,8 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
   // Experimentar mostra o app inteiro: o detalhe sai da frente, e não volta quando a prévia acaba.
   useEffect(() => { if (item !== undefined && trial?.id === item) onNavigate({ tab, type }); });
   const updates = here.filter((pkg) => pkg.update).length;
+  // Só os tipos que a loja tem agora, e o da URL.
+  const types = PACKAGE_TYPES.filter((one) => one === type || all.some((pkg) => pkg.listed && packageType(pkg) === one));
 
   return (
     <AreaPage
@@ -82,7 +84,7 @@ export function StoreScreen({ tab = "discover", type = "all", item, onNavigate }
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl aria-label={t("store.filter")} value={type} onValueChange={(value) => value && onNavigate({ tab, type: value as StoreType })} className="flex-wrap text-sm">
               <SegmentedControlIndicator />
-              {(["all", ...PACKAGE_TYPES] as const).map((value) => <SegmentedControlItem key={value} value={value}>{t(`store.types.${value}`)}</SegmentedControlItem>)}
+              {(["all", ...types] as const).map((value) => <SegmentedControlItem key={value} value={value}>{t(`store.types.${value}`)}</SegmentedControlItem>)}
             </SegmentedControl>
             <Input type="search" aria-label={t("store.search")} placeholder={t("store.search")} value={search} onChange={(event) => setSearch(event.target.value)} className="w-64 max-w-full" />
           </div>

@@ -91,11 +91,14 @@ pub enum SkillPlace {
     Project,
 }
 
+/// A origem de uma skill que veio da loja (ADR 0101): `place_name` é o pacote, e `path`, o item.
+pub const STORE_ORIGIN: &str = "store";
+
 /// De onde uma skill da biblioteca foi importada (`settings`, chave `skill_sources`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export, export_to = "core.ts")]
 pub struct SkillSource {
-    /// `claude`, `codex`, `omp` ou `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi).
+    /// `claude`, `codex`, `omp`, `agents` (a pasta `~/.agents/skills`, lida pelo Codex e pelo Oh My Pi) ou [`STORE_ORIGIN`].
     pub origin: String,
     #[serde(default)]
     pub place: SkillPlace,
@@ -108,6 +111,16 @@ pub struct SkillSource {
     pub hash: String,
     #[ts(type = "string")]
     pub imported_at: DateTime<Utc>,
+    /// Por que a loja tirou esta skill do ar. Bloqueada, ela não chega a nenhum agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+}
+
+impl SkillSource {
+    /// Se a skill é o item `item` do pacote `package` da loja.
+    pub fn is_from_store(&self, package: &str, item: &str) -> bool {
+        self.origin == STORE_ORIGIN && self.place_name.as_deref() == Some(package) && self.path == item
+    }
 }
 
 /// A pasta da CLI de onde a skill veio, comparada com a cópia da biblioteca.
@@ -432,6 +445,47 @@ impl SkillLibrary {
         Ok(())
     }
 
+    /// Troca a skill inteira por estes arquivos, de uma vez.
+    pub fn put(&self, name: &str, files: &std::collections::BTreeMap<String, String>) -> anyhow::Result<()> {
+        let target = self.skill_dir(name)?;
+        std::fs::create_dir_all(&self.dir)?;
+        let staging = tempfile::Builder::new().prefix(".import-").tempdir_in(&self.dir)?;
+        for (path, text) in files {
+            let rel = safe_relative(path).ok_or_else(|| anyhow::anyhow!("caminho inválido: {path:?}"))?;
+            let file = staging.path().join(rel);
+            std::fs::create_dir_all(file.parent().unwrap_or(staging.path()))?;
+            std::fs::write(file, text)?;
+        }
+        // A anterior só some depois que a nova está no lugar.
+        let old = target.exists().then(|| self.dir.join(format!(".fora-{}", uuid::Uuid::new_v4())));
+        if let Some(old) = &old {
+            std::fs::rename(&target, old)?;
+        }
+        let staged = staging.keep();
+        if let Err(e) = std::fs::rename(&staged, &target) {
+            if let Some(old) = &old {
+                let _ = std::fs::rename(old, &target);
+            }
+            let _ = std::fs::remove_dir_all(staged);
+            return Err(e.into());
+        }
+        if let Some(old) = old {
+            let _ = std::fs::remove_dir_all(old);
+        }
+        Ok(())
+    }
+
+    /// Todos os arquivos da skill, pelo caminho. Um que não dá para ler fica com o motivo no lugar do texto.
+    pub fn texts(&self, name: &str) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
+        let dir = self.skill_dir(name)?;
+        let mut out = std::collections::BTreeMap::from([("SKILL.md".to_owned(), self.read(name)?)]);
+        for path in list_files(&dir) {
+            let text = self.read_file(name, &path).unwrap_or_else(|e| format!("({e})"));
+            out.insert(path, text);
+        }
+        Ok(out)
+    }
+
     /// As skills das pastas `roots`, comparadas com a biblioteca. `sources` diz de onde veio cada skill
     /// importada (nome → origem).
     pub fn candidates(&self, roots: &[SkillRoot], sources: &std::collections::BTreeMap<String, SkillSource>) -> Vec<SkillCandidate> {
@@ -694,6 +748,7 @@ mod tests {
             path: claude.join("revisar").display().to_string(),
             hash: library.hash("revisar").unwrap(),
             imported_at: Utc::now(),
+            blocked: None,
         };
         let sources = [("revisar".to_owned(), source)].into_iter().collect();
         let roots = [SkillRoot::user("agents", agents.clone()), SkillRoot::user("claude", claude.clone())];

@@ -2,13 +2,15 @@
 // instalado: põe os temas na página, monta visuais e mascotes e aplica a prévia do Experimentar.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageItem, type PackageRef, type StorePackage, type StoreView } from "@/api";
+import { useTranslation } from "react-i18next";
+import { api, ApiError, type InstalledPackage, type Localized, type PackageContent, type PackageInstall, type PackageItem, type PackageRef, type StorePackage, type StoreView } from "@/api";
 import type { PackageArt, PackageChoice } from "@/lib/package-art";
-import { isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
+import { classOf, isPackageItem, packageItemId, packageOf, type PackageType } from "@/lib/package-id";
 import { applyPackageThemes, saveBootTheme, themeCss, type PackageTheme } from "@/lib/package-themes";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { buildMascot, buildPackageSkin, setPackageSkins, type MascotSheet, type MascotSpec, type Skin, type SkinSpec } from "@/lib/skins";
 import { DEFAULT_SETTINGS, type UserSettings } from "@/lib/user-settings";
+import { WORKFLOWS_KEY } from "@/lib/workflows";
 
 export const PACKAGES_KEY = ["packages"] as const;
 export const STORE_KEY = ["store"] as const;
@@ -31,12 +33,21 @@ export function useRefreshStore() {
   return useMutation({ mutationFn: () => api.store(true), onSuccess: (view) => qc.setQueryData<StoreView>(STORE_KEY, view) });
 }
 
-const reread = (qc: QueryClient) => Promise.all([PACKAGES_KEY, STORE_KEY, PLUGINS_KEY].map((queryKey) => qc.invalidateQueries({ queryKey })));
+/** O que a loja cria ou bloqueia fora da lista dela: o daemon não avisa mudança de conexão nem de skill. */
+const OWNED_KEYS = [["connections"], ["skills"], ["presets"], ["projects"], WORKFLOWS_KEY] as const;
+const rereadOwned = (qc: QueryClient) => { for (const queryKey of OWNED_KEYS) void qc.invalidateQueries({ queryKey }); };
+const reread = (qc: QueryClient) => {
+  rereadOwned(qc);
+  return Promise.all([PACKAGES_KEY, STORE_KEY, PLUGINS_KEY].map((queryKey) => qc.invalidateQueries({ queryKey })));
+};
+
+/** O idioma do que a loja escreve ao instalar. */
+export const storeLanguage = (language: string): PackageInstall["language"] => (language.startsWith("pt") ? "pt" : "en");
 
 export function useInstallPackage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (wanted: PackageRef) => api.installPackage(wanted),
+    mutationFn: (wanted: PackageInstall) => api.installPackage(wanted),
     onSuccess: ({ id, version }, wanted) => {
       // A prévia já trouxe as imagens: o pacote entra em uso sem piscar.
       const art = qc.getQueryData<LoadedArt>(previewKey(wanted));
@@ -71,7 +82,7 @@ export function loadArt({ id: pkg, items, files }: PackageContent): LoadedArt {
   const mascots = new Map<string, MascotSheet>();
   const urls = new Map(Object.entries(files).filter(([, file]) => file.mime.startsWith("image/")).map(([path, file]) => [path, blobUrl(file.mime, file.data)]));
   for (const item of items) {
-    if (item.type === "theme" || item.type === "plugin") continue;
+    if (item.type !== "skin" && item.type !== "mascot") continue;
     const id = packageItemId(pkg, item.id);
     const prefix = item.path ? `${item.path}/` : "";
     const own = Object.fromEntries([...urls].filter(([path]) => path.startsWith(prefix)).map(([path, url]) => [path.slice(prefix.length), url]));
@@ -173,6 +184,11 @@ export const pluginItem = ({ items }: Pick<PackageView, "items">): PluginItem | 
 
 /** O tipo de um pacote é o do primeiro item: é por ele que a loja filtra. */
 export const packageType = (pkg: Pick<PackageView, "items">): PackageType => pkg.items[0]!.type;
+export const packageClass = (pkg: Pick<PackageView, "items">) => classOf(packageType(pkg));
+
+/** O servidor MCP de um pacote, que também vem sempre sozinho. */
+export type ServerItem = Extract<PackageItem, { type: "connection" }>;
+export const serverItem = ({ items }: Pick<PackageView, "items">): ServerItem | undefined => items.find((item) => item.type === "connection");
 
 export interface Trial {
   id: string;
@@ -271,18 +287,23 @@ export function usePackageUpdates({ storeCheck, storeAutoUpdate }: UserSettings,
   const store = useQuery({ ...storeQuery, enabled: storeCheck && online && some, refetchInterval: CHECK_EVERY_MS }).data;
   // Um catálogo novo pode ter retirado algo que está instalado: quem diz é a lista dos instalados.
   const published = store?.generated_at;
-  useEffect(() => { if (published) void qc.invalidateQueries({ queryKey: PACKAGES_KEY }); }, [qc, published]);
+  useEffect(() => {
+    if (!published) return;
+    void qc.invalidateQueries({ queryKey: PACKAGES_KEY });
+    rereadOwned(qc);
+  }, [qc, published]);
   const install = useInstallPackage().mutate;
+  const language = storeLanguage(useTranslation().i18n.language);
   const tried = useRef(new Set<string>());
   const waiting = store?.packages.filter((pkg) => pkg.update);
   useEffect(() => {
     if (!storeAutoUpdate) return;
-    // Um plugin executa código: a versão nova dele só entra pelo clique.
-    for (const { id, sha256 } of waiting?.filter((pkg) => !pluginItem(pkg)) ?? []) {
+    // O resto executa código ou instrui os agents: a versão nova só entra depois de a pessoa ler.
+    for (const { id, sha256 } of waiting?.filter((pkg) => packageClass(pkg) === "look") ?? []) {
       if (tried.current.has(sha256)) continue;
       tried.current.add(sha256);
-      install({ id, sha256 });
+      install({ id, sha256, language, replace: [] });
     }
-  }, [storeAutoUpdate, waiting, install]);
+  }, [storeAutoUpdate, waiting, install, language]);
   return storeCheck && some ? waiting?.length ?? 0 : 0;
 }

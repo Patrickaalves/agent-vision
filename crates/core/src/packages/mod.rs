@@ -4,15 +4,19 @@
 //! - [`catalog`]: o `index.json` assinado do repositório `agent-vision-store`, com as versões e as revogadas.
 //! - [`look`]: os tipos que só mudam a aparência (tema, visual do Mundo e mascote).
 //! - [`plugin`]: o plugin, que executa código. Vem sozinho no pacote, vai para a pasta dos plugins e entra desligado (ADR 0100).
+//! - [`library`]: o servidor MCP, a skill, o preset e o workflow, que viram algo do usuário e ficam com quem já cuida deles (ADR 0101).
 //!
 //! # Regras
 //!
 //! - **Só vale o que a assinatura cobre.** O índice traz a descrição inteira de cada item, e o pacote só acrescenta imagens. O
 //!   SHA-256 do pacote está no índice, então nada fora dele decide algo.
 //! - **O tipo do item diz o que ele pode fazer, nunca o autor.** Um tipo desconhecido tira o pacote da lista, sem derrubar as outras.
+//! - **Um pacote tem uma classe só** ([`Class`]): o que muda a aparência nunca viaja junto com o que instrui um agent ou executa algo, porque
+//!   a loja pergunta coisas diferentes de cada um.
 //! - **Um pacote de aparência só tem dado e imagem.** Cor é número, filtro é de uma lista fechada, e o tipo do arquivo sai dos bytes.
 
 pub mod catalog;
+pub mod library;
 pub mod look;
 pub mod plugin;
 
@@ -46,6 +50,25 @@ pub enum PackageError {
 pub struct Localized {
     pub pt: String,
     pub en: String,
+}
+
+/// O idioma do que a loja escreve ao instalar: o nome de um preset, a descrição de um servidor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum Language {
+    #[default]
+    Pt,
+    En,
+}
+
+impl Localized {
+    pub fn get(&self, language: Language) -> &str {
+        match language {
+            Language::Pt => &self.pt,
+            Language::En => &self.en,
+        }
+    }
 }
 
 /// O que um pacote traz.
@@ -86,6 +109,41 @@ pub enum ItemKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         needs: Option<Localized>,
     },
+    /// Um servidor MCP. O `id` do item é o nome da conexão.
+    Connection {
+        server: library::ServerSpec,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        needs: Option<Localized>,
+    },
+    /// Uma skill. O `id` é o nome dela, `path`, a pasta no pacote, e `files`, os arquivos dentro dela.
+    Skill { path: String, files: Vec<String> },
+    Preset { preset: library::PresetSpec },
+    /// Um workflow. `path` é o arquivo no pacote, e `access`, o maior acesso que algum passo pede.
+    Workflow { path: String, access: crate::Autonomy },
+}
+
+/// O que um item pode fazer, e por isso o que a loja pergunta antes de instalar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    /// Só muda a aparência.
+    Look,
+    /// Instrui os agents.
+    Guide,
+    /// Liga o app a um servidor MCP.
+    Connection,
+    /// Executa código.
+    Plugin,
+}
+
+impl ItemKind {
+    pub fn class(&self) -> Class {
+        match self {
+            Self::Theme { .. } | Self::Skin { .. } | Self::Mascot { .. } => Class::Look,
+            Self::Skill { .. } | Self::Preset { .. } | Self::Workflow { .. } => Class::Guide,
+            Self::Connection { .. } => Class::Connection,
+            Self::Plugin { .. } => Class::Plugin,
+        }
+    }
 }
 
 impl PackageItem {
@@ -99,29 +157,48 @@ impl PackageItem {
             ItemKind::Mascot { path, spec } => folder(path).and_then(|()| spec.check()),
             ItemKind::Plugin { path, .. } if path.is_empty() => Err("falta a pasta do plugin".into()),
             ItemKind::Plugin { path, asks, offers, .. } => folder(path).and_then(|()| asks.check()).and_then(|()| offers.check()),
+            ItemKind::Connection { server, .. } => server.check(&self.id),
+            ItemKind::Skill { path, files } => folder(path).and_then(|()| library::check_skill(&self.id, files)),
+            ItemKind::Preset { preset } => preset.check(&self.name),
+            ItemKind::Workflow { path, .. } => library::check_workflow(path),
         }
         .map_err(|why| format!("{}: {why}", self.id))
     }
 
-    /// As imagens que o item usa, pelo caminho no pacote. Os arquivos de um plugin não passam por aqui.
+    /// As imagens que o item usa, pelo caminho no pacote. Os arquivos dos outros tipos não passam por aqui.
     pub fn files(&self) -> Vec<String> {
         match &self.kind {
-            ItemKind::Theme { .. } | ItemKind::Plugin { .. } => Vec::new(),
             ItemKind::Skin { path, spec } => spec.arts().into_iter().map(|art| join(path, art)).collect(),
             ItemKind::Mascot { path, spec } => vec![join(path, &spec.art)],
+            _ => Vec::new(),
         }
     }
 }
 
-/// Confere os itens de um pacote. Um plugin vem sozinho: a loja pergunta e guarda coisas diferentes de um item que só tem dado.
+/// Confere os itens de um pacote: uma classe só, e o plugin e o servidor MCP vêm sozinhos.
 fn check_items(items: &[PackageItem]) -> Result<(), String> {
-    if items.is_empty() {
-        return Err("pacote sem itens".into());
+    let Some(class) = class_of(items) else { return Err("pacote sem itens".into()) };
+    if items.iter().any(|item| item.kind.class() != class) {
+        return Err("o pacote mistura itens de classes diferentes".into());
     }
-    if items.len() > 1 && plugin_of(items).is_some() {
-        return Err("um plugin vem sozinho no pacote".into());
+    if items.len() > 1 && matches!(class, Class::Plugin | Class::Connection) || items.len() > library::MAX_ITEMS {
+        return Err("itens demais: um plugin ou um servidor MCP vem sozinho no pacote".into());
     }
-    items.iter().try_for_each(PackageItem::check)
+    items.iter().try_for_each(PackageItem::check)?;
+    let has = |id: &String| items.iter().any(|item| item.id == *id && matches!(item.kind, ItemKind::Skill { .. }));
+    for item in items {
+        if let ItemKind::Preset { preset } = &item.kind
+            && let Some(missing) = preset.skills.iter().find(|id| !has(id))
+        {
+            return Err(format!("{}: a skill {missing} não está no pacote", item.id));
+        }
+    }
+    Ok(())
+}
+
+/// A classe do pacote. `None` sem itens.
+pub fn class_of(items: &[PackageItem]) -> Option<Class> {
+    items.first().map(|item| item.kind.class())
 }
 
 /// O plugin que o pacote traz.
@@ -131,6 +208,11 @@ pub fn plugin_of(items: &[PackageItem]) -> Option<&PackageItem> {
 
 fn join(folder: &str, file: &str) -> String {
     if folder.is_empty() { file.to_owned() } else { format!("{folder}/{file}") }
+}
+
+/// Uma linha de texto, sem caractere de controle e até um tamanho.
+fn line(text: &str, most: usize) -> bool {
+    !text.is_empty() && text.chars().count() <= most && !text.chars().any(char::is_control)
 }
 
 fn folder(path: &str) -> Result<(), String> {
@@ -160,13 +242,85 @@ pub struct InstalledPackage {
     /// Só de plugin: a pasta não está mais como a loja a deixou, e por isso ela não o atualiza. Nunca gravado.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub modified: bool,
+    /// Servidor MCP, skill, preset e workflow: o que a loja criou aqui.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placed: Vec<Placed>,
+    /// Os itens de `placed` cujo texto a pessoa mudou. Nunca gravado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited: Vec<String>,
+}
+
+/// Um item que virou algo do usuário.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct Placed {
+    /// O `id` do item no pacote.
+    pub item: String,
+    /// O nome da conexão, da skill ou do workflow, ou o id do preset.
+    pub target: String,
+    /// O resumo do texto como a loja o deixou.
+    pub hash: String,
+}
+
+/// O que instalar ou atualizar um pacote faz aqui, para a pessoa ler antes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PackagePlan {
+    pub id: String,
+    pub version: String,
+    pub items: Vec<PlannedItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PlannedItem {
+    pub id: String,
+    /// O nome que ele tem, ou vai ter, aqui. Um nome já usado ganha um número.
+    pub target: String,
+    pub change: PlannedChange,
+    /// O que a pessoa fez com ele. Só troca se ela pedir (`PackageInstall::replace`).
+    pub mine: Option<Mine>,
+    /// Os textos, com o que está aqui e o que a loja traz.
+    pub files: Vec<PlannedFile>,
+    /// Uma conexão que já fala com o mesmo servidor.
+    pub twin: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum PlannedChange {
+    Create,
+    Update,
+    /// A loja não mudou nada nele.
+    Same,
+    /// Não vem mais no pacote.
+    Remove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "core.ts")]
+pub enum Mine {
+    Edited,
+    /// Ela o apagou.
+    Gone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct PlannedFile {
+    /// O arquivo da skill. Vazio nos outros, que têm um texto só.
+    pub path: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 impl InstalledPackage {
     pub fn new(package: &CatalogPackage, installed_at: DateTime<Utc>) -> Self {
         let CatalogPackage { id, name, summary, author, license, items, .. } = package.clone();
         let latest = package.latest();
-        Self { id, version: latest.version.to_string(), sha256: latest.sha256.clone(), name, summary, author, license, items, installed_at, revoked: None, digest: None, modified: false }
+        Self { id, version: latest.version.to_string(), sha256: latest.sha256.clone(), name, summary, author, license, items, installed_at, revoked: None, digest: None, modified: false, placed: Vec::new(), edited: Vec::new() }
     }
 
     /// Relido do disco, o registro passa pelas mesmas conferências do catálogo.
@@ -248,6 +402,27 @@ pub struct StorePackage {
 pub struct PackageRef {
     pub id: String,
     pub sha256: String,
+}
+
+/// Instalar um pacote, ou atualizar o que está aqui.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, export_to = "core.ts")]
+pub struct PackageInstall {
+    pub id: String,
+    pub sha256: String,
+    /// O idioma do que a loja escreve aqui.
+    #[serde(default)]
+    pub language: Language,
+    /// Os itens que a pessoa mudou ou apagou e quer como a loja os traz.
+    #[serde(default)]
+    pub replace: Vec<String>,
+}
+
+impl PackageInstall {
+    pub fn package(&self) -> PackageRef {
+        PackageRef { id: self.id.clone(), sha256: self.sha256.clone() }
+    }
 }
 
 /// O que o app precisa para usar um pacote, instalado ou só em prévia.

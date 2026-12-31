@@ -48,6 +48,11 @@ impl Manager {
 
     /// Cria (`previous` vazio) ou muda uma conexão. Mudar o nome atualiza presets e projetos que a citam.
     pub fn save_connection(&self, previous: Option<&str>, input: ConnectionInput) -> Result<Connection> {
+        self.save_connection_from(previous, input, None)
+    }
+
+    /// Como [`Self::save_connection`]; `package` é o item da loja de onde a conexão vem agora.
+    pub(super) fn save_connection_from(&self, previous: Option<&str>, input: ConnectionInput, package: Option<String>) -> Result<Connection> {
         let input = connections::validate(input).map_err(ManagerError::Invalid)?;
         let all = self.connections()?;
         let existing = match previous {
@@ -60,8 +65,15 @@ impl Manager {
         if existing.is_none() && all.len() >= connections::MAX_CONNECTIONS {
             return Err(ManagerError::Invalid(format!("o daemon guarda até {} conexões", connections::MAX_CONNECTIONS)));
         }
+        // O bloqueio é do servidor que a loja entregou: quem escreve outro no lugar dele, ou recebe a versão corrigida, segue livre.
+        let blocked = existing.as_ref().filter(|c| package.is_none() && c.transport == input.transport).and_then(|c| c.blocked.clone());
+        if let Some(reason) = blocked.as_ref().filter(|_| input.enabled) {
+            return Err(ManagerError::Conflict(format!("a loja tirou este servidor do ar: {reason}")));
+        }
         let now = Utc::now();
         let connection = Connection {
+            package: package.or_else(|| existing.as_ref().and_then(|c| c.package.clone())),
+            blocked,
             name: input.name,
             description: input.description,
             transport: input.transport,
@@ -345,13 +357,19 @@ impl Manager {
         self.load_setting(SKILL_FLAGS_KEY)
     }
 
-    fn skill_sources(&self) -> Result<BTreeMap<String, SkillSource>> {
+    pub(super) fn skill_sources(&self) -> Result<BTreeMap<String, SkillSource>> {
         self.load_setting(SKILL_SOURCES_KEY)
     }
 
-    /// As skills da biblioteca, com onde cada uma vale e de onde veio. Barato: é o que as tarefas e o
-    /// terminal usam; o resto da tela de configurações está em [`Manager::skills_detailed`].
+    /// As skills que podem chegar a um agent, com onde cada uma vale e de onde veio. Barato: é o que as tarefas e o
+    /// terminal usam; o resto da tela de configurações está em [`Manager::skills_detailed`], com as que a loja tirou do ar.
     pub fn skills(&self) -> Result<Vec<Skill>> {
+        let mut list = self.all_skills()?;
+        list.retain(|skill| skill.source.as_ref().is_none_or(|source| source.blocked.is_none()));
+        Ok(list)
+    }
+
+    fn all_skills(&self) -> Result<Vec<Skill>> {
         let flags = self.skill_flags()?;
         let sources = self.skill_sources()?;
         let mut list = self.skill_library().list()?;
@@ -367,7 +385,7 @@ impl Manager {
     /// As skills com o que a tela de configurações mostra: se a cópia foi editada depois de importada, como
     /// está a pasta da CLI de onde veio e quais presets e projetos a citam. Lê as pastas e calcula hashes.
     pub fn skills_detailed(&self) -> Result<Vec<Skill>> {
-        let mut list = self.skills()?;
+        let mut list = self.all_skills()?;
         let presets = self.inner.store.list_presets()?;
         let projects = self.inner.store.list_projects()?;
         let library = self.skill_library();
@@ -376,6 +394,10 @@ impl Manager {
             skill.projects = projects.iter().filter(|p| p.skills.contains(&skill.name)).map(|p| p.name.clone()).collect();
             let Some(source) = &skill.source else { continue };
             skill.edited = library.hash(&skill.name).is_ok_and(|h| h != source.hash);
+            // Quem diz se há versão nova é a loja.
+            if source.origin == crate::skills::STORE_ORIGIN {
+                continue;
+            }
             let upstream = std::path::Path::new(&source.path);
             skill.upstream = Some(match upstream.join("SKILL.md").is_file().then(|| crate::skills::tree_hash(upstream).ok()).flatten() {
                 None => Upstream::Missing,
@@ -534,10 +556,25 @@ impl Manager {
                 path: candidate.path,
                 hash,
                 imported_at: Utc::now(),
+                blocked: None,
             },
         );
         self.save_setting(SKILL_SOURCES_KEY, &sources)?;
         self.skill(target)
+    }
+
+    /// A skill `name` passa a ser só do usuário.
+    pub(super) fn forget_skill_source(&self, name: &str) -> Result<()> {
+        let mut sources = self.skill_sources()?;
+        sources.remove(name);
+        self.save_setting(SKILL_SOURCES_KEY, &sources)
+    }
+
+    /// Guarda de onde a skill `name` veio.
+    pub(super) fn save_skill_source(&self, name: &str, source: SkillSource) -> Result<()> {
+        let mut sources = self.skill_sources()?;
+        sources.insert(name.to_owned(), source);
+        self.save_setting(SKILL_SOURCES_KEY, &sources)
     }
 
     // ------------------------------------------------------------ camadas
@@ -632,7 +669,7 @@ impl Manager {
     }
 }
 
-fn check_skill_name(name: &str) -> Result<()> {
+pub(super) fn check_skill_name(name: &str) -> Result<()> {
     if crate::skills::valid_name(name) {
         return Ok(());
     }

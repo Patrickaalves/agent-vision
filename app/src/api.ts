@@ -189,8 +189,8 @@ import type {
   WorktreeState,
 } from "@/bindings/core";
 import type { BenchmarkCache, ModelBenchmark } from "@/bindings/core";
-import type { InstalledPackage, Localized, PackageContent, PackageItem, PackageRef, StorePackage, StoreView } from "@/bindings/core";
-export type { InstalledPackage, Localized, PackageContent, PackageItem, PackageRef, StorePackage, StoreView };
+import type { InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePlan, PackageRef, PlannedItem, StorePackage, StoreView } from "@/bindings/core";
+export type { InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePlan, PackageRef, PlannedItem, StorePackage, StoreView };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
@@ -1748,7 +1748,9 @@ export const api = {
   store: (refresh = false) => request<StoreView>(`/store${refresh ? "?refresh=true" : ""}`),
   /** Baixa e confere um pacote sem instalar. */
   tryPackage: (wanted: PackageRef) => request<PackageContent>("/store/try", { method: "POST", body: JSON.stringify(wanted) }),
-  installPackage: (wanted: PackageRef) => request<InstalledPackage>("/store/install", { method: "POST", body: JSON.stringify(wanted) }),
+  /** O que instalar faria aqui, com os textos inteiros. Não muda nada. */
+  planPackage: (wanted: PackageInstall) => request<PackagePlan>("/store/plan", { method: "POST", body: JSON.stringify(wanted) }),
+  installPackage: (wanted: PackageInstall) => request<InstalledPackage>("/store/install", { method: "POST", body: JSON.stringify(wanted) }),
   packages: () => request<InstalledPackage[]>("/packages"),
   packageContent: (id: string) => request<PackageContent>(`/packages/${encodeURIComponent(id)}/content`),
   removePackage: (id: string) => request<void>(`/packages/${encodeURIComponent(id)}`, { method: "DELETE" }),

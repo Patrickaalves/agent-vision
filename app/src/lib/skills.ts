@@ -18,6 +18,7 @@ const KNOWN: { id: string; brand: Brand }[] = [
   { id: "omp", brand: "omp" },
   { id: "agy", brand: "google" },
   { id: "agents", brand: "other" },
+  { id: "store", brand: "other" },
 ];
 
 export function originBrand(origin: string): Brand {

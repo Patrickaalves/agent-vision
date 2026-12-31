@@ -181,7 +181,7 @@ function ConnectionDialogForm({ editing, onClose }: { editing: Connection | null
           <DialogDescription className="text-muted-fg text-sm">{t("connections.dialogDescription")}</DialogDescription>
         </div>
 
-        {!editing && (
+        {!editing && catalog.length > 0 && (
           <Field>
             <FieldLabel>{t("connections.catalog")}</FieldLabel>
             <Select

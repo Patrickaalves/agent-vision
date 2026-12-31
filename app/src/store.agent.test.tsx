@@ -79,7 +79,7 @@ test("manter instala o que a pessoa viu, põe em uso e guarda as cores para a pr
   press(await card("Neve"), "Experimentar");
   press(await screen.findByRole("region", { name: "Prévia da loja" }), "Manter");
   await waitFor(() => expect(screen.queryByRole("region", { name: "Prévia da loja" })).toBeNull());
-  expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s1" });
+  expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s1", language: "pt", replace: [] });
   expect(preset()).toBe("pkg:snow-theme/snow");
   expect(saved().preset).toBe("pkg:snow-theme/snow");
   await waitFor(() => expect(JSON.parse(localStorage.getItem("av.theme")!)).toMatchObject({ id: "pkg:snow-theme/snow", colors }));
@@ -175,7 +175,7 @@ test("um plugin mostra o que pede antes de baixar, e a aprovação abre logo dep
   vi.mocked(api.plugins).mockResolvedValue([plugin("disabled")]);
   press(dialog, "Instalar");
   expect(await screen.findByRole("dialog", { name: /Ligar .*My TODO|My TODO.*\?/ })).toBeTruthy();
-  expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t1" });
+  expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t1", language: "pt", replace: [] });
 });
 
 test("um plugin instalado liga e desliga pela loja, e removê-lo avisa que os dados vão junto", async () => {
@@ -201,7 +201,7 @@ test("a atualização automática não vale para plugin, e uma que pede algo nov
   await screen.findByText("1 pacote tem versão nova.");
   expect(api.installPackage).not.toHaveBeenCalled();
   press(item, "Atualizar");
-  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t2" }));
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "todo-plugin", sha256: "t2", language: "pt", replace: [] }));
   expect(await screen.findByRole("dialog", { name: /My TODO/ })).toBeTruthy();
 });
 
@@ -263,7 +263,7 @@ test("com a opção ligada, a versão nova entra sozinha; sem ela, a loja só av
   expect(screen.getByText("1 atualização na loja")).toBeTruthy();
   expect(api.installPackage).not.toHaveBeenCalled();
   press(await card("Neve"), "Atualizar");
-  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2" }));
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2", language: "pt", replace: [] }));
 });
 
 test("a atualização automática instala cada versão uma vez, mesmo quando falha", async () => {
@@ -272,7 +272,7 @@ test("a atualização automática instala cada versão uma vez, mesmo quando fal
   vi.mocked(api.installPackage).mockRejectedValue(new Error("sem espaço"));
   localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", storeAutoUpdate: true }));
   open("/store");
-  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2" }));
+  await waitFor(() => expect(api.installPackage).toHaveBeenCalledWith({ id: "snow-theme", sha256: "s2", language: "pt", replace: [] }));
   fireEvent.click(await screen.findByRole("button", { name: "Consultar a loja de novo" }));
   await waitFor(() => expect(api.store).toHaveBeenCalledWith(true));
   await card("Neve");

@@ -1,7 +1,7 @@
 // As miniaturas da loja: o pacote desenhado com as peças de verdade, em vez de uma imagem à parte que pode envelhecer.
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { ImageOffIcon, PackageIcon, PuzzleIcon } from "lucide-react";
+import { BookOpenIcon, BotIcon, ImageOffIcon, PackageIcon, PlugIcon, PuzzleIcon, WorkflowIcon } from "lucide-react";
 import type { PackageItem } from "@/api";
 import { onSheet, SheetMascot } from "@/components/companion/SheetMascot";
 import { PieceArt, PieceAt } from "@/components/live-wall/world/PieceArt";
@@ -10,7 +10,7 @@ import { cx } from "@/lib/cx";
 import type { CompanionMood } from "@/lib/companion";
 import { packageItemId } from "@/lib/package-id";
 import { themeStyle, type ThemeColors } from "@/lib/package-themes";
-import { pluginItem, usePackagePreview, type LoadedArt, type PackageView } from "@/lib/packages";
+import { packageClass, packageType, pluginItem, usePackagePreview, type LoadedArt, type PackageView } from "@/lib/packages";
 import type { MascotSheet, Skin } from "@/lib/skins";
 
 /** O app em miniatura com as cores do tema, num dos dois modos. */
@@ -93,16 +93,18 @@ function ItemPreview({ pkg, item, art, large }: { pkg: string; item: PackageItem
   return <Missing />;
 }
 
+const TYPE_ICON = { connection: PlugIcon, skill: BookOpenIcon, preset: BotIcon, workflow: WorkflowIcon };
+
 const Missing = () => <span className="bg-muted text-muted-fg grid size-full place-items-center"><ImageOffIcon aria-hidden className="size-6" /></span>;
 
 /** O primeiro item do pacote. Sem as imagens (grande demais, ou a loja não respondeu), fica só o lugar delas. */
 export function PackagePreview({ pkg, large = false }: { pkg: PackageView; large?: boolean }) {
   const { t } = useTranslation();
   const { data, isError, isFetching } = usePackagePreview(pkg, large);
-  const plugin = pluginItem(pkg);
-  // Um plugin não tem prévia: ela rodaria o código dele. Fica o ícone que ele usa no app.
-  if (plugin) {
-    const Icon = pluginIcons[plugin.offers.icon as keyof typeof pluginIcons] ?? PuzzleIcon;
+  // Só a aparência tem prévia. Fica o ícone que o plugin usa no app, ou o do tipo.
+  if (packageClass(pkg) !== "look") {
+    const type = packageType(pkg);
+    const Icon = pluginIcons[pluginItem(pkg)?.offers.icon as keyof typeof pluginIcons] ?? TYPE_ICON[type as keyof typeof TYPE_ICON] ?? PuzzleIcon;
     return <span className={cx("bg-muted text-muted-fg grid w-full place-items-center", large ? "h-28" : "h-36")}><Icon aria-hidden className="size-12" strokeWidth={1.25} /></span>;
   }
   return (
