@@ -3,7 +3,7 @@
 // (`AssistantLine`). Quem decide o que pede clique e quem executa é o daemon; aqui só se mostra a lista e se manda a resposta. A
 // orquestração direta (ADR 0076) usa o mesmo cartão para o plano dela e acompanha ali a execução, que é ela mesma. A execução de um
 // bot também (ADR 0109), quando pediu algo. Nessas e na conversa que só chamou o assistente, o registro fica aqui.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -57,6 +57,7 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
               <span className={cx("shrink-0", pending.length > 0 && "text-primary")}>{pending.length > 0 ? waiting : title}</span>
               {minimized && first && <span className="text-fg min-w-0 truncate" title={first}>· {first}</span>}
               {minimized && !first && <PlanLine id={leads[0]!} />}
+              {minimized && <PlanNeeds ids={leads} />}
               <span className="ms-auto shrink-0 ps-2 font-normal underline-offset-2 group-hover:underline">{t(!minimized ? "assistant.actions.minimize" : pending.length > 0 ? "assistant.actions.expand" : "plan.expand")}</span>
             </CollapsibleTrigger>
           )}
@@ -98,20 +99,26 @@ export function AssistantActions({ task, prepare }: { task: Task; /** Põe um pe
   );
 }
 
-/** O plano em execução numa linha: o nome, o andamento e o que espera o usuário, que não pode sumir com o cartão minimizado. */
+/** O plano em execução numa linha: o nome e o andamento. */
 function PlanLine({ id }: { id: string }) {
   const { t } = useTranslation();
   const plan = useQuery(planQuery(id)).data;
   if (!plan) return null;
   const { tasks, accepted } = planSummary(plan);
-  const needs = planDecisions(plan).length;
   return (
     <>
       <span className="text-fg min-w-0 truncate" title={plan.lead.title}>· {plan.lead.title}</span>
       {tasks.length > 0 && <span className="shrink-0 tabular-nums">· {t("orch.accepted", { done: count(accepted), total: count(tasks.length) })}</span>}
-      {needs > 0 && <span className="text-primary shrink-0">· {t("orch.needs.title")} {count(needs)}</span>}
     </>
   );
+}
+
+/** Quantas decisões os planos da conversa esperam, somadas: elas não podem sumir com o cartão minimizado, nem atrás de um pedido. */
+function PlanNeeds({ ids }: { ids: string[] }) {
+  const { t } = useTranslation();
+  const plans = useQueries({ queries: ids.map(planQuery) });
+  const needs = plans.reduce((sum, { data }) => sum + (data ? planDecisions(data).length : 0), 0);
+  return needs > 0 && <span className="text-primary shrink-0">· {t("orch.needs.title")} {count(needs)}</span>;
 }
 
 /** O nome do plano proposto, sem a frase do pedido em volta. */
