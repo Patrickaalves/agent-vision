@@ -251,6 +251,27 @@ quando há espaço (Automático) ou desliga.
 O lápis ao lado do título **renomeia** a tarefa: o nome aparece no lugar da primeira linha do pedido na
 lateral, na paleta e nas abas do painel. Vazio volta à primeira linha.
 
+### Companheiro no campo
+
+**Companheiro no campo da conversa**, em Configurações → Conversa, põe um mascote em cima do campo: robô, gato,
+polvo, coruja, raposa, tartaruga ou abelha, com a cor da CLI num detalhe. Vem desligado. Em **Um por CLI**, o Claude Code é o gato,
+o Codex é o polvo, o Oh My Pi é a coruja e o Antigravity é o robô; troque qualquer um em **Mascote de cada CLI**, logo abaixo.
+Ele troca o ícone da linha de estado por um gesto; o texto, o tempo e os botões da linha continuam.
+
+- **Trabalhando:** ele pensa, digita (na resposta e nas edições), usa a lupa (leituras e buscas) ou martela (comandos). Pesca
+  enquanto algo roda em segundo plano e fica tonto quando o provedor falha.
+- **Esperando você:** acena com um **?**, num pedido de permissão ou numa pergunta aberta.
+- **Fim do turno:** comemora uma vez, se você viu o turno rodar, e descansa. Se a tarefa falhou, fica triste.
+- **Blocos:** cada ferramenta do turno vira um bloco ao lado dele, até oito; as anteriores viram um número. A que deu erro fica
+  vermelha, com um X. Numa coluna estreita os blocos somem.
+- **Mascotes menores:** um por subagente da CLI trabalhando, até três.
+
+O companheiro usa o mesmo visual do [Mundo](ao-vivo.md#mundo): em **Pixel art**, ele também aparece em pixel art. A opção é **Visual do
+Mundo e do companheiro**, em Configurações → Trabalho → Monitoramento. Um mascote da [Loja](loja.md) tem o próprio desenho em qualquer
+visual e entra nas mesmas listas. Se ele não traz um dos gestos, trabalha ou descansa no lugar dele.
+
+**Reduzir animações** (Configurações → Aparência) deixa o companheiro parado, só com a troca de gesto.
+
 ## Subagentes da CLI
 
 O agent de uma tarefa ou de um chat pode abrir subagentes da própria CLI (`Agent` no Claude Code, `spawn_agent` no Codex,

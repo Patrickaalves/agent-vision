@@ -138,3 +138,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0096](0096-grafo-do-git-por-plugin.md) | Grafo do git por plugin, só de leitura | 2026-12-30 |
 | [0097](0097-pesquisa-por-plugin-e-edicao-de-arquivos.md) | Pesquisa por plugin e a volta da edição de arquivos | 2026-12-30 |
 | [0098](0098-kit-de-interface-dos-plugins.md) | O app entrega o kit de interface às telas de plugin | 2026-12-30 |
+| [0099](0099-loja-com-catalogo-assinado.md) | A loja é um catálogo assinado, e o que o pacote faz decide o que ela pergunta | 2026-12-30 |

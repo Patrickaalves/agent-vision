@@ -1,0 +1,75 @@
+/* O companheiro do campo da conversa (`components/companion/`). O que fica na tela enquanto o agent trabalha anda em
+   degraus, para não redesenhar a janela a cada quadro (docs/contribuir/consumo-de-recursos.md); parado, nada se mexe. */
+.av-companion {
+  --av-companion-spark: light-dark(oklch(0.68 0.15 75), oklch(0.83 0.14 85));
+  overflow: visible;
+}
+/* O rosto do robô é uma tela acesa; o dos bichos, tinta escura sobre o pelo. */
+.av-companion-face { color: #1d2130; }
+.av-companion[data-mascot="robot"] .av-companion-face { color: #4fe0c8; }
+.av-companion[data-mascot="robot"][data-mood="retry"] .av-companion-face { color: #eebc4a; }
+.av-companion[data-mascot="robot"][data-mood="failed"] .av-companion-face { color: #fd7273; }
+
+/* O braço vai de uma pose à outra. */
+.av-companion-limb > path { transition: d 0.24s var(--av-ease-out); }
+.av-companion-limb > circle { transition: cx 0.24s var(--av-ease-out), cy 0.24s var(--av-ease-out); }
+
+.av-companion-body { transform-origin: 32px 84px; }
+.av-companion:is([data-mood="thinking"], [data-mood="writing"], [data-mood="reading"], [data-mood="background"]) .av-companion-body {
+  animation: av-companion-bob 1.4s steps(3) infinite alternate;
+}
+.av-companion:is([data-mood="working"], [data-mood="asking"]) .av-companion-body { animation: av-companion-sway 0.9s steps(4) infinite alternate; }
+.av-companion[data-mood="retry"] .av-companion-body { animation: av-companion-dizzy 1s steps(5) infinite alternate; }
+.av-companion[data-mood="done"] .av-companion-body { animation: av-companion-jump 0.32s var(--av-ease-out) 8 alternate; }
+
+.av-companion[data-mood="stalled"] .av-companion-body { animation: av-companion-bob 2.4s steps(3) infinite alternate; }
+.av-companion[data-mood="command"] .av-companion-body { animation: av-companion-swing 0.6s steps(4) infinite alternate; }
+.av-companion-arm[data-motion="hit"] { animation: av-companion-hit 0.6s steps(4) infinite alternate; }
+.av-companion-arm[data-motion="wave"] { animation: av-companion-wave 0.6s steps(4) infinite alternate; }
+.av-companion-arm[data-motion="look"] { animation: av-companion-look 1.6s steps(6) infinite alternate; }
+.av-companion:not([data-mood="resting"], [data-mood="failed"]) .av-companion-tail { animation: av-companion-tail 1s steps(4) infinite alternate; transform-origin: 22px 77px; }
+.av-companion-blink { animation: av-companion-blink 1.2s steps(4) infinite alternate; }
+.av-companion-blink:nth-of-type(even) { animation-delay: -0.6s; }
+.av-companion-rise { animation: av-companion-rise 1.4s steps(6) infinite; }
+
+@keyframes av-companion-bob { to { translate: 0 2px; } }
+@keyframes av-companion-sway { from { rotate: -2.5deg; } to { rotate: 2.5deg; } }
+@keyframes av-companion-dizzy { from { rotate: -6deg; } to { rotate: 6deg; } }
+/* Achata antes de subir e estica no ar. */
+@keyframes av-companion-jump { from { scale: 1.07 0.9; } 45% { scale: 0.96 1.06; } to { translate: 0 -8px; scale: 1; } }
+@keyframes av-companion-swing { from { scale: 0.98 1.02; } to { scale: 1.04 0.95; } }
+@keyframes av-companion-tail { from { rotate: -7deg; } to { rotate: 9deg; } }
+@keyframes av-companion-hit { from { rotate: -4deg; } to { rotate: 38deg; } }
+@keyframes av-companion-wave { from { rotate: -10deg; } to { rotate: 14deg; } }
+@keyframes av-companion-look { from { translate: -3px 0; } to { translate: 6px 0; } }
+@keyframes av-companion-blink { from { opacity: 1; } to { opacity: 0.35; } }
+@keyframes av-companion-rise { from { translate: 0 6px; } to { translate: 0 -10px; opacity: 0.1; } }
+
+/* Matizes longe do vermelho da falha, que é o único bloco com cor de estado. O ícone diz o tipo sem depender da cor. */
+.av-companion-block {
+  --block: light-dark(oklch(0.5 0.02 260), oklch(0.78 0.02 260));
+  color: var(--block);
+  border-color: color-mix(in oklab, var(--block) 60%, transparent);
+  background: color-mix(in oklab, var(--block) 14%, transparent);
+  animation: av-companion-drop 0.28s var(--av-ease-out) backwards;
+}
+.av-companion-block[data-block="command"] { --block: light-dark(oklch(0.5 0.15 265), oklch(0.77 0.11 265)); }
+.av-companion-block[data-block="edit"] { --block: light-dark(oklch(0.5 0.12 135), oklch(0.82 0.13 135)); }
+.av-companion-block:is([data-block="read"], [data-block="search"], [data-block="web"]) { --block: light-dark(oklch(0.52 0.11 85), oklch(0.83 0.12 90)); }
+.av-companion-block[data-block="failed"] { --block: var(--color-failed); }
+@keyframes av-companion-drop { from { translate: 0 -14px; opacity: 0; } }
+
+.av-companion-bubble { background: var(--av-surface, var(--ui-background)); }
+.av-companion-bubble::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -4.5px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  translate: 0 -50%;
+  background: inherit;
+  border: inherit;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
