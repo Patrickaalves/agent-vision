@@ -322,3 +322,31 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
   fireEvent.click(item);
   await waitFor(async () => expect((await api.runDefaults()).defaults).toMatchObject({ models: { codex: "alpha" } }));
 });
+
+test("o companheiro do campo começa desligado e é escolhido pelo mascote", async () => {
+  await openSettings();
+  openTab("Conversa");
+  const pick = (name: string) => within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name });
+  expect(pick("Desligado").getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(pick("Polvo"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("octopus"));
+  fireEvent.click(pick("Um por CLI"));
+  await waitFor(() => expect(loadUserSettings().companion).toBe("cli"));
+  localStorage.setItem("av.settings", JSON.stringify({ companion: "dragao", cliMascots: { codex: "dragao", gemini: "cat", omp: "bee" } }));
+  expect(loadUserSettings()).toMatchObject({ companion: "off", cliMascots: { omp: "bee" } });
+});
+
+test("cada CLI ganha o mascote escolhido, e voltar ao dela apaga a escolha", async () => {
+  await openSettings();
+  openTab("Conversa");
+  const group = () => screen.getByRole("group", { name: "Mascote de cada CLI" });
+  const pick = async (name: string) => {
+    fireEvent.click(within(group()).getByRole("combobox", { name: "Codex" }));
+    fireEvent.click(await screen.findByRole("option", { name }));
+  };
+  await pick("Raposa");
+  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({ codex: "fox" }));
+  expect(group().querySelector("[data-mascot=fox]")).toBeTruthy();
+  await pick("Polvo");
+  await waitFor(() => expect(loadUserSettings().cliMascots).toEqual({}));
+});

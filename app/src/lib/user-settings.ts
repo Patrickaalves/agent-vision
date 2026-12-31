@@ -1,6 +1,7 @@
 import { BROWSER_SEARCHES, type BrowserSearch } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
+import { isPackageItem, type PackageItemId } from "@/lib/package-id";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
 export { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -53,6 +54,9 @@ export const TOOL_IMAGES = ["inline", "inside"] as const;
 export const MCP_APPS = ["line", "full", "off"] as const;
 export const TOOL_IMAGE_SIZES = ["small", "large"] as const;
 /** O antigo `inline` (uma linha por edição, o padrão até a 0.35) não vale mais: quem não escolheu passa para `block`. */
+/** Os mascotes do companheiro; o desenho de cada um fica em `components/companion/mascots.tsx`. */
+export const MASCOTS = ["robot", "cat", "octopus", "owl", "fox", "turtle", "bee"] as const;
+export const COMPANIONS = ["off", "cli", ...MASCOTS] as const;
 export const TOOL_DIFFS = ["block", "each", "inside"] as const;
 export const CONVERSATION_INDEX = ["auto", "compact", "off"] as const;
 export const SUBTASK_OPENS = ["beside", "full"] as const;
@@ -124,6 +128,8 @@ function isPresetChoice(value: unknown): value is string {
 }
 
 export type Preset = (typeof PRESETS)[number];
+/** O tema em uso: um do app ou um da loja. */
+export type PresetChoice = Preset | PackageItemId;
 export type TitleFont = (typeof TITLE_FONTS)[number];
 export type FigureFont = (typeof FIGURE_FONTS)[number];
 export type UiFont = (typeof UI_FONTS)[number];
@@ -141,6 +147,11 @@ export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
 export type ToolGroups = (typeof TOOL_GROUPS)[number];
 export type ToolImages = (typeof TOOL_IMAGES)[number];
+export type BuiltinMascot = (typeof MASCOTS)[number];
+/** Um mascote do app ou um da loja. */
+export type Mascot = BuiltinMascot | PackageItemId;
+export type CliMascots = Partial<Record<AgentKind, Mascot>>;
+export type CompanionChoice = (typeof COMPANIONS)[number] | PackageItemId;
 export type ToolDiffs = (typeof TOOL_DIFFS)[number];
 export type ConversationIndexMode = (typeof CONVERSATION_INDEX)[number];
 export type TranscriptLevel = (typeof TRANSCRIPT_LEVELS)[number];
@@ -166,6 +177,10 @@ export type UserSettings = {
   planOpen: boolean;
   /** A última linha da saída de um comando demorado, na linha acima do campo. */
   commandOutput: boolean;
+  /** O mascote em cima do campo da conversa; `cli` é um para cada CLI. */
+  companion: CompanionChoice;
+  /** O mascote de cada CLI em **Um por CLI** e no Mundo; sem escolha, o de `lib/companion.ts`. */
+  cliMascots: CliMascots;
   detailIdentity: boolean;
   detailModelId: boolean;
   detailFullPath: boolean;
@@ -183,7 +198,7 @@ export type UserSettings = {
   glassDepth: (typeof GLASS_LEVELS)[number];
   glassBackdrop: (typeof GLASS_BACKDROPS)[number];
   theme: Theme;
-  preset: Preset;
+  preset: PresetChoice;
   titleFont: TitleFont;
   titleFontName: string;
   figureFont: FigureFont;
@@ -333,10 +348,16 @@ export type UserSettings = {
   showActivityButton: boolean;
   /** Procurar versão nova do agent-vision e avisar no cabeçalho. */
   updateCheck: boolean;
+  /** Perguntar à loja se há versão nova do que está instalado. */
+  storeCheck: boolean;
+  /** Instalar sozinho a versão nova dos pacotes de aparência. */
+  storeAutoUpdate: boolean;
   /** Na primeira abertura depois de atualizar, avisar e oferecer as notas da versão. */
   updateNews: boolean;
   /** Jobs em segundo plano rodando, numa faixa do mural Ao vivo. */
   liveJobs: boolean;
+  /** O visual do Mundo: o nome de uma pasta de `src/skins` ou o de um pacote da loja. Um que não existe mais cai no padrão. */
+  liveSkin: string;
   sidebarDensity: Density;
   sidebarTitleLines: "1" | "2";
   sidebarDates: "relative" | "full" | "hidden";
@@ -437,6 +458,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   detailsOpen: true,
   planOpen: true,
   commandOutput: true,
+  companion: "off",
+  cliMascots: {},
   detailIdentity: true,
   detailModelId: false,
   detailFullPath: false,
@@ -521,8 +544,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showCostToday: true,
   showActivityButton: true,
   updateCheck: true,
+  storeCheck: true,
+  storeAutoUpdate: false,
   updateNews: true,
   liveJobs: true,
+  liveSkin: "island",
   sidebarDensity: "compact",
   sidebarTitleLines: "2",
   sidebarDates: "relative",
@@ -611,7 +637,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     glassDepth: oneOf(GLASS_LEVELS, values.glassDepth, d.glassDepth),
     glassBackdrop: oneOf(GLASS_BACKDROPS, values.glassBackdrop, d.glassBackdrop),
     theme: oneOf(THEMES, values.theme, d.theme),
-    preset: oneOf(PRESETS, values.preset, d.preset),
+    preset: isPackageItem(values.preset) ? values.preset : oneOf(PRESETS, values.preset, d.preset),
     titleFontName: fontName(values.titleFontName),
     titleFont: oneOf(TITLE_FONTS, values.titleFont, d.titleFont),
     figureFontName: fontName(values.figureFontName),
@@ -635,6 +661,8 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     detailDensity: oneOf(["inherit", ...DENSITIES] as const, values.detailDensity, d.detailDensity),
     planOpen: bool(values.planOpen, d.planOpen),
     commandOutput: bool(values.commandOutput, d.commandOutput),
+    companion: isPackageItem(values.companion) ? values.companion : oneOf(COMPANIONS, values.companion, d.companion),
+    cliMascots: readCliMascots(values.cliMascots),
     detailsOpen: bool(values.detailsOpen, bool(readValue("av.layout.chatDetails"), d.detailsOpen)),
     detailIdentity: bool(values.detailIdentity, d.detailIdentity),
     detailModelId: bool(values.detailModelId, d.detailModelId),
@@ -727,8 +755,11 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     showCostToday: bool(values.showCostToday, d.showCostToday),
     showActivityButton: bool(values.showActivityButton, d.showActivityButton),
     updateCheck: bool(values.updateCheck, d.updateCheck),
+    storeCheck: bool(values.storeCheck, d.storeCheck),
+    storeAutoUpdate: bool(values.storeAutoUpdate, d.storeAutoUpdate),
     updateNews: bool(values.updateNews, d.updateNews),
     liveJobs: bool(values.liveJobs, d.liveJobs),
+    liveSkin: isPackageItem(values.liveSkin) || (typeof values.liveSkin === "string" && /^[a-z0-9-]{1,40}$/.test(values.liveSkin)) ? values.liveSkin : d.liveSkin,
     sidebarDensity: oneOf(DENSITIES, values.sidebarDensity, d.sidebarDensity),
     sidebarTitleLines: oneOf(["1", "2"] as const, values.sidebarTitleLines, d.sidebarTitleLines),
     sidebarDates: oneOf(["relative", "full", "hidden"] as const, values.sidebarDates, d.sidebarDates),
@@ -775,6 +806,11 @@ function readModels(value: unknown): Partial<Record<AgentKind, string>> {
     if (isAgentKind(agent) && typeof model === "string" && model.trim() && model.length <= 120) out[agent] = model.trim();
   }
   return out;
+}
+
+function readCliMascots(value: unknown): CliMascots {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([agent, mascot]) => isAgentKind(agent) && (isPackageItem(mascot) || (MASCOTS as readonly unknown[]).includes(mascot))));
 }
 
 /** Só avatares bem formados; o que o app não conhece (arte de outra versão) cai no padrão ao mostrar (`shownAvatar`). */
