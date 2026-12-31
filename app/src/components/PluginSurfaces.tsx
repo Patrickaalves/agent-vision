@@ -38,13 +38,14 @@ export function useContributions(location: PluginSurface, enabled = true) {
 export type PluginContribution = ReturnType<typeof useContributions>[number];
 type Item = PluginContribution;
 
-function useSurface(item: Item, context: PanelContext, task?: string, open = true) {
+/** `live`: relê de tempos em tempos. Desligado com um painel aberto, para não trocar o que a pessoa está preenchendo. */
+function useSurface(item: Item, context: PanelContext, task?: string, open = true, live = !open) {
   return useQuery({
     queryKey: surfaceKey(item.plugin, item.id, task, context.project_id, context.surface),
     queryFn: () => api.pluginAction(item.plugin, item.id, task, true, undefined, context),
     enabled: open || !!item.badge,
-    refetchInterval: open && context.surface !== "dashboard" ? false : 30_000,
-    refetchOnWindowFocus: context.surface === "dashboard" || !open,
+    refetchInterval: live ? 30_000 : false,
+    refetchOnWindowFocus: live,
     retry: false, gcTime: 0,
   });
 }
@@ -61,7 +62,7 @@ function hasPanelContent(data: PluginPanelData | undefined): boolean {
 
 export function PluginWidget({ item }: { item: Item }) {
   const { t } = useTranslation();
-  const panel = useSurface(item, { surface: "dashboard" });
+  const panel = useSurface(item, { surface: "dashboard" }, undefined, true, true);
   return <section aria-label={item.label} className="min-w-0 space-y-3 rounded-lg border border-line bg-surface p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
@@ -134,7 +135,7 @@ function DrawerSurface({ item, surface, compact = false, task, project, insert, 
 export function PluginComposerChips(props: ChatProps) {
   const items = useContributions("composer_chip");
   if (!items.length) return null;
-  return <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
+  return <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2 empty:hidden">
     {items.map((item) => <ComposerChipItem key={item.key} item={item} {...props} />)}
   </div>;
 }
@@ -143,8 +144,9 @@ function ComposerChipItem({ item, task, project, insert, submit }: ChatProps & {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const context: PanelContext = { surface: "composer_chip", project_id: task ? undefined : project };
-  const panel = useSurface(item, context, task, true);
-  if (panel.data && !hasPanelContent(panel.data)) return null;
+  const panel = useSurface(item, context, task, true, !open);
+  // Aberto, o painel fica até a pessoa fechar, mesmo que a interação o esvazie.
+  if (!open && !panel.isError && !hasPanelContent(panel.data)) return null;
   const label = panel.data?.text?.trim() || item.label;
   const badge = item.badge ? panel.data?.badge : null;
   return <Drawer side="right" open={open} onOpenChange={setOpen}>
@@ -173,14 +175,14 @@ function ComposerChipItem({ item, task, project, insert, submit }: ChatProps & {
 export function PluginChatBanner(props: ChatProps & { task: string }) {
   const items = useContributions("chat_banner");
   if (!items.length) return null;
-  return <div className="flex flex-col gap-1.5">
+  return <div className="flex flex-col gap-1.5 empty:hidden">
     {items.map((item) => <ChatBannerItem key={item.key} item={item} {...props} />)}
   </div>;
 }
 
 function ChatBannerItem({ item, task, insert, submit }: ChatProps & { item: Item; task: string }) {
   const context: PanelContext = { surface: "chat_banner" };
-  const panel = useSurface(item, context, task, true);
+  const panel = useSurface(item, context, task, true, true);
   if (!panel.data || !hasPanelContent(panel.data)) return null;
   return <div role="status" aria-label={item.label}
     className="border-line bg-muted/50 flex min-w-0 items-start gap-2 rounded-md border px-3 py-1.5 text-xs">
@@ -203,7 +205,7 @@ function TaskDetailsItem({ item, task }: { item: Item; task: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(true);
   const context: PanelContext = { surface: "task_details" };
-  const panel = useSurface(item, context, task, open);
+  const panel = useSurface(item, context, task, open, true);
   const badge = item.badge ? panel.data?.badge : undefined;
   return <section aria-label={item.label}>
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -299,6 +301,16 @@ export function ChatFromMessage({ text, cwd, close }: { text: string; cwd: strin
 
 const TurnFooters = createContext<{ items: Item[]; run: (item: Item, text: string) => void } | null>(null);
 
+/** O daemon recusa um valor de interação maior que isto, em bytes. */
+const MAX_VALUE_BYTES = 4096;
+
+function clipBytes(text: string) {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= MAX_VALUE_BYTES) return text;
+  // `stream` deixa de fora o caractere cortado ao meio.
+  return new TextDecoder().decode(bytes.subarray(0, MAX_VALUE_BYTES), { stream: true });
+}
+
 export function TurnFooterButtons({ text }: { text: string }) {
   const actions = useContext(TurnFooters);
   return actions?.items.map((item) => <Button key={item.key} aria-label={item.label} title={item.label}
@@ -319,9 +331,9 @@ export function MessageActions({ task, children }: { task?: string; children: Re
   const items = useContributions("message", !!task);
   const footerItems = useContributions("turn_footer", !!task);
   const [draft, setDraft] = useState<Capture>();
-  const runFooter = useMutation({
+  const { mutate: runFooter } = useMutation({
     mutationFn: ({ item, text }: Capture) => api.pluginAction(item.plugin, item.id, task, false,
-      { id: item.id, values: { text: text.slice(0, 4000) } }, { surface: "turn_footer" }),
+      { id: item.id, values: { text: clipBytes(text) } }, { surface: "turn_footer" }),
     onSuccess: (panel, { item }) => {
       for (const name of ["plugin-screen", "plugin-surface", "plugin-badge"])
         void client.invalidateQueries({ queryKey: [name, item.plugin] });
@@ -331,7 +343,7 @@ export function MessageActions({ task, children }: { task?: string; children: Re
   });
   const value = useMemo(() => items.length ? { items, capture: setDraft } : null, [items]);
   const footerValue = useMemo(() => footerItems.length
-    ? { items: footerItems, run: (item: Item, text: string) => runFooter.mutate({ item, text }) }
+    ? { items: footerItems, run: (item: Item, text: string) => runFooter({ item, text }) }
     : null, [footerItems, runFooter]);
   return <Messages.Provider value={value}>
     <TurnFooters.Provider value={footerValue}>

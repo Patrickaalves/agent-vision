@@ -88,7 +88,7 @@ Por exemplo, `{"id":"historico","label":"Ver histórico","location":"file"}`. O 
 | `composer_chip` | pílula de contexto acima do campo de envio (some se vazia) | `ui/render` com `surface: "composer_chip"` e `task_id` ou `project_id` (aceita `icon` e `badge`) |
 | `chat_header` | botão/badge no cabeçalho da conversa (abre painel lateral) | `ui/render` com `surface: "chat_header"` e `task_id` (aceita `icon` e `badge`) |
 | `chat_banner` | faixa discreta no topo da conversa (some se vazia) | `ui/render` com `surface: "chat_banner"` e `task_id` (aceita `icon`) |
-| `turn_footer` | botão no rodapé de cada turno concluído | `ui/action` com `surface: "turn_footer"`, `task_id` e `interaction` (aceita `icon`) |
+| `turn_footer` | botão no rodapé de cada turno concluído | `ui/action` com `surface: "turn_footer"`, `task_id` e `interaction: {id, values: {text}}`, com o id da ação e o texto da resposta, cortado em 4096 bytes (aceita `icon`) |
 | `settings_section` | página dedicada em **Configurações → Extensões** | `ui/render` com `surface: "settings_section"` (aceita `icon`) |
 
 O app envia um único vínculo por arquivo, `task_id` ou `project_id`. Com tarefa, o daemon

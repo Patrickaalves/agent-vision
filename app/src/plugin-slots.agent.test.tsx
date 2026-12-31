@@ -116,3 +116,35 @@ test("settings_section consulta surface settings_section e renderiza conteúdo d
   expect(await screen.findByText("Regras de sincronização ativas")).toBeTruthy();
   expect(spy).toHaveBeenCalledWith("demo", "sync", undefined, true, undefined, { surface: "settings_section" });
 });
+
+test("a pílula e a faixa sem conteúdo não ocupam lugar, e o que muda no plugin aparece sozinho", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let text = "";
+    vi.spyOn(api, "pluginAction").mockImplementation(async () => ({ text, fields: {} }));
+    const { container } = wrap(<>
+      <PluginComposerChips task="t1" insert={vi.fn()} />
+      <PluginChatBanner task="t1" insert={vi.fn()} />
+    </>);
+    await waitFor(() => expect(api.pluginAction).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Ambiente" })).toBeNull();
+    expect([...container.children].every((slot) => slot.childNodes.length === 0 && slot.classList.contains("empty:hidden"))).toBe(true);
+    text = "CI quebrado";
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await screen.findByRole("button", { name: "Ambiente" })).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Alerta CI" }).textContent).toContain("CI quebrado");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("turn_footer corta o texto pelo limite de bytes do daemon", async () => {
+  const spy = vi.spyOn(api, "pluginAction").mockResolvedValue({ text: "ok", fields: {} });
+  wrap(<MessageActions task="t1"><TurnFooterButtons text={"a" + "ção".repeat(2000)} /></MessageActions>);
+  fireEvent.click(await screen.findByRole("button", { name: "Salvar memória" }));
+  await waitFor(() => expect(spy).toHaveBeenCalled());
+  const sent = spy.mock.calls[0][4]!.values.text;
+  expect(new TextEncoder().encode(sent).length).toBeLessThanOrEqual(4096);
+  expect(sent.length).toBeGreaterThan(2400);
+  expect(sent).not.toContain("\uFFFD");
+});

@@ -425,7 +425,7 @@ export function Composer({
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
               {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
-                submit={(value) => deliver(value, [], {}, () => {})} />}
+                submit={(value) => onSend(value, [], {})} />}
               {!blocked && mention.picker}
               {!blocked && slash.picker}
             </>
@@ -470,7 +470,7 @@ export function Composer({
           {context.chips}
           {!blocked && <PluginComposerChips task={task.id} project={project?.id}
             insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
-            submit={(value) => deliver(value, [], {}, () => {})} />}
+            submit={(value) => onSend(value, [], {})} />}
           {!blocked && <DueCommands task={task.id} commands={due} />}
           <Textarea
             ref={mention.ref}

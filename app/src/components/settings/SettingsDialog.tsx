@@ -431,7 +431,7 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                           <span className={cx("flex min-w-0 flex-1 flex-col", RAIL_SR)}>
                             <span className="truncate">{t(`settings.tab.${key}`)}</span>
                             <span aria-hidden="true" className="text-muted-fg hidden truncate text-xs font-normal @max-xl/settings:block">
-                              {pages.map(([, label]) => label).join(", ")}
+                              {[...pages.map(([, label]) => label), ...(key === "extensions" ? pluginSections.map((item) => item.label) : [])].join(", ")}
                             </span>
                           </span>
                           {areaSeverity && (
@@ -533,6 +533,13 @@ export function SettingsDialog({ settings, onChange }: { settings: UserSettings;
                         </Button>
                       );
                     })}
+                  {tab === "extensions" && pluginSections.map((item) => (
+                    <Button key={item.key} aria-pressed={item === pluginPage} onClick={() => navigate(`extensions/${pluginSectionId(item)}`)}
+                      className={cx("h-7 shrink-0 gap-1.5 px-2.5 text-xs shadow-none", item === pluginPage ? "bg-primary/10 border-primary/30 text-fg" : "text-muted-fg border-transparent bg-transparent")}>
+                      <item.Icon aria-hidden className={cx("size-3.5 shrink-0", item === pluginPage ? "text-primary" : "opacity-80")} />
+                      <span>{item.label}</span>
+                    </Button>
+                  ))}
                 </div>
               )}
               <SettingQuery.Provider value={query}>

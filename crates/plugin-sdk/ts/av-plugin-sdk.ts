@@ -100,7 +100,8 @@ export type MenuResource =
   | { kind: "session"; agent: string; id: string };
 
 export interface PanelRequest {
-  surface?: "dashboard" | "chat" | "message" | "project" | "file" | "session";
+  surface?: "dashboard" | "chat" | "message" | "project" | "file" | "session" | "task_details" | "composer_toolbar" | "composer_chip"
+    | "chat_header" | "chat_banner" | "turn_footer" | "settings_section";
   project_id?: string | null;
   id: string;
   task_id?: string | null;
