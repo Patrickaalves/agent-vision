@@ -1,4 +1,4 @@
-//! Pacotes da loja no daemon (ADR 0099 e, para plugins, 0100): busca o catálogo, confere o que baixa e guarda o que está instalado. As regras do que vale
+//! Pacotes da loja no daemon (ADR 0099, 0100 para plugins e 0101 para o que vira algo do usuário): busca o catálogo, confere o que baixa e guarda o que está instalado. As regras do que vale
 //! ficam em `av_core::packages`; as rotas, em `routes/store.rs`.
 //!
 //! # Regras
@@ -12,11 +12,15 @@
 //!   ao lado e só então toma o lugar da anterior, então nunca há instalação pela metade. O que o app usa continua ali sem rede.
 //! - **Um plugin vai para a pasta dos plugins**, pelas mãos do registro deles ([`plugins`]). Aqui fica só o `package.json`, com o resumo da
 //!   pasta como a loja a deixou.
+//! - **O que vira algo do usuário fica com quem já cuida dele** ([`library`]): a conexão, a biblioteca de skills, os presets e os workflows.
+//!   Aqui fica o `package.json`, com o que foi criado e o resumo de cada texto.
 //! - Todas as rotas são só do token mestre (sem linha em `scopes.rs`): nem plugin nem tarefa instala um pacote.
 
 mod archive;
+mod library;
 mod plugins;
 
+pub(crate) use library::Library;
 pub(crate) use plugins::Plugins;
 
 use std::collections::BTreeMap;
@@ -25,7 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use av_core::packages::catalog::{self, Catalog, CatalogPackage, MAX_INDEX_BYTES, MAX_SIGNATURE_BYTES};
-use av_core::packages::{self, InstalledPackage, PackageContent, PackageFile, PackageRef, StoreState, StoreView};
+use av_core::packages::library::Texts;
+use av_core::packages::{self, InstalledPackage, PackageContent, PackageFile, PackageInstall, PackageRef, StoreState, StoreView};
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
@@ -44,6 +49,14 @@ const FILES: &str = "files";
 /// Baixa um endereço até um tamanho. Trocado nos testes.
 type Fetch = Arc<dyn Fn(String, usize) -> BoxFuture<'static, anyhow::Result<Vec<u8>>> + Send + Sync>;
 type Files = BTreeMap<String, Vec<u8>>;
+
+/// Um pacote baixado e conferido.
+struct Received {
+    /// Só os arquivos que algum item usa.
+    files: Files,
+    /// Os textos do que vira algo do usuário, pelo item.
+    texts: BTreeMap<String, Texts>,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StoreError {
@@ -124,24 +137,26 @@ pub(crate) struct Packages {
     fetch: Fetch,
     /// Quem cuida dos plugins. `None` nos testes que só têm aparência.
     plugins: Option<Plugins>,
+    /// Quem cuida das conexões, skills, presets e workflows. `None` nos mesmos testes.
+    library: Option<Library>,
     known: tokio::sync::Mutex<Known>,
     /// Uma instalação ou remoção por vez.
     changing: tokio::sync::Mutex<()>,
 }
 
 impl Packages {
-    pub(crate) fn from_env(db: &Path, plugins: Plugins) -> Arc<Self> {
+    pub(crate) fn from_env(db: &Path, plugins: Plugins, library: Library) -> Arc<Self> {
         let fetch: Fetch = Arc::new(|url, max| {
             // O prazo é do pedido inteiro: um pacote grande numa conexão lenta (100 kB/s) ainda cabe nele.
             let timeout = TIMEOUT + Duration::from_secs(max as u64 / 100_000);
             Box::pin(async move { crate::update::fetch(&url, max, timeout, |_, _| {}).await })
         });
         let app = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("a versão do workspace");
-        Arc::new(Self::new(crate::token::sibling(db, "packages"), Source::from_env(), app, fetch, Some(plugins)))
+        Arc::new(Self::new(crate::token::sibling(db, "packages"), Source::from_env(), app, fetch, Some(plugins), Some(library)))
     }
 
-    fn new(dir: Option<PathBuf>, source: Source, app: semver::Version, fetch: Fetch, plugins: Option<Plugins>) -> Self {
-        Self { dir, source, app, fetch, plugins, known: Default::default(), changing: Default::default() }
+    fn new(dir: Option<PathBuf>, source: Source, app: semver::Version, fetch: Fetch, plugins: Option<Plugins>, library: Option<Library>) -> Self {
+        Self { dir, source, app, fetch, plugins, library, known: Default::default(), changing: Default::default() }
     }
 
     fn dir(&self) -> Result<PathBuf> {
@@ -207,6 +222,7 @@ impl Packages {
         drop(self.catalog(refresh).await);
         let installed = self.installed().await?;
         self.turn_off_revoked(&installed).await;
+        self.block_revoked(&installed).await;
         let known = self.known.lock().await;
         let packages = known.catalog.as_ref().map(|catalog| packages::store_packages(&catalog.packages, &catalog.revoked, &installed, &self.app));
         Ok(StoreView {
@@ -235,8 +251,8 @@ impl Packages {
         }
     }
 
-    /// Baixa o pacote e confere tudo, sem gravar nada. Devolve só os arquivos que algum item usa.
-    async fn receive(&self, package: &CatalogPackage) -> Result<Files> {
+    /// Baixa o pacote e confere tudo, sem gravar nada.
+    async fn receive(&self, package: &CatalogPackage) -> Result<Received> {
         let latest = package.latest();
         let size = usize::try_from(latest.size).map_err(|_| StoreError::Refused("pacote grande demais".into()))?;
         let bytes = (self.fetch)(latest.url.clone(), size).await.map_err(|e| StoreError::Network(format!("não deu para baixar o pacote: {e:#}")))?;
@@ -248,11 +264,14 @@ impl Packages {
             }
             let mut files = archive::read(&bytes, &id).map_err(StoreError::Refused)?;
             if let Some(plugin) = packages::plugin_of(&items) {
-                return plugins::files(plugin, files).map_err(StoreError::Refused);
+                return Ok(Received { files: plugins::files(plugin, files).map_err(StoreError::Refused)?, texts: BTreeMap::new() });
+            }
+            if library::owns(&items) {
+                return Ok(Received { texts: library::texts(&items, &files).map_err(StoreError::Refused)?, files: Files::new() });
             }
             let used = packages::images(&items, &files).map_err(|e| StoreError::Refused(e.to_string()))?;
             files.retain(|path, _| used.contains_key(path));
-            Ok(files)
+            Ok(Received { files, texts: BTreeMap::new() })
         };
         tokio::task::spawn_blocking(read).await.map_err(|e| StoreError::Disk(e.to_string()))?
     }
@@ -260,18 +279,21 @@ impl Packages {
     /// O conteúdo de um pacote da loja, para o app mostrar antes de instalar.
     pub(crate) async fn try_out(&self, wanted: &PackageRef) -> Result<PackageContent> {
         let package = self.wanted(wanted).await?;
-        if packages::plugin_of(&package.items).is_some() {
-            return Err(StoreError::Conflict("um plugin não tem prévia: ele só roda depois de instalado e aprovado".into()));
+        if packages::class_of(&package.items) != Some(packages::Class::Look) {
+            return Err(StoreError::Conflict("só o que muda a aparência tem prévia".into()));
         }
-        let files = self.receive(&package).await?;
+        let files = self.receive(&package).await?.files;
         content(InstalledPackage::new(&package, Utc::now()), &files)
     }
 
-    pub(crate) async fn install(&self, wanted: &PackageRef) -> Result<InstalledPackage> {
+    pub(crate) async fn install(&self, wanted: &PackageInstall) -> Result<InstalledPackage> {
         let _one = self.changing.lock().await;
         let dir = self.dir()?;
-        let package = self.wanted(wanted).await?;
-        let files = self.receive(&package).await?;
+        let package = self.wanted(&wanted.package()).await?;
+        let Received { files, texts } = self.receive(&package).await?;
+        if library::owns(&package.items) {
+            return self.install_library(&dir, &package, wanted, texts).await;
+        }
         if let Some(plugin) = packages::plugin_of(&package.items) {
             return self.install_plugin(&dir, &package, plugin, files).await;
         }
@@ -284,10 +306,13 @@ impl Packages {
     pub(crate) async fn remove(&self, id: &str) -> Result<()> {
         let _one = self.changing.lock().await;
         let dir = self.dir()?;
-        if let Some(found) = self.installed().await?.iter().find(|package| package.id == id)
-            && let Some(plugin) = packages::plugin_of(&found.items)
-        {
-            return self.remove_plugin(&dir, id, &plugin.id).await;
+        if let Some(found) = self.installed().await?.into_iter().find(|package| package.id == id) {
+            if let Some(plugin) = packages::plugin_of(&found.items) {
+                return self.remove_plugin(&dir, id, &plugin.id).await;
+            }
+            if library::owns(&found.items) {
+                return self.remove_library(&dir, found).await;
+            }
         }
         let id = id.to_owned();
         blocking(move || {
@@ -304,9 +329,12 @@ impl Packages {
         let Some(dir) = self.dir.clone() else { return Ok(Vec::new()) };
         let mut known = self.known.lock().await;
         self.stored(&mut known).await;
-        let (plugins, catalog) = (self.plugins.clone(), known.catalog.clone());
+        let (plugins, library, catalog) = (self.plugins.clone(), self.library.clone(), known.catalog.clone());
         let mut found = blocking(move || {
-            let found = list(&dir)?;
+            let mut found = list(&dir)?;
+            if let Some(library) = library {
+                found = library.on_disk(found)?;
+            }
             Ok(match plugins {
                 Some(plugins) => plugins.on_disk(found, catalog.as_ref().map(|catalog| catalog.packages.as_slice()).unwrap_or_default()),
                 None => found,
@@ -371,7 +399,9 @@ fn save_package(dir: &Path, record: &InstalledPackage, files: &Files) -> Result<
         let target = base.join(path);
         std::fs::create_dir_all(target.parent().unwrap_or(&base)).and_then(|()| std::fs::write(&target, bytes)).map_err(disk(path))?;
     }
-    let text = serde_json::to_vec_pretty(record).map_err(|e| StoreError::Disk(e.to_string()))?;
+    // O que muda sem a loja (o catálogo de agora, o que a pessoa editou) é visto a cada leitura, e não guardado.
+    let record = InstalledPackage { revoked: None, modified: false, edited: Vec::new(), ..record.clone() };
+    let text = serde_json::to_vec_pretty(&record).map_err(|e| StoreError::Disk(e.to_string()))?;
     std::fs::write(staging.path().join(RECORD_FILE), text).map_err(disk(RECORD_FILE))?;
     let target = dir.join(&record.id);
     let old = target.exists().then(|| dir.join(format!(".fora-{}", uuid::Uuid::new_v4())));
@@ -405,7 +435,7 @@ fn read_record(folder: &Path) -> Option<InstalledPackage> {
     let record: InstalledPackage = serde_json::from_slice(&std::fs::read(folder.join(RECORD_FILE)).ok()?).ok()?;
     let same = folder.file_name().is_some_and(|name| name == record.id.as_str());
     match record.check() {
-        Ok(()) if same => Some(InstalledPackage { revoked: None, modified: false, ..record }),
+        Ok(()) if same => Some(InstalledPackage { revoked: None, modified: false, edited: Vec::new(), ..record }),
         checked => {
             tracing::warn!("loja: o pacote em {} foi ignorado: {}", folder.display(), checked.err().unwrap_or_else(|| "o nome da pasta é outro".into()));
             None

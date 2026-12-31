@@ -1,0 +1,164 @@
+{
+  "contract": 1,
+  "sequence": 3,
+  "generated_at": "2026-12-31T03:00:00Z",
+  "packages": [
+    {
+      "id": "guia-kit",
+      "name": {
+        "pt": "Teste",
+        "en": "Test"
+      },
+      "summary": {
+        "pt": "Um teste",
+        "en": "A test"
+      },
+      "author": "teste",
+      "license": "MIT",
+      "types": [
+        "preset",
+        "skill",
+        "workflow"
+      ],
+      "latest": "1.1.0",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "min_app": "0.42.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/guia-kit-1.1.0/guia-kit-1.1.0.tar.gz",
+          "size": 10263,
+          "sha256": "ae136133d31c3613d21329a593b33786d47063bb1c1ce5ff1f55515d5488fa59"
+        },
+        {
+          "version": "1.0.0",
+          "min_app": "0.42.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/guia-kit-1.0.0/guia-kit-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "425825379dc2ba253acc188c77d65d3759da2ce6f4c3a6373d0be519a08b775a"
+        }
+      ],
+      "items": [
+        {
+          "type": "skill",
+          "id": "adr",
+          "path": "adr",
+          "files": [
+            "SKILL.md",
+            "refs/modelo.md"
+          ],
+          "name": {
+            "pt": "ADR",
+            "en": "ADR"
+          }
+        },
+        {
+          "type": "preset",
+          "id": "autor",
+          "preset": {
+            "description": {
+              "pt": "Escreve decisões",
+              "en": "Writes decisions"
+            },
+            "instructions": "Escreva a decisão.",
+            "autonomy": "read_only",
+            "isolated": false,
+            "level": "strong",
+            "skills": [
+              "adr"
+            ]
+          },
+          "name": {
+            "pt": "Autor",
+            "en": "Author"
+          }
+        },
+        {
+          "type": "workflow",
+          "id": "ler",
+          "path": "ler.yaml",
+          "access": "read_only",
+          "name": {
+            "pt": "Ler",
+            "en": "Read"
+          }
+        }
+      ]
+    },
+    {
+      "id": "um-mcp",
+      "name": {
+        "pt": "Teste",
+        "en": "Test"
+      },
+      "summary": {
+        "pt": "Um teste",
+        "en": "A test"
+      },
+      "author": "teste",
+      "license": "MIT",
+      "types": [
+        "connection"
+      ],
+      "latest": "1.1.0",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "min_app": "0.42.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/um-mcp-1.1.0/um-mcp-1.1.0.tar.gz",
+          "size": 10263,
+          "sha256": "228bf0a0180dfa5c9a5c5b01fe761036f9db8a3432d0eaf20e44d6e0f1639f2a"
+        },
+        {
+          "version": "1.0.0",
+          "min_app": "0.42.0",
+          "url": "https://github.com/pedroluizmossi/agent-vision-store/releases/download/um-mcp-1.0.0/um-mcp-1.0.0.tar.gz",
+          "size": 10263,
+          "sha256": "cfa36efa74fab1ad24fad284fb32fd15961b426bd1b1c67be8e7a266337fec15"
+        }
+      ],
+      "items": [
+        {
+          "type": "connection",
+          "id": "um",
+          "server": {
+            "transport": {
+              "kind": "stdio",
+              "command": [
+                "npx",
+                "-y",
+                "um@1.1.0"
+              ]
+            },
+            "credential": {
+              "var": "UM_KEY",
+              "target": {
+                "to": "env",
+                "var": "UM_KEY"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "revoked": [
+    {
+      "id": "guia-kit",
+      "versions": "<1.1.0",
+      "action": "disable",
+      "reason": {
+        "pt": "mandava ler o .env",
+        "en": "told agents to read .env"
+      }
+    },
+    {
+      "id": "um-mcp",
+      "versions": "<1.1.0",
+      "action": "disable",
+      "reason": {
+        "pt": "mandava ler o .env",
+        "en": "told agents to read .env"
+      }
+    }
+  ]
+}

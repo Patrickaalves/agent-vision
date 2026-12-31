@@ -140,3 +140,4 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0098](0098-kit-de-interface-dos-plugins.md) | O app entrega o kit de interface às telas de plugin | 2026-12-30 |
 | [0099](0099-loja-com-catalogo-assinado.md) | A loja é um catálogo assinado, e o que o pacote faz decide o que ela pergunta | 2026-12-30 |
 | [0100](0100-plugins-pela-loja.md) | A loja entrega plugins, e o registro de sempre os instala e aprova | 2026-12-31 |
+| [0101](0101-a-loja-entrega-e-o-dono-guarda.md) | Servidor MCP, skill, preset e workflow da loja ficam com quem já cuida deles | 2026-12-31 |

@@ -207,6 +207,8 @@ impl Connections {
             terminal: false,
             enabled: true,
             note: None,
+            package: None,
+            blocked: None,
             created_at: now,
             updated_at: now,
         };
@@ -485,6 +487,8 @@ mod tests {
             terminal: false,
             enabled: true,
             note: None,
+            package: None,
+            blocked: None,
             created_at: now,
             updated_at: now,
         }

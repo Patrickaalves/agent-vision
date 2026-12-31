@@ -1,11 +1,12 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { bytes, dateTime } from "@/lib/format";
 import { useSystem } from "@/lib/daemon";
-import { localized, packageType, pluginItem, type PackageView, type PluginItem } from "@/lib/packages";
+import { localized, packageClass, packageType, pluginItem, type PackageView, type PluginItem } from "@/lib/packages";
 import { scopeLabel, useApiScopes } from "@/lib/plugins";
-import { PackageActions, PackageNotice, PluginState } from "./PackageCard";
+import { PackageActions, PackageNotice, PackageState } from "./PackageCard";
+import { Facts, PackageContents } from "./PackageContents";
 import { PackagePreview } from "./PackagePreview";
 
 /** Um pacote de perto: a prévia grande, quem fez, com que licença e o que ele muda. */
@@ -27,7 +28,7 @@ export function PackageDetail({ pkg, onClose }: { pkg: PackageView; onClose: () 
       <DialogContent className="modal-md gap-4">
         <div className="flex items-center gap-2">
           <DialogTitle className="text-lg font-semibold">{localized(pkg.name, i18n.language)}</DialogTitle>
-          {plugin && pkg.installed && <PluginState id={plugin.id} />}
+          <PackageState pkg={pkg} />
         </div>
         <DialogDescription className="text-muted-fg text-sm">{localized(pkg.summary, i18n.language)}</DialogDescription>
         <div className="border-line overflow-hidden rounded-md border"><PackagePreview pkg={pkg} large /></div>
@@ -36,6 +37,7 @@ export function PackageDetail({ pkg, onClose }: { pkg: PackageView; onClose: () 
           {facts.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-muted-fg text-xs">{label}</dt><dd className="break-words">{value}</dd></div>)}
         </dl>
         {plugin && <PluginAsks item={plugin} />}
+        {packageClass(pkg) === "owned" && <PackageContents pkg={pkg} />}
         <PackageNotice pkg={pkg} />
         <div className="flex items-center justify-between gap-2">
           <PackageActions pkg={pkg} />
@@ -67,9 +69,7 @@ function PluginAsks({ item: { asks, offers, needs } }: { item: PluginItem }) {
   return (
     <section aria-label={t("store.asks.title")} className="border-line rounded-lg border p-3">
       <h3 className="mb-2 text-sm font-medium">{t("store.asks.title")}</h3>
-      <dl className="grid grid-cols-[fit-content(10rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-        {rows.map(([label, value]) => <Fragment key={label}><dt className="text-muted-fg">{label}</dt><dd>{value}</dd></Fragment>)}
-      </dl>
+      <Facts rows={rows} />
     </section>
   );
 }

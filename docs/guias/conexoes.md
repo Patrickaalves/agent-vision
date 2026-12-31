@@ -12,10 +12,12 @@ decisão está na [ADR 0013](../contribuir/decisoes/0013-conexoes-e-skills-no-da
 
 ## No app
 
-- **Configurações → Conexões:** a lista, com estado, uso e avisos; **Adicionar** (com servidores
-  conhecidos já preenchidos), **Testar** (fala com o servidor e lista as ferramentas, marcando as de
+- **Configurações → Conexões:** a lista, com estado, uso e avisos; **Adicionar** (com os servidores que os seus plugins sugerem
+  já preenchidos), **Testar** (fala com o servidor e lista as ferramentas, marcando as de
   leitura), **Importar das CLIs** e **Conectar minhas CLIs** (liga o Claude Code, o Codex e o Oh My Pi ao
   agent-vision).
+- **Loja:** [servidores MCP e skills prontos](app/loja.md#servidores-mcp-skills-presets-e-workflows). O que vem dela aparece aqui, desligado ou sem valer em
+  lugar nenhum, até você decidir.
 - **Configurações → Skills:** a biblioteca, com editor do `SKILL.md`, onde cada uma vale e **Importar das
   CLIs**.
 - **Presets:** cada preset escolhe conexões e skills ([Presets](presets-e-modelos.md#conexões-e-skills)).

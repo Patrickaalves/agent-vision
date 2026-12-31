@@ -5,7 +5,7 @@ import { EyeIcon } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { SkinCompanion } from "@/components/companion/SkinCompanion";
 import { openInWorld } from "@/lib/live-layout";
-import { localized, patchFor, usePackageShell, useInstallPackage, type Trial } from "@/lib/packages";
+import { localized, patchFor, storeLanguage, type Trial, useInstallPackage, usePackageShell } from "@/lib/packages";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
 import { validateRootSearch } from "@/router-search";
 
@@ -26,7 +26,7 @@ function Bar({ trial }: { trial: Trial }) {
   const keep = async () => {
     setError(null);
     try {
-      await install.mutateAsync({ id: trial.id, sha256: trial.sha256 });
+      await install.mutateAsync({ id: trial.id, sha256: trial.sha256, language: storeLanguage(i18n.language), replace: [] });
       update(patchFor(trial.id, trial.items));
       stop();
     } catch (e) {

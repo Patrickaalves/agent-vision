@@ -112,6 +112,7 @@ mod live;
 mod local_images;
 mod login;
 mod orchestration_profiles;
+mod packages;
 mod panels;
 mod plugin_usage;
 mod presets;
@@ -159,6 +160,7 @@ pub use avatars::MAX_AVATAR_BYTES;
 pub use conversation_links::links_enabled;
 pub use project_clone::{CLONE_JOB, CLONE_SCOPE, CloneOptions, FETCH_JOB};
 pub use connections::TOOL_CALLS_DAYS;
+pub use packages::{Delivery, PackageState};
 pub use chat::{BINARY_MIME, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_QUEUE, MAX_TITLE_CHARS, MessageOptions};
 
 use std::collections::HashMap;

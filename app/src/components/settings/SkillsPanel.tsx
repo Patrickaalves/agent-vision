@@ -13,6 +13,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { api, type Skill, type SkillCandidate, type SkillPlace } from "@/api";
 import { BrandDot } from "@/components/StatusBadge";
 import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
+import { StoreLink } from "@/components/settings/custom";
 import { useImportSkill, useSaveSkill, useSkill, useSkillCandidates, useSkillFile, useSkills } from "@/lib/connections";
 import { useSystem } from "@/lib/daemon";
 import { count } from "@/lib/format";
@@ -72,6 +73,7 @@ export function SkillsPanel() {
           <h3 id="skills-title" className="text-sm font-medium">{t("skills.title")}</h3>
           <p className="text-muted-fg text-sm">{t("skills.description")}</p>
           {dir && <p className="text-muted-fg text-xs break-all">{t("skills.dir", { dir })}</p>}
+          <StoreLink type="skill" label={t("store.moreSkills")} />
         </div>
         <div className="flex shrink-0 gap-2">
           <Button onClick={() => setImporting(true)}>
@@ -169,6 +171,7 @@ function SkillCard({ skill }: { skill: Skill }) {
       </div>
       {skill.description && <p className="text-muted-fg text-sm">{skill.description}</p>}
 
+      {source?.blocked && <p className="text-failed text-sm">{t("store.blocked.skill", { reason: source.blocked })}</p>}
       {source && skill.upstream === "changed" && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <RefreshCwIcon aria-hidden className="text-primary size-4" />

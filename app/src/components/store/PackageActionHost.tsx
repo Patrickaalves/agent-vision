@@ -4,14 +4,16 @@ import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Button } from "@ui-sdk/react/button";
 import { toast } from "@ui-sdk/react/toast";
-import { api } from "@/api";
+import { api, type InstalledPackage } from "@/api";
 import { useBusyKeys, useTargetHandler } from "@/lib/action-host";
 import { packageTargetOf, type PackageTarget } from "@/lib/actions/packages";
 import { runAction } from "@/lib/actions";
 import { packageOf } from "@/lib/package-id";
-import { localized, patchFor, pluginItem, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
+import { localized, packageClass, patchFor, pluginItem, storeLanguage, usePackageShell, useInstallPackage, useRemovePackage, patchWithout, type PackageView } from "@/lib/packages";
 import { PLUGINS_KEY } from "@/lib/plugins";
 import { useUpdateUserSettings, useUserSettings } from "@/lib/settings-context";
+import { useOpenGuide, type GuideType } from "./PackageContents";
+import { PackageReview } from "./PackageReview";
 
 /** Quem executa as ações de um pacote da loja (`lib/actions/packages.ts`), montado uma vez no shell. */
 export function PackageActionHost() {
@@ -21,13 +23,15 @@ export function PackageActionHost() {
   const shell = usePackageShell();
   const install = useInstallPackage();
   const { busy, track } = useBusyKeys();
+  const openGuide = useOpenGuide();
   const [removing, setRemoving] = useState<PackageView>();
+  const [reviewing, setReviewing] = useState<PackageView>();
   const free = ({ pkg }: PackageTarget) => !busy.has(pkg.id);
   const attempt = (pkg: PackageView, work: () => Promise<unknown>) => void track(pkg.id, work).catch((error: unknown) =>
     toast.error(t("store.failed", { name: localized(pkg.name, i18n.language) }), { description: error instanceof Error ? error.message : String(error) }));
   const use = (pkg: PackageView) => update(patchFor(pkg.id, pkg.items));
   const get = async (pkg: PackageView) => {
-    await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256 });
+    await install.mutateAsync({ id: pkg.id, sha256: pkg.sha256, language: storeLanguage(i18n.language), replace: [] });
     const item = pluginItem(pkg);
     if (item) return approve(item.id, !pkg.installed);
     // A prévia do mesmo pacote já cumpriu o papel dela.
@@ -38,15 +42,38 @@ export function PackageActionHost() {
     const plugin = (await qc.fetchQuery({ queryKey: PLUGINS_KEY, queryFn: api.plugins })).find((other) => other.id === id);
     if (plugin && (fresh ? plugin.status === "disabled" : plugin.status === "needs_approval")) runAction("plugins.approve", { kind: "plugin", plugin });
   };
+  // Depois de instalar, a pessoa cai onde ela liga ou usa o que chegou. Numa atualização, fica onde está.
+  const settled = async (pkg: PackageView, record: InstalledPackage, flagged: boolean) => {
+    setReviewing(undefined);
+    const name = localized(pkg.name, i18n.language);
+    // Num pacote com um preset, é ele que se usa: a skill já vale nele.
+    const first = record.items.find((item) => item.type === "preset") ?? record.items[0];
+    const target = record.placed?.find((placed) => placed.item === first?.id)?.target;
+    if (pkg.installed || !first || !target) return void toast.success(t(pkg.installed ? "store.updated" : "store.installed", { name }));
+    if (first.type === "connection") {
+      const connection = (await qc.fetchQuery({ queryKey: ["connections"], queryFn: api.connections })).find((other) => other.name === target);
+      if (connection) runAction("connection.edit", { kind: "connection", connection });
+      return;
+    }
+    const type = first.type as GuideType;
+    toast.success(t("store.installed", { name }), {
+      ...(type === "skill" && !flagged && { description: t("store.skillNowhere") }),
+      action: { label: t(type === "skill" && flagged ? "store.openItem.skillInUse" : `store.openItem.${type}`), onAction: () => openGuide(type, target) },
+    });
+  };
+  const owned = (pkg: PackageView) => packageClass(pkg) === "owned";
   useTargetHandler("packages.try", packageTargetOf, ({ pkg }) => attempt(pkg, () => shell.start(pkg)), free);
-  useTargetHandler("packages.install", packageTargetOf, ({ pkg }) => attempt(pkg, async () => {
+  useTargetHandler("packages.install", packageTargetOf, ({ pkg }) => owned(pkg) ? setReviewing(pkg) : attempt(pkg, async () => {
     await get(pkg);
     if (!pluginItem(pkg)) toast.success(t("store.installed", { name: localized(pkg.name, i18n.language) }), { action: { label: t("store.useNow"), onAction: () => use(pkg) } });
   }), free);
-  useTargetHandler("packages.update", packageTargetOf, ({ pkg }) => attempt(pkg, () => get(pkg)), free);
+  useTargetHandler("packages.update", packageTargetOf, ({ pkg }) => owned(pkg) ? setReviewing(pkg) : attempt(pkg, () => get(pkg)), free);
   useTargetHandler("packages.use", packageTargetOf, ({ pkg }) => use(pkg), free);
   useTargetHandler("packages.remove", packageTargetOf, ({ pkg }) => setRemoving(pkg), free);
-  return removing && <RemovePackage key={removing.id} pkg={removing} close={() => setRemoving(undefined)} />;
+  return <>
+    {removing && <RemovePackage key={removing.id} pkg={removing} close={() => setRemoving(undefined)} />}
+    {reviewing && <PackageReview key={reviewing.sha256} pkg={reviewing} onClose={() => setReviewing(undefined)} onDone={(record, flagged) => void settled(reviewing, record, flagged)} />}
+  </>;
 }
 
 function RemovePackage({ pkg, close }: { pkg: PackageView; close: () => void }) {
@@ -68,7 +95,7 @@ function RemovePackage({ pkg, close }: { pkg: PackageView; close: () => void }) 
       <AlertDialogBackdrop />
       <AlertDialogContent className="modal-confirm">
         <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
-        <AlertDialogDescription className="text-muted-fg text-sm">{[pkg.used && t("store.removeUsed"), pluginItem(pkg) && t("store.removePlugin"), t(pkg.listed ? "store.removeListed" : "store.removeUnlisted")].filter(Boolean).join(" ")}</AlertDialogDescription>
+        <AlertDialogDescription className="text-muted-fg text-sm">{[pkg.used && t("store.removeUsed"), pluginItem(pkg) && t("store.removePlugin"), packageClass(pkg) === "owned" && t((pkg.installed?.edited?.length ?? 0) > 0 ? "store.removeOwnedEdited" : "store.removeOwned"), t(pkg.listed ? "store.removeListed" : "store.removeUnlisted")].filter(Boolean).join(" ")}</AlertDialogDescription>
         {remove.isError && <p role="alert" className="text-failed text-sm">{remove.error.message}</p>}
         <div className="flex justify-end gap-2">
           <AlertDialogClose>{t("store.cancel")}</AlertDialogClose>

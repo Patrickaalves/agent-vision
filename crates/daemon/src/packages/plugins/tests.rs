@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use av_core::Store;
-use av_core::packages::{PackageRef, StorePackage};
+use av_core::packages::{PackageInstall, PackageRef, StorePackage};
 
 use super::super::{Fetch, Source};
 use super::*;
@@ -54,7 +54,7 @@ impl Shop {
         });
         let plugins = Plugins { registry: registry.clone(), manager: manager.clone(), hosts };
         let source = Source { url: Some(URL.into()), keys: vec![KEY.into()] };
-        let packages = Packages::new(Some(dir.path().join("packages")), source, semver::Version::new(0, 41, 0), fetch, Some(plugins));
+        let packages = Packages::new(Some(dir.path().join("packages")), source, semver::Version::new(0, 41, 0), fetch, Some(plugins), None);
         Some(Self { dir, registry, manager, packages, on_air })
     }
 
@@ -65,7 +65,7 @@ impl Shop {
 
     async fn install(&self) -> Result<InstalledPackage> {
         let seen = self.packages.view(false).await.unwrap().packages.remove(0);
-        self.packages.install(&PackageRef { id: seen.id, sha256: seen.sha256 }).await
+        self.packages.install(&PackageInstall { id: seen.id, sha256: seen.sha256, language: Default::default(), replace: Vec::new() }).await
     }
 
     fn folder(&self) -> std::path::PathBuf {

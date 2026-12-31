@@ -11,6 +11,7 @@ import { api, type Connection, type ConnectionCandidate, type ConnectionToolUsag
 import { ActionButton, ActionMenuItem } from "@/components/ActionButton";
 import { CliLinksBlock } from "@/components/settings/CliLinksBlock";
 import { ConnectionDialog } from "@/components/settings/ConnectionDialog";
+import { StoreLink } from "@/components/settings/custom";
 import {
   joinCommand,
   useConnectionCandidates,
@@ -44,6 +45,7 @@ export function ConnectionsPanel() {
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 id="connections-title" className="text-sm font-medium">{t("connections.title")}</h3>
           <p className="text-muted-fg text-sm">{t("connections.description")}</p>
+          <StoreLink type="connection" label={t("store.moreServers")} />
         </div>
         <div className="flex shrink-0 gap-2">
           <Button onClick={() => setImporting(true)}>
@@ -116,6 +118,7 @@ function ConnectionCard({ connection: c, usage, running }: {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-sm font-medium">{c.name}</span>
         <span className="text-muted-fg text-xs">{c.transport.kind === "http" ? t("connections.http") : t("connections.stdio")}</span>
+        {c.package && <span className="border-line text-muted-fg rounded-pill border px-2 text-xs">{t("store.fromStore")}</span>}
         {pills.map((p) => (
           <span key={p} className="bg-muted rounded-pill px-2 py-0.5 text-xs">{p}</span>
         ))}
@@ -138,6 +141,7 @@ function ConnectionCard({ connection: c, usage, running }: {
         </span>
       </div>
       {c.description && <p className="text-sm">{c.description}</p>}
+      {c.blocked && <p className="text-failed text-sm">{t("store.blocked.connection", { reason: c.blocked })}</p>}
       <code className="text-muted-fg font-mono text-xs break-all">{transportText(c)}</code>
       {c.note && (
         <p className="text-failed flex items-start gap-1.5 text-xs">

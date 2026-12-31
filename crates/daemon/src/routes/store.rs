@@ -1,6 +1,6 @@
 //! A loja e os pacotes instalados (ADR 0099). As regras estão em `crate::packages`. Rotas só do token mestre, fora da tabela de escopos.
 
-use av_core::packages::{InstalledPackage, PackageContent, PackageRef, StoreView};
+use av_core::packages::{InstalledPackage, PackageContent, PackageInstall, PackagePlan, PackageRef, StoreView};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
@@ -15,6 +15,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/store", get(view))
         .route("/api/store/try", post(try_out))
+        .route("/api/store/plan", post(plan))
         .route("/api/store/install", post(install))
         .route("/api/packages", get(installed))
         .route("/api/packages/{id}", delete(remove))
@@ -47,7 +48,12 @@ async fn try_out(State(s): State<AppState>, Json(wanted): Json<PackageRef>) -> A
     Ok(Json(s.packages.try_out(&wanted).await?))
 }
 
-async fn install(State(s): State<AppState>, Json(wanted): Json<PackageRef>) -> ApiResult<Json<InstalledPackage>> {
+/// O que instalar faria aqui, com os textos inteiros. Não muda nada.
+async fn plan(State(s): State<AppState>, Json(wanted): Json<PackageInstall>) -> ApiResult<Json<PackagePlan>> {
+    Ok(Json(s.packages.plan(&wanted).await?))
+}
+
+async fn install(State(s): State<AppState>, Json(wanted): Json<PackageInstall>) -> ApiResult<Json<InstalledPackage>> {
     let installed = s.packages.install(&wanted).await?;
     s.manager.notify_packages_changed();
     Ok(Json(installed))
@@ -97,6 +103,7 @@ mod tests {
         for (method, uri, body) in [
             (Method::GET, "/api/store", None),
             (Method::POST, "/api/store/try", Some(wanted.clone())),
+            (Method::POST, "/api/store/plan", Some(wanted.clone())),
             (Method::POST, "/api/store/install", Some(wanted)),
             (Method::GET, "/api/packages", None),
             (Method::GET, "/api/packages/snow-theme/content", None),

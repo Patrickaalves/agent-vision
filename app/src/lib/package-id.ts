@@ -3,7 +3,15 @@
 import type { PackageItem } from "@/api";
 
 export type PackageType = PackageItem["type"];
-export const PACKAGE_TYPES = ["theme", "skin", "mascot", "plugin"] as const satisfies readonly PackageType[];
+export const PACKAGE_TYPES = ["theme", "skin", "mascot", "plugin", "connection", "skill", "preset", "workflow"] as const satisfies readonly PackageType[];
+
+/**
+ * O que um tipo pode fazer, e por isso o que a loja pergunta antes de instalar: mudar a aparência, rodar código ou virar algo da pessoa
+ * (uma conexão, uma skill, um preset, um workflow), que ela lê antes. Um pacote tem uma classe só.
+ */
+export type PackageClass = "look" | "plugin" | "owned";
+export const classOf = (type: PackageType): PackageClass =>
+  type === "plugin" ? "plugin" : type === "theme" || type === "skin" || type === "mascot" ? "look" : "owned";
 
 export type PackageItemId = `pkg:${string}/${string}`;
 

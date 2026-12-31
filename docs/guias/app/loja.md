@@ -5,13 +5,13 @@ title_en: Store
 category: automation
 order: 15
 icon: Store
-keywords: [loja, store, tema, temas, visual, mascote, plugin, plugins, pacote, instalar, marketplace, themes, mascots]
+keywords: [loja, store, tema, temas, visual, mascote, plugin, plugins, mcp, servidor, skill, skills, preset, workflow, pacote, instalar, marketplace, themes, mascots]
 routes: ["/store"]
 ---
 
 # Loja
 
-A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem quatro tipos de pacote:
+A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem oito tipos de pacote:
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |
@@ -19,8 +19,13 @@ A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esp
 | **Visual do Mundo** | as ilhas, as construções, o barco e o céu | no [Mundo](ao-vivo.md#mundo), na tela Ao vivo |
 | **Mascote** | o [companheiro do campo](tarefa.md#companheiro-no-campo) e os agents do Mundo | nas conversas e no Mundo |
 | **Plugin** | acrescenta telas, ferramentas para os agents e outros recursos | depende do plugin; veja [Plugins](../plugins.md) |
+| **Servidor MCP** | dá aos agents as ferramentas de um serviço, como a documentação de bibliotecas do Context7 | em [Conexões](../conexoes.md) |
+| **Skill** | ensina os agents a fazer algo | na [biblioteca de skills](../conexoes.md#skills) |
+| **Preset** | um agent pronto para um tipo de trabalho | em [Presets](../presets-e-modelos.md) |
+| **Workflow** | uma sequência de passos com agents | em [Workflows](workflows.md) |
 
-Os três primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins).
+Os três primeiros só mudam a aparência e não executam nada. O plugin é um programa, e por isso tem [regras próprias](#plugins). Os quatro últimos mudam o que
+os agents fazem, e você [lê antes de instalar](#servidores-mcp-skills-presets-e-workflows).
 
 ## Experimentar antes de ficar com um
 
@@ -49,6 +54,31 @@ Depois, o cartão mostra se ele está ligado, com **Desligar** e **Configurar**,
 - Até a 0.41, alguns plugins vinham dentro do app. Se você instalou um deles, não precisa reinstalar: a loja o reconhece e mostra **Atualizar** quando há
   versão nova. O app não o atualiza mais sozinho.
 
+## Servidores MCP, skills, presets e workflows
+
+**Instalar** abre uma leitura antes de mudar qualquer coisa: o texto inteiro que os agents vão seguir ou, num servidor, o comando que roda ou o endereço com quem
+ele fala, e a chave que ele pede. Só depois o botão **Instalar** da leitura cria algo.
+
+O que chega fica junto do que você já tem, e se edita do mesmo jeito. Nada age sozinho:
+
+- **Servidor MCP:** entra desligado, e a conexão abre em seguida. Escolha de onde vem a chave (o [cofre](../conexoes.md#cofre) ou uma variável do daemon), clique em
+  **Testar** e ligue. A loja nunca traz uma chave.
+- **Skill:** não vale em lugar nenhum. Na própria leitura, ou depois em **Configurações → Skills**, marque **Toda tarefa** ou **Terminal**.
+- **Preset:** aparece na lista e só roda quando você o escolhe. A CLI e o modelo são os do [nível](../niveis-de-modelo.md) que o trabalho pede.
+- **Workflow:** entra na sua biblioteca, parado.
+
+Se você já tem algo com o mesmo nome, o que chega ganha um número, como `context7-2`, e a leitura avisa.
+
+### Quando sai uma versão nova
+
+**Atualizar** mostra o que muda, linha por linha. O que você editou continua seu: a leitura avisa, e só troca se você marcar **Trocar pelo da loja**. O que você apagou não
+volta, a não ser que você marque **Criar de novo**. A CLI, o modelo, a chave e onde cada coisa vale ficam como você deixou.
+
+Um servidor continua ligado se só a versão dele mudou. Se mudou o comando, o endereço ou para onde vai a chave, ou se ele ganhou uma
+ferramenta ou passou a tratar outra como leitura, ele volta desligado, para você conferir.
+
+**Remover** apaga o que está como a loja deixou, e tira dos projetos e presets que o usavam. O que você editou fica, e passa a ser só seu.
+
 ## O que está instalado
 
 **Instalados** mostra o que está neste computador, com ou sem internet. **Usar** troca para o pacote, e a lixeira remove. Se ele estiver em
@@ -61,7 +91,7 @@ CLI só.
 ### Versões novas
 
 Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo que você instalou, e **Atualizar** aparece no cartão. Em
-**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática.
+**Configurações → Extensões → Loja**, você desliga essa procura ou liga a atualização automática, que vale só para temas, visuais e mascotes.
 
 ## Quando algo não dá certo
 
@@ -70,7 +100,7 @@ Um ponto no botão da Loja, no cabeçalho, avisa que há versão nova de algo qu
 | **A loja não respondeu** | sem internet, ou o GitHub fora do ar. A tela mostra o último catálogo que recebeu, e o que está instalado funciona |
 | **o pacote recebido não é o do catálogo** | o arquivo baixado não é o que foi publicado. Nada foi instalado; tente de novo mais tarde |
 | **Pede o agent-vision 0.42.0 ou mais novo** | o pacote usa algo que a sua versão não tem. [Atualize o app](atualizar.md) |
-| **A loja tirou do ar, e ele foi desligado aqui** | a versão tinha um problema, e o motivo vem junto. Você decide se remove. Um plugin não liga de novo até haver uma versão corrigida |
+| **A loja tirou do ar, e ele foi desligado aqui** | a versão tinha um problema, e o motivo vem junto. Você decide se remove. Um plugin ou um servidor não liga de novo até haver uma versão corrigida, e uma skill deixa de chegar aos agents. Um preset ou workflow só recebe o aviso: ele só age quando você o escolhe |
 | **o programa /usr/bin/node não existe** | o plugin precisa do Node.js do sistema. Um Node instalado por `nvm` ou parecido fica fora do alcance do sandbox |
 
 ## Fazer um tema com as suas cores
@@ -82,9 +112,11 @@ o texto fica difícil de ler e diz qual cor precisa mudar. A loja ainda não ace
 
 ## Por dentro
 
-Um pacote de aparência não executa nada: é uma lista de cores, ou imagens com medidas. Um plugin roda isolado, e só depois da sua aprovação. O catálogo é assinado, e o daemon confere a assinatura e o conteúdo de
+Um pacote de aparência não executa nada: é uma lista de cores, ou imagens com medidas. Um plugin roda isolado, e só depois da sua aprovação. Uma skill, um preset ou um workflow é
+texto, e a loja recusa um que tenha caractere invisível. Um servidor MCP só entra com endereço `https` ou com a versão exata do programa. O catálogo é assinado, e o daemon confere a assinatura e o conteúdo de
 cada pacote antes de gravar. O pedido ao GitHub não leva nada sobre você nem sobre os seus projetos, e só sai quando você abre a Loja ou quando há
 algo instalado para procurar versão nova. As decisões estão na
-[ADR 0099](../../contribuir/decisoes/0099-loja-com-catalogo-assinado.md) e, para plugins, na
-[ADR 0100](../../contribuir/decisoes/0100-plugins-pela-loja.md). O endereço do catálogo muda com
+[ADR 0099](../../contribuir/decisoes/0099-loja-com-catalogo-assinado.md), para plugins, na
+[ADR 0100](../../contribuir/decisoes/0100-plugins-pela-loja.md) e, para o que vira algo seu, na
+[ADR 0101](../../contribuir/decisoes/0101-a-loja-entrega-e-o-dono-guarda.md). O endereço do catálogo muda com
 [`AV_STORE_URL`](../../referencia/ambiente.md).

@@ -349,6 +349,10 @@ conteúdo dos arquivos que um pull request publica (decisão [0071](../contribui
 O plugin que chega pela [Loja](../guias/app/loja.md#plugins) é código de fora como qualquer outro: roda no sandbox e só depois da sua aprovação. A
 assinatura diz de onde ele veio, e não o que ele pode fazer (decisão [0100](../contribuir/decisoes/0100-plugins-pela-loja.md)).
 
+O **servidor MCP** da Loja é uma conexão comum: um comando roda como você, **sem sandbox**, e o que o servidor devolve entra no contexto do agent. Por isso ele entra
+desligado, com o comando à vista e na versão exata. Uma skill, um preset e um workflow são texto que os agents seguem: a Loja mostra tudo antes de instalar e recusa
+caractere invisível (decisão [0101](../contribuir/decisoes/0101-a-loja-entrega-e-o-dono-guarda.md)).
+
 **Windows.** O modo de confiança inicia o plugin com as permissões da conta que roda o daemon.
 O plugin pode ler credenciais, modificar arquivos, iniciar programas e acessar a rede, mesmo com
 `permissions.network = false`. Os escopos limitam a API do AV. Eles não limitam o sistema operacional.

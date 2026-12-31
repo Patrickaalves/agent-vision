@@ -54,7 +54,7 @@ impl Shop {
             let found = net.lock().unwrap().get(&url).cloned();
             Box::pin(async move { found.filter(|bytes| bytes.len() <= max).ok_or_else(|| anyhow::anyhow!("sem rede")) })
         });
-        Packages::new(Some(self.dir.path().join("packages")), source, semver::Version::parse(app).unwrap(), fetch, None)
+        Packages::new(Some(self.dir.path().join("packages")), source, semver::Version::parse(app).unwrap(), fetch, None, None)
     }
 
     fn folder(&self) -> Vec<String> {
@@ -64,10 +64,10 @@ impl Shop {
     }
 }
 
-async fn seen(packages: &Packages, id: &str) -> PackageRef {
+async fn seen(packages: &Packages, id: &str) -> PackageInstall {
     let view = packages.view(false).await.unwrap();
     let found = view.packages.into_iter().find(|p| p.id == id).unwrap();
-    PackageRef { id: found.id, sha256: found.sha256 }
+    PackageInstall { id: found.id, sha256: found.sha256, language: Default::default(), replace: Vec::new() }
 }
 
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn um_byte_trocado_nao_instala_nada() {
     let url = format!("{RELEASES}/snow-theme-1.0.0/snow-theme-1.0.0.tar.gz");
     shop.net.lock().unwrap().get_mut(&url).unwrap()[600] ^= 1;
     assert!(matches!(packages.install(&snow).await, Err(StoreError::Refused(why)) if why.contains("SHA-256")));
-    assert!(matches!(packages.try_out(&snow).await, Err(StoreError::Refused(_))));
+    assert!(matches!(packages.try_out(&snow.package()).await, Err(StoreError::Refused(_))));
     assert_eq!(shop.folder(), ["catalog.json"]);
 }
 
@@ -110,7 +110,7 @@ async fn experimentar_nao_grava() {
     let shop = Shop::new();
     let packages = shop.open();
     let snow = seen(&packages, "snow-theme").await;
-    assert_eq!(packages.try_out(&snow).await.unwrap().version, "1.0.0");
+    assert_eq!(packages.try_out(&snow.package()).await.unwrap().version, "1.0.0");
     assert_eq!(shop.folder(), ["catalog.json"]);
 }
 
