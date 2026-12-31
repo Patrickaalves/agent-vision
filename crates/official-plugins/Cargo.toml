@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Os plugins oficiais (GitHub, Azure DevOps, webhook, Artificial Analysis e Navegador), compilados junto com o daemon."
+description = "Os plugins oficiais (GitHub, Azure DevOps, webhook e Navegador), compilados junto com o daemon."
 
 # De propósito sem `av-core` e `av-daemon`: um plugin oficial só alcança o que o protocolo oferece a qualquer plugin
 # (`docs/referencia/provedores.md`). O compilador garante.

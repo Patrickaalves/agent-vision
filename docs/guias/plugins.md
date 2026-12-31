@@ -19,7 +19,7 @@ protocolo, em [Plugins: manifesto e protocolo](../referencia/plugins.md).
 
 ## Os que já vêm com o app
 
-[GitHub](integracoes/github.md) e [Azure DevOps](integracoes/azure-devops.md) são plugins compilados com o app (junto com Webhook, Artificial Analysis e Navegador). Eles já vêm ligados, não têm pasta e não pedem aprovação: dá
+[GitHub](integracoes/github.md) e [Azure DevOps](integracoes/azure-devops.md) são plugins compilados com o app (junto com Webhook e Navegador). Eles já vêm ligados, não têm pasta e não pedem aprovação: dá
 para **Desligar**, **Ligar**, configurar, testar a conexão e ver os logs. O id deles é reservado, e uma pasta com o mesmo nome aparece
 como inválida.
 
@@ -46,6 +46,7 @@ Os outros plugins do projeto ficam na [Loja](app/loja.md#plugins), que mostra o 
 - [Excalidraw](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/excalidraw-plugin/plugin/README.md): quadros para desenhar junto com os agents.
 - [Explorador de arquivos](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/explorer-plugin/plugin/README.md), [Git](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/git-plugin/plugin/README.md) e [Pesquisar](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/search-plugin/plugin/README.md): os [arquivos dos projetos](arquivos-da-tarefa.md#explorador-de-arquivos).
 - [ai-memory](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/ai-memory-plugin/plugin/README.md): consulta e grava a memória de longo prazo dos projetos ([guia](integracoes/ai-memory.md)).
+- [Artificial Analysis](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/artificial-analysis-plugin/plugin/README.md): benchmarks e preços de modelos pela API v2 do Artificial Analysis.
 
 Em **Configurações → Plugins**, **Plugins na loja** leva até lá. No terminal, `av plugin catalog` lista o que a loja oferece e `av plugin install-official <id>` instala ou atualiza. Instalar deixa o plugin desligado: para rodar, revise as permissões e ligue.
 

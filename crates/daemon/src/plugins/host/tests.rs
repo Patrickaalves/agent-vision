@@ -1519,7 +1519,6 @@ async fn a_configuracao_do_que_era_fixo_passa_para_o_plugin_uma_vez() {
     let hook = config("webhook").await;
     assert_eq!((&hook["enabled"], &hook["cancelled"], &hook["labels"]), (&json!(true), &json!(true), &json!(["urgente"])));
     assert_eq!(hook["projects"], json!([project.id, "/apagado"]), "a pasta sem projeto não vira 'todos'");
-    assert_eq!(config("artificial-analysis").await["tier"], "pro");
     let cache: BenchmarkCache = d.manager.load_setting::<Option<_>>(CACHE_KEY).unwrap().unwrap();
     assert_eq!((cache.provider.as_str(), cache.config.as_str(), cache.models.len()), ("artificial-analysis", r#"{"tier":"pro"}"#, 1));
 
@@ -1530,48 +1529,13 @@ async fn a_configuracao_do_que_era_fixo_passa_para_o_plugin_uma_vez() {
     d.hosts.shutdown().await;
 }
 
-/// Os benchmarks vêm do provedor da capacidade, com a chave que só o daemon vê, e alimentam o preço dos modelos.
+/// Sem nenhum provedor da capacidade `models` ligado, `/api/benchmarks` devolve `provider: null` e recusa refresh.
 #[tokio::test]
-async fn benchmarks_vem_do_plugin_com_a_chave_do_chaveiro() {
-    let sent = Arc::new(Mutex::new(Vec::new()));
-    let seen = sent.clone();
-    let http: crate::plugins::http::Sender = Arc::new(move |call| {
-        let key = call.headers.iter().find(|(name, _)| name == "x-api-key").map(|(_, v)| v.to_str().unwrap().to_owned());
-        seen.lock().unwrap().push((call.url.to_string(), key));
-        let second = call.url.query() == Some("page=2");
-        let item = |id: &str, slug: &str| json!({ "id": id, "slug": slug, "name": slug, "pricing": { "price_1m_input_tokens": 3.5, "price_1m_output_tokens": 14.0 } });
-        let data = if second { vec![item("c", "claude-sonnet-6")] } else { vec![item("a", "gpt-7-nova"), item("b", "gpt-7-nova"), item("a", "gpt-7-nova")] };
-        let body = json!({ "data": data, "pagination": { "has_more": !second } }).to_string().into_bytes();
-        Box::pin(async { Ok(crate::plugins::http::Answer { status: 200, body, ..Default::default() }) })
-    });
-    let d = Daemon::new(HostOptions { http, ..machine(&[]) });
+async fn benchmarks_sem_provedor_ligado_recusa_refresh() {
+    let d = Daemon::new(machine(&[]));
     d.hosts.sync().await;
-    let refresh = async || {
-        let (status, job) = d.call(Method::POST, "/api/benchmarks/refresh", None).await;
-        assert_eq!(status, 202, "{job}");
-        until("a consulta termina", || d.manager.jobs().iter().all(|job| job.finished_at.is_some())).await;
-        d.call(Method::GET, "/api/benchmarks", None).await.1
-    };
-    let (_, before) = d.call(Method::GET, "/api/benchmarks", None).await;
-    assert_eq!((&before["provider"], &before["takes_key"], &before["key_configured"]), (&json!("artificial-analysis"), &json!(true), &json!(false)), "{before}");
-    assert_eq!(d.call(Method::POST, "/api/benchmarks/refresh", None).await.0, 400, "sem chave, nada sai");
-    assert_eq!(d.call(Method::PUT, "/api/benchmarks/key", Some(json!({ "key": "aa_segredo" }))).await.0, 200);
-    let found = refresh().await;
-    assert_eq!((found["cache"]["models"].as_array().unwrap().len(), &found["stale"]), (3, &json!(false)), "{found}");
-    assert!(!found.to_string().contains("aa_segredo"));
-    let urls = sent.lock().unwrap().clone();
-    let base = "https://artificialanalysis.ai/api/v2/language/models/free?page=";
-    assert_eq!(urls, [1, 2].map(|page| (format!("{base}{page}"), Some("aa_segredo".to_owned()))));
-    assert_eq!(d.manager.model_price(AgentKind::Codex, "gpt-7-nova").await.unwrap().output, 14.0);
-    // Outro plano na configuração do plugin: o que está guardado já não serve.
-    d.call(Method::PUT, "/api/plugins/artificial-analysis/config", Some(json!({ "tier": "pro" }))).await;
-    d.hosts.sync().await;
-    assert_eq!(d.call(Method::GET, "/api/benchmarks", None).await.1["stale"], true);
-    // Desligado, ninguém atende, e o que foi buscado continua valendo.
-    d.disable("artificial-analysis").await;
-    d.hosts.sync().await;
-    let (_, off) = d.call(Method::GET, "/api/benchmarks", None).await;
-    assert_eq!((&off["provider"], off["cache"].is_object()), (&Value::Null, true), "{off}");
+    let (status, off) = d.call(Method::GET, "/api/benchmarks", None).await;
+    assert_eq!((status, &off["provider"], &off["takes_key"]), (200, &Value::Null, &json!(false)), "{off}");
     assert_eq!(d.call(Method::POST, "/api/benchmarks/refresh", None).await.0, 400);
     d.hosts.shutdown().await;
 }
