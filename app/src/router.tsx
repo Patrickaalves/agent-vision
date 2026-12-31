@@ -105,6 +105,7 @@ import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
+import { screenChanged } from "@/lib/workspaces";
 import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
@@ -215,6 +216,7 @@ function AppShell() {
   const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
   useLayoutEffect(() => {
     if (previousPath.current !== pathname) {
+      screenChanged();
       if (startup.restoring) startup.restoring = false;
       else if (fullscreen) panel.setMaximized(false);
     }
