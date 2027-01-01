@@ -139,8 +139,9 @@ export function appSettingsPlugin(directory: () => string = tokenDirectory): Plu
     name: "av-app-settings",
     apply: "serve",
     configureServer(server: ViteDevServer) {
-      // O middleware entra antes do CORS interno para OPTIONS e erros não
-      // escaparem da tabela de métodos deste caminho.
+      // O CORS padrão do Vite roda antes deste middleware e responde 204 ao
+      // preflight de outra porta local; o pedido real chega aqui e é recusado
+      // pela conferência de Origin, e send() remove os cabeçalhos de CORS.
       server.middlewares.use((req, res, next) => {
         if (!req.url?.startsWith("/__av/")) return next();
         void route(req, res, directory()).catch((error) => {

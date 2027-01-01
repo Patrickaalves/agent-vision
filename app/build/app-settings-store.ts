@@ -7,9 +7,26 @@ export const BACKUP_FILE = "app-settings.backup.json";
 export const CORRUPT_FILE = "app-settings.corrupt.json";
 export const WALLPAPER_FILE = "app-wallpaper";
 export const LOCK_DIR = "app-settings.lock";
+export const SETTINGS_FORMAT = 1;
 export const MAX_SETTINGS_BYTES = 262144;
+export const MAX_FIELDS_PER_REQUEST = 512;
+export const MAX_VALUE_DEPTH = 16;
+export const MAX_FILE_DEPTH = 100;
+export const MAX_NUMBER = 9007199254740991;
 export const MAX_WALLPAPER_BYTES = 12582912;
 export const MAX_WALLPAPER_BASE64 = 16777216;
+export const FIELD_NAME = "^[A-Za-z][A-Za-z0-9_]{0,63}$";
+export const LOCK_POLL_MS = 50;
+export const LOCK_ABANDONED_AFTER_POLLS = 100;
+export const LOCK_GIVE_UP_AFTER_POLLS = 200;
+export const RENAME_RETRIES = 20;
+export const RENAME_RETRY_MS = 50;
+const READ_RETRIES = 4;
+const READ_RETRY_MS = 20;
+const LOCK_TOKEN_BYTES = 16;
+const LOCK_PREPARATION_TTL_MS = 3_600_000;
+const CORRUPT_SUFFIX_BYTES = 8;
+const FIELD_NAME_PATTERN = new RegExp(FIELD_NAME);
 
 export type SettingsState = { found: "ok" | "copy" | "none"; settings: Record<string, unknown>; version: string | null; wallpaper: string | null };
 export type AppSettingsErrorCode = "invalid" | "too_large" | "unsupported" | "busy" | "io";
@@ -33,7 +50,7 @@ function scanDepth(bytes: Buffer): boolean {
       continue;
     }
     if (byte === 0x22) quoted = true;
-    else if (byte === 0x5b || byte === 0x7b) { if (++depth > 100) return false; }
+    else if (byte === 0x5b || byte === 0x7b) { if (++depth > MAX_FILE_DEPTH) return false; }
     else if (byte === 0x5d || byte === 0x7d) depth--;
   }
   return true;
@@ -65,8 +82,8 @@ function readJson(bytes: Buffer): FileRead {
   if (Object.keys(root).some((key) => !wellFormed(key))) return { kind: "corrupt", bytes };
   const format = root.format;
   if (typeof format !== "number" || !Number.isFinite(format)) return { kind: "corrupt", bytes };
-  if (format > 1) return { kind: "unsupported" };
-  if (format !== 1 || !asObject(root.settings)) return { kind: "corrupt", bytes };
+  if (format > SETTINGS_FORMAT) return { kind: "unsupported" };
+  if (format !== SETTINGS_FORMAT || !asObject(root.settings)) return { kind: "corrupt", bytes };
   const validNumbers = (v: unknown): boolean => {
     if (typeof v === "number") return Number.isFinite(v);
     if (typeof v === "string") return wellFormed(v);
@@ -83,8 +100,8 @@ async function retryRead<T>(operation: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try { return await operation(); }
     catch (error) {
-      if (!transientReadCodes.has((error as NodeJS.ErrnoException).code ?? "") || attempt >= 4) throw error;
-      await delay(20);
+      if (!transientReadCodes.has((error as NodeJS.ErrnoException).code ?? "") || attempt >= READ_RETRIES) throw error;
+      await delay(READ_RETRY_MS);
     }
   }
 }
@@ -109,18 +126,18 @@ async function readSettingsFile(file: string): Promise<FileRead> {
 function checkValue(value: unknown, depth = 0): boolean {
   if (value === null || typeof value === "boolean") return true;
   if (typeof value === "string") return wellFormed(value);
-  if (typeof value === "number") return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
-  if (Array.isArray(value)) return depth < 16 && value.every((item) => checkValue(item, depth + 1));
-  if (asObject(value)) return depth < 16 && Object.keys(value).every((key) => wellFormed(key) && checkValue(value[key], depth + 1));
+  if (typeof value === "number") return Number.isFinite(value) && Math.abs(value) <= MAX_NUMBER;
+  if (Array.isArray(value)) return depth < MAX_VALUE_DEPTH && value.every((item) => checkValue(item, depth + 1));
+  if (asObject(value)) return depth < MAX_VALUE_DEPTH && Object.keys(value).every((key) => wellFormed(key) && checkValue(value[key], depth + 1));
   return false;
 }
 
 function checkSet(set: unknown): Record<string, unknown> {
   if (!asObject(set)) return failure("invalid", "set precisa ser um objeto");
   const fields = Object.keys(set);
-  if (fields.length > 512) failure("invalid", "campos demais");
+  if (fields.length > MAX_FIELDS_PER_REQUEST) failure("invalid", "campos demais");
   for (const key of fields) {
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)) failure("invalid", "nome de campo inválido");
+    if (!FIELD_NAME_PATTERN.test(key)) failure("invalid", "nome de campo inválido");
     if (!checkValue(set[key])) failure("invalid", "valor inválido");
   }
   return set;
@@ -192,10 +209,10 @@ export type StoreTestHooks = {
 
 async function acquire(dir: string, hooks?: StoreTestHooks): Promise<{ token: string; release: () => Promise<void> }> {
   const lock = names(dir, LOCK_DIR);
-  let token = randomBytes(16).toString("hex"), prep = `${lock}.${token}`;
+  let token = randomBytes(LOCK_TOKEN_BYTES).toString("hex"), prep = `${lock}.${token}`;
   let prepared = false;
   let previous = "", repeated = 0;
-  for (let attempt = 0; attempt < 200; attempt++) {
+  for (let attempt = 0; attempt < LOCK_GIVE_UP_AFTER_POLLS; attempt++) {
     if (!prepared) {
       try {
         await mkdir(prep, { mode: 0o700 });
@@ -204,7 +221,7 @@ async function acquire(dir: string, hooks?: StoreTestHooks): Promise<{ token: st
         prepared = true;
         await hooks?.afterPreparedLock?.(prep);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") { await rm(prep, { recursive: true, force: true }); token = randomBytes(16).toString("hex"); prep = `${lock}.${token}`; continue; }
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") { await rm(prep, { recursive: true, force: true }); token = randomBytes(LOCK_TOKEN_BYTES).toString("hex"); prep = `${lock}.${token}`; continue; }
         await rm(prep, { recursive: true, force: true }).catch(() => {});
         expectedError(error);
       }
@@ -215,7 +232,7 @@ async function acquire(dir: string, hooks?: StoreTestHooks): Promise<{ token: st
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT") {
         await rm(prep, { recursive: true, force: true }).catch(() => {});
-        token = randomBytes(16).toString("hex"); prep = `${lock}.${token}`; prepared = false;
+        token = randomBytes(LOCK_TOKEN_BYTES).toString("hex"); prep = `${lock}.${token}`; prepared = false;
         continue;
       } else if (!retryable.has(code ?? "")) {
         await rm(prep, { recursive: true, force: true }).catch(() => {});
@@ -237,7 +254,7 @@ async function acquire(dir: string, hooks?: StoreTestHooks): Promise<{ token: st
     else if (list) {
       const now = JSON.stringify(list);
       if (now === previous) repeated++; else { previous = now; repeated = 1; }
-      if (repeated >= 100) {
+      if (repeated >= LOCK_ABANDONED_AFTER_POLLS) {
         await hooks?.beforeAbandonedCleanup?.(lock, list);
         for (const entry of list) {
           try { await unlink(path.join(lock, entry)); }
@@ -248,7 +265,7 @@ async function acquire(dir: string, hooks?: StoreTestHooks): Promise<{ token: st
         repeated = 0; previous = "";
       }
     }
-    await delay(50);
+    await delay(LOCK_POLL_MS);
   }
   await rm(prep, { recursive: true, force: true }).catch(() => {});
   throw new AppSettingsError("busy", "não foi possível obter a trava em 10 s");
@@ -270,7 +287,7 @@ async function replace(from: string, to: string): Promise<void> {
     try { await rename(from, to); return; }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(code ?? "") && n < 19) { await delay(50); continue; }
+      if (process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(code ?? "") && n < RENAME_RETRIES - 1) { await delay(RENAME_RETRY_MS); continue; }
       throw error;
     }
   }
@@ -316,7 +333,7 @@ export async function appSettingsVersion(dir: string): Promise<{ version: string
 }
 
 async function writeCorruptCopy(dir: string, bytes: Buffer): Promise<void> {
-  const temp = names(dir, `app-settings.corrupt.${randomBytes(8).toString("hex")}.tmp`);
+  const temp = names(dir, `app-settings.corrupt.${randomBytes(CORRUPT_SUFFIX_BYTES).toString("hex")}.tmp`);
   const h = await open(temp, "wx", 0o600);
   try { await h.writeFile(bytes); await h.sync(); } finally { await h.close(); }
   try { await replace(temp, names(dir, CORRUPT_FILE)); } catch (error) { await rm(temp, { force: true }); throw error; }
@@ -337,7 +354,7 @@ export async function appSettingsWrite(dir: string, set: unknown, mode: "merge" 
         const backup = await readSettingsFile(names(dir, BACKUP_FILE));
         if (backup.kind === "unsupported") failure("unsupported", "cópia de preferências não suportada");
         if (backup.kind === "valid") { found = "copy"; sourceRoot = backup.root; }
-        else { found = "none"; sourceRoot = { format: 1, settings: Object.create(null) }; }
+        else { found = "none"; sourceRoot = { format: SETTINGS_FORMAT, settings: Object.create(null) }; }
       }
       const source = sourceRoot.settings as Record<string, unknown>;
       const next: Record<string, unknown> = Object.assign(Object.create(null), source);
@@ -366,7 +383,7 @@ export async function appSettingsWrite(dir: string, set: unknown, mode: "merge" 
 function base64Bytes(value: unknown): Buffer {
   if (typeof value !== "string") return failure("invalid", "data precisa ser base64");
   if (value.length > MAX_WALLPAPER_BASE64) failure("too_large", "foto grande demais");
-  if (!value || value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) failure("invalid", "base64 inválido");
+  if (!value || value.length % 4 !== 0) failure("invalid", "base64 inválido");
   const bytes = Buffer.from(value, "base64");
   if (bytes.toString("base64") !== value) failure("invalid", "base64 inválido");
   if (bytes.length > MAX_WALLPAPER_BYTES) failure("too_large", "foto grande demais");
@@ -433,7 +450,7 @@ async function cleanupPreparations(dir: string): Promise<void> {
   const now = Date.now();
   for (const name of entries.filter((entry) => entry.startsWith(`${LOCK_DIR}.`))) {
     const file = path.join(dir, name);
-    try { if (now - (await stat(file)).mtimeMs > 3_600_000) await rm(file, { recursive: true, force: true }); } catch { /* preparação concorrente ou já removida */ }
+    try { if (now - (await stat(file)).mtimeMs > LOCK_PREPARATION_TTL_MS) await rm(file, { recursive: true, force: true }); } catch { /* preparação concorrente ou já removida */ }
   }
 }
 

@@ -15,8 +15,23 @@ import {
   appWallpaperRead,
   appWallpaperRemove,
   appWallpaperReplace,
+  BACKUP_FILE,
+  CORRUPT_FILE,
+  FIELD_NAME,
+  LOCK_ABANDONED_AFTER_POLLS,
   LOCK_DIR,
+  LOCK_GIVE_UP_AFTER_POLLS,
+  LOCK_POLL_MS,
+  MAX_FIELDS_PER_REQUEST,
+  MAX_FILE_DEPTH,
+  MAX_NUMBER,
+  MAX_SETTINGS_BYTES,
+  MAX_VALUE_DEPTH,
+  MAX_WALLPAPER_BYTES,
+  RENAME_RETRIES,
+  RENAME_RETRY_MS,
   SETTINGS_FILE,
+  SETTINGS_FORMAT,
   WALLPAPER_FILE,
   type StoreTestHooks,
 } from "./app-settings-store.ts";
@@ -26,6 +41,12 @@ import { tokenDirectory } from "./token-path.ts";
 const roots: string[] = [];
 async function tempDir(): Promise<string> { const value = await mkdtemp(path.join(os.tmpdir(), "av-app-settings-")); roots.push(value); return value; }
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
+
+function pngBytes(size: number): Buffer {
+  const bytes = Buffer.alloc(size, 0x61);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
+  return bytes;
+}
 
 function expand(value: any): any {
   if (Array.isArray(value)) return value.map(expand);
@@ -68,11 +89,51 @@ function assertContains(actual: any, expected: any): void {
 }
 function codeOf(error: unknown): string | undefined { return error instanceof AppSettingsError ? error.code : undefined; }
 
+const FILE_SPEC_KEYS = new Set(["dir", "text", "base64", "json", "padTo"]);
+const AFTER_SPEC_KEYS = new Set(["dir", "text", "base64", "json", "padTo"]);
+const HTTP_ITEM_KEYS = new Set(["name", "method", "path", "headers", "body", "status"]);
+function rejectUnknownKeys(value: Record<string, unknown>, allowed: Set<string>, label: string): void {
+  for (const key of Object.keys(value)) if (!allowed.has(key)) throw new Error(`chave de ${label} desconhecida: ${key}`);
+}
+
+describe("contrato ADR 0119: constantes", () => {
+  it("confere as constantes do código com o contrato", () => {
+    const codeConstants = {
+      settingsFile: SETTINGS_FILE,
+      backupFile: BACKUP_FILE,
+      corruptFile: CORRUPT_FILE,
+      wallpaperFile: WALLPAPER_FILE,
+      lockDir: LOCK_DIR,
+      format: SETTINGS_FORMAT,
+      maxSettingsBytes: MAX_SETTINGS_BYTES,
+      maxFieldsPerRequest: MAX_FIELDS_PER_REQUEST,
+      maxValueDepth: MAX_VALUE_DEPTH,
+      maxFileDepth: MAX_FILE_DEPTH,
+      maxNumber: MAX_NUMBER,
+      maxWallpaperBytes: MAX_WALLPAPER_BYTES,
+      fieldName: FIELD_NAME,
+      lockPollMs: LOCK_POLL_MS,
+      lockAbandonedAfterPolls: LOCK_ABANDONED_AFTER_POLLS,
+      lockGiveUpAfterPolls: LOCK_GIVE_UP_AFTER_POLLS,
+      renameRetries: RENAME_RETRIES,
+      renameRetryMs: RENAME_RETRY_MS,
+    };
+    for (const [key, expected] of Object.entries(cases.constants)) {
+      if (!Object.hasOwn(codeConstants, key)) throw new Error(`constante de contrato desconhecida: ${key}`);
+      expect(codeConstants[key as keyof typeof codeConstants], `constante ${key}`).toBe(expected);
+    }
+    expect(Object.keys(codeConstants).sort()).toEqual(Object.keys(cases.constants).sort());
+  });
+});
+
 describe("contrato ADR 0119: casos de arquivo", () => {
   it.each(cases.cases.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, testCase: any) => {
     const dir = await tempDir();
     for (const key of Object.keys(testCase)) if (!["name", "files", "steps", "after", "slow"].includes(key)) throw new Error(`chave de caso desconhecida: ${key}`);
-    for (const [name, spec] of Object.entries(testCase.files ?? {})) await writeFixture(dir, name, spec);
+    for (const [name, spec] of Object.entries(testCase.files ?? {})) {
+      rejectUnknownKeys(spec as Record<string, unknown>, FILE_SPEC_KEYS, "arquivo");
+      await writeFixture(dir, name, spec);
+    }
     for (const step of testCase.steps) {
       const stepKeys = new Set(["op", "input", "expect", "error", "version", "wallpaper"]);
       for (const key of Object.keys(step)) if (!stepKeys.has(key)) throw new Error(`chave de etapa desconhecida: ${key}`);
@@ -108,6 +169,7 @@ describe("contrato ADR 0119: casos de arquivo", () => {
       for (const [name, spec] of Object.entries(testCase.after)) {
         const file = path.join(dir, name), expected: any = spec;
         if (expected === null) { await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" }); continue; }
+        rejectUnknownKeys(expected, AFTER_SPEC_KEYS, "after");
         if (expected.dir) { expect((await stat(file)).isDirectory()).toBe(true); continue; }
         const bytes = await readFile(file);
         if (expected.text !== undefined) expect(bytes.toString("utf8")).toBe(expected.padTo ? expected.text + " ".repeat(expected.padTo - Buffer.byteLength(expected.text)) : expected.text);
@@ -180,6 +242,7 @@ async function makeHttpServer(dir: string): Promise<ReturnType<typeof createNode
 
 describe("contrato HTTP ADR 0119", () => {
   it.each(cases.http.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, item: any) => {
+    rejectUnknownKeys(item, HTTP_ITEM_KEYS, "http");
     const dir = await tempDir();
     const server = await makeHttpServer(dir);
     try {
@@ -225,7 +288,68 @@ describe("contrato HTTP ADR 0119", () => {
   });
 });
 
-  it("recusa Origin de outra porta de localhost no Vite real antes do CORS", async () => {
+describe("foto no limite de 12 MiB", () => {
+  it("grava e lê de volta pelo gravador a foto válida de 12 MiB", async () => {
+    const dir = await tempDir();
+    const bytes = pngBytes(MAX_WALLPAPER_BYTES);
+    const written = await appWallpaperReplace(dir, bytes.toString("base64"), undefined);
+    expect(written.written).toBe(true);
+    const read = await appWallpaperRead(dir);
+    expect(read.type).toBe("image/png");
+    expect(read.data).not.toBeNull();
+    expect(Buffer.from(read.data!, "base64").equals(bytes)).toBe(true);
+  }, 30_000);
+
+  it("grava e lê de volta pelo PUT/GET a foto válida de 12 MiB", async () => {
+    const dir = await tempDir();
+    const bytes = pngBytes(MAX_WALLPAPER_BYTES);
+    const data = bytes.toString("base64");
+    const server = await makeHttpServer(dir);
+    try {
+      const address = server.address() as { port: number };
+      const put = await request(server, "PUT", "/__av/app-wallpaper", { origin: `http://localhost:${address.port}`, "content-type": "application/json" }, JSON.stringify({ data }));
+      expect(put.status).toBe(200);
+      expect(put.body.written).toBe(true);
+      const get = await request(server, "GET", "/__av/app-wallpaper");
+      expect(get.status).toBe(200);
+      expect(get.body.type).toBe("image/png");
+      expect(Buffer.from(get.body.data, "base64").equals(bytes)).toBe(true);
+    } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+  }, 30_000);
+
+  it("recusa foto de 12 MiB mais um byte com too_large", async () => {
+    const dir = await tempDir();
+    const data = pngBytes(MAX_WALLPAPER_BYTES + 1).toString("base64");
+    const store = await capture(() => appWallpaperReplace(dir, data, undefined));
+    expect(codeOf(store.error)).toBe("too_large");
+    const server = await makeHttpServer(dir);
+    try {
+      const address = server.address() as { port: number };
+      const response = await request(server, "PUT", "/__av/app-wallpaper", { origin: `http://localhost:${address.port}`, "content-type": "application/json" }, JSON.stringify({ data }));
+      expect(response.status).toBe(413);
+      expect(response.body.code).toBe("too_large");
+    } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+    await expect(readFile(path.join(dir, WALLPAPER_FILE))).rejects.toMatchObject({ code: "ENOENT" });
+  }, 30_000);
+
+  it("recusa base64 inválido longo com invalid", async () => {
+    const dir = await tempDir();
+    const data = pngBytes(MAX_WALLPAPER_BYTES).toString("base64");
+    const invalid = data.slice(0, -1) + "!";
+    const store = await capture(() => appWallpaperReplace(dir, invalid, undefined));
+    expect(codeOf(store.error)).toBe("invalid");
+    const server = await makeHttpServer(dir);
+    try {
+      const address = server.address() as { port: number };
+      const response = await request(server, "PUT", "/__av/app-wallpaper", { origin: `http://localhost:${address.port}`, "content-type": "application/json" }, JSON.stringify({ data: invalid }));
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe("invalid");
+    } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+    await expect(readFile(path.join(dir, WALLPAPER_FILE))).rejects.toMatchObject({ code: "ENOENT" });
+  }, 30_000);
+});
+
+  it("recusa Origin de outra porta de localhost no Vite real depois do CORS", async () => {
     const dir = await tempDir();
     const previous = process.env.AV_DB;
     process.env.AV_DB = path.join(dir, "av.sqlite3");
