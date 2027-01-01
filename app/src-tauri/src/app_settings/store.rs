@@ -1212,8 +1212,30 @@ mod tests {
         let settings = AppSettings::new(&dir);
         let mode = mode.to_string_lossy();
         if let Some(key) = mode.strip_prefix("merge:") {
+            let mut events = None;
+            if let Some(control) = std::env::var_os("AV_APP_SETTINGS_CONTROL") {
+                let control = PathBuf::from(control);
+                fs::write(control.join("rust.ready"), []).unwrap();
+                while !control.join("go").exists() {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                events = Some(
+                    OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(control.join("events.log"))
+                        .unwrap(),
+                );
+            }
             for value in 0..24 {
-                settings.merge(serde_json::json!({key:value})).unwrap();
+                let mut set = Map::new();
+                set.insert(key.to_owned(), Value::from(value));
+                set.insert(format!("{key}_{value}"), Value::from(value));
+                settings.merge(Value::Object(set)).unwrap();
+                if let Some(events) = events.as_mut() {
+                    events.write_all(b"R\n").unwrap();
+                    std::thread::sleep(Duration::from_millis(60));
+                }
             }
             return;
         }
@@ -1245,14 +1267,72 @@ mod tests {
         std::process::exit(0);
     }
 
-    fn worker(dir: &Path, mode: &str) {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+    fn spawn_worker(
+        dir: &Path,
+        mode: &str,
+        extra: &[(&str, &std::ffi::OsStr)],
+    ) -> std::process::Child {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
             .arg("subprocess_worker")
             .env("AV_APP_SETTINGS_WORKER", mode)
             .env("AV_APP_SETTINGS_DIR", dir)
-            .status()
-            .unwrap();
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        for (key, value) in extra {
+            command.env(key, value);
+        }
+        command.spawn().unwrap()
+    }
+
+    fn worker(dir: &Path, mode: &str) {
+        let status = spawn_worker(dir, mode, &[]).wait().unwrap();
         assert!(status.success(), "subprocesso {mode} falhou");
+    }
+
+    struct ChildSlot(Option<std::process::Child>);
+    impl ChildSlot {
+        fn new(child: std::process::Child) -> Self {
+            Self(Some(child))
+        }
+        fn exited(&mut self) -> Option<std::process::ExitStatus> {
+            self.0.as_mut().and_then(|child| child.try_wait().unwrap())
+        }
+        fn wait(mut self, label: &str, timeout: Duration) -> (String, String) {
+            let started = std::time::Instant::now();
+            loop {
+                if self.0.as_mut().unwrap().try_wait().unwrap().is_none() {
+                    if started.elapsed() > timeout {
+                        let mut child = self.0.take().unwrap();
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("{label} não terminou em {timeout:?}");
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                let mut child = self.0.take().unwrap();
+                let status = child.wait().unwrap();
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut pipe) = child.stdout.take() {
+                    let _ = pipe.read_to_string(&mut stdout);
+                }
+                if let Some(mut pipe) = child.stderr.take() {
+                    let _ = pipe.read_to_string(&mut stderr);
+                }
+                assert!(status.success(), "{label} saiu com {status}: {stderr}");
+                return (stdout, stderr);
+            }
+        }
+    }
+    impl Drop for ChildSlot {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
     }
 
     #[test]
@@ -1267,6 +1347,156 @@ mod tests {
         let state = settings.read().unwrap();
         assert_eq!(state["settings"]["writerA"], 23);
         assert_eq!(state["settings"]["writerB"], 23);
+    }
+
+    #[test]
+    fn rust_e_node_gravando_juntos_preservam_todas_as_gravacoes() {
+        let node_probe = std::process::Command::new("node")
+            .arg("--version")
+            .output();
+        match node_probe {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => panic!(
+                "node --version falhou: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                assert!(
+                    std::env::var_os("CI").is_none(),
+                    "node precisa estar no PATH no CI"
+                );
+                eprintln!(
+                    "pulando rust_e_node_gravando_juntos_preservam_todas_as_gravacoes: node não está no PATH"
+                );
+                return;
+            }
+            Err(error) => panic!("node indisponível: {error}"),
+        }
+        let (dir, settings) = temp();
+        let control = tempfile::tempdir().unwrap();
+        let store = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../build/app-settings-store.ts");
+        let script = control.path().join("worker.mjs");
+        fs::write(
+            &script,
+            r#"import { access, appendFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const [mode, storePath, dir, control] = process.argv.slice(2);
+// app-settings-store.ts só importa módulos nativos do Node; não há importação sem extensão.
+const { appSettingsRead, appSettingsWrite } = await import(pathToFileURL(path.resolve(storePath)).href);
+
+if (mode === "read") {
+  process.stdout.write(JSON.stringify(await appSettingsRead(dir)));
+} else {
+  const ready = path.join(control, "node.ready");
+  const go = path.join(control, "go");
+  const events = path.join(control, "events.log");
+  await writeFile(ready, "");
+  while (true) {
+    try {
+      await access(go);
+      break;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+  for (let n = 0; n < 24; n++) {
+    await appSettingsWrite(dir, { node: n, [`node_${n}`]: n }, "merge");
+    await appendFile(events, "N\n");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+}
+"#,
+        )
+        .unwrap();
+        let node_command = |mode: &str| {
+            let mut command = std::process::Command::new("node");
+            command
+                .arg("--experimental-strip-types")
+                .arg(&script)
+                .arg(mode)
+                .arg(&store)
+                .arg(dir.path())
+                .arg(control.path());
+            command
+        };
+        let rust = ChildSlot::new(spawn_worker(
+            dir.path(),
+            "merge:rust",
+            &[("AV_APP_SETTINGS_CONTROL", control.path().as_os_str())],
+        ));
+        let node = ChildSlot::new(
+            node_command("write")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut rust = rust;
+        let mut node = node;
+        let ready_rust = control.path().join("rust.ready");
+        let ready_node = control.path().join("node.ready");
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !(ready_rust.exists() && ready_node.exists()) {
+            for (label, child) in [("rust", &mut rust), ("node", &mut node)] {
+                if let Some(status) = child.exited() {
+                    let mut stderr = String::new();
+                    if let Some(pipe) = child.0.as_mut().and_then(|c| c.stderr.as_mut()) {
+                        let _ = pipe.read_to_string(&mut stderr);
+                    }
+                    panic!("{label} saiu antes da partida ({status}): {stderr}");
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "os dois processos não ficaram prontos"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        fs::write(control.path().join("go"), []).unwrap();
+        rust.wait("rust", Duration::from_secs(30));
+        node.wait("node", Duration::from_secs(30));
+
+        let events = fs::read_to_string(control.path().join("events.log")).unwrap();
+        let lines: Vec<&str> = events.lines().collect();
+        assert_eq!(lines.len(), 48, "eventos: {events:?}");
+        assert_eq!(lines.iter().filter(|line| **line == "R").count(), 24);
+        assert_eq!(lines.iter().filter(|line| **line == "N").count(), 24);
+        let switches = lines.windows(2).filter(|pair| pair[0] != pair[1]).count();
+        assert!(
+            switches >= 2,
+            "sem alternância entre Rust e Node: {events:?}"
+        );
+
+        let state = settings.read().unwrap();
+        assert_eq!(state["settings"]["rust"], 23);
+        assert_eq!(state["settings"]["node"], 23);
+        for round in 0..24u64 {
+            assert_eq!(
+                state["settings"][format!("rust_{round}")], round,
+                "rust_{round}"
+            );
+            assert_eq!(
+                state["settings"][format!("node_{round}")], round,
+                "node_{round}"
+            );
+        }
+        assert_eq!(state["settings"].as_object().unwrap().len(), 50);
+
+        let output = node_command("read").output().unwrap();
+        assert!(
+            output.status.success(),
+            "leitura pelo Node falhou: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let node_state: Value =
+            serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(node_state["settings"], state["settings"]);
+        assert_eq!(node_state["version"], state["version"]);
+        assert_eq!(node_state["found"], "ok");
+        assert!(state["version"].is_string());
     }
 
     #[test]

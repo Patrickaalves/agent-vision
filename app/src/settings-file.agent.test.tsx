@@ -13,14 +13,33 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function makeFile(initial?: Record<string, unknown>) {
+interface SettingsSnapshot {
+  found: "ok" | "copy" | "none";
+  settings: Record<string, unknown>;
+  version: string | null;
+  wallpaper: string | null;
+}
+
+interface SettingsFile {
+  read(): SettingsSnapshot;
+  versionState(): { version: string | null; wallpaper: string | null };
+  merge(set: Record<string, unknown>): SettingsSnapshot;
+  fill(set: Record<string, unknown>): SettingsSnapshot & { added: string[] };
+  readonly settings: Record<string, unknown>;
+  readonly version: string | null;
+  readonly wallpaper: string | null;
+  setExternal(next: Record<string, unknown>): void;
+  setWallpaper(next: string | null): void;
+}
+
+function makeFile(initial?: Record<string, unknown>): SettingsFile {
   let settings: Record<string, unknown> = initial ? clone(initial) : {};
   let present = initial !== undefined;
   let version: string | null = present ? "v1" : null;
   let wallpaper: string | null = null;
   let seq = present ? 1 : 0;
   const nextVersion = () => `v${++seq}`;
-  const snapshot = (found: "ok" | "copy" | "none") => ({
+  const snapshot = (found: SettingsSnapshot["found"]): SettingsSnapshot => ({
     found, settings: clone(settings), version, wallpaper,
   });
   return {
@@ -60,8 +79,14 @@ function makeFile(initial?: Record<string, unknown>) {
   };
 }
 
-function setupTauri(initial?: Record<string, unknown>) {
-  const file = makeFile(initial);
+function resolveFile(input?: Record<string, unknown> | SettingsFile): SettingsFile {
+  return input && typeof (input as SettingsFile).read === "function"
+    ? (input as SettingsFile)
+    : makeFile(input as Record<string, unknown> | undefined);
+}
+
+function setupTauri(initial?: Record<string, unknown> | SettingsFile) {
+  const file = resolveFile(initial);
   let mergeFailure: { code: string; message: string } | null = null;
   let readFailure: { code: string; message: string } | null = null;
   const calls: { command: string; args?: Record<string, unknown> }[] = [];
@@ -95,8 +120,8 @@ function setupTauri(initial?: Record<string, unknown>) {
   };
 }
 
-function setupVite(initial?: Record<string, unknown>) {
-  const file = makeFile(initial);
+function setupVite(initial?: Record<string, unknown> | SettingsFile) {
+  const file = resolveFile(initial);
   const calls: { url: string; method: string; body: unknown }[] = [];
   vi.stubGlobal("__TAURI__", undefined);
   const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -268,6 +293,39 @@ test("voltar um campo ao padrão grava o valor padrão pelo caminho do Vite", as
   const merges = vite.calls.filter((call) => call.url === "/__av/app-settings/merge");
   expect(merges.at(-1)?.body).toEqual({ set: { theme: "system" } });
   expect(document.documentElement.getAttribute("data-av-theme")).toBe("system");
+});
+
+test("voltar ao padrão pelo Vite vence a cópia local antiga já migrada no caminho do Tauri", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const vite = setupVite({ language: "pt-BR", theme: "system" });
+  const app = renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  openTab("Aparência");
+  const theme = within(dialog.getByRole("radiogroup", { name: "Modo" }));
+  fireEvent.click(theme.getByRole("radio", { name: "Escuro" }));
+  await waitFor(() => expect(vite.file.settings.theme).toBe("dark"));
+  fireEvent.click(dialog.getByRole("button", { name: "Restaurar o padrão: Modo" }));
+  await waitFor(() => expect(vite.file.settings.theme).toBe("system"));
+  expect(document.documentElement.getAttribute("data-av-theme")).toBe("system");
+  const file = vite.file;
+  app.unmount();
+
+  // Outra origem: localStorage limpo e a cópia local antiga da janela, já migrada, com "dark".
+  localStorage.clear();
+  const old = JSON.stringify({ language: "pt-BR", theme: "dark" });
+  localStorage.setItem("av.settings", old);
+  localStorage.setItem(SETTINGS_PREFS_MIGRATED_KEY, "true");
+  localStorage.setItem(SETTINGS_BEFORE_FILE_KEY, JSON.stringify({ settings: old, done: true }));
+
+  const daemon = setupTauri(file);
+  renderApp();
+  expect(await screen.findByRole("button", { name: "Configurações" })).toBeTruthy();
+  await waitFor(() => expect(document.documentElement.getAttribute("data-av-theme")).toBe("system"));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem("av.settings")!)).toMatchObject({ theme: "system", language: "pt-BR" }));
+  expect(daemon.file.settings.theme).toBe("system");
+  expect(daemon.calls.filter((call) => call.command === "app_settings_merge")).toEqual([]);
 });
 
 test("a migração deixa a cópia antiga e a marca separada sem a foto", async () => {
