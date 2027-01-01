@@ -122,7 +122,8 @@ export function usePluginWindows({ pluginNav, toolWindowStripes }: UserSettings,
     const visible = at(id).open.map((o) => o.key);
     // A última fecha a janela e continua escolhida: reabrir a traz de volta.
     if (visible.length < 2) return toolWindows.hide(id);
-    setStored((current) => ({ ...current, [id]: chosenAt(current, id).filter((key) => key !== a.key) }));
+    // Parte do que está à vista: a escolha pode estar gravada na janela de outra posição (layout antigo ou restaurado).
+    setStored((current) => ({ ...current, [id]: visible.filter((key) => key !== a.key) }));
   };
   const place = (a: PluginScreenEntry): PlaceScreen => (anchor, { index, stripe, open = false } = {}) => {
     const from = windowOf(a);
