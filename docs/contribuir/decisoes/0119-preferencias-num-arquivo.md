@@ -1,6 +1,6 @@
 # 0119. As preferências da interface moram num arquivo, gravado por quem serve a interface
 
-- **Estado:** aceita, em implementação (as preferências já usam o arquivo; a foto de fundo ainda é por origem)
+- **Estado:** aceita (as preferências e a foto de fundo já usam o arquivo)
 - **Data:** 2027-01-01
 - **Complementa:** [0065](0065-escolha-de-execucao.md) (os padrões de execução continuam no daemon) e [0078](0078-canal-beta.md) (outro arquivo ao
   lado do banco)
@@ -451,7 +451,8 @@ avisada. A foto não tem pendente, pelo tamanho: se a troca falhar, a janela avi
 
 - Chame `version` quando a janela ganha o foco ou fica visível, e a cada 3 s enquanto ela está visível. Escondida, não confere.
 - Mudou `version`: chame `read` e aplique. Se vier `none`, faça antes o `fill` e aplique só a resposta dele ([acima](#o-que-a-interface-faz)).
-  Mudou `wallpaper`: chame `wallpaper_read`, se o tema usar a foto.
+  - Mudou `wallpaper`, ou a versão chegou igual: `lib/glass-wallpaper.ts` guarda a versão e chama `wallpaper_read` se houver observador
+  (tema usando a foto ou Configurações abertas); sem observador, lê quando ele surgir.
 - Com `copy`, aplique o que veio, sem avisar: o principal volta na próxima gravação.
 - A resposta de um `merge` ou `fill` é aplicada inteira: `settings` e `version` juntos, com os pendentes que restarem por cima. A exceção é o `merge`
   que devolve `none`, acima. Só guarde uma `version` junto com o `settings` dela: assim, o que não foi aplicado é percebido de novo.
@@ -497,7 +498,7 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | `av.settings.before-file` | Local | Nova: a cópia de antes da migração e a marca de que ela foi feita. | nova |
 | `av.settings.pending.<id>` | Local | Nova: uma mudança que ainda não chegou ao arquivo. Some quando ele a recebe. | nova |
 | `av.settings.prefs-migrated` | Local | Nova: marca de que as preferências já migraram, enquanto `done` espera a foto; o `fill` da migração não roda de novo. | sim |
-| `av.appearance` (IndexedDB) | Compartilhado | A foto passa para `app-wallpaper`. O banco antigo fica como cópia. | **falta** |
+| `av.appearance` (IndexedDB) | Local | Cópia local da foto de fundo em `shared` (`{ version, photo }`) para abrir rápido; a chave antiga `glass` fica como cópia recuperável e fonte da migração para `app-wallpaper`. | sim |
 | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Local | Só lidas, de versões antigas. `av.autonomy` chega ao arquivo pela migração, se `av.settings` não existir. | **falta** |
 | `av.theme` | Local | Cores do tema da Loja para a primeira pintura, refeitas a partir do daemon. | sim |
 | `av.opening` | Local | Posições medidas naquela janela. | sim |

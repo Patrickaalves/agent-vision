@@ -289,8 +289,8 @@ respeitando `AV_DB`), ao lado de `app-settings.backup.json` (cópia do último c
 `app-wallpaper` e da trava `app-settings.lock/`. Quem grava é quem serve a interface: o shell Tauri no desktop e o servidor do
 Vite no modo web. **O daemon não lê nem grava esses arquivos.** O formato, a trava, a cópia e os comandos estão na
 [ADR 0119](../contribuir/decisoes/0119-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
-`app/src/lib/app-settings.ts` e `app/src/lib/settings-sync.ts`. A foto de fundo **ainda é por origem**: continua no IndexedDB
-`av.appearance` (`lib/glass-wallpaper.ts`) nesta etapa, e migrá-la para `app-wallpaper` é a tarefa seguinte.
+`app/src/lib/app-settings.ts` e `app/src/lib/settings-sync.ts`. A foto de fundo fica em `app-wallpaper`, e `lib/glass-wallpaper.ts`
+guarda uma cópia local no IndexedDB `av.appearance` para abrir rápido; sem gravador, só a cópia local vale.
 
 ## O que o app guarda
 
@@ -326,7 +326,7 @@ chaves com o prefixo `av.`:
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
-| `lib/glass-wallpaper.ts` (IndexedDB) | `av.appearance` | A foto de fundo, ainda por origem; a migração para `app-wallpaper` é a tarefa seguinte. O banco antigo fica como cópia. |
+| `lib/glass-wallpaper.ts` (IndexedDB) | `av.appearance` | A cópia local da foto de fundo (`shared`, com a versão do arquivo) e a chave antiga `glass`, que é a cópia recuperável desta origem e a fonte da migração para `app-wallpaper`; `glass` nunca é apagada nem regravada enquanto há gravador. |
 | `lib/user-settings.ts` (legado) | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Só lidas de versões antigas. `av.autonomy` chega ao arquivo pela migração quando `av.settings` não existe; as outras são locais. |
 | `components/settings/SurfaceColor.tsx` | `av.settings.colors` | As últimas cores experimentadas para a área central; é histórico, não escolha compartilhada. |
 | `components/Board.tsx` | `av.boardView` | A visão escolhida do quadro. |

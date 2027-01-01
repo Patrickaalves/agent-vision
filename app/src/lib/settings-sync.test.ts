@@ -6,7 +6,7 @@ import {
   type SettingsState,
   type WallpaperData,
 } from "@/lib/app-settings";
-import { SETTINGS_PENDING_LOCK, createSettingsSync, type SettingsSyncFailure, type SettingsSyncOptions, type WallpaperChange } from "@/lib/settings-sync";
+import { SETTINGS_PENDING_LOCK, createSettingsSync, type SettingsSyncFailure, type SettingsSyncOptions } from "@/lib/settings-sync";
 import { SETTINGS_PENDING_PREFIX } from "@/lib/settings-pending";
 import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/settings-migration";
 import type { SettingsStorage } from "@/lib/settings-storage";
@@ -167,7 +167,7 @@ const cleanups: (() => void)[] = [];
 function open(options: Omit<SettingsSyncOptions, "onSettings"> & { onSettings?: (s: UserSettings) => void }) {
   const applied: UserSettings[] = [];
   const errors: SettingsSyncFailure[] = [];
-  const wallpaper: WallpaperChange[] = [];
+  const wallpaper: (string | null)[] = [];
   const sync = createSettingsSync({
     ...options,
     onSettings: (next) => {
@@ -175,7 +175,7 @@ function open(options: Omit<SettingsSyncOptions, "onSettings"> & { onSettings?: 
       options.onSettings?.(next);
     },
     onError: (failure) => errors.push(failure),
-    onWallpaper: options.onWallpaper ?? ((change) => wallpaper.push(change)),
+    onWallpaper: options.onWallpaper ?? ((version) => wallpaper.push(version)),
   });
   cleanups.push(() => sync.stop());
   return { sync, applied, errors, wallpaper };
@@ -1009,34 +1009,60 @@ describe("conferência", () => {
     expect(mocks.version).toHaveBeenCalledTimes(2);
   });
 
-  test("avisa quando a foto muda e lê os bytes só se o tema usa a foto", async () => {
+  test("informa a versão da foto na conferência, inclusive quando igual, sem ler os bytes", async () => {
     const backend = createBackend({ preset: "glass", glassBackdrop: "image" });
     const storage = new FakeStorage();
     migrated(storage, { preset: "glass", glassBackdrop: "image" });
     const { access, mocks } = backend.makeAccess();
-    const changes: WallpaperChange[] = [];
-    const { sync } = open({ access, storage, onWallpaper: (change) => changes.push(change) });
+    const versions: (string | null)[] = [];
+    const { sync } = open({ access, storage, onWallpaper: (version) => versions.push(version) });
     sync.start();
     await sync.check();
-    backend.file.setWallpaper("w2");
-    window.dispatchEvent(new Event("focus"));
-    await settle();
-    await sync.check();
-    expect(changes).toHaveLength(1);
-    expect(changes[0]).toEqual({ version: "w2", photo: { version: "w2", type: "image/png", data: "AAAA" } });
-    expect(mocks.wallpaperRead).toHaveBeenCalledTimes(1);
+    versions.length = 0;
 
-    // Tema sem foto: avisa a mudança sem ler os bytes.
-    mocks.wallpaperRead.mockClear();
-    changes.length = 0;
-    sync.change({ preset: "carbon", glassBackdrop: "solid" });
-    await settle();
-    backend.file.setWallpaper("w3");
-    window.dispatchEvent(new Event("focus"));
-    await settle();
+    backend.file.setWallpaper("w2");
     await sync.check();
-    expect(changes).toEqual([{ version: "w3", photo: null }]);
+    expect(versions).toEqual(["w2"]);
     expect(mocks.wallpaperRead).not.toHaveBeenCalled();
+
+    // A versão igual à anterior também é informada; quem recebe descarta a repetição.
+    await sync.check();
+    expect(versions).toEqual(["w2", "w2"]);
+    expect(mocks.wallpaperRead).not.toHaveBeenCalled();
+  });
+
+  test("informa a versão da foto trazida pela resposta de um read, de um merge e de um fill", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access } = backend.makeAccess();
+    const versions: (string | null)[] = [];
+    const { sync } = open({ access, storage, onWallpaper: (version) => versions.push(version) });
+    sync.start();
+    await sync.check();
+
+    // Read: a preferência e a foto mudam juntas; a versão chega no fim do read e no fim de applyResponse.
+    versions.length = 0;
+    backend.file.setExternal({ theme: "light" });
+    backend.file.setWallpaper("w-read");
+    await sync.check();
+    expect(versions).toEqual(["w-read", "w-read"]);
+
+    // Merge: a foto já tinha mudado; a resposta do merge traz a versão nova pela primeira vez.
+    versions.length = 0;
+    backend.file.setWallpaper("w-merge");
+    sync.change({ accent: "pink" });
+    await settle();
+    await settle();
+    expect(versions).toEqual(["w-merge"]);
+    expect(backend.file.settings).toMatchObject({ accent: "pink" });
+
+    // Fill: o arquivo sumiu com foto nova; a resposta do fill traz a versão.
+    versions.length = 0;
+    backend.file.deleteFile();
+    backend.file.setWallpaper("w-fill");
+    await sync.check();
+    expect(versions).toEqual(["w-fill", "w-fill"]);
   });
 
   test("descarta a resposta de um read antigo depois que um merge termina e lê de novo", async () => {

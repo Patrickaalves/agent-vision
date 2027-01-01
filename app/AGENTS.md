@@ -86,9 +86,9 @@ As preferências compartilhadas moram em `app-settings.json`, na pasta de dados 
 gravado por quem serve a interface: o shell Tauri no desktop e o servidor do Vite no modo web. O `localStorage` (`av.settings`) é a
 cópia local da janela, a casa dos campos locais e o que ainda não chegou ao arquivo. A interface fala com o gravador por
 `src/lib/app-settings.ts` (comandos do Tauri ou `/__av/` do Vite) e `src/lib/settings-sync.ts` cuida da migração, dos pendentes
-(`av.settings.pending.<id>`) e da conferência de versões; `AppShell` só usa a sincronização. A foto de fundo ainda é por origem no
-IndexedDB (`av.appearance`, `lib/glass-wallpaper.ts`) nesta etapa; migrá-la é a tarefa seguinte, e o `done` de
-`av.settings.before-file` só vira `true` quando ela também migrar.
+(`av.settings.pending.<id>`) e da conferência de versões; `AppShell` só usa a sincronização. A foto de fundo fica em
+`app-wallpaper`: `lib/glass-wallpaper.ts` é o dono dela, guarda a cópia local no IndexedDB (`av.appearance`, chaves `shared` e a
+antiga `glass`) e recebe as versões por `onWallpaper`; o `done` de `av.settings.before-file` só vira `true` quando ela também migrar.
 
 Para adicionar uma preferência de UI:
 

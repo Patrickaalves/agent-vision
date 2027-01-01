@@ -41,9 +41,9 @@ compartilhado por padrão; só fica de fora quando entra numa das duas listas de
 
 Campo local vai só para `av.settings`, relendo a chave e trocando só os campos mudados, para várias abas
 da mesma origem não se desfazerem. Se o arquivo falhar ao salvar, a mudança continua valendo na tela e o
-app avisa uma vez; ela fica pendente e é regravada na próxima tentativa ou abertura. **A foto de fundo
-ainda é por origem**: continua no IndexedDB (`av.appearance`) e não vai para o arquivo compartilhado
-nesta etapa.
+app avisa uma vez; ela fica pendente e é regravada na próxima tentativa ou abertura. **A foto de fundo**
+vai para `app-wallpaper` e vale nos dois modos, com uma cópia local no IndexedDB (`av.appearance`) para
+abrir mais rápido.
 
 ## CLIs
 
@@ -362,9 +362,9 @@ Escolher outra cor para a área central mantém esse fundo nas telas sem alterar
 
 O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. Para usar uma foto, clique em
 **Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
-no lado maior no IndexedDB local, ainda por origem (a migração para o arquivo compartilhado é a etapa
-seguinte). Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
-**Excluir imagem** remove a cópia local e preserva o arquivo original.
+no lado maior em `app-wallpaper`, compartilhada entre o app e o modo web, e mantém uma cópia local no
+IndexedDB para abrir mais rápido. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
+**Excluir imagem** apaga a foto compartilhada e a cópia local e preserva o arquivo original.
 
 ### Tipografia
 

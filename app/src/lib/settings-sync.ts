@@ -24,7 +24,6 @@ import {
   type SettingsErrorCode,
   type SettingsState,
   type SettingsVersion,
-  type WallpaperData,
 } from "@/lib/app-settings";
 import { allKeys, readKey, resolveStorage, removeKey, writeKey, type SettingsStorage } from "@/lib/settings-storage";
 import {
@@ -62,12 +61,6 @@ export interface SettingsSyncFailure {
   message: string;
 }
 
-export interface WallpaperChange {
-  version: string | null;
-  /** A foto lida quando o tema em uso pede a foto; `null` quando não foi preciso ler ou a leitura falhou. */
-  photo: WallpaperData | null;
-}
-
 export interface SettingsSyncOptions {
   access: SettingsAccess | null;
   storage?: SettingsStorage | null;
@@ -78,11 +71,11 @@ export interface SettingsSyncOptions {
   onSettings: (settings: UserSettings) => void;
   /** Aviso para a tela; o módulo lembra de avisar uma vez por falha até a operação seguinte dar certo. */
   onError?: (failure: SettingsSyncFailure) => void;
-  /** Chamado quando a versão da foto muda na conferência. */
-  onWallpaper?: (change: WallpaperChange) => void;
+  /** Chamado toda vez que uma versão do arquivo da foto é conhecida, inclusive quando igual. */
+  onWallpaper?: (version: string | null) => void;
   /**
-   * Ponto de extensão da migração da foto (próxima tarefa). Devolve `true` quando não há mais foto
-   * desta origem para migrar. Sem ele, `done` jamais vira `true`.
+   * Ponto de extensão da migração da foto (`lib/glass-wallpaper.ts`). Devolve `true` quando não há
+   * mais foto desta origem para migrar. Sem ele, `done` jamais vira `true`.
    */
   migrateWallpaper?: () => Promise<boolean> | boolean;
 }
@@ -146,8 +139,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let beforeFileLoaded = false;
   let prefsMigrated = false;
   let appliedVersion: string | null = null;
-  let wallpaperKnown = false;
-  let knownWallpaper: string | null = null;
   let openDone = false;
   let migrationFillDone = false;
   /** Campos do `fill` devido: nenhuma outra resposta do arquivo vale até ele dar certo. */
@@ -300,8 +291,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (writeRaw(nextRaw)) memoryLocal.clear();
     adopt(nextRaw);
     appliedVersion = state.version;
-    knownWallpaper = state.wallpaper;
-    wallpaperKnown = true;
+    options.onWallpaper?.(state.wallpaper);
     if (migrationFillDone && !prefsMigrated && state.version !== null) markPrefsMigrated();
   }
 
@@ -521,23 +511,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     })().catch(() => undefined);
   }
 
-  async function notifyWallpaper(version: string | null, gen: number) {
-    if (!options.onWallpaper) return;
-    const usesPhoto = settings.glassBackdrop === "image" && settings.preset.startsWith("glass");
-    let photo: WallpaperData | null = null;
-    if (usesPhoto && access && accessUsable()) {
-      try {
-        photo = await access.wallpaperRead();
-        if (gen === generation) confirmPendingAccess(storage, memoryPendings);
-      } catch (error) {
-        if (gen === generation) handleOpError("read", error);
-        photo = null;
-      }
-    }
-    if (gen !== generation) return;
-    options.onWallpaper({ version, photo });
-  }
-
   async function runOpenFlow(gen: number) {
     if (!access || !accessUsable()) return;
     ensureBeforeFile();
@@ -596,16 +569,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (gen !== generation) return;
     confirmPendingAccess(storage, memoryPendings);
     if (version.version === appliedVersion) clearRead();
-    if (wallpaperKnown) {
-      if (version.wallpaper !== knownWallpaper) {
-        knownWallpaper = version.wallpaper;
-        await notifyWallpaper(version.wallpaper, gen);
-        if (gen !== generation) return;
-      }
-    } else {
-      knownWallpaper = version.wallpaper;
-      wallpaperKnown = true;
-    }
+    options.onWallpaper?.(version.wallpaper);
     if (version.version !== appliedVersion) await refreshFromFile(gen);
   }
 

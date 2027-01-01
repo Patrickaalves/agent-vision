@@ -79,7 +79,7 @@ import { WorkspacePicker } from "@/components/WorkspacePicker";
 import i18n, { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
-import { useGlassWallpaper } from "@/lib/glass-wallpaper";
+import { connectWallpaper, migrateWallpaper, noteWallpaperVersion, useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
 import { AppIconSync } from "@/lib/app-icon";
@@ -158,19 +158,26 @@ function AppShell() {
   const { t } = useTranslation();
   const [local, setLocal] = useState(loadUserSettings);
   // A sincronização troca o valor sem efeito colateral dentro do atualizador do useState.
-  const [sync] = useState(() => createSettingsSync({
-    access: settingsAccess(),
-    onSettings: setLocal,
-    onError: (failure) => {
-      if (failure.operation === "read") {
-        toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
-      } else if (failure.code === "invalid" || failure.code === "too_large") {
-        toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
-      } else {
-        toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
-      }
-    },
-  }));
+  const [sync] = useState(() => {
+    const access = settingsAccess();
+    // A foto usa o mesmo acesso para dividir `unavailable` com a sincronização.
+    connectWallpaper(access);
+    return createSettingsSync({
+      access,
+      onSettings: setLocal,
+      onWallpaper: noteWallpaperVersion,
+      migrateWallpaper,
+      onError: (failure) => {
+        if (failure.operation === "read") {
+          toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
+        } else if (failure.code === "invalid" || failure.code === "too_large") {
+          toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
+        } else {
+          toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
+        }
+      },
+    });
+  });
   useEffect(() => {
     sync.start();
     return () => sync.stop();
