@@ -159,7 +159,8 @@ JavaScript não o guarda exato. Se ele já estiver no arquivo, fica, com o valor
 ### Leitura de um arquivo
 
 A ordem é fixa, e a primeira regra que casar decide. Vale para o principal e para a cópia. **Inutilizável** é o que este contrato não sabe julgar: o
-gravador não o lê, não o sobrescreve e devolve `unsupported`.
+gravador não o aproveita, não o sobrescreve e devolve `unsupported`. A exceção é a cópia enquanto o principal é válido: ela nem é lida, e a próxima
+troca a substitui, seja qual for o conteúdo dela.
 
 | Ordem | Situação | Resultado |
 | --- | --- | --- |
@@ -254,7 +255,7 @@ conta como `invalid`.
 | --- | --- | --- |
 | `invalid` | 400 | pedido fora do formato ou dos limites de campo; base64 ou imagem inválida |
 | `too_large` | 413 | o arquivo ou a foto passaria do limite |
-| `unsupported` | 409 | o arquivo é inutilizável ([Leitura de um arquivo](#leitura-de-um-arquivo)); nada é lido nem gravado |
+| `unsupported` | 409 | o principal é inutilizável, ou a cópia, quando se precisa dela ([Leitura de um arquivo](#leitura-de-um-arquivo)); nada é gravado |
 | `busy` | 503 | não deu para pegar a trava em 10 s, ou ela foi retomada por outro no meio |
 | `io` | 500 | disco, permissão, ou a troca falhou em todas as tentativas |
 
@@ -263,7 +264,8 @@ conta como `invalid`.
 ### Cópia
 
 **Gravação.** Toda troca do principal grava antes a cópia, sob a mesma trava e com os mesmos bytes: primeiro `app-settings.backup.json`, depois
-`app-settings.json`. Nenhuma outra operação a grava.
+`app-settings.json`. Nenhuma outra operação a grava. Com o principal válido, a cópia antiga não é lida: é trocada mesmo que esteja corrompida ou
+inutilizável.
 
 | Queda ou falha | O que fica | O que acontece |
 | --- | --- | --- |
@@ -383,10 +385,11 @@ porque a espera da trava pode levar segundos.
 1. `appearance.js`, `i18n.ts` e o React usam `av.settings`, como hoje.
 2. Se esta origem nunca migrou, guarde o texto antigo (abaixo), antes de qualquer outra gravação.
 3. Chame `read`. Com erro, siga com a cópia local, avise uma vez e recomece daqui na próxima conferência.
-4. Se a migração não terminou, ou se `found` for `none`, chame `fill` (abaixo).
+4. Se a migração não terminou, ou se `found` for `none`, chame `fill` (abaixo), com `av.settings` ainda intacto. Se ele falhar, pare aqui: não
+   aplique nada e recomece do passo 3 na próxima conferência.
 5. Se houver mudanças pendentes, mande-as num `merge`.
-6. Só agora aplique: para cada campo compartilhado, vale o pendente, se houver; senão o do arquivo; e, se ele não o tiver, o padrão. Grave o
-   resultado em `av.settings`. Se o passo 4 falhou, não aplique nada e recomece na próxima conferência.
+6. Só agora aplique a última resposta que deu certo, do `merge`, do `fill` ou do `read`: para cada campo compartilhado, vale o pendente, se ainda
+   houver; senão o da resposta; e, se ela não o tiver, o padrão. Grave o resultado em `av.settings`.
 
 O `fill` vem antes dos pendentes porque o `merge` criaria o arquivo só com eles, e a falta do arquivo deixaria de ser percebida. A ordem não muda o
 resultado: `fill` nunca troca um campo que existe, e o pendente sempre troca.
@@ -395,11 +398,23 @@ resultado: `fill` nunca troca um campo que existe, e o pendente sempre troca.
 
 | Situação | Campos |
 | --- | --- |
-| A migração não terminou | os compartilhados do texto antigo que, depois de `parseUserSettings`, forem diferentes de `DEFAULT_SETTINGS` |
-| A migração terminou e `found` é `none` | **todos** os compartilhados de `av.settings`, inclusive os iguais ao padrão |
+| A migração não terminou (`done: false`), com qualquer `found` | só os compartilhados do texto antigo que, depois de `parseUserSettings`, forem diferentes de `DEFAULT_SETTINGS` |
+| A migração terminou (`done: true`) e `found` é `none` | **todos** os compartilhados de `av.settings`, inclusive os iguais ao padrão |
 
 No segundo caso o arquivo e a cópia dele se perderam, e a janela tem o último conteúdo que viu. Mandar também os iguais ao padrão evita que outra
-origem desfaça um "voltar ao padrão". Se um `merge` devolver `none` com a janela aberta, ela faz este `fill` em seguida.
+origem desfaça um "voltar ao padrão". No primeiro, mandá-los bloquearia a migração das outras origens.
+
+**Quando a resposta é `none`**
+
+Vale na abertura e com a janela aberta, para `read` e para `merge`. **Essa resposta nunca é aplicada**: a do `read` é `{}`, a do `merge` só tem os
+campos recém-mandados, e aplicar qualquer uma trocaria por padrões a última cópia boa, que é `av.settings`.
+
+1. Faça o `fill` da tabela, conforme a migração tenha terminado ou não. Os campos saem de `av.settings` ou do texto antigo, **nunca da resposta que
+   veio com `none`**. Antes de um `merge`, guarde na memória o texto de `av.settings`, que já tem a mudança nova da própria janela: se ele devolver
+   `none`, o `fill` usa esse texto, porque outra aba da origem pode regravar a chave nesse meio tempo.
+2. Aplique só a resposta do `fill`, mesmo que o `found` dela também seja `none`: ele diz de onde o gravador partiu, e `settings` já é o resultado.
+3. Se o `fill` falhar, não aplique nada. A próxima conferência começa por ele, com os mesmos campos, e nenhuma outra resposta é aplicada antes de
+   ele dar certo. Depois de um `merge`, isso importa: o arquivo já existe, só com os campos mandados, e um `read` devolveria `ok`.
 
 **Migração, uma vez por origem**
 
@@ -434,9 +449,12 @@ avisada. A foto não tem pendente, pelo tamanho: se a troca falhar, a janela avi
 **Ao perceber mudanças**
 
 - Chame `version` quando a janela ganha o foco ou fica visível, e a cada 3 s enquanto ela está visível. Escondida, não confere.
-- Mudou `version`: chame `read`, aplique e, se vier `none`, faça o `fill`. Mudou `wallpaper`: chame `wallpaper_read`, se o tema usar a foto.
+- Mudou `version`: chame `read` e aplique. Se vier `none`, faça antes o `fill` e aplique só a resposta dele ([acima](#o-que-a-interface-faz)).
+  Mudou `wallpaper`: chame `wallpaper_read`, se o tema usar a foto.
 - Com `copy`, aplique o que veio, sem avisar: o principal volta na próxima gravação.
-- Descarte a resposta de uma leitura que começou antes de um `merge` que já terminou.
+- A resposta de um `merge` ou `fill` é aplicada inteira: `settings` e `version` juntos, com os pendentes que restarem por cima. A exceção é o `merge`
+  que devolve `none`, acima. Só guarde uma `version` junto com o `settings` dela: assim, o que não foi aplicado é percebido de novo.
+- Descarte a resposta de um `read` que começou antes de um `merge` ou `fill` que já terminou, e faça outro `read`.
 
 Quem lê fora do React (`notify.ts`, `NoticeCard.tsx`, `task-workspace.tsx`) continua em `loadUserSettings`, que lê `av.settings`.
 
@@ -571,8 +589,9 @@ novo do arquivo, e a falha ao gravar aparece na tela.
   navegador a tinha em **Compacta**, ela fica compacta nos dois quando o navegador migrar. O arquivo não sabe a diferença entre "gosto do padrão" e
   "nunca mexi".
 - **Se o principal e a cópia se perderem juntos, vale a primeira janela que gravar.** Uma janela com cópia velha pode trazer de volta preferências
-  antigas, e uma que mude um campo só, antes de o arquivo ser reposto, pode levar outra a aplicar os padrões no resto. É o preço de não ter um
-  terceiro lugar.
+  antigas. E um `merge` cria o arquivo só com os campos mandados: até o `fill` que vem em seguida, outra janela pode ler esse arquivo e aplicar os
+  padrões no resto. Ela se corrige quando o `fill` chega, mas, se a janela que o devia fechar antes, o resto se perde. É o preço de não ter um terceiro
+  lugar.
 - **Um pendente antigo ganha de uma mudança mais nova.** Se uma janela fechou sem conseguir gravar, ao reabrir ela manda o que ficou, mesmo que outra
   origem tenha mudado o mesmo campo nesse meio tempo.
 - **São dois gravadores para manter iguais.** Toda regra existe em Rust e em Node, e uma mudança no contrato muda os dois e o arquivo de casos no

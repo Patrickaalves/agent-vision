@@ -176,6 +176,15 @@
       "after": { "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark", "language": "en" } } } }
     },
     {
+      "name": "principal válido e cópia num formato mais novo: vale o principal, e a próxima troca substitui a cópia",
+      "files": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.backup.json": { "json": { "format": 2, "outro": true } } },
+      "steps": [
+        { "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } },
+        { "op": "merge", "input": { "set": { "accent": "pink" } }, "expect": { "found": "ok", "settings": { "theme": "dark", "accent": "pink" } }, "version": "changed" }
+      ],
+      "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark", "accent": "pink" } } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark", "accent": "pink" } } }, "app-settings.corrupt.json": null }
+    },
+    {
       "name": "principal e cópia corrompidos: não há preferências, e a janela repõe tudo",
       "files": { "app-settings.json": { "text": "" }, "app-settings.backup.json": { "text": "lixo" } },
       "steps": [
