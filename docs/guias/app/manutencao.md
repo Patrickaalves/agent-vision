@@ -1,15 +1,16 @@
 ---
 id: manutencao
 title_en: Maintenance
-category: automation
-order: 70
+category: settings
+order: 40
 icon: Wrench
 ---
 
 # Manutenção
 
-A aba **Configurações → Manutenção** limpa tarefas antigas, leva presets e configurações para outra
-máquina e lista as worktrees que ainda ocupam disco.
+Abra **Configurações → Manutenção** para localizar worktrees que ocupam disco ou transferir presets
+e configurações. Antes de apagar o histórico, use **Contar tarefas antigas** e confira o total.
+A exclusão também remove subtarefas e worktrees associadas.
 
 ## Apagar tarefas antigas
 

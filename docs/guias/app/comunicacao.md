@@ -1,16 +1,16 @@
 ---
 id: comunicacao
 title_en: Agent communication
-category: monitoring
-order: 30
+category: advanced
+order: 20
 icon: Network
 ---
 
 # Comunicação entre agents
 
-Como o app mostra quem criou quem e quem falou com quem entre agents: a aba **Comunicação**, na tarefa e
-na sessão local, e as mensagens de outros agents dentro da aba **Conversa** de uma sessão. A delegação
-feita pelo próprio av está em [Orquestração](../orquestracao.md).
+Para descobrir quem delegou uma subtarefa, abra **Comunicação** na tarefa ou sessão local.
+Para ler uma mensagem no contexto em que chegou, abra **Conversa** na sessão.
+Veja como [delegar entre agents](../orquestracao.md).
 
 ## Aba Comunicação
 

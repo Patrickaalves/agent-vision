@@ -2,8 +2,8 @@
 id: loja
 title: Loja
 title_en: Store
-category: automation
-order: 15
+category: extensions
+order: 10
 icon: Store
 keywords: [loja, store, coleção, coleções, kit, novidades, collections, tema, temas, visual, mascote, plugin, plugins, mcp, servidor, skill, skills, preset, workflow, pacote, instalar, marketplace, themes, mascots]
 routes: ["/store"]
@@ -11,7 +11,8 @@ routes: ["/store"]
 
 # Loja
 
-A **Loja** (`#/store`, no cabeçalho) traz novidades para o agent-vision sem esperar uma versão nova do app. Ela tem nove tipos de pacote:
+Abra **Loja** no cabeçalho (`#/store`) para personalizar o app ou instalar uma integração.
+Use a tabela para identificar o tipo de pacote e onde procurar a mudança depois da instalação.
 
 | Tipo | O que muda | Onde você vê |
 | --- | --- | --- |
