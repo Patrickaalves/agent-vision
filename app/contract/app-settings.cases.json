@@ -3,6 +3,7 @@
   "about": "Casos do contrato do arquivo de preferências (ADR 0118). Os testes do Rust (app/src-tauri) e do Node (app/build) leem este arquivo. O formato dos casos está na ADR.",
   "constants": {
     "settingsFile": "app-settings.json",
+    "backupFile": "app-settings.backup.json",
     "corruptFile": "app-settings.corrupt.json",
     "wallpaperFile": "app-wallpaper",
     "lockDir": "app-settings.lock",
@@ -10,6 +11,8 @@
     "maxSettingsBytes": 262144,
     "maxFieldsPerRequest": 512,
     "maxValueDepth": 16,
+    "maxFileDepth": 100,
+    "maxNumber": 9007199254740991,
     "maxWallpaperBytes": 12582912,
     "fieldName": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
     "lockPollMs": 50,
@@ -23,7 +26,7 @@
       "name": "sem arquivo, a leitura diz que ele falta e não cria nada",
       "files": {},
       "steps": [
-        { "op": "read", "expect": { "found": "absent", "settings": {}, "version": null, "wallpaper": null } },
+        { "op": "read", "expect": { "found": "none", "settings": {}, "version": null, "wallpaper": null } },
         { "op": "version", "expect": { "version": null, "wallpaper": null } },
         { "op": "wallpaper_read", "expect": { "version": null, "type": null, "data": null } }
       ],
@@ -33,7 +36,7 @@
       "name": "a primeira mudança cria o arquivo",
       "files": {},
       "steps": [
-        { "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "found": "absent", "settings": { "theme": "dark" } }, "version": "changed" },
+        { "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "found": "none", "settings": { "theme": "dark" } }, "version": "changed" },
         { "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } }, "version": "same" }
       ],
       "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }
@@ -83,19 +86,19 @@
       "name": "a migração só põe os campos ausentes, e a primeira origem ganha",
       "files": {},
       "steps": [
-        { "op": "fill", "input": { "set": { "theme": "dark", "accent": "pink" } }, "expect": { "found": "absent", "added": ["accent", "theme"] }, "version": "changed" },
+        { "op": "fill", "input": { "set": { "theme": "dark", "accent": "pink" } }, "expect": { "found": "none", "added": ["accent", "theme"] }, "version": "changed" },
         { "op": "fill", "input": { "set": { "theme": "light", "language": "en" } }, "expect": { "found": "ok", "added": ["language"], "settings": { "theme": "dark", "accent": "pink", "language": "en" } }, "version": "changed" }
       ],
       "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark", "accent": "pink", "language": "en" } } } }
     },
     {
-      "name": "a migração sem campos cria o arquivo vazio, para ele deixar de faltar",
+      "name": "sem arquivo, sem cópia e sem campos, nada é criado",
       "files": {},
       "steps": [
-        { "op": "fill", "input": { "set": {} }, "expect": { "found": "absent", "added": [], "settings": {} }, "version": "changed" },
-        { "op": "read", "expect": { "found": "ok", "settings": {} }, "version": "same" }
+        { "op": "fill", "input": { "set": {} }, "expect": { "found": "none", "added": [], "settings": {}, "version": null } },
+        { "op": "merge", "input": { "set": {} }, "expect": { "found": "none", "version": null } }
       ],
-      "after": { "app-settings.json": { "json": { "format": 1, "settings": {} } } }
+      "after": { "app-settings.json": null, "app-settings.backup.json": null }
     },
     {
       "name": "voltar ao padrão grava o valor padrão, e a migração de outra origem não o desfaz",
@@ -121,51 +124,160 @@
       "steps": [{ "op": "fill", "input": { "set": { "constructor": 1 } }, "expect": { "added": ["constructor"], "settings": { "constructor": 1 } } }]
     },
     {
-      "name": "arquivo vazio conta como corrompido, e a primeira gravação guarda uma cópia",
-      "files": { "app-settings.json": { "text": "" } },
+      "name": "a cópia recebe o mesmo conteúdo do principal a cada troca",
+      "files": {},
+      "steps": [{ "op": "merge", "input": { "set": { "theme": "light" } } }, { "op": "merge", "input": { "set": { "theme": "dark" } } }],
+      "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }
+    },
+    {
+      "name": "principal sumiu: a leitura devolve a cópia e não grava nada",
+      "files": { "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } },
+      "steps": [{ "op": "read", "expect": { "found": "copy", "settings": { "theme": "dark" }, "version": null } }, { "op": "version", "expect": { "version": null } }],
+      "after": { "app-settings.json": null, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }
+    },
+    {
+      "name": "principal sumiu: uma janela sem preferências não apaga as dos outros",
+      "files": { "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } },
       "steps": [
-        { "op": "read", "expect": { "found": "corrupt", "settings": {} } },
-        { "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "found": "corrupt", "settings": { "theme": "dark" } }, "version": "changed" },
+        { "op": "fill", "input": { "set": {} }, "expect": { "found": "copy", "added": [], "settings": { "theme": "dark" } }, "version": "changed" },
         { "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } }
       ],
+      "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }
+    },
+    {
+      "name": "principal sumiu: uma mudança parte da cópia, e não de um campo só",
+      "files": { "app-settings.backup.json": { "json": { "format": 1, "futuro": 1, "settings": { "theme": "dark", "accent": "pink" } } } },
+      "steps": [{ "op": "merge", "input": { "set": { "accent": "blue" } }, "expect": { "found": "copy", "settings": { "theme": "dark", "accent": "blue" } } }],
       "after": {
-        "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } },
-        "app-settings.corrupt.json": { "text": "" }
+        "app-settings.json": { "json": { "format": 1, "futuro": 1, "settings": { "theme": "dark", "accent": "blue" } } },
+        "app-settings.backup.json": { "json": { "format": 1, "futuro": 1, "settings": { "theme": "dark", "accent": "blue" } } }
       }
     },
     {
-      "name": "a leitura de um arquivo corrompido não mexe nele",
-      "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"the" } },
-      "steps": [{ "op": "read", "expect": { "found": "corrupt", "settings": {} } }, { "op": "version", "version": "same" }],
-      "after": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"the" }, "app-settings.corrupt.json": null }
-    },
-    {
-      "name": "depois de corrompido, a cópia da janela repõe os campos",
-      "files": { "app-settings.json": { "text": "lixo" }, "app-settings.corrupt.json": { "text": "cópia mais antiga" } },
-      "steps": [{ "op": "fill", "input": { "set": { "theme": "dark" } }, "expect": { "found": "corrupt", "added": ["theme"], "settings": { "theme": "dark" } } }],
-      "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": { "text": "lixo" } }
-    },
-    { "name": "JSON que não é um objeto está corrompido", "files": { "app-settings.json": { "json": [] } }, "steps": [{ "op": "read", "expect": { "found": "corrupt", "settings": {} } }] },
-    { "name": "sem format está corrompido", "files": { "app-settings.json": { "json": { "settings": {} } } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "settings que não é objeto está corrompido", "files": { "app-settings.json": { "json": { "format": 1, "settings": [] } } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "bytes que não são UTF-8 estão corrompidos", "files": { "app-settings.json": { "base64": "eyJmb3JtYXQiOjEsInNldHRpbmdzIjp7ImEiOiL/In19" } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "metade solta de um par Unicode está corrompida", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":\"\\ud800\"}}" } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "número que não cabe num double está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":1e999}}" } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "arquivo acima do limite está corrompido", "files": { "app-settings.json": { "repeat": " ", "times": 262145 } }, "steps": [{ "op": "read", "expect": { "found": "corrupt" } }] },
-    { "name": "o BOM de um editor de texto é aceito", "files": { "app-settings.json": { "base64": "77u/eyJmb3JtYXQiOjEsInNldHRpbmdzIjp7InRoZW1lIjoiZGFyayJ9fQ==" } }, "steps": [{ "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } }] },
-    {
-      "name": "um formato mais novo não é lido nem sobrescrito",
-      "files": { "app-settings.json": { "json": { "format": 2, "outro": true } } },
+      "name": "principal corrompido: vale a cópia, e os bytes ruins ficam guardados",
+      "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"the" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": { "text": "mais antigo" } },
       "steps": [
-        { "op": "read", "error": "newer_format" },
-        { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "newer_format" },
-        { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "newer_format" }
+        { "op": "read", "expect": { "found": "copy", "settings": { "theme": "dark" } } },
+        { "op": "version", "version": "same" },
+        { "op": "merge", "input": { "set": { "accent": "pink" } }, "expect": { "found": "copy", "settings": { "theme": "dark", "accent": "pink" } }, "version": "changed" }
       ],
-      "after": { "app-settings.json": { "json": { "format": 2, "outro": true } }, "app-settings.corrupt.json": null }
+      "after": {
+        "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark", "accent": "pink" } } },
+        "app-settings.corrupt.json": { "text": "{\"format\":1,\"settings\":{\"the" }
+      }
+    },
+    {
+      "name": "queda entre a cópia e o principal: vale o principal, e a próxima gravação refaz a cópia",
+      "files": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark", "accent": "pink" } } } },
+      "steps": [
+        { "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } },
+        { "op": "merge", "input": { "set": { "language": "en" } }, "expect": { "settings": { "theme": "dark", "language": "en" } } }
+      ],
+      "after": { "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark", "language": "en" } } } }
+    },
+    {
+      "name": "principal e cópia corrompidos: não há preferências, e a janela repõe tudo",
+      "files": { "app-settings.json": { "text": "" }, "app-settings.backup.json": { "text": "lixo" } },
+      "steps": [
+        { "op": "read", "expect": { "found": "none", "settings": {} } },
+        { "op": "fill", "input": { "set": {} }, "expect": { "found": "none" }, "version": "same" },
+        { "op": "fill", "input": { "set": { "theme": "dark" } }, "expect": { "found": "none", "added": ["theme"], "settings": { "theme": "dark" } }, "version": "changed" }
+      ],
+      "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": { "text": "" } }
+    },
+    {
+      "name": "apagar tudo de propósito: settings vazio no principal ganha da cópia",
+      "files": { "app-settings.json": { "json": { "format": 1, "settings": {} } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } },
+      "steps": [
+        { "op": "read", "expect": { "found": "ok", "settings": {} } },
+        { "op": "merge", "input": { "set": { "accent": "pink" } }, "expect": { "settings": { "accent": "pink" } } }
+      ],
+      "after": { "app-settings.backup.json": { "json": { "format": 1, "settings": { "accent": "pink" } } } }
+    },
+    {
+      "name": "sem principal e com a cópia num formato mais novo, nada é tocado",
+      "files": { "app-settings.backup.json": { "json": { "format": 2 } } },
+      "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }],
+      "after": { "app-settings.json": null, "app-settings.backup.json": { "json": { "format": 2 } } }
+    },
+    { "name": "JSON que não é um objeto está corrompido", "files": { "app-settings.json": { "json": [] }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "sem format está corrompido", "files": { "app-settings.json": { "json": { "settings": {} } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "format que não é número está corrompido", "files": { "app-settings.json": { "json": { "format": "1", "settings": {} } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "format zero está corrompido", "files": { "app-settings.json": { "json": { "format": 0, "settings": {} } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "format que não cabe num double está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1e999,\"settings\":{}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "settings que não é objeto está corrompido", "files": { "app-settings.json": { "json": { "format": 1, "settings": [] } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "bytes que não são UTF-8 está corrompido", "files": { "app-settings.json": { "base64": "eyJmb3JtYXQiOjEsInNldHRpbmdzIjp7ImEiOiL/In19" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "metade solta de um par Unicode está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":\"\\ud800\"}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "metade solta numa chave desconhecida da raiz está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1,\"x\":{\"\\ud800\":1},\"settings\":{}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "metade solta no nome de uma chave da raiz está corrompido", "files": { "app-settings.json": { "text": "{\"\\ud800\":1,\"format\":2}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "número que não cabe num double está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":1e999}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "vírgula sobrando está corrompido", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{},}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "expect": { "found": "copy" } }] },
+    { "name": "um formato mais novo: não é lido nem sobrescrito", "files": { "app-settings.json": { "json": { "format": 2, "outro": true } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "json": { "format": 2, "outro": true } }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "format 2.0: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":2.0}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":2.0}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "format 1.5: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":1.5,\"settings\":{}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":1.5,\"settings\":{}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "format duplicado, com o mais novo por último: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{},\"format\":2}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{},\"format\":2}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "formato mais novo com número que não cabe num double: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":2,\"a\":1e999}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":2,\"a\":1e999}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "formato mais novo com metade solta de um par Unicode: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":2,\"a\":\"\\ud800\"}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":2,\"a\":\"\\ud800\"}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "formato mais novo e fundo: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":2,\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":2,\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "formato conhecido e fundo demais: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}" }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "arquivo um byte acima do limite: não é lido nem sobrescrito", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{}}", "padTo": 262145 }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }, "steps": [{ "op": "read", "error": "unsupported" }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "fill", "input": { "set": { "theme": "dark" } }, "error": "unsupported" }, { "op": "version", "version": "same" }], "after": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{}}", "padTo": 262145 }, "app-settings.backup.json": { "json": { "format": 1, "settings": { "theme": "dark" } } }, "app-settings.corrupt.json": null } },
+    { "name": "arquivo no limite exato de tamanho e de profundidade é lido", "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}", "padTo": 262144 } }, "steps": [{ "op": "read", "expect": { "found": "ok" } }, { "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "found": "ok" } }] },
+    { "name": "colchete dentro de texto não conta como profundidade", "files": { "app-settings.json": { "json": { "format": 1, "settings": { "a": "\\\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[" } } } }, "steps": [{ "op": "read", "expect": { "found": "ok" } }] },
+    { "name": "o BOM de um editor de texto é aceito", "files": { "app-settings.json": { "base64": "77u/eyJmb3JtYXQiOjEsInNldHRpbmdzIjp7InRoZW1lIjoiZGFyayJ9fQ==" } }, "steps": [{ "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } }] },
+    { "name": "format 1.0 é 1", "files": { "app-settings.json": { "text": "{\"format\":1.0,\"settings\":{\"theme\":\"dark\"}}" } }, "steps": [{ "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } }] },
+    {
+      "name": "chave duplicada no arquivo: vale a última",
+      "files": { "app-settings.json": { "text": "{\"format\":2,\"settings\":{\"a\":1},\"format\":1,\"settings\":{\"theme\":\"light\",\"theme\":\"dark\"}}" } },
+      "steps": [{ "op": "read", "expect": { "found": "ok", "settings": { "theme": "dark" } } }]
+    },
+    {
+      "name": "nome inválido e valor fundo que já estão no arquivo ficam como estão",
+      "files": { "app-settings.json": { "json": { "format": 1, "raiz": [[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]], "settings": { "a.b": 1, "1x": [[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]] } } } },
+      "steps": [{ "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "found": "ok", "settings": { "a.b": 1, "1x": [[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]], "theme": "dark" } } }],
+      "after": { "app-settings.json": { "json": { "format": 1, "raiz": [[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]], "settings": { "a.b": 1, "1x": [[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]], "theme": "dark" } } } }
+    },
+    {
+      "name": "1 e 1.0 são iguais, e -0 é igual a 0",
+      "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":1.0,\"b\":[-0.0,2],\"c\":1e2}}" } },
+      "steps": [{ "op": "merge", "input": { "set": { "a": 1, "b": [0, 2.0], "c": 100 } }, "expect": { "found": "ok" }, "version": "same" }]
+    },
+    {
+      "name": "o maior inteiro exato é aceito",
+      "files": {},
+      "steps": [{ "op": "merge", "input": { "set": { "a": 9007199254740991, "b": -9007199254740991 } }, "expect": { "settings": { "a": 9007199254740991, "b": -9007199254740991 } } }]
+    },
+    {
+      "name": "número além dele é recusado no pedido",
+      "files": {},
+      "steps": [
+        { "op": "merge", "input": { "set": { "a": 9007199254740992 } }, "error": "invalid" },
+        { "op": "merge", "input": { "set": { "a": [-9007199254740993] } }, "error": "invalid" },
+        { "op": "merge", "input": { "set": { "a": 1e300 } }, "error": "invalid" }
+      ],
+      "after": { "app-settings.json": null }
+    },
+    {
+      "name": "e, se já estiver no arquivo, fica, como double",
+      "files": { "app-settings.json": { "text": "{\"format\":1,\"settings\":{\"a\":9007199254740993}}" } },
+      "steps": [{ "op": "merge", "input": { "set": { "b": 1 } }, "expect": { "found": "ok", "settings": { "a": 9007199254740992, "b": 1 } } }]
     },
     { "name": "nome de campo inválido recusa o pedido inteiro", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "theme": "dark", "__proto__x": 1 } }, "error": "invalid" }, { "op": "merge", "input": { "set": { "a.b": 1 } }, "error": "invalid" }], "after": { "app-settings.json": null } },
     { "name": "set ausente ou que não é objeto é recusado", "files": {}, "steps": [{ "op": "merge", "input": {}, "error": "invalid" }, { "op": "fill", "input": { "set": [1] }, "error": "invalid" }], "after": { "app-settings.json": null } },
-    { "name": "valor fundo demais é recusado", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "a": [[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]] } }, "expect": { "found": "absent" } }, { "op": "merge", "input": { "set": { "a": [[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]] } }, "error": "invalid" }] },
+    { "name": "valor fundo demais é recusado", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "a": [[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]] } }, "expect": { "found": "none" } }, { "op": "merge", "input": { "set": { "a": [[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]] } }, "error": "invalid" }] },
+    { "name": "512 campos cabem num pedido", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "$fields": 512 } }, "version": "changed" }] },
+    { "name": "513 campos não cabem", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "$fields": 513 } }, "error": "invalid" }], "after": { "app-settings.json": null } },
+    { "name": "nome de 64 letras vale, e de 65 não", "files": {}, "steps": [{ "op": "merge", "input": { "set": { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1 } }, "version": "changed" }, { "op": "merge", "input": { "set": { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1 } }, "error": "invalid" }] },
+    { "name": "pedido inválido é recusado antes de olhar o arquivo", "files": { "app-settings.json": { "json": { "format": 2 } } }, "steps": [{ "op": "merge", "input": { "set": { "a.b": 1 } }, "error": "invalid" }] },
+    {
+      "name": "o arquivo gravado pode ter o tamanho exato do limite, e nem um byte a mais",
+      "files": {},
+      "steps": [
+        { "op": "merge", "input": { "set": { "a": { "$repeat": "a", "times": 262093 } } }, "version": "changed" },
+        { "op": "read", "expect": { "found": "ok" } },
+        { "op": "merge", "input": { "set": { "a": { "$repeat": "a", "times": 262094 } } }, "error": "too_large" },
+        { "op": "read", "expect": { "found": "ok" }, "version": "same" }
+      ]
+    },
     {
       "name": "o que passaria do limite não grava, e o que havia fica",
       "files": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } },
@@ -175,9 +287,15 @@
     {
       "name": "trava deixada por um processo morto é retomada",
       "slow": true,
-      "files": { "app-settings.lock/0123456789abcdef0123456789abcdef": { "text": "{\"format\":1,\"sett" } },
+      "files": { "app-settings.lock/0123456789abcdef0123456789abcdef": { "text": "{\"format\":1,\"sett" }, "app-settings.lock/0123456789abcdef0123456789abcdef.copy": { "text": "" } },
       "steps": [{ "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "settings": { "theme": "dark" } } }],
       "after": { "app-settings.json": { "json": { "format": 1, "settings": { "theme": "dark" } } } }
+    },
+    {
+      "name": "trava com mais de um token é retomada inteira",
+      "slow": true,
+      "files": { "app-settings.lock/0123456789abcdef0123456789abcdef": { "text": "" }, "app-settings.lock/fedcba9876543210fedcba9876543210.copy": { "text": "" } },
+      "steps": [{ "op": "merge", "input": { "set": { "theme": "dark" } }, "expect": { "settings": { "theme": "dark" } } }]
     },
     {
       "name": "pasta de trava vazia não segura ninguém",
@@ -198,7 +316,7 @@
         { "op": "wallpaper_read", "expect": { "type": "image/png", "data": "iVBORw0KGgoB" }, "wallpaper": "same" },
         { "op": "wallpaper_replace", "input": { "data": "UklGRgQAAABXRUJQVlA4" }, "expect": { "written": true }, "wallpaper": "changed" },
         { "op": "wallpaper_read", "expect": { "type": "image/webp", "data": "UklGRgQAAABXRUJQVlA4" } },
-        { "op": "read", "expect": { "found": "absent", "version": null }, "wallpaper": "same" }
+        { "op": "read", "expect": { "found": "none", "version": null }, "wallpaper": "same" }
       ],
       "after": { "app-wallpaper": { "base64": "UklGRgQAAABXRUJQVlA4" }, "app-settings.json": null }
     },
@@ -228,6 +346,17 @@
       "steps": [{ "op": "wallpaper_read", "expect": { "type": null, "data": null } }],
       "after": { "app-wallpaper": { "text": "<svg/>" } }
     },
+    {
+      "name": "base64 com o preenchimento certo é aceito; sem ele, ou com bits sobrando, não",
+      "files": {},
+      "steps": [
+        { "op": "wallpaper_replace", "input": { "data": "iVBORw0KGgoBAg==" }, "expect": { "written": true }, "wallpaper": "changed" },
+        { "op": "wallpaper_replace", "input": { "data": "iVBORw0KGgoBAg" }, "error": "invalid" },
+        { "op": "wallpaper_replace", "input": { "data": "iVBORw0KGgoBAh==" }, "error": "invalid" },
+        { "op": "wallpaper_read", "expect": { "data": "iVBORw0KGgoBAg==" }, "wallpaper": "same" }
+      ]
+    },
+    { "name": "data ou onlyIfAbsent de outro tipo é recusado", "files": {}, "steps": [{ "op": "wallpaper_replace", "input": {}, "error": "invalid" }, { "op": "wallpaper_replace", "input": { "data": 1 }, "error": "invalid" }, { "op": "wallpaper_replace", "input": { "data": "iVBORw0KGgoB", "onlyIfAbsent": "sim" }, "error": "invalid" }], "after": { "app-wallpaper": null } },
     { "name": "foto vazia, que não é imagem ou com base64 inválido é recusada", "files": {}, "steps": [{ "op": "wallpaper_replace", "input": { "data": "" }, "error": "invalid" }, { "op": "wallpaper_replace", "input": { "data": "PHN2Zy8+" }, "error": "invalid" }, { "op": "wallpaper_replace", "input": { "data": "iVBORw0KGgo*" }, "error": "invalid" }], "after": { "app-wallpaper": null } },
     { "name": "foto acima do limite é recusada", "files": {}, "steps": [{ "op": "wallpaper_replace", "input": { "data": { "$repeat": "AAAA", "times": 4194305 } }, "error": "too_large" }], "after": { "app-wallpaper": null } }
   ],

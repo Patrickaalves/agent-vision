@@ -50,7 +50,8 @@ O contrato resolve as duas sem depender da resposta: a mudança vai para o disco
 
 **As preferências compartilhadas ficam em `app-settings.json` e a foto em `app-wallpaper`, na pasta de dados do agent-vision. Quem grava é quem
 serve a interface: o shell Tauri no desktop e o servidor do Vite no modo web. O daemon não participa**: não há rota, evento, tabela nem chave no
-banco. O `localStorage` passa a ser a cópia local, para a primeira pintura e para o que é só daquela janela.
+banco. O gravador mantém ao lado uma cópia do último conteúdo válido. O `localStorage` passa a ser a cópia local da janela: serve à primeira
+pintura, guarda o que é só dela e as mudanças que ainda não chegaram ao arquivo.
 
 ### Arquitetura
 
@@ -68,12 +69,13 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  ls1[("localStorage<br/>cópia local, para a primeira pintura")] <--> app["Interface no app desktop"]
-  ls2[("localStorage<br/>cópia local, para a primeira pintura")] <--> web["Interface no modo web"]
+  ls1[("localStorage<br/>cópia para a primeira pintura<br/>e mudanças pendentes")] <--> app["Interface no app desktop"]
+  ls2[("localStorage<br/>cópia para a primeira pintura<br/>e mudanças pendentes")] <--> web["Interface no modo web"]
   app <-->|comandos do Tauri| tauri["Shell Tauri (Rust)<br/>gravador do desktop"]
   web <-->|HTTP em /__av| vite["Servidor do Vite (Node)<br/>gravador do modo web"]
   subgraph pasta["Pasta de dados do agent-vision (a do banco, respeitando AV_DB)"]
     lock{{"Trava app-settings.lock: um gravador por vez<br/>(a leitura não espera)"}}
+    lock --> copia["app-settings.backup.json<br/>cópia do último conteúdo válido"]
     lock --> json["app-settings.json<br/>preferências compartilhadas"]
     lock --> foto["app-wallpaper<br/>foto de fundo"]
   end
@@ -90,13 +92,13 @@ sequenceDiagram
   participant G as Gravador de A
   participant F as app-settings.json
   participant B as Janela B (e o gravador dela)
-  A->>A: 1. aplica o tema na tela e na cópia local
+  A->>A: 1. aplica o tema na tela e o guarda como pendente
   A->>G: merge com o campo theme
   G->>G: 2. pega a trava
   G->>F: 3. relê o arquivo e junta só o campo theme
-  G->>F: 4. troca o arquivo de uma vez (rename)
+  G->>F: 4. grava a cópia e troca o arquivo (rename)
   G->>G: 5. solta a trava
-  G-->>A: estado novo, ou erro (o arquivo antigo fica inteiro, e a janela avisa e repete)
+  G-->>A: estado novo, e a janela apaga o pendente<br/>(com erro, o pendente fica, e a janela avisa e repete)
   B->>F: 6. vê a versão nova, no foco ou a cada 3 s visível
   B->>F: 7. relê o arquivo
   B->>B: aplica o tema
@@ -124,10 +126,11 @@ pasta de `tokenFile()`. Com `AV_DB`, os dois lados precisam do mesmo valor, de p
 
 | Nome | O que é |
 | --- | --- |
-| `app-settings.json` | as preferências compartilhadas |
-| `app-settings.corrupt.json` | cópia do último arquivo corrompido, antes de ele ser trocado |
+| `app-settings.json` | as preferências compartilhadas; no texto, o **principal** |
+| `app-settings.backup.json` | a **cópia** do último conteúdo válido gravado |
+| `app-settings.corrupt.json` | os bytes do último principal corrompido, para a pessoa consultar; ninguém o lê |
 | `app-wallpaper` | os bytes da foto; vazio (0 byte) é "a foto foi removida" |
-| `app-settings.lock/` | a trava dos dois arquivos |
+| `app-settings.lock/` | a trava de todos |
 | `app-settings.lock.<token>/` | uma trava em preparo |
 
 No Unix, os arquivos nascem com modo `0600` e as pastas com `0700`.
@@ -142,30 +145,61 @@ No Unix, os arquivos nascem com modo `0600` e as pastas com `0700`.
 ```
 
 - UTF-8, objeto na raiz, `format` igual a `1` e `settings` objeto. Um BOM no começo é aceito. Grave com recuo de 2 espaços e uma quebra de linha
-  no fim; a ordem das chaves é livre.
-- Cada chave de `settings` é um campo de `UserSettings`. **O gravador não conhece os campos**: não valida o valor, não sabe o padrão e não separa
-  os locais. Quem valida é `parseUserSettings`, e quem escolhe o que mandar é a interface.
-- **O que o gravador não conhece fica como está**, em `settings` e na raiz.
-- `null` é um valor. Ausente é só a chave que não existe.
+  no fim; a ordem das chaves é livre. A cópia tem o mesmo formato e os mesmos bytes.
+- Cada chave de `settings` é um campo de `UserSettings`. **O gravador não conhece os campos**: não sabe o padrão, não separa os locais e só confere
+  os limites do pedido. Quem valida o valor é `parseUserSettings`, e quem escolhe o que mandar é a interface.
+- **O que já está no arquivo e o gravador não conhece fica como está**, em `settings` e na raiz, inclusive nome de campo e profundidade que um
+  pedido não poderia ter.
+- `null` é um valor. Ausente é só a chave que não existe. Com chave repetida, vale a última.
 
-### Limites
+**Números valem pelo double.** `1.0` e `1e0` são `1`, e `-0` é `0`, tanto em `format` quanto na comparação que decide se algo mudou. No Rust, compare
+por `as_f64`, e não com o `==` de `Value`, para o qual `1` e `1.0` são diferentes. Um pedido com número além de ±(2^53 - 1) é `invalid`, porque o
+JavaScript não o guarda exato. Se ele já estiver no arquivo, fica, com o valor do double mais próximo.
+
+### Leitura de um arquivo
+
+A ordem é fixa, e a primeira regra que casar decide. Vale para o principal e para a cópia. **Inutilizável** é o que este contrato não sabe julgar: o
+gravador não o lê, não o sobrescreve e devolve `unsupported`.
+
+| Ordem | Situação | Resultado |
+| --- | --- | --- |
+| 1 | não existe | ausente |
+| 2 | mais de 256 KiB; não leia o resto | inutilizável |
+| 3 | não é UTF-8 | corrompido |
+| 4 | mais de 100 listas ou objetos abertos ao mesmo tempo, contando a raiz | inutilizável |
+| 5 | não é JSON, ou a raiz não é um objeto | corrompido |
+| 6 | `format` ausente, que não é número ou não é finito | corrompido |
+| 7 | `format` maior que 1 (`2`, `2.0`, `1.5`) | inutilizável |
+| 8 | `format` diferente de 1; `settings` que não é objeto; em qualquer lugar, número que não cabe num double ou metade solta de um par Unicode | corrompido |
+| 9 | o resto | válido |
+
+- **A regra 4 é uma varredura dos bytes, antes do parser:** some em `[` e `{`, subtraia em `]` e `}`, e pule o que está entre aspas, com `\` escapando
+  o byte seguinte. Ela existe porque o `serde_json` desiste em 128 níveis e o Node não.
+- **As regras 5 a 7 leem só a raiz**, porque um formato mais novo pode ter dentro algo que só um dos dois parsers aceita. No Node, `JSON.parse`
+  serve. No Rust, leia a raiz como mapa de `String` para `Box<RawValue>` (recurso `raw_value` do `serde_json`), o `format` dele como `f64`, e só
+  depois o texto inteiro como `Value`. Um nome de chave da raiz com metade solta de um par conta como "não é JSON".
+- **Ligue também `float_roundtrip`** no `serde_json` do shell: sem ele, um decimal pode mudar no último dígito ao ser regravado.
+- O arquivo grande demais não é tratado como lixo porque nenhum gravador deste formato o criaria: ou é de uma versão mais nova, ou foi editado à mão.
+
+### Limites de um pedido
 
 | O quê | Limite | Ao passar |
 | --- | --- | --- |
-| `app-settings.json` | 256 KiB (262.144 bytes) | na gravação, `too_large`; na leitura, corrompido |
-| Campos por pedido | 512 | `invalid` |
+| Campos | 512 | `invalid` |
 | Nome de campo | `^[A-Za-z][A-Za-z0-9_]{0,63}$` | `invalid` |
-| Profundidade do valor | 16 listas ou objetos, um dentro do outro | `invalid` no pedido; corrompido no arquivo |
-| Número | finito num double | `invalid` no pedido; corrompido no arquivo |
-| Texto | sem metade solta de um par Unicode (`isWellFormed` no Node; o `serde_json` já recusa) | `invalid` no pedido; corrompido no arquivo |
+| Profundidade do valor | 16 listas ou objetos, um dentro do outro | `invalid` |
+| Número | finito e dentro de ±(2^53 - 1) | `invalid` |
+| Texto | sem metade solta de um par Unicode (`isWellFormed` no Node; o `serde_json` já recusa) | `invalid` |
+| Arquivo resultante | 256 KiB (262.144 bytes) | `too_large` |
 | Foto | 12 MiB (12.582.912 bytes), PNG, JPEG ou WebP | `too_large` ou `invalid` |
 
-Um campo inválido recusa o pedido inteiro, e nada é gravado.
+O pedido é conferido antes de pegar a trava e de olhar o arquivo. Um campo inválido recusa o pedido inteiro. Na foto, o tamanho vem antes do
+conteúdo: mais de 16.777.216 caracteres de base64 é `too_large`.
 
 ### Versões
 
-- **Preferências:** SHA-256, em hexadecimal minúsculo, dos bytes do arquivo. Arquivo ausente é `null`. Não há contador: editar, restaurar ou
-  apagar o arquivo à mão também muda a versão.
+- **Preferências:** SHA-256, em hexadecimal minúsculo, dos bytes do **principal**. Ausente é `null`, e acima de 256 KiB é `too-large`, sem ler o
+  resto. Não há contador: editar, restaurar ou apagar o arquivo à mão também muda a versão.
 - **Foto:** `<tamanho>-<mtime em nanossegundos>`, lidos do mesmo arquivo aberto de onde saem os bytes. Ausente é `null`. Não é um resumo do
   conteúdo para não ler até 12 MiB a cada conferência.
 
@@ -177,10 +211,12 @@ O nome é o do comando do Tauri. A entrada e a saída são o mesmo JSON nos dois
 
 ```ts
 type State = {
-  found: "ok" | "absent" | "corrupt"; // como a operação achou o arquivo, antes de gravar
-  settings: Record<string, unknown>;  // o conteúdo depois da operação; {} se ausente ou corrompido
-  version: string | null;             // depois da operação
-  wallpaper: string | null;           // a versão da foto
+  // de onde saiu o conteúdo em que a operação se baseou:
+  // o principal, a cópia (principal ausente ou corrompido) ou nenhum dos dois
+  found: "ok" | "copy" | "none";
+  settings: Record<string, unknown>; // o conteúdo depois da operação; {} se "none" e nada foi gravado
+  version: string | null;            // a versão do principal depois da operação
+  wallpaper: string | null;          // a versão da foto
 };
 ```
 
@@ -194,13 +230,16 @@ type State = {
 | `app_wallpaper_replace` | `PUT /__av/app-wallpaper` | `{ data, onlyIfAbsent? }` | `{ version, written }` |
 | `app_wallpaper_remove` | `DELETE /__av/app-wallpaper` | nenhuma | `{ version, written: true }` |
 
-No Tauri, os argumentos são as próprias chaves da entrada (`invoke("app_settings_merge", { set })`). `data` é base64 padrão, com preenchimento.
+No Tauri, os argumentos são as próprias chaves da entrada (`invoke("app_settings_merge", { set })`). Cada um é declarado como
+`Option<serde_json::Value>` e conferido dentro do comando: com `set: Map<...>`, o Tauri recusaria a chamada antes, com um texto no lugar de
+`{ code, message }`. `data` é base64 padrão (RFC 4648), com preenchimento e sem bits sobrando no último caractere. O Node precisa conferir isso
+codificando de volta, porque `Buffer.from` aceita quase tudo.
 
-- **`read` e `version` não pegam a trava** nem mexem em nada. `version` devolve a versão mesmo de um arquivo corrompido ou de formato mais novo.
+- **`read` e `version` não pegam a trava** nem gravam nada. `version` só olha o principal e funciona mesmo com ele corrompido ou inutilizável.
 - **`merge`** põe no arquivo cada campo de `set`, trocando o valor inteiro: não junta objetos por dentro.
 - **`fill`** põe só os campos de `set` que o arquivo não tem, e diz quais em `added`. É a migração e a recuperação.
-- **Se nada muda, nada é gravado** e a versão fica igual. A exceção é o arquivo ausente ou corrompido, que é sempre gravado, mesmo com `set` vazio:
-  assim ele deixa de faltar.
+- **Se nada muda, nada é gravado** e a versão fica igual. A exceção é `found: "copy"`: o principal é sempre refeito a partir da cópia. Com
+  `found: "none"` e `set` vazio, nenhum arquivo é criado.
 - **`wallpaper_read`** reconhece o tipo pela assinatura dos bytes (`image/png`, `image/jpeg` ou `image/webp`). Arquivo ausente, vazio, grande
   demais ou de outro tipo devolve `type` e `data` nulos.
 - **`wallpaper_replace`** com `onlyIfAbsent` não grava se `app-wallpaper` existir, mesmo vazio, e devolve `written: false`.
@@ -208,74 +247,112 @@ No Tauri, os argumentos são as próprias chaves da entrada (`invoke("app_settin
 
 ### Erros
 
-No Tauri, o comando é recusado com `{ code, message }`. No HTTP, o corpo é o mesmo.
+No Tauri, o comando é recusado com `{ code, message }`. No HTTP, o corpo é o mesmo. Uma recusa do Tauri sem `code` (argumento que nem virou JSON)
+conta como `invalid`.
 
 | `code` | HTTP | Quando |
 | --- | --- | --- |
 | `invalid` | 400 | pedido fora do formato ou dos limites de campo; base64 ou imagem inválida |
 | `too_large` | 413 | o arquivo ou a foto passaria do limite |
-| `newer_format` | 409 | `format` é um inteiro maior que 1; nada é lido nem gravado |
+| `unsupported` | 409 | o arquivo é inutilizável ([Leitura de um arquivo](#leitura-de-um-arquivo)); nada é lido nem gravado |
 | `busy` | 503 | não deu para pegar a trava em 10 s, ou ela foi retomada por outro no meio |
 | `io` | 500 | disco, permissão, ou a troca falhou em todas as tentativas |
 
 `message` é para o log. O texto da tela é da interface, nos dois idiomas.
 
+### Cópia
+
+**Gravação.** Toda troca do principal grava antes a cópia, sob a mesma trava e com os mesmos bytes: primeiro `app-settings.backup.json`, depois
+`app-settings.json`. Nenhuma outra operação a grava.
+
+| Queda ou falha | O que fica | O que acontece |
+| --- | --- | --- |
+| antes de trocar a cópia | os dois antigos | nada mudou |
+| entre a cópia e o principal | cópia nova, principal antigo | vale o principal; o pedido não foi confirmado, e a janela o repete; a próxima troca refaz a cópia |
+| depois das duas | os dois novos | tudo gravado |
+
+**Uso.** Com o principal ausente ou corrompido:
+
+| Cópia | `read` | `merge` e `fill` |
+| --- | --- | --- |
+| válida | `found: "copy"` e o conteúdo dela | partem dela e refazem o principal |
+| ausente ou corrompida | `found: "none"` e `settings: {}` | partem de `{}` |
+| inutilizável | `unsupported` | `unsupported` |
+
+Antes de trocar um principal corrompido, copie os bytes dele para `app-settings.corrupt.json`, por cima do anterior. Se isso falhar, devolva `io` sem
+trocar nada. Com o principal inutilizável, a cópia não é usada: a resposta é `unsupported`.
+
+Assim, um navegador sem preferências que abre primeiro não apaga nada: o `fill` dele, mesmo vazio, refaz o principal inteiro.
+
+**Edição à mão.** O que for mudado direto no principal só chega à cópia na próxima troca. Se ele se corromper antes disso, essa edição se perde.
+
+**Apagar tudo de propósito.** No app, **Restaurar** em Configurações. À mão, troque o conteúdo do principal por `{"format":1,"settings":{}}`: ele é
+válido, ganha da cópia, e as janelas aplicam os padrões. Apagar só o principal traz a cópia de volta. Apagar os dois também não basta, porque uma
+janela com cópia local repõe as preferências.
+
 ### Trava
 
-A trava é uma **pasta**, `app-settings.lock`, com um único arquivo dentro, cujo nome é o token do dono: 32 dígitos hexadecimais, sorteados a cada
-aquisição. Criar, renomear e remover pasta são operações atômicas no Windows e no Linux, e o Rust e o Node as têm sem dependência.
+A trava é uma **pasta**, `app-settings.lock`, com dois arquivos dentro: `T` e `T.copy`, em que `T` é o token do dono, 32 dígitos hexadecimais
+sorteados a cada aquisição. Criar, renomear e remover pasta são operações atômicas no Windows e no Linux, e o Rust e o Node as têm sem dependência.
 
 **Pegar:**
 
-1. Sorteie o token `T`. Crie a pasta `app-settings.lock.T` e, dentro dela, o arquivo vazio `T`.
+1. Sorteie o token `T`. Crie a pasta `app-settings.lock.T` e, dentro dela, os arquivos vazios `T` e `T.copy`.
 2. Renomeie a pasta para `app-settings.lock`. Se der certo, a trava é sua.
-3. Se falhar porque ela existe (`EEXIST`, `ENOTEMPTY`, `EPERM`, `EACCES` ou `EBUSY`; no Rust, `AlreadyExists`, `DirectoryNotEmpty`,
-   `PermissionDenied`, `ResourceBusy` ou o erro 32 do Windows), liste `app-settings.lock`:
-   - sem nenhum arquivo: a trava está livre. Remova a pasta com `rmdir`, sem ligar para o erro, e conte isto como uma tentativa;
-   - com o token `X`: conte quantas vezes **seguidas** você viu o mesmo `X`. Em 100, retome a trava (abaixo);
-   - a pasta sumiu: só tente de novo.
-4. Espere 50 ms e volte ao passo 2. Depois de 200 tentativas, apague a sua pasta de preparo e devolva `busy`.
+3. Se der `ENOENT`, a pasta de preparo sumiu: volte ao passo 1 com outro token, sem esperar. Conta como uma tentativa.
+4. Se falhar porque a trava existe (`EEXIST`, `ENOTEMPTY`, `EPERM`, `EACCES` ou `EBUSY`; no Rust, `AlreadyExists`, `DirectoryNotEmpty`,
+   `PermissionDenied`, `ResourceBusy` ou o erro 32 do Windows), liste `app-settings.lock` e ordene os nomes:
+   - vazia: a trava está livre. Remova a pasta com `rmdir`, sem ligar para o erro;
+   - com arquivos: conte quantas vezes **seguidas** você viu a mesma lista. Em 100, retome a trava (abaixo). Se a lista mudou, recomece a conta;
+   - a listagem falhou, por qualquer motivo: não mexa na conta.
+5. Espere 50 ms e volte ao passo 2. Depois de 200 tentativas, apague a sua pasta de preparo e devolva `busy`. Outro erro em qualquer passo é `io`.
 
 **Gravar e soltar:**
 
-1. Releia o arquivo de destino, já com a trava.
-2. Escreva o conteúdo novo **dentro de `app-settings.lock/T`**, abrindo o arquivo que já existe, **sem nunca criá-lo** (`r+` no Node;
-   `OpenOptions` com `write(true)` e sem `create` no Rust). Sincronize com o disco (`fsync`) e feche.
-3. Renomeie `app-settings.lock/T` para `app-settings.json` ou `app-wallpaper`. Este `rename` é a troca atômica e tira o token da trava.
-4. Remova a pasta `app-settings.lock` com `rmdir`. Se falhar, ela está vazia e o próximo a remove, ou já é de outro dono e não é sua.
+1. Releia o principal e, se preciso, a cópia, já com a trava.
+2. Escreva o conteúdo novo em `app-settings.lock/T.copy` e em `app-settings.lock/T`, abrindo os arquivos que já existem, **sem nunca criá-los** (`r+`
+   no Node; `OpenOptions` com `write(true)` e sem `create` no Rust). Sincronize com o disco (`fsync`) e feche.
+3. Renomeie `T.copy` para `app-settings.backup.json`.
+4. Renomeie `T` para `app-settings.json`. Este `rename` é o que confirma a mudança.
+5. Apague o que sobrou de `T` e `T.copy` e remova a pasta com `rmdir`. Ignore os erros: ou a pasta está vazia e o próximo a remove, ou já é de outro.
 
-Sem nada a gravar, ou com erro, apague `app-settings.lock/T` e faça o passo 4.
+A foto usa só `T`, que vira `app-wallpaper`. Sem nada a gravar, ou com erro, vá direto ao passo 5. Um `ENOENT` nos passos 2 a 4 quer dizer que a trava
+foi retomada: devolva `busy`.
 
-**Retomar uma trava abandonada:** apague `app-settings.lock/X`, com o nome `X` que você viu, e depois faça `rmdir` da pasta. Ignore os erros dos
-dois e volte ao passo 2 de **Pegar**. Nunca apague a pasta com o que houver dentro.
+**Retomar uma trava abandonada:** apague cada arquivo da lista que você viu, **na ordem dos nomes**, que põe `X` antes de `X.copy`. `ENOENT` não é
+problema; com outro erro, pare aí. Depois faça `rmdir` da pasta, sem ligar para o erro, zere a conta e volte ao passo 2 de **Pegar**. Nunca apague um
+nome que não estava na lista. Com mais de um token dentro, o que só acontece se alguém mexer na pasta, a regra é a mesma.
 
 Isso cumpre o que a trava precisa:
 
-- **Dois processos não a retomam juntos:** os dois podem apagar `X`, mas só um `rename` da pasta dá certo.
-- **Ninguém apaga a trava de outro dono:** quem chega atrasado tenta apagar `X`, que não existe mais, e o `rmdir` falha porque a pasta nova tem
+- **Dois processos não a retomam juntos:** os dois podem apagar os arquivos, mas só um `rename` da pasta dá certo.
+- **Ninguém apaga a trava de outro dono:** quem chega atrasado tenta apagar nomes que não existem mais, e o `rmdir` falha porque a pasta nova tem
   outro token dentro.
-- **Um dono que voltou depois de perder a trava não grava:** o arquivo `T` que ele ia renomear foi apagado. O passo 2 ou o 3 falha com `ENOENT`, e
-  ele devolve `busy`. Criar o arquivo no passo 2 quebraria esta garantia.
+- **Um dono que voltou depois de perder a trava não confirma nada:** `T` foi apagado. Se ele já tinha trocado a cópia, ela fica com uma mudança não
+  confirmada até a próxima troca, que a refaz. Criar o arquivo no passo 2 quebraria esta garantia.
 - **O abandono é contado em tentativas**, e não pela hora do arquivo: relógio ajustado e computador suspenso não fazem uma trava viva parecer velha.
 
 Uma trava abandonada custa pelo menos 5 s ao próximo que gravar. A tela não espera, porque a mudança já foi aplicada, e a leitura também não.
 Quem está com a trava apaga as pastas `app-settings.lock.*` com mais de uma hora.
 
+#### O caso do Windows que a trava não evita
+
+No Windows, apagar age sobre o arquivo aberto, e não sobre o nome. Se quem retoma abre `T` para apagar, o dono lento o renomeia para
+`app-settings.json` e só então a exclusão termina, **some o arquivo novo**, e o dono recebe sucesso. Isso só pode acontecer com um dono parado por 5 s
+que volta exatamente nesse instante. Renomear em vez de apagar tem o mesmo defeito, e não achamos um jeito simples de evitar.
+
+- **Preferências: nada se perde.** A cópia foi trocada antes, com os mesmos bytes. A próxima leitura devolve `copy`, e a próxima gravação refaz o
+  principal. O mesmo acidente não leva os dois: quem retoma só chega a `T.copy` depois de `T` ter sumido da trava. Ou o dono já tinha tirado os dois
+  de lá, com a cópia primeiro, ou `T` foi apagado e o principal antigo continua no lugar.
+- **Foto: perde-se a foto.** Ela não tem cópia, para não guardar até 12 MiB em dobro. `app-wallpaper` passa a faltar, o fundo fica sem foto, e a
+  pessoa escolhe outra vez. Como ausente quer dizer "nunca houve uma", a foto antiga de uma origem que ainda não migrou pode entrar no lugar,
+  inclusive depois de uma remoção.
+
 ### Troca com o arquivo em uso
 
 No Windows, o `rename` falha com `EPERM`, `EACCES` ou `EBUSY` enquanto alguém lê o destino. Repita até 20 vezes, a cada 50 ms, com a trava na mão.
-Se não der, devolva `io`: o arquivo antigo fica inteiro. **Nunca apague o destino antes nem escreva direto nele.** Quem lê abre, lê e fecha de uma
+Se não der, devolva `io`: o principal antigo fica inteiro. **Nunca apague o destino antes nem escreva direto nele.** Quem lê abre, lê e fecha de uma
 vez e, com um desses erros, repete até 5 vezes a cada 20 ms.
-
-### Arquivo ausente, corrompido ou de outro formato
-
-| Situação | `read` | `merge` e `fill` |
-| --- | --- | --- |
-| Ausente | `found: "absent"`, `settings: {}` | partem de `{}` |
-| Vazio, truncado, JSON inválido, fora do formato ou dos limites | `found: "corrupt"`, `settings: {}`; não mexe no arquivo | copiam os bytes para `app-settings.corrupt.json`, por cima do anterior, e partem de `{}`; se a cópia falhar, `io` |
-| `format` inteiro maior que 1 | `newer_format` | `newer_format` |
-
-**Quem recupera é a janela.** Sempre que `found` não for `ok`, ela chama `fill` com a própria cópia, como na migração.
 
 ### Conflito
 
@@ -304,25 +381,52 @@ porque a espera da trava pode levar segundos.
 **Ao abrir**
 
 1. `appearance.js`, `i18n.ts` e o React usam `av.settings`, como hoje.
-2. Chame `read`. Com erro, siga com a cópia local, avise uma vez e tente de novo na próxima conferência.
-3. Se esta origem ainda não migrou, ou se `found` não for `ok`, chame `fill` (abaixo).
-4. Para cada campo compartilhado, vale o do arquivo e, se ele não o tiver, o padrão. Aplique na tela e em `av.settings`. Não faça isto enquanto o
-   `fill` do passo 3 não der certo.
+2. Se esta origem nunca migrou, guarde o texto antigo (abaixo), antes de qualquer outra gravação.
+3. Chame `read`. Com erro, siga com a cópia local, avise uma vez e recomece daqui na próxima conferência.
+4. Se a migração não terminou, ou se `found` for `none`, chame `fill` (abaixo).
+5. Se houver mudanças pendentes, mande-as num `merge`.
+6. Só agora aplique: para cada campo compartilhado, vale o pendente, se houver; senão o do arquivo; e, se ele não o tiver, o padrão. Grave o
+   resultado em `av.settings`. Se o passo 4 falhou, não aplique nada e recomece na próxima conferência.
+
+O `fill` vem antes dos pendentes porque o `merge` criaria o arquivo só com eles, e a falta do arquivo deixaria de ser percebida. A ordem não muda o
+resultado: `fill` nunca troca um campo que existe, e o pendente sempre troca.
+
+**O que mandar no `fill`**
+
+| Situação | Campos |
+| --- | --- |
+| A migração não terminou | os compartilhados do texto antigo que, depois de `parseUserSettings`, forem diferentes de `DEFAULT_SETTINGS` |
+| A migração terminou e `found` é `none` | **todos** os compartilhados de `av.settings`, inclusive os iguais ao padrão |
+
+No segundo caso o arquivo e a cópia dele se perderam, e a janela tem o último conteúdo que viu. Mandar também os iguais ao padrão evita que outra
+origem desfaça um "voltar ao padrão". Se um `merge` devolver `none` com a janela aberta, ela faz este `fill` em seguida.
 
 **Migração, uma vez por origem**
 
-- Antes de tudo, grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica
-  para sempre, como cópia.
-- Mande no `fill` os campos **compartilhados** desse texto que, depois de `parseUserSettings`, forem diferentes de `DEFAULT_SETTINGS`. Em cada campo,
-  vale a primeira origem aberta depois da atualização.
+- Grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica para sempre, como
+  cópia. Em cada campo, vale a primeira origem aberta depois da atualização.
 - Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. O IndexedDB não é apagado nem regravado.
-- Quando os dois derem certo, marque `done: true`. Com `done: false` na abertura seguinte, repita a partir do texto guardado. Repetir não desfaz nada.
+- Marque `done: true` quando as duas coisas derem certo **e o arquivo existir** (`version` diferente de `null`). A marca quer dizer "esta origem já
+  espelhou o arquivo". Sem essa condição, um navegador novo que abrisse antes de haver arquivo mandaria na vez seguinte todos os padrões, e a
+  migração das outras origens não entraria.
+- Com `done: false` na abertura seguinte, repita a partir do texto guardado, e não de `av.settings`. Repetir não desfaz nada.
 
-**Ao mudar uma preferência**
+**Ao mudar uma preferência compartilhada**
 
-- Aplique na tela e em `av.settings` e mande só os campos mudados no `merge`. Um pedido por vez: o que mudar enquanto isso se junta no próximo.
-- Com erro, guarde o campo na memória, avise a pessoa e mande de novo na próxima mudança ou conferência. Enquanto houver campo pendente, o valor
-  dele ganha do que vier do arquivo.
+1. Na mesma hora, aplique na tela, grave em `av.settings` e crie a chave `av.settings.pending.<id>`, com `id` aleatório e o valor
+   `{ "at": <Date.now()>, "field": ..., "value": ... }`. Ela nunca é alterada: mudar o campo de novo cria outra.
+2. Entre na fila da origem: `navigator.locks.request("av.settings.pending", ...)` ou, se não houver, uma fila na própria página. Só uma janela da
+   origem envia por vez.
+3. Na sua vez, liste as chaves pendentes, de qualquer aba. Para cada campo, fique com a de maior `at` (no empate, o maior `id`). Não há o que mandar
+   se outra aba já mandou.
+4. Mande um `merge` com elas. **Só quando ele der certo**, apague as chaves que você listou no passo 3, inclusive as superadas. Uma criada durante o
+   envio não estava na lista: ela continua lá e vai na próxima vez.
+5. Com `busy`, `io`, `unsupported` ou sem resposta, as chaves ficam. Avise a pessoa uma vez e tente de novo na próxima mudança, conferência ou abertura.
+6. Com `invalid` ou `too_large`, repita com um campo por vez, avise e apague só os recusados: eles nunca passariam e prenderiam os outros.
+
+Enquanto houver pendente, o valor dele ganha do que vier do arquivo. Se o `localStorage` estiver cheio, o pendente fica só na memória e a pessoa é
+avisada. A foto não tem pendente, pelo tamanho: se a troca falhar, a janela avisa e a pessoa repete.
+
 - **Voltar ao padrão é um `merge` com o valor padrão.** O campo passa a existir no arquivo, chega às outras janelas como qualquer mudança e não é
   refeito pela migração de outra origem. Não há operação de apagar campo.
 - Campo local vai só para `av.settings`. Nessa gravação, releia a chave e troque só os campos mudados: várias abas usam a mesma.
@@ -330,7 +434,8 @@ porque a espera da trava pode levar segundos.
 **Ao perceber mudanças**
 
 - Chame `version` quando a janela ganha o foco ou fica visível, e a cada 3 s enquanto ela está visível. Escondida, não confere.
-- Mudou `version`: chame `read`. Mudou `wallpaper`: chame `wallpaper_read`, se o tema usar a foto.
+- Mudou `version`: chame `read`, aplique e, se vier `none`, faça o `fill`. Mudou `wallpaper`: chame `wallpaper_read`, se o tema usar a foto.
+- Com `copy`, aplique o que veio, sem avisar: o principal volta na próxima gravação.
 - Descarte a resposta de uma leitura que começou antes de um `merge` que já terminou.
 
 Quem lê fora do React (`notify.ts`, `NoticeCard.tsx`, `task-workspace.tsx`) continua em `loadUserSettings`, que lê `av.settings`.
@@ -371,6 +476,7 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | --- | --- | --- | --- |
 | `av.settings` | Os dois | Cópia local dos campos compartilhados e casa dos locais. | sim |
 | `av.settings.before-file` | Local | Nova: a cópia de antes da migração e a marca de que ela foi feita. | nova |
+| `av.settings.pending.<id>` | Local | Nova: uma mudança que ainda não chegou ao arquivo. Some quando ele a recebe. | nova |
 | `av.appearance` (IndexedDB) | Compartilhado | A foto passa para `app-wallpaper`. O banco antigo fica como cópia. | **falta** |
 | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Local | Só lidas, de versões antigas. `av.autonomy` chega ao arquivo pela migração, se `av.settings` não existir. | **falta** |
 | `av.theme` | Local | Cores do tema da Loja para a primeira pintura, refeitas a partir do daemon. | sim |
@@ -398,8 +504,8 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | `av.update.skipped`, `av.update.seen` | Local | Falam da versão instalada naquele app. | sim |
 | `av.summarySent` | Local | Evita repetir o aviso do dia naquela janela. | sim |
 
-`av.v1` e `av.token.<token>` são subprotocolos do WebSocket, `av.askAgent` é o id de uma ação do editor e `av.conversation` é um campo de `meta` da tarefa: não são chaves de armazenamento. Quem
-implementar a interface completa a tabela de Armazenamento com as que faltam.
+`av.v1` e `av.token.<token>` são subprotocolos do WebSocket, `av.askAgent` é o id de uma ação do editor e `av.conversation` é um campo de `meta` da
+tarefa: não são chaves de armazenamento. Quem implementar a interface completa a tabela de Armazenamento com as que faltam.
 
 ## Casos de contrato
 
@@ -411,24 +517,36 @@ implementar a interface completa a tabela de Armazenamento com as que faltam.
 | `cases[]` | `name`, `files` (como a pasta começa), `steps` e `after` (como ela termina); `slow` marca o que espera uma trava abandonada |
 | `http[]` | método, caminho, cabeçalhos e status esperado, só para o Node; `{port}` é a porta do servidor de teste |
 
-- **Arquivo** (`files` e `after`): `{ "json" }`, `{ "text" }`, `{ "base64" }`, `{ "repeat", "times" }` ou `{ "dir": true }`. Em `after`, `null` é
-  "não existe", e `json` compara o conteúdo, e não os bytes. Caminho que `after` não cita não é conferido.
+- **Arquivo** (`files` e `after`): `{ "json" }`, `{ "text" }`, `{ "base64" }` ou `{ "dir": true }`. `padTo` completa com espaços até esse número de
+  bytes. Em `after`, `null` é "não existe", e `json` compara o conteúdo, e não os bytes. Caminho que `after` não cita não é conferido.
 - **Passo:** `op` é o nome da operação sem `app_settings_` (`read`, `version`, `merge`, `fill`) ou sem `app_` (`wallpaper_read`,
   `wallpaper_replace`, `wallpaper_remove`). `expect` lista só os campos da saída a conferir; `added` compara sem ordem. `error` é o `code` esperado.
   `version` e `wallpaper`, com `same` ou `changed`, comparam com a versão de antes do passo.
-- **Entrada:** `{ "$repeat": "a", "times": 3 }` no lugar de um valor vira `"aaa"`.
+- **Entrada:** no lugar de um valor, `{ "$repeat": "a", "times": 3 }` vira `"aaa"`, e `{ "$fields": 3 }` vira `{ "f0": 0, "f1": 0, "f2": 0 }`.
+- Toda comparação de `expect` e `json` trata número como double: `1` e `1.0` são iguais.
 - Em todo caso, no fim, não pode sobrar `app-settings.lock` nem `app-settings.lock.*`, a não ser os que `after` cita.
 
 Cada lado testa ainda o que não cabe em dados: vários processos ou threads somando num campo sem perder nenhuma soma; um dono que passa do prazo e
-recebe `busy` sem gravar; e a troca com um leitor abrindo o arquivo sem parar. Os prazos da trava entram por parâmetro, para o teste não esperar 5 s.
+recebe `busy` sem gravar; a pasta de preparo apagada no meio; a queda entre a cópia e o principal; e a troca com um leitor abrindo o arquivo sem
+parar. Os prazos da trava entram por parâmetro, para o teste não esperar 5 s. A interface testa os pendentes com duas abas, falha no envio, campo
+mudado durante o envio e fechamento no meio.
 
-Os casos e a trava foram conferidos neste estudo com um protótipo descartável. Os casos de arquivo e os de HTTP passaram num protótipo em Node. A
-trava foi posta à prova por 20 s, com prazos curtos, um processo por segundo sendo morto e um dono que passava do prazo de propósito:
+**O que foi conferido neste estudo**, com protótipos descartáveis em Node e em Rust com `serde_json`:
 
-| Sistema | Gravadores | Gravações | Perdidas | Donos atrasados barrados | Leituras com JSON inválido |
-| --- | --- | --- | --- | --- | --- |
-| Windows 11 | 3 em Node e 2 em Rust | 494 | 0 | 6 | 0 de 780 |
-| Linux (contêiner) | 5 em Node | 8.140 | 0 | 21 | 0 de 6.301 |
+- Os casos de arquivo passam nos dois. Os de HTTP passam em Node.
+- **Trava e cópia**, por 20 s, com prazos curtos, um processo por segundo sendo morto e um dono que passava do prazo de propósito. Na segunda e na
+  terceira linhas, o principal era apagado a cada 0,7 s:
+
+  | Sistema | Gravadores | Gravações | Confirmadas que se perderam | Principal apagado | Leituras com JSON inválido |
+  | --- | --- | --- | --- | --- | --- |
+  | Windows 11 | 3 em Node e 2 em Rust | 506 | 0 | não | 0 de 994 |
+  | Windows 11 | 3 em Node e 2 em Rust | 546 | 0 | 23 vezes | 0 de 1.018 |
+  | Linux (contêiner) | 5 em Node | 1.345 | 0 | 23 vezes | 0 de 3.098 |
+
+- **O caso do Windows** foi provocado de propósito em Rust: o dono recebeu sucesso, o principal sumiu, e `read` devolveu o conteúdo novo inteiro com
+  `copy`. Com a foto, `app-wallpaper` sumiu.
+- **Os pendentes** foram conferidos só num modelo em memória, sem navegador: 2.000 rodadas com duas abas, metade dos envios falhando e abas fechadas
+  no meio. No fim, o arquivo tinha sempre o último valor de cada campo, e nenhum pendente sobrou.
 
 O Rust não foi testado no Linux.
 
@@ -449,6 +567,14 @@ novo do arquivo, e a falha ao gravar aparece na tela.
 
 **O que custa:**
 
+- **Um valor fora do padrão vindo de uma segunda origem passa a valer onde a primeira usava o padrão.** Se o app instalado nunca mudou a densidade e o
+  navegador a tinha em **Compacta**, ela fica compacta nos dois quando o navegador migrar. O arquivo não sabe a diferença entre "gosto do padrão" e
+  "nunca mexi".
+- **Se o principal e a cópia se perderem juntos, vale a primeira janela que gravar.** Uma janela com cópia velha pode trazer de volta preferências
+  antigas, e uma que mude um campo só, antes de o arquivo ser reposto, pode levar outra a aplicar os padrões no resto. É o preço de não ter um
+  terceiro lugar.
+- **Um pendente antigo ganha de uma mudança mais nova.** Se uma janela fechou sem conseguir gravar, ao reabrir ela manda o que ficou, mesmo que outra
+  origem tenha mudado o mesmo campo nesse meio tempo.
 - **São dois gravadores para manter iguais.** Toda regra existe em Rust e em Node, e uma mudança no contrato muda os dois e o arquivo de casos no
   mesmo PR. Uma diferença entre eles pode estragar o dado do outro, e só os casos comuns a seguram.
 - **A trava é nossa**, e não do sistema. Um processo morto com ela na mão atrasa a próxima gravação em pelo menos 5 s.
