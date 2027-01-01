@@ -14,12 +14,20 @@ use crate::adapters::claude::session::{self, Control, Frame, Lifecycle, Reconcil
 use crate::adapters::live::SendNow;
 use crate::adapters::{self, Invocation, ParseState, Turn};
 use crate::process::{CappedLines, Line, Spawned};
-use crate::model::{BusMessage, EventKind, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
+use crate::model::{BusMessage, EventKind, MessageAuthor, PermissionBy, QueuedMessage, SettingChange, Task, TaskEvent, TaskSpec, TaskStatus, TurnSetting, WaitReason};
 
 use super::Manager;
 use super::live::{self, Close, LiveHandle, Out, Reserve};
 use crate::store::deliveries::TurnStart;
 use crate::store::off_runtime;
+
+/// A escolha do usuário sobre a volta depois do limite, feita com a tarefa parada numa falha e um comando em segundo plano.
+enum HeldChoice {
+    /// Pediu para continuar quando o limite renovar.
+    Asked(crate::model::LimitResume),
+    /// Desmarcou a volta, ou levou a conversa para outro agent.
+    Dropped,
+}
 
 /// Executa um turno de uma tarefa, do início ao fim.
 ///
@@ -72,6 +80,10 @@ struct Runner {
     context_seen: bool,
     /// As janelas do plano que o provedor recusou, sem o agent ter voltado a trabalhar depois disso.
     rejected: Vec<crate::model::UsageLimit>,
+    /// A volta depois do limite já foi marcada, com o segundo plano ainda rodando.
+    planned_resume: bool,
+    /// O que o usuário escolheu na pausa de uma falha, enquanto roda o turno que a CLI abriu sozinha depois dela.
+    held_choice: Option<HeldChoice>,
     /// As marcas da mensagem que foi à CLI com os avisos, até a CLI a receber (ADR 0105).
     told: Option<crate::turn_notes::TurnMarks>,
     /// A branch da pasta quando o agent começou a trabalhar. `None`: ele está parado, ou nada foi à CLI.
@@ -230,6 +242,15 @@ struct LiveTurn {
     scripts_at: Option<tokio::time::Instant>,
     /// Ele só espera: a tarefa está com [`WaitReason::Background`] por isso.
     waits_scripts: bool,
+}
+
+/// O texto de `author` como a CLI o recebe. O de quem delegou a tarefa (`parent`) vai como sempre foi, e um comando da CLI só vale
+/// sozinho.
+fn told(author: &MessageAuthor, parent: Option<Uuid>, text: &str) -> String {
+    if parent == Some(author.task) || adapters::live::split_command(text).is_some() {
+        return text.to_owned();
+    }
+    author.told(text)
 }
 
 /// Uma mensagem do meio do turno, na CLI que a recebe por um pedido próprio.
@@ -405,6 +426,8 @@ impl Manager {
             scripts_tried: None,
             context_seen: false,
             rejected: Vec::new(),
+            planned_resume: false,
+            held_choice: None,
             told: None,
             start_branch: None,
             tuning: Default::default(),
@@ -745,8 +768,8 @@ impl Runner {
         }
         self.task.exit_code = exit_code;
         self.task.finished_at = Some(Utc::now());
+        self.task.failure = if status == TaskStatus::Failed { self.failure_kind() } else { None };
         if status == TaskStatus::Failed {
-            self.task.failure = self.failure_kind();
             self.log_failure(None);
         }
         self.mark_branch();
@@ -756,8 +779,18 @@ impl Runner {
         let retries = status == TaskStatus::Failed && self.task.spec.auto_retry > 0 && self.task.turns == 1;
         // Quem só diz os limites por um comando ainda não os leu: planeja depois dele.
         let asks_limits = adapters::of(self.task.spec.agent).usage_limits_args().is_some();
-        if status == TaskStatus::Failed && !asks_limits {
-            off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected));
+        // Marcada (ou desmarcada pelo usuário) enquanto o segundo plano rodava: vale o que está gravado.
+        let planned = std::mem::take(&mut self.planned_resume);
+        let choice = self.held_choice.take();
+        let dropped = matches!(choice, Some(HeldChoice::Dropped));
+        let stored = off_runtime(|| self.mgr.get_task(id)).ok().and_then(|task| task.limit_resume);
+        self.task.limit_resume = stored.filter(|resume| status == TaskStatus::Failed && (planned || resume.asked));
+        if status == TaskStatus::Failed && !planned && self.task.limit_resume.is_none() {
+            match choice {
+                Some(HeldChoice::Asked(asked)) if !retries => off_runtime(|| self.mgr.keep_asked_resume(&mut self.task, asked, &self.rejected)),
+                None if !asks_limits => off_runtime(|| self.mgr.plan_limit_resume(&mut self.task, retries, &self.rejected)),
+                _ => {}
+            }
         }
         if retries {
             // Antes de gravar a falha: quem espera por esta tarefa segue o reenvio.
@@ -767,7 +800,7 @@ impl Runner {
         if asks_limits {
             // Não trava o fim do turno (e a próxima mensagem da fila) esperando `agy usage --json`.
             let (mgr, agent, turns) = (self.mgr.clone(), self.task.spec.agent, self.task.turns);
-            let resumes = status == TaskStatus::Failed && !retries;
+            let resumes = status == TaskStatus::Failed && !retries && !dropped && self.task.limit_resume.is_none();
             tokio::spawn(async move {
                 mgr.refresh_cli_limits(agent).await;
                 if resumes {
@@ -971,9 +1004,12 @@ impl Runner {
                 }
                 _ => EventKind::UserMessage {
                     text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: self.turn.message_id.clone(),
-                    from: None,
+                    from: None, author: self.turn.author.clone(), by_tool: false,
                 },
             });
+            if let Some(author) = &self.turn.author {
+                self.turn.prompt = told(author, self.task.parent_id, &self.turn.prompt);
+            }
         }
         if let Some(text) = self.included.take() {
             self.emit(EventKind::Notice { text });
@@ -1537,6 +1573,10 @@ impl Runner {
                 if self.task.waiting == Some(WaitReason::Background) {
                     self.set_waiting(None);
                 }
+                // Uma mensagem nossa recomeça a conta: o que foi escolhido na pausa não vale mais.
+                if !cli {
+                    self.held_choice = None;
+                }
             }
             _ => {}
         }
@@ -1613,7 +1653,29 @@ impl Runner {
         if lt.ending.is_none() {
             // A mensagem da fila abre uma resposta nova daqui, como no começo de um turno.
             self.mark_branch();
+            // A tarefa só assenta com o fim do comando, e quem espera precisa saber já que a resposta falhou e por quê.
+            let failed = matches!(lt.last, Some((true, stop)) if stop != Some(crate::model::StopReason::Aborted));
+            let failure = if failed { self.failure_kind() } else { None };
+            let fresh = self.task.waiting != Some(WaitReason::Background);
+            if self.task.failure != failure {
+                self.task.failure = failure;
+                self.save();
+            }
             self.set_waiting(Some(WaitReason::Background));
+            // Quem ainda tem tentativa automática segue por ela, e quem só diz os limites por um comando espera o fim da tarefa.
+            let retries = self.task.spec.auto_retry > 0 && self.task.turns == 1;
+            let choice = self.held_choice.take().filter(|_| failure.is_some());
+            if fresh && failure.is_some() && !retries {
+                self.planned_resume = match choice {
+                    Some(HeldChoice::Dropped) => true,
+                    Some(HeldChoice::Asked(asked)) => {
+                        off_runtime(|| self.mgr.hold_asked_resume(&self.task, asked, &self.rejected));
+                        true
+                    }
+                    None => adapters::of(self.task.spec.agent).usage_limits_args().is_none()
+                        && off_runtime(|| self.mgr.plan_held_resume(&self.task, &self.rejected)),
+                };
+            }
             let secs = self.mgr.limits().live_background_secs;
             lt.bg_deadline.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(secs));
             self.pull_queue(handle, lt, spec, program);
@@ -1704,6 +1766,26 @@ impl Runner {
     /// No meio de um turno do usuário ela não tira a marca dele: o mesmo conteúdo já entrava ali pelo `wait`. A resposta que
     /// ela abre é do daemon.
     fn pull_mail(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, quiet: bool) -> bool {
+        self.pull_notice(handle, lt, spec, quiet, |mgr, id, send| mgr.with_mail(id, quiet, send))
+    }
+
+    /// Os avisos das esperas (ADR 0079) para quem já respondeu e só espera o segundo plano: abrem uma resposta, no mesmo turno e
+    /// com o comando vivo ([`Manager::with_watches`]).
+    fn pull_watches(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec) -> bool {
+        // A trava da pergunta lê a resposta no banco.
+        self.flush_events();
+        self.pull_notice(handle, lt, spec, true, |mgr, id, send| mgr.with_watches(id, send))
+    }
+
+    /// Escreve na CLI a mensagem que `take` entrega, com o evento que a mostra na conversa.
+    fn pull_notice(
+        &mut self,
+        handle: &LiveHandle,
+        lt: &mut LiveTurn,
+        spec: &TaskSpec,
+        quiet: bool,
+        take: impl FnOnce(&Manager, Uuid, &mut dyn FnMut(&super::deliveries::Mail) -> bool) -> super::Result<bool>,
+    ) -> bool {
         let id = self.task.id;
         if lt.steer.is_some() || lt.entering.iter().any(|e| matches!(e.what, Entry::Mail(_))) {
             return false;
@@ -1714,8 +1796,8 @@ impl Runner {
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
         let mut sent = None;
         let written = off_runtime(|| {
-            self.mgr.with_mail(id, quiet, |mail| {
-                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume, ..self.turn.clone() };
+            take(&self.mgr, id, &mut |mail| {
+                let turn = Turn { prompt: mail.text.clone(), attachments: Vec::new(), resume: resume.clone(), ..self.turn.clone() };
                 let line = if steers {
                     adapters::live::steer_message(spec.agent, &turn, &uuid, thread_id.as_deref(), handle.turn_id().as_deref())
                 } else {
@@ -1733,7 +1815,7 @@ impl Runner {
             Ok(true) => {}
             Ok(false) => return false,
             Err(e) => {
-                tracing::warn!(task = %id, "não deu para levar o que veio das subtarefas ao turno: {e}");
+                tracing::warn!(task = %id, "não deu para levar o que chegou ao turno: {e}");
                 return false;
             }
         }
@@ -1761,11 +1843,18 @@ impl Runner {
     /// invocação (anexo numa pasta que o processo não liberou) espera o fim do turno, como hoje. Ela só sai da fila
     /// depois de entregue ao processo ([`Manager::send_first_queued`]).
     fn pull_queue(&mut self, handle: &LiveHandle, lt: &mut LiveTurn, spec: &TaskSpec, program: &Path) {
-        if !lt.waits_background() || !matches!(lt.last, Some((false, _))) {
+        // Depois de uma falha a fila espera o usuário, menos quando o limite que a causou renovou.
+        let renewed = || off_runtime(|| self.mgr.get_task(self.task.id)).is_ok_and(|task| task.queue.iter().any(|item| item.text == super::LIMIT_MESSAGE));
+        if !lt.waits_background() || !(matches!(lt.last, Some((false, _))) || renewed()) {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             self.set_waiting(None);
+            self.held_choice = None;
         }
     }
 
@@ -1774,9 +1863,14 @@ impl Runner {
         if lt.ending.is_some() || !lt.asking.is_empty() || lt.steer.is_some() {
             return;
         }
-        if self.write_queued(handle, lt, spec, program, None).is_some() || self.pull_mail(handle, lt, spec, true) {
+        off_runtime(|| self.mgr.drop_ignored_notes(self.task.id));
+        if self.write_queued(handle, lt, spec, program, None).is_some()
+            || self.pull_mail(handle, lt, spec, true)
+            || self.pull_watches(handle, lt, spec)
+        {
             lt.resting = false;
             self.set_waiting(None);
+            self.held_choice = None;
         }
     }
 
@@ -1852,10 +1946,11 @@ impl Runner {
         match what {
             Entry::Queued(item) => {
                 off_runtime(|| self.mgr.remove_queued(self.task.id, item.id));
+                self.user_spoke(&item);
                 if let Some(effort) = &item.effort {
                     self.change_effort(Some(effort.clone()).filter(|e| !e.is_empty()));
                 }
-                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+                self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
             }
             Entry::Mail(event) => {
                 self.emit(event);
@@ -1868,6 +1963,13 @@ impl Runner {
         lt.mine = Some(uuid);
         lt.awaiting = true;
         lt.started = false;
+    }
+
+    /// Uma mensagem da fila entrou no turno. A de quem delegou não é do usuário.
+    fn user_spoke(&self, item: &QueuedMessage) {
+        if item.from.is_none() {
+            off_runtime(|| self.mgr.user_spoke(self.task.id));
+        }
     }
 
     /// O esforço que passou a valer com uma mensagem da fila.
@@ -1884,7 +1986,8 @@ impl Runner {
     fn fit(&self, handle: &LiveHandle, spec: &TaskSpec, program: &Path, item: &QueuedMessage, effort: Option<String>) -> Option<Fit> {
         // A conversa já começou: na CLI em que a função e as instruções vão na primeira mensagem, elas não se repetem.
         let resume = self.turn.resume.clone().or_else(|| self.task.session_id.clone());
-        let turn = Turn { prompt: item.text.clone(), attachments: item.attachments.clone(), resume, ..self.turn.clone() };
+        let prompt = item.author.as_ref().map_or_else(|| item.text.clone(), |author| told(author, self.task.parent_id, &item.text));
+        let turn = Turn { prompt, attachments: item.attachments.clone(), resume, ..self.turn.clone() };
         let spec = TaskSpec { effort, ..spec.clone() };
         let next = self.mgr.live_invocation(self.task.id, &spec, program.to_path_buf(), &turn, &self.tuning);
         match adapters::live::reconcile(spec.agent, &handle.current(), &next) {
@@ -1965,6 +2068,9 @@ impl Runner {
             off_runtime(|| self.mgr.waits_turn_end(id, unfit));
         }
         let item = item?;
+        let resumes = if item.text == super::LIMIT_MESSAGE { marks.limit_resumes + 1 } else if item.from_user { 0 } else { marks.limit_resumes };
+        (marks.limit_resumes, self.task.marks.limit_resumes) = (resumes, resumes);
+        self.user_spoke(&item);
         if fresh && item.from_user {
             off_runtime(|| self.mgr.set_asked_by_user(id, true));
         }
@@ -1973,7 +2079,7 @@ impl Runner {
             lt.steer = Some(Steer { uuid: uuid.clone(), turn, accepted: None });
         }
         self.change_effort(effort);
-        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from });
+        self.emit(EventKind::UserMessage { text: item.text, attachments: item.attachments, message_id: Some(uuid.clone()), from: item.from, author: item.author, by_tool: false });
         if noted {
             self.told = Some(marks);
         }
@@ -2140,7 +2246,31 @@ impl Runner {
         self.emit(adapter.parse_stderr(line));
     }
 
+    /// Guarda onde a CLI diz que o agent está ([`crate::agent_folder`]).
+    fn agent_at(&mut self, dir: &str, moved: bool) {
+        use crate::agent_folder::{Seen, locate};
+        let folder = match off_runtime(|| locate(self.task.run_dir(), dir, moved)) {
+            Seen::Home => None,
+            Seen::Away(folder) => Some(folder),
+            Seen::Elsewhere => return,
+        };
+        if self.task.agent_folder != folder {
+            self.task.agent_folder = folder;
+            self.save();
+        }
+    }
+
     fn emit(&mut self, mut kind: EventKind) {
+        if let EventKind::AgentFolder { dir, moved } = &kind {
+            self.agent_at(dir, *moved);
+            return;
+        }
+        // Fora da pasta da tarefa, o agent pode trocar de branch com qualquer ferramenta.
+        if matches!(kind, EventKind::ToolResult { .. }) && let Some(at) = self.task.agent_folder.clone()
+            && std::path::Path::new(&at.dir).is_dir()
+        {
+            self.agent_at(&at.dir, true);
+        }
         if let EventKind::BackgroundTasks { tasks } = &kind {
             self.listed = !tasks.is_empty();
         }
@@ -2266,6 +2396,11 @@ impl Runner {
             _ => {}
         }
 
+        // A resposta que uma ferramenta leu entra logo depois do resultado dela e, no máximo, antes do fim do turno.
+        let answers_after = matches!(kind, EventKind::ToolResult { .. });
+        if matches!(kind, EventKind::Result { .. }) {
+            self.log_read_answers();
+        }
         self.seq += 1;
         self.pending.push(TaskEvent {
             task_id: self.task.id,
@@ -2273,6 +2408,9 @@ impl Runner {
             ts: at,
             kind,
         });
+        if answers_after {
+            self.log_read_answers();
+        }
         if !measured.is_empty() {
             self.save_usage(self.turn_usage.len(), &measured);
             self.turn_usage.extend(measured);
@@ -2286,6 +2424,13 @@ impl Runner {
             self.save();
         } else if !self.batching {
             self.flush_events();
+        }
+    }
+
+    fn log_read_answers(&mut self) {
+        for kind in self.mgr.take_read_answers(self.task.id) {
+            self.seq += 1;
+            self.pending.push(TaskEvent { task_id: self.task.id, seq: self.seq, ts: Utc::now(), kind });
         }
     }
 
@@ -2359,6 +2504,20 @@ impl Runner {
 
     fn set_waiting(&mut self, reason: Option<WaitReason>) {
         if self.task.waiting != reason {
+            // A falha da resposta anterior vale até o agent voltar a trabalhar.
+            if self.task.waiting == Some(WaitReason::Background) && self.task.failure.take().is_some() {
+                let planned = std::mem::take(&mut self.planned_resume);
+                self.task.limit_resume = None;
+                self.held_choice = match off_runtime(|| self.mgr.take_limit_resume(self.task.id)) {
+                    Ok(Some(resume)) if resume.asked => Some(HeldChoice::Asked(resume)),
+                    Ok(None) if planned => Some(HeldChoice::Dropped),
+                    Ok(_) => None,
+                    Err(e) => {
+                        tracing::warn!(task = %self.task.id, "a volta depois do limite não foi desmarcada: {e}");
+                        None
+                    }
+                };
+            }
             self.task.waiting = reason;
             self.save();
         }
@@ -2387,6 +2546,14 @@ impl Runner {
 
     /// A tarefa termina sem abrir a CLI (cancelada ou falha numa das esperas), com o motivo no resumo.
     fn end_waiting(&mut self, status: TaskStatus, summary: Option<String>) {
+        // O pedido que a CLI não chegou a receber continua sendo de quem o escreveu: fora do log ele sumiria da conversa, e
+        // «Repetir a última mensagem» mandaria a anterior. Sem `message_id`: a CLI não tem como voltar a ele.
+        if !self.cli_turn && !self.recovering && !self.turn.by_daemon() {
+            self.emit(EventKind::UserMessage {
+                text: self.turn.prompt.clone(), attachments: self.turn.attachments.clone(), message_id: None, from: None,
+                author: self.turn.author.clone(), by_tool: false,
+            });
+        }
         if status == TaskStatus::Failed {
             self.log_failure(summary.as_deref());
         }
@@ -2407,6 +2574,7 @@ impl Runner {
         };
         self.task.waiting = None;
         self.task.retry = None;
+        self.log_read_answers();
         // O contexto deste turno, uma vez só: `Task.context` guarda só o último.
         if let Some(c) = self.task.context.filter(|_| std::mem::take(&mut self.context_seen)) {
             self.seq += 1;
@@ -2417,7 +2585,7 @@ impl Runner {
         let seq = self.seq + 1;
         // Só o turno que terminou bem pergunta; a falha também deixa texto em `summary`.
         self.task.asking = status.succeeded()
-            && (self.task.summary.as_deref().is_some_and(crate::model::asks_question) || off_runtime(|| self.mgr.has_open_question(self.task.id)));
+            && off_runtime(|| self.mgr.still_asks(self.task.id, self.task.summary.as_deref()));
         self.work_done = off_runtime(|| self.mgr.close_turn(&mut self.task, status, Some(seq)));
         self.seq = seq;
         // A próxima da fila não espera o que vem depois do fim do turno.

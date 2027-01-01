@@ -480,9 +480,10 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "task_message",
-        doc: "Manda uma mensagem a uma tarefa, como o usuário faria na conversa dela: continua o trabalho, pede um \
-              ajuste. Numa tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário \
-              aprovar.",
+        doc: "Manda uma mensagem a uma tarefa, parada ou rodando, como o usuário faria na conversa dela: continua o \
+              trabalho, pede um ajuste. `delivery` diz onde ela ficou: `new_turn` (abriu um turno), `enters_turn` (o agent a lê \
+              no turno em andamento) ou `queued` (espera o turno acabar). Nenhum deles quer dizer que ela já foi lida. Numa \
+              tarefa que esta conversa delegou segue o nível; em qualquer outra, espera o usuário aprovar.",
         params: &[
             param("id", ParamKind::Text, true, "O id da tarefa, ou o começo dele."),
             param("text", ParamKind::Text, true, "A mensagem completa."),
@@ -717,6 +718,37 @@ pub fn class_of(tool: &str) -> Option<ActionClass> {
         _ => None,
     }
 }
+
+/// O que a mudança faz, sem dizer com o quê: serve fora do app, onde os argumentos não podem aparecer.
+pub fn change_name(tool: &str) -> &'static str {
+    match tool {
+        "project_add" => "cadastrar um projeto",
+        "project_remove" => "remover um projeto do cadastro",
+        "task_delegate" => "delegar uma tarefa",
+        "task_message" => "mandar mensagem a uma tarefa",
+        "task_cancel" => "cancelar uma tarefa",
+        "task_retry" => "reenviar uma tarefa",
+        "task_delete" => "apagar uma tarefa",
+        "question_answer" => "responder a um agent",
+        "service_control" => "operar um serviço",
+        "service_create" => "cadastrar um serviço",
+        "workflow_run" => "rodar um workflow",
+        "workflow_control" => "controlar a execução de um workflow",
+        "schedule_save" => "gravar um agendamento",
+        "schedule_control" => "mexer num agendamento",
+        "preference_save" => "guardar uma preferência",
+        "preference_remove" => "apagar uma preferência",
+        "workspace_create" => "criar um espaço de trabalho",
+        "preset_create" => "criar um agent",
+        "worktree_merge" => "mesclar o trabalho de uma tarefa",
+        "worktree_discard" => "descartar o trabalho de uma tarefa",
+        "pull_publish" => "publicar um pull request",
+        crate::direct::PROPOSE => "executar um plano",
+        _ => OTHER_CHANGE,
+    }
+}
+
+const OTHER_CHANGE: &str = "fazer uma mudança";
 
 /// O que o servidor MCP diz ao assistente junto com [`TOOLS`].
 pub const INSTRUCTIONS: &str = "Você controla o agent-vision por estas ferramentas. `projects`, `workspaces`, \
@@ -988,6 +1020,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn toda_mudanca_que_pode_esperar_o_clique_tem_um_nome_para_fora_do_app() {
+        for tool in TOOLS.iter().map(|t| t.name).chain([crate::direct::PROPOSE]) {
+            let asks = tool == crate::direct::PROPOSE || matches!(class_of(tool), Some(ActionClass::Change | ActionClass::Guarded));
+            assert_eq!(change_name(tool) != OTHER_CHANGE, asks, "{tool}");
+        }
+    }
 
     #[test]
     fn nomes_nao_colidem_com_as_outras_fontes_confiaveis() {

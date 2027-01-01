@@ -19,6 +19,7 @@ import { cx } from "@/lib/cx";
 import { pointerFocusProps } from "@/lib/pointer-focus";
 import { usePromoteChat, useTaskEvents, useTaskTree } from "@/lib/daemon";
 import { ActionButton, ActionMenuItem } from "./ActionButton";
+import { agentDir } from "@/lib/agent-folder";
 import { basename } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { useReadingPoint } from "@/hooks/use-reading-point";
@@ -26,7 +27,10 @@ import { useScrollToEnd } from "@/hooks/use-scroll-to-end";
 import { useCallInLine, useTurnLine } from "@/hooks/use-turn-line";
 import { CallInStatusLine } from "@/lib/turn-status";
 import { conversationRoute } from "@/lib/chats";
+import { toldScreen } from "@/lib/own-text";
+import { splitScreen } from "@/lib/screen-line";
 import { useTaskChat } from "@/lib/task-chat";
+import { messageText } from "@/lib/transcript";
 import { taskName } from "@/lib/task-name";
 import { TaskFileLinks } from "@/components/FileLinks";
 import { useTaskWorkspaceUpdate } from "@/lib/task-workspace";
@@ -41,7 +45,7 @@ import { RewindScope } from "./RewindMessage";
 import { taskRoots } from "./ChangedFiles";
 import { runDir } from "@/lib/run-command";
 import { ConversationHeader } from "./ConversationHeader";
-import { StartNowButton, WaitReason } from "./WaitReason";
+import { StartNowButton, WaitReason, waitText } from "./WaitReason";
 import { FailureHint } from "./FailureHint";
 import { HeldDelivery } from "./ConversationNotices";
 import { Watches } from "./Watches";
@@ -59,17 +63,21 @@ const ghost = "text-muted-fg h-auto border-transparent bg-transparent px-1.5 py-
 
 /**
  * Conversa de uma tarefa: transcript ao vivo e campo para continuar. `compact` (o painel do assistente) tira
- * a pasta e a autonomia da barra e aperta as margens. O rascunho é o mesmo da tela da tarefa.
+ * a pasta e a autonomia da barra e aperta as margens. `compact="card"` (o cartão do Ao vivo) tira também o que o cabeçalho do
+ * cartão já diz: o agent, o nome e o link; sem custo, espera ou "Cancelar tudo" para mostrar, a barra some. O rascunho é o
+ * mesmo da tela da tarefa.
  */
-export function ChatView({ task, compact = false, details, subagent, decorate }: {
+export function ChatView({ task, compact = false, details, subagent, decorate, field = true }: {
   task: Task;
-  compact?: boolean;
-  /** O que acompanha a mensagem, como a tela em que o usuário está. Não vale para um comando nem para a resposta a uma pergunta. */
-  decorate?: (text: string) => string;
+  compact?: boolean | "card";
+  /** O que acompanha a mensagem, como a tela em que o usuário está. `told`: a última que o agent recebeu. Não vale para um comando nem para a resposta a uma pergunta. */
+  decorate?: (text: string, told: string | null) => string;
   /** O subagente aberto na URL, na tela de chat. */
   subagent?: SubagentRoute;
   /** Na tela de chat: o painel de detalhes ao lado, com o botão que o abre e fecha no cabeçalho. */
   details?: { open: boolean; toggle: () => void; render: (messages: ReadonlyArray<UIMessage>, events: TaskEvent[]) => ReactNode };
+  /** Sem o campo: a mesma conversa está aberta ao lado, e quem escreve é lá. */
+  field?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -87,7 +95,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
   const liveRunning = running || chat.optimisticRunning;
   const promote = usePromoteChat();
   const reading = useReadingPoint(task.id, eventsQuery.isSuccess);
-  const { controller, scrollToEnd } = useScrollToEnd();
+  const { controller, scrollToEnd } = useScrollToEnd(reading.viewport);
   const spent = costText(taskParts(task), useCostDisplay());
   const archived = isSettled(task.status) && task.closed_at != null;
   const callInLine = useCallInLine(archived ? null : turnLine);
@@ -102,19 +110,23 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
   const activeBelow = useActiveSubtasks(task);
   const cancelAll = running && activeBelow;
 
+  const inCard = compact === "card";
+  const bar = !inCard || !!spent || cancelAll || waitText(task, t) !== null;
+
   const view = (
-    <div className="av-chat-reading grid h-full min-h-0 min-w-0 flex-1 grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]">
-      <ConversationHeader
+    <div className={cx("av-chat-reading grid h-full min-h-0 min-w-0 flex-1", bar
+      ? "grid-rows-[max-content_minmax(min(20%,4rem),1fr)_minmax(0,max-content)]" : "grid-rows-[minmax(min(20%,4rem),1fr)_minmax(0,max-content)]")}>
+      {bar && <ConversationHeader
         dense
-        lead={<span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
+        lead={!inCard && <span className="flex items-center gap-1.5"><TaskFace task={task} metadata showName size="sm" status={task.status} /><TaskCli task={task} /></span>}
         title={!compact && (
           <span className="text-fg flex min-w-0 items-center gap-0.5">
-            <TaskMenu task={task}><span className="truncate font-medium" title={task.prompt}>{taskName(task)}</span></TaskMenu>
+            <TaskMenu task={task}><span className="truncate font-medium" title={splitScreen(task.prompt).text}>{taskName(task)}</span></TaskMenu>
             <RenameTaskButton task={task} />
           </span>
         )}
         status={<>
-          {!compact && <code className="min-w-0 truncate font-mono" title={task.cwd}>{basename(task.cwd)}</code>}
+          {!compact && <code className="min-w-0 truncate font-mono" title={agentDir(task)}>{basename(agentDir(task))}</code>}
           {!compact && <span>{t(`delegate.autonomy.${task.autonomy}`)}</span>}
           {spent && <span className="tabular-nums">{spent}</span>}
           <WaitReason task={task} />
@@ -151,7 +163,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
                 {["task.aside", "task.fork"].map((id) => <ActionMenuItem key={id} id={id} target={{ kind: "task", task }} />)}
               </MenuContent>
             </Menu>
-          ) : (
+          ) : !inCard && (
             <>
               {task.chat ? <PromoteChatButton task={task} className={cx(ghost, "text-xs")} /> : <span>{t("panel.isTask")}</span>}
               <Button
@@ -183,7 +195,7 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
         {!compact && <PluginChatBanner task={task.id}
           insert={(text) => update((state) => ({ ...state, message: [state.message, text].filter(Boolean).join("\n\n") }))}
           submit={closed ? undefined : chat.send} />}
-      </ConversationHeader>
+      </ConversationHeader>}
       <ScrollArea stickToEnd controller={controller} aria-label={t("panel.conversation")} className="relative min-h-0 min-w-0 rounded-none border-0">
         {/* Rola pelo teclado (é parada de tabulação); o clique não mostra o anel de foco (ver index.css). */}
         <ScrollAreaViewport
@@ -220,9 +232,9 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
           <ArrowDownIcon aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
-      {archived ? <ClosedNotice reopen={task} /> : <Composer
+      {archived ? <ClosedNotice reopen={task} /> : !field ? <p className="text-muted-fg px-3 pt-2 pb-3 text-center text-xs">{t("live.chat.beside")}</p> : <Composer
         task={task}
-        compact={compact}
+        compact={!!compact}
         startup={chat.startup}
         line={turnLine}
         history={chat.history}
@@ -230,9 +242,10 @@ export function ChatView({ task, compact = false, details, subagent, decorate }:
         closed={closed}
         onSend={(...args) => {
           scrollToEnd();
-          const [text, attachments, options, question] = args;
-          const plain = !decorate || question !== undefined || text.trimStart().startsWith("/");
-          return chat.send(plain ? text : decorate(text), attachments, options, question);
+          const [text, attachments, options, question, resend] = args;
+          return chat.send(text, attachments, options, question, resend, decorate && ((own) => decorate(own, toldScreen([
+            ...chat.messages.filter((m) => m.role === "user").map(messageText), ...(task.queue ?? []).map((item) => item.text),
+          ]))));
         }}
         messages={chat.messages}
         continuing={bots.continuing}

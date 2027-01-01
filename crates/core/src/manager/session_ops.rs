@@ -21,7 +21,7 @@ use super::workspaces::SPACE_META;
 use super::{Manager, ManagerError, Result, SubmitOptions};
 use crate::adapters::ops::{self, CodexSide, McpServer, Target};
 use crate::features::Feature;
-use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, WarmOutcome, WorktreeState};
+use crate::model::{AgentKind, Autonomy, BusMessage, EventKind, Task, TaskEvent, TaskStatus, WarmOutcome, WorktreeState};
 use crate::store::off_runtime;
 
 /// Prazo de um pedido que a CLI responde sem chamar o modelo.
@@ -50,13 +50,23 @@ type Said<'a> = (u64, Option<(&'a str, Option<&'a str>)>);
 /// Uma entrega de subtarefa também chega à CLI como mensagem, mas não é um ponto de volta (`None`).
 fn standing(events: &[TaskEvent]) -> Vec<Said<'_>> {
     let mut found: Vec<Said> = Vec::new();
+    // O pedido que abre um turno entra no log antes de o turno começar. Se o turno termina sem ter começado (cancelado na
+    // espera ou com a CLI abrindo), ele não está na conversa dela.
+    let (mut running, mut unsent) = (false, false);
     for e in events {
         match &e.kind {
+            EventKind::Error { .. } | EventKind::Notice { .. } | EventKind::TurnNotes { .. } => continue,
+            EventKind::Status { status: TaskStatus::Cancelled | TaskStatus::Failed, .. } if unsent => drop(found.pop()),
+            EventKind::UserMessage { by_tool: true, .. } => continue,
             EventKind::UserMessage { text, message_id, .. } => found.push((e.seq, Some((text, message_id.as_deref())))),
             EventKind::Delivery { .. } | EventKind::Watched { .. } | EventKind::PanelRefused { .. } => found.push((e.seq, None)),
             EventKind::Rewound { to, .. } => found.retain(|(seq, _)| seq < to),
             _ => {}
         }
+        if let EventKind::Status { status, .. } = e.kind {
+            running = status == TaskStatus::Running;
+        }
+        unsent = !running && matches!(e.kind, EventKind::UserMessage { .. });
     }
     found
 }
@@ -431,7 +441,7 @@ mod tests {
     }
 
     fn says(id: &str) -> EventKind {
-        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None }
+        EventKind::UserMessage { text: id.into(), attachments: Vec::new(), message_id: Some(id.into()), from: None, author: None, by_tool: false }
     }
 
     #[test]
@@ -446,5 +456,35 @@ mod tests {
         for gone in [0, 1, 2, 5, 99] {
             assert!(target(&log, gone).is_err(), "{gone}");
         }
+    }
+
+    /// No Antigravity e no Oh My Pi, o que desempata dois textos iguais é quantas mensagens vieram depois.
+    #[test]
+    fn resposta_lida_por_ferramenta_nao_desloca_a_mensagem_repetida() {
+        let text = |text: &str, by_tool| EventKind::UserMessage { text: text.into(), attachments: Vec::new(), message_id: None, from: None, author: None, by_tool };
+        let log = events(vec![text("começa", false), text("continue", false), text("continue", false), text("a porta é 80", true)]);
+        let listed = serde_json::json!({ "messages": [{ "text": "começa", "step": 0 }, { "text": "continue", "step": 1 }, { "text": "continue", "step": 2 }] });
+        for (seq, step) in [(1, 1), (2, 2)] {
+            assert_eq!(ops::locate(AgentKind::Agy, &listed, &target(&log, seq).unwrap()), Some(step.into()), "{seq}");
+        }
+        assert!(target(&log, 3).is_err(), "não é um ponto de volta");
+    }
+
+    #[test]
+    fn mensagem_que_nao_chegou_a_cli_nao_conta() {
+        use crate::model::TaskStatus::{Cancelled, Completed, Running};
+        let status = |status| EventKind::Status { status, cancelled_by: None };
+        // A primeira foi cancelada antes de o turno começar: a seguinte é a que abre a conversa da CLI.
+        let log = events(vec![says("a"), status(Cancelled), says("b"), status(Running)]);
+        assert!(target(&log, 2).is_err());
+        // A que foi cancelada no meio da conversa não conta; a mandada no meio de um turno chegou.
+        let log = events(vec![
+            says("a"), status(Running), status(Completed),
+            says("b"), status(Running), says("no meio"), status(Cancelled),
+            says("cancelada"), status(Cancelled),
+            says("d"), status(Running),
+        ]);
+        let b = target(&log, 3).unwrap();
+        assert_eq!((b.later, b.last_id.as_deref()), (2, Some("d")));
     }
 }

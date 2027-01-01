@@ -648,9 +648,6 @@ impl Manager {
     pub fn send_to_child(&self, caller: Uuid, child: &Task, message: String) -> Result<Task> {
         // No meio do turno dela, sem devolver o item: ele ainda está andando.
         if self.engaged(child.id) {
-            if self.work_for_execution(child.id)?.is_some() {
-                self.check_plan_running(child)?;
-            }
             return self.send_running(caller, child.id, message);
         }
         let item = self.work_for_execution(child.id)?;
@@ -971,6 +968,21 @@ impl Manager {
             } else if released {
                 db::save(conn, &item)?;
             }
+            Ok(())
+        }))
+    }
+
+    /// A pergunta que segurava o item da execução foi fechada sem resposta: ele volta a andar sem um turno novo. O diagnóstico
+    /// à espera da liberação continua esperando.
+    pub(super) fn release_work(&self, execution: Uuid) -> Result<()> {
+        off_runtime(|| self.inner.store.write_work(|conn| {
+            let Some(mut item) = db::execution_item_id(conn, execution)?.map(|id| db::get(conn, id)).transpose()?.flatten()
+                .filter(|item| item.execution_id == Some(execution) && item.status == WorkStatus::Waiting && !item.diagnosis_held)
+                else { return Ok(()) };
+            item.status = WorkStatus::InProgress;
+            item.note = None;
+            db::save(conn, &item)?;
+            start_ancestors(conn, &item)?;
             Ok(())
         }))
     }

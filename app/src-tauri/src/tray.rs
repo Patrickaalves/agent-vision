@@ -8,14 +8,14 @@
 //!   segunda deixa um arquivo na pasta de dados ([`ask_to_show`]), que a primeira só procura enquanto está escondida.
 //! - **O D-Bus daqui é bloqueante e roda fora do tokio** ([`on_thread`]): numa thread do runtime ele entra em pânico. O prazo é para uma
 //!   barra travada não prender o fechamento.
-//! - "Sair" passa pela mesma pergunta de fechar: tarefas e serviços do daemon embutido ainda pedem confirmação.
+//! - **"Sair" é que fecha o app**, e segue a escolha de fechar: se houver uma pergunta, a janela volta para ela.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuEvent, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
@@ -53,7 +53,7 @@ pub fn ask_to_show(data_dir: &Path) {
 }
 
 /// Roda numa thread própria e espera até o prazo; `None` se ela não respondeu.
-fn on_thread<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub fn on_thread<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("bandeja-dbus".into()).spawn(move || { let _ = tx.send(run()); }).ok()?;
     rx.recv_timeout(BUS_LIMIT).ok()
@@ -79,25 +79,38 @@ fn build(app: &AppHandle, show_label: &str, quit_label: &str) -> tauri::Result<T
         &MenuItem::with_id(app, SHOW, show_label, true, None::<&str>)?,
         &MenuItem::with_id(app, QUIT, quit_label, true, None::<&str>)?,
     ])?;
-    let mut builder = TrayIconBuilder::with_id(ID)
+    TrayIconBuilder::with_id(ID)
+        .icon(app.state::<crate::app_icon::AppIcon>().image())
         .title("agent-vision")
         .tooltip("agent-vision")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            SHOW => show(app),
-            QUIT => crate::ask_to_close(app, true),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show(tray.app_handle());
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        })
+        .build(app)
+}
+
+/// Troca o desenho do ícone que está na bandeja, se houver um.
+pub fn set_image(app: &AppHandle, image: tauri::image::Image<'static>) {
+    let Some(icon) = app.state::<Tray>().icon().clone() else { return };
+    match on_thread(move || icon.set_icon(Some(image))) {
+        Some(Ok(())) => {}
+        Some(Err(e)) => tracing::warn!("não deu para trocar o ícone da bandeja: {e}"),
+        None => tracing::warn!("a bandeja não respondeu à troca do ícone"),
     }
-    builder.build(app)
+}
+
+/// A escolha no menu do ícone. O `main.rs` a registra uma vez: o Tauri nunca tira o ouvinte de um ícone, e com um por ícone refeito (ao
+/// trocar o idioma), um "Sair" viraria dois pedidos de fechar, e o segundo fecha sem perguntar.
+pub fn menu_event(app: &AppHandle, event: MenuEvent) {
+    match event.id().as_ref() {
+        SHOW => show(app),
+        QUIT => crate::ask_to_close(app, true),
+        _ => {}
+    }
 }
 
 /// Esconde a janela. `false`: não há ícone à vista, e a interface segue para o fechamento normal.

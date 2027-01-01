@@ -34,6 +34,7 @@ export {
 export {
   useProjects,
   useProjectGit,
+  useProjectBranches,
   projectIntegrationsQuery,
   useProjectIntegrations,
   type WorkItemFilters,
@@ -105,9 +106,10 @@ export {
   usePromoteChat,
   useRetryTask,
   useTaskTree,
-  useAnswerQuestion, useSendMessage,
+  useAnswerQuestion, useIgnoreQuestion, useSendMessage,
   useMoveToBackground,
   useResolveSuggestion,
+  useAskLimitResume,
   useCancelLimitResume,
   useUnqueueMessage,
   useQueueAction,
@@ -167,3 +169,4 @@ export {
   useDeleteSchedule,
   useRunScheduleNow,
 } from "./daemon/schedules";
+export { daemonProcess, interrupted, stopDaemon, useDaemonProcess, useOwnDaemon, type DaemonProcess } from "./daemon/process";

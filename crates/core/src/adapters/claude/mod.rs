@@ -111,6 +111,20 @@ pub fn with_cache_ttl(mut inv: Invocation, ttl: Option<crate::model::CacheTtl>) 
     inv
 }
 
+/// Quanto o Claude Code espera o segundo plano depois que a entrada acaba, como no modo por turno. Sem a variável são
+/// 10 min, e ele encerra o comando ou o workflow no meio.
+pub const BG_WAIT_CEILING_ENV: &str = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
+
+/// A invocação com o teto de espera do daemon ([`crate::manager::Limits`], `AV_LIVE_BACKGROUND_SECS`). Quem já definiu a
+/// variável no ambiente do daemon fica com o próprio valor.
+pub fn with_background_ceiling(mut inv: Invocation) -> Invocation {
+    if std::env::var_os(BG_WAIT_CEILING_ENV).is_none() {
+        let ms = crate::manager::Limits::from_env().live_background_secs.saturating_mul(1000);
+        inv.env.push((BG_WAIT_CEILING_ENV.to_owned(), ms.to_string()));
+    }
+    inv
+}
+
 fn claude_invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn) -> Invocation {
     invocation_for(spec, program, turn, false)
 }
@@ -252,6 +266,12 @@ fn script_of(call: &Value, message: &Value) -> Option<String> {
     str_field(&message["id"])
 }
 
+/// Para onde um `EnterWorktree` ou um `ExitWorktree` levou o agent. Na saída a worktree também vem, e quem vale é a pasta de
+/// volta. `None` na chamada recusada, que traz só um texto (conferido com a 2.1.358).
+fn moved_to(result: &Value) -> Option<String> {
+    ["restoredCwd", "originalCwd", "worktreePath"].into_iter().find_map(|field| str_field(&result[field]))
+}
+
 /// O diff de um `Write` sobre um arquivo que já existia (`type: update`). O `Edit` já traz o antes e o depois na entrada.
 pub(crate) fn write_patch(result: &Value) -> Option<ToolPatch> {
     if result["type"] != "update" {
@@ -312,6 +332,10 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     command_details: Vec::new(),
                 });
             }
+            // Cada turno diz onde a sessão está, também depois de retomada: ela volta para a worktree em que parou.
+            if let Some(dir) = str_field(&v["cwd"]) {
+                out.push(EventKind::AgentFolder { dir, moved: false });
+            }
         }
         Some("assistant") => {
             if parent.is_none() && let Some(model) = str_field(&v["message"]["model"]).filter(|m| !m.starts_with('<')) {
@@ -323,13 +347,19 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                     Some("text") | Some("thinking") if parent.is_some() => {}
                     Some("text") => push_text(&mut out, block["text"].as_str(), false),
                     Some("thinking") => push_text(&mut out, block["thinking"].as_str(), !is_speech(v, block)),
-                    Some("tool_use") => out.push(EventKind::ToolCall {
-                        id: str_field(&block["id"]),
-                        name: block["name"].as_str().unwrap_or("tool").to_string(),
-                        input: block["input"].clone(),
-                        parent: parent.clone(),
-                        script: script_of(block, &v["message"]),
-                    }),
+                    Some("tool_use") => {
+                        // A de um subagente não move a conversa.
+                        if parent.is_none() && matches!(block["name"].as_str(), Some("EnterWorktree" | "ExitWorktree")) {
+                            state.moves.extend(str_field(&block["id"]));
+                        }
+                        out.push(EventKind::ToolCall {
+                            id: str_field(&block["id"]),
+                            name: block["name"].as_str().unwrap_or("tool").to_string(),
+                            input: block["input"].clone(),
+                            parent: parent.clone(),
+                            script: script_of(block, &v["message"]),
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -343,6 +373,9 @@ fn parse_claude(v: &Value, state: &mut ParseState) -> Option<Vec<EventKind>> {
                         *patch = write_patch(&v["tool_use_result"]);
                     }
                     out.push(result);
+                    if block["tool_use_id"].as_str().is_some_and(|id| state.moves.remove(id)) {
+                        out.extend(moved_to(&v["tool_use_result"]).map(|dir| EventKind::AgentFolder { dir, moved: true }));
+                    }
                 }
             }
         }

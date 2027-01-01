@@ -93,12 +93,14 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   turno, e cada fato sai uma vez** (`Task::marks`). Aviso novo é um caso de `TurnNote`: o texto do modelo fica ali, e o do usuário, em `app/src/lib/turn-notes.ts`.
 - `manager/limit_resume.rs` (ADR 0106): a conversa parada no limite do plano continua na mesma sessão. Desligada por padrão e **só com a hora da
   renovação conhecida**.
+- `manager/waits.rs`: o que a tarefa ainda espera do usuário, para contar fora do app. **Nunca sai o comando, o caminho nem o argumento do que se pede**, e
+  a linha `waiting` do feed só vai a quem a pede (`changes_with_waits`).
 - `suggestions.rs` + `manager/suggestions.rs`: a tarefa sugerida (`suggest_task`) e o fecho (`wrap_up`). **Nenhuma ferramenta executa uma
   sugestão**: só a rota do token mestre. As opções destes três ficam em `manager/agent_helpers.rs`.
 - `store/processes.rs` + `manager/leftovers.rs`: as CLIs que sobrevivem a uma queda do daemon no Linux. **Quem abre uma CLI para trabalhar
   na pasta de uma tarefa chama `note_process` logo depois**, e a subida encerra as anotadas antes de religar qualquer coisa.
 - `store/watches.rs` + `manager/watches.rs` (ADR 0079 e 0107): as esperas (`watch*`), uma conversa avisada do fim de uma tarefa que não delegou ou de uma execução de workflow. **O banco
-  decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** O alvo passa pelo alcance (`Scope`), e o
+  decide que aconteceu, na transação do alvo, e a espera nunca muda o estado de quem espera.** Quem já respondeu e só espera um comando recebe o aviso pelo `Runner` (ADR 0113). O alvo passa pelo alcance (`Scope`), e o
   inexistente e o fora do alcance dão o mesmo erro.
 - `manager/subtask_limits.rs` (ADR 0060): os limites de subtarefas e de esperas que mudam pelo app sem reiniciar (ambiente, depois
   banco, depois padrão). **Leia o limite por `Manager::limits` na hora de conferir, sem guardar cópia.**
@@ -129,6 +131,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
   um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
+- `agent_folder.rs`: a pasta em que o agent está, se a CLI o levou para outra worktree no meio da conversa. **Só para mostrar**: `Task::run_dir()`
+  não muda. Outra CLI informa pelo mesmo `EventKind::AgentFolder`.
 - `features.rs` (ADR 0058): a matriz de compatibilidade, com o que cada CLI atende de cada recurso e as versões conferidas. **Recurso que
   depende da CLI entra ali**, e o app pergunta por ele (`useAgentFeature`), nunca por qual é a CLI, com a resposta das quatro, e "não levantado" quando ninguém conferiu. Mudou? Regere a página com
   `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core matriz_em_dia`.
@@ -143,7 +147,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `awake.rs` + `manager/awake.rs`: o computador não dorme com um agent trabalhando. **Um pedido só ao sistema, ligado apenas pelo `serve`**, atrás
   da porta `SleepPort` (falsa nos testes), e quem trabalha sai do barramento, não do banco. O inibidor abre fora do `process::spawn` de propósito.
 - `limits.rs` (ADR 0048): o limite opcional de CPU e memória, um cgroup só para a soma do que o daemon abre (Linux com
-  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta.
+  systemd). O processo entra por `limits::confine`, que `process::spawn`, `Tree::adopt` e o terminal já chamam. Falha aberta. Os comandos do
+  systemd saem de `systemd.rs`, que o `av_daemon::launch` também usa.
 - `sessions.rs`, `session_stats.rs`: sessões locais das CLIs, **só dentro dos projetos cadastrados e somente
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da

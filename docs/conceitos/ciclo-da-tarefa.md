@@ -152,10 +152,12 @@ flowchart LR
    envio. Subtarefas não entram na fila: o pai já ocupa a vaga.
 
 **Começar agora** (`av start`, `POST /api/tasks/{id}/start-now`) marca a tarefa como forçada e ela pula
-todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga).
+todas as esperas que ainda faltam, inclusive a fila (roda fora dela, sem ocupar vaga), exceto as dependências do item
+planejado: quem espera o aceite delas é recusado.
 
 Cancelar durante qualquer espera leva a tarefa a `cancelled` sem abrir a CLI, com o motivo no resumo
-(por exemplo "cancelada enquanto esperava na fila").
+(por exemplo "cancelada enquanto esperava na fila"). A mensagem que esperava fica na conversa, para você
+ler ou mandar de novo, mesmo sem o agent tê-la recebido.
 
 ### Fila de subtarefas
 
@@ -200,9 +202,8 @@ Cancelar uma tarefa cancela junto tudo o que ainda não terminou abaixo
 dela. As que estão em `waiting` ou `blocked` não têm CLI aberta: passam a `cancelled` na hora, antes de as
 subtarefas serem encerradas, e o fim de uma filha não abre turno num pai cancelado.
 
-Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando
-o embutido), ele encerra do
-mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
+Quando o daemon desliga (`Ctrl+C`, `av daemon stop`, `SIGTERM` ou `SIGHUP` no Linux, ou o app fechando com
+**Parar tudo e fechar**), ele encerra do mesmo jeito as CLIs de todas as tarefas em andamento, mas não muda o estado delas: ficam `running` no
 banco e a próxima subida as trata como [interrompidas](#interrompidas-na-subida-do-daemon).
 
 Continuar uma tarefa e delegar conferem o estado e agem sob uma trava (por tarefa e por árvore): dois
@@ -253,7 +254,9 @@ apagado, ele usa o que a tarefa tinha copiado.
 
 Com a opção ligada ([Ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent)), uma tarefa do usuário que falha com `rate_limit` guarda em
 `limit_resume` a hora em que o plano renova, com uma folga de 30 segundos a quatro minutos e meio. Na hora, o daemon manda uma mensagem pela
-mesma sessão. Quem ainda tem tentativa automática segue por ela. As regras estão na
+mesma sessão. Quem ainda tem tentativa automática segue por ela, e **Parar tudo** desmarca a volta.
+O usuário também pode pedi-la numa conversa só, com a opção desligada. Se um comando em segundo plano ainda segura a tarefa, a volta é marcada
+assim que a resposta falha, e na hora a mensagem entra no mesmo processo, sem parar o comando. As regras estão na
 [ADR 0106](../contribuir/decisoes/0106-continuar-depois-do-limite-do-plano.md).
 
 ## Continuar a conversa
@@ -329,7 +332,8 @@ diante só não paga a abertura da CLI. As regras estão no `//!` de `crates/cor
 - **Fila.** A próxima mensagem da fila vai pelo stdin do mesmo processo. Com um comando em segundo plano vivo
   depois de um `result` que acabou bem, ela já vai, no mesmo turno da tarefa (sem somar em `turns`), com os anexos e o
   esforço dela. A que pede outro processo (voltar ao esforço padrão) espera o fim do turno, com `at_turn_end`. No Oh My Pi
-  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele.
+  o turno da CLI fica aberto enquanto o comando roda, e a mensagem entra nele. O resultado de uma subtarefa e o
+  [aviso de uma espera](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado) entram do mesmo jeito, depois da fila.
 - **Scripts do Claude Code (Code Mode).** O agent escreve um script e espera o resultado com o turno aberto. A CLI não conta essa
   espera ao daemon, que a lê no histórico da sessão quando um comando do script passa de 3 segundos: a tarefa fica com
   `waiting = background`, e a mensagem que entra no turno acaba a espera na hora. A que está na fila continua nela.
@@ -470,13 +474,15 @@ segundo daemon não mexe em nada):
   reiniciado". As que já tinham sessão ficam marcadas como `interrupted`: dá para continuar a conversa
   de onde parou.
 - A exceção são as que **nunca abriram a CLI**: as agendadas voltam a esperar o horário, e as subtarefas e as
-  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`).
+  tarefas dos terminais voltam à fila, na mesma ordem (`resume_scheduled`). A que já tinha recebido outra mensagem
+  não volta: o que sairia é o pedido original.
 - A que estava aberta no terminal volta a `completed`, e a mensagem que esperava ele fechar é enviada.
 - Com `AV_RESUME_INTERRUPTED` ligado, o daemon continua sozinho, uma vez, as tarefas **do usuário**
   interrompidas que têm sessão, mandando pela sessão a mensagem "A execução anterior foi interrompida
   (o orquestrador reiniciou). Continue de onde parou." As subtarefas ficam a cargo de quem as delegou.
 - As entregas em `sending` voltam a `ready`, e o que está pronto é entregue. Uma subtarefa interrompida é
-  entregue como falha; um pai interrompido retém as dele até o próximo turno que acabar bem.
+  entregue como falha, com a última resposta que ela já tinha dado, marcada como possivelmente parcial (o resumo dela continua
+  "interrompida"); um pai interrompido retém as dele até o próximo turno que acabar bem.
 
 ## Campos do usuário
 

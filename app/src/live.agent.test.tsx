@@ -254,6 +254,27 @@ test("o canvas é o padrão: o usuário no topo, a equipe embaixo, e o clique nu
   expect(await screen.findByRole("complementary", { name: /^Conversa: / })).toBeTruthy();
 });
 
+test("no canvas, a cor do cartão é o estado, e o que espera o usuário ou parou de dar sinal a vence", async () => {
+  open("canvas");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
+  const other = (n: number, role: string, extra: Partial<Task>): Task => ({ ...sub, id: `${n}bbbbbbb-2222-3333-4444-555555555555`, role, ...extra });
+  const quiet = other(1, "Parado", {});
+  vi.spyOn(api, "activity").mockResolvedValue([{ id: quiet.id, last_event_at: new Date(Date.now() - 3_600_000).toISOString() }]);
+  setup([base, quiet, other(2, "Pede", { waiting: "permission" }), other(3, "Trabalha", {}), other(4, "Falhou", { status: "failed", finished_at: new Date().toISOString() })]);
+  // Quem espera o usuário também tem um botão no painel de cima: aqui só valem os do canvas.
+  const box = async (name: RegExp) => (await screen.findAllByRole("button", { name, hidden: true }))
+    .flatMap((button) => button.closest<HTMLElement>("[style*='--chat']") ?? [])[0]!;
+  await waitFor(async () => expect((await box(/^Parado/)).className).toContain("border-s-waiting"));
+  expect((await box(/^Pede/)).className).toContain("border-s-waiting");
+  for (const [name, color] of [[/^Trabalha/, "running"], [/^Falhou/, "failed"]] as const) {
+    const card = await box(name);
+    expect(card.style.getPropertyValue("--chat")).toBe(`var(--color-${color})`);
+    expect(card.className).not.toContain("border-s-waiting");
+    // A cor não é o único sinal.
+    expect(card.querySelector(`[data-status=${color}]`)).toBeTruthy();
+  }
+});
+
 test("sem nada rodando, o canvas fica livre, sem aviso por cima", async () => {
   open("canvas");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) });
@@ -361,4 +382,20 @@ test("se todos os terminados falharam, a linha não fala em zero concluídos", a
   setup([base, ...ended]);
   const team = within(await screen.findByRole("listitem", { name: "migrar o banco" }));
   expect((await team.findByRole("button", { name: /4 falharam/ })).textContent).toBe("4 falharam");
+});
+
+test("na lista, a conversa entre equipes é uma linha em cada uma, e abre quem recebeu", async () => {
+  open();
+  const chat: Task = { ...base, id: "dddddddd-2222-3333-4444-555555555555", prompt: "coordenar" };
+  setup([base, chat]);
+  const node = (task: Task) => ({ kind: "task" as const, id: task.id });
+  vi.spyOn(api, "commsTree").mockImplementation(async (root) => ({ root, nodes: [], truncated: false, messages: [{
+    id: "authored:1", from: node(chat), from_name: "Assistente", to: node(base), to_name: null, body: "mescle", content: "text", status: "read", confidence: "exact",
+    handback: false, tag: "instruction", author: { kind: "assistant", task: chat.id, name: "Assistente", approved: true }, sent_at: "2026-11-24T00:00:00Z", delivered_at: null, read_at: null,
+  }] }));
+  for (const name of ["migrar o banco", "coordenar"]) {
+    expect(await within(await screen.findByRole("listitem", { name })).findByRole("button", { name: /coordenar → migrar o banco/ })).toBeTruthy();
+  }
+  fireEvent.click(screen.getAllByRole("button", { name: /coordenar → migrar o banco/ })[0]!);
+  expect(await screen.findByRole("complementary", { name: /migrar o banco/ })).toBeTruthy();
 });
