@@ -1,9 +1,14 @@
 # Configurações do app
 
 Todas as opções da janela **Configurações** (ícone de engrenagem no cabeçalho), aba por aba, com o valor
-padrão. As preferências do app ficam no navegador, em `av.settings` (`app/src/lib/user-settings.ts`,
-`DEFAULT_SETTINGS`); as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
-cliente.
+padrão. As preferências compartilhadas do app ficam em `app-settings.json`, na pasta de dados do
+agent-vision (a mesma do banco, respeitando `AV_DB`), gravado por quem serve a interface — o shell Tauri
+no desktop e o servidor do Vite no modo web. O `localStorage` (`av.settings`, `app/src/lib/user-settings.ts`,
+`DEFAULT_SETTINGS`) é a cópia local de cada janela, a casa dos campos locais e as mudanças que ainda não
+chegaram ao arquivo; as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
+cliente. Formato, cópia, trava e comandos estão na
+[ADR 0119](../contribuir/decisoes/0119-preferencias-num-arquivo.md) e em
+[Armazenamento](../conceitos/armazenamento.md#preferências-compartilhadas-no-arquivo).
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
 - A lateral reúne as opções em nove áreas: **CLIs**, **Conversa**, **Trabalho**, **Ferramentas**, **Aparência**, **App**, **Extensões**, **Segurança** e **Sistema**. Cada área abre as suas páginas logo abaixo (como **Aparência → Tipografia** ou **App → Notificações**). Arraste o canto inferior direito para redimensionar a janela: com menos largura, a lista vira uma faixa de ícones com abas de tópico no alto e, na janela estreita, cada página ocupa a janela inteira, com **Voltar** para a lista. A prévia em **Aparência** e em **Conversa** acompanha o tema, as fontes e o rosto da CLI padrão.
@@ -19,6 +24,26 @@ cliente.
 
 As opções que dependem de outra preferência somem da seção enquanto ela está desligada. A busca
 continua encontrando essas opções. Ao reativar a preferência, o app recupera as escolhas anteriores.
+
+## Compartilhado ou local
+
+Quase tudo é **compartilhado**: vale no app desktop e no modo web, chega às outras janelas sem recarregar
+(até 3 s, ao focar ou ao ficar visível) e fica gravado em `app-settings.json` na hora. Um campo novo é
+compartilhado por padrão; só fica de fora quando entra numa das duas listas de
+`app/src/lib/user-settings.ts`:
+
+| Campos | Onde | Por quê |
+| --- | --- | --- |
+| `detailsOpen`, `planOpen` | Local (`LOCAL_KEYS`) | Abertura de painéis da conversa: mudam com um clique na tela. |
+| `detailWidth`, `subtaskWidth` | Local (`LOCAL_KEYS`) | Largura de painéis da conversa: depende do tamanho da janela. |
+| `terminalGpu` | Local (`LOCAL_KEYS`) | Contorna um problema de desenho daquele navegador ou do CEF. |
+| `agent`, `defaultModels`, `claudeAccount` | Daemon (`RUN_KEYS`) | Padrões de execução ([0065](../contribuir/decisoes/0065-escolha-de-execucao.md)); nunca entram no arquivo. |
+
+Campo local vai só para `av.settings`, relendo a chave e trocando só os campos mudados, para várias abas
+da mesma origem não se desfazerem. Se o arquivo falhar ao salvar, a mudança continua valendo na tela e o
+app avisa uma vez; ela fica pendente e é regravada na próxima tentativa ou abertura. **A foto de fundo
+ainda é por origem**: continua no IndexedDB (`av.appearance`) e não vai para o arquivo compartilhado
+nesta etapa.
 
 ## CLIs
 
@@ -337,7 +362,8 @@ Escolher outra cor para a área central mantém esse fundo nas telas sem alterar
 
 O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. Para usar uma foto, clique em
 **Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
-no lado maior no IndexedDB local. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
+no lado maior no IndexedDB local, ainda por origem (a migração para o arquivo compartilhado é a etapa
+seguinte). Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
 **Excluir imagem** remove a cópia local e preserva o arquivo original.
 
 ### Tipografia

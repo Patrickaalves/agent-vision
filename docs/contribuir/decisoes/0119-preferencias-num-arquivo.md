@@ -1,6 +1,6 @@
 # 0119. As preferências da interface moram num arquivo, gravado por quem serve a interface
 
-- **Estado:** aceita, ainda não implementada
+- **Estado:** aceita, em implementação (as preferências já usam o arquivo; a foto de fundo ainda é por origem)
 - **Data:** 2027-01-01
 - **Complementa:** [0065](0065-escolha-de-execucao.md) (os padrões de execução continuam no daemon) e [0078](0078-canal-beta.md) (outro arquivo ao
   lado do banco)

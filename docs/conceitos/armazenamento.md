@@ -282,6 +282,16 @@ acrescenta colunas que faltam com `ALTER TABLE` e preenche o que der a partir do
 banco existente precisa continuar abrindo**: ao mudar o esquema, teste com um banco criado pela versão
 anterior.
 
+## Preferências compartilhadas no arquivo
+
+As preferências compartilhadas da interface ficam em `app-settings.json`, na pasta de dados do agent-vision (a mesma do banco,
+respeitando `AV_DB`), ao lado de `app-settings.backup.json` (cópia do último conteúdo válido), `app-settings.corrupt.json`,
+`app-wallpaper` e da trava `app-settings.lock/`. Quem grava é quem serve a interface: o shell Tauri no desktop e o servidor do
+Vite no modo web. **O daemon não lê nem grava esses arquivos.** O formato, a trava, a cópia e os comandos estão na
+[ADR 0119](../contribuir/decisoes/0119-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
+`app/src/lib/app-settings.ts` e `app/src/lib/settings-sync.ts`. A foto de fundo **ainda é por origem**: continua no IndexedDB
+`av.appearance` (`lib/glass-wallpaper.ts`) nesta etapa, e migrá-la para `app-wallpaper` é a tarefa seguinte.
+
 ## O que o app guarda
 
 O app (desktop ou navegador) guarda no `localStorage` **só preferências de interface**, sempre em
@@ -289,7 +299,10 @@ chaves com o prefixo `av.`:
 
 | Onde | Chaves | O que guarda |
 | ---- | ------ | ------------ |
-| `lib/user-settings.ts` | `av.settings` | As preferências de **Configurações** (idioma, tema, autonomia padrão, notificações, atalhos...). O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`); os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/user-settings.ts` | `av.settings` | Cópia local dos campos compartilhados de **Configurações** e casa dos campos locais. O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`) e nunca entram no arquivo; os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
+| `lib/settings-sync.ts` | `av.settings.before-file` | Cópia de antes da migração (`{ settings, done }`) e marca de que a desta origem já espelhou o arquivo; `done` só vira `true` quando a foto também migrar. Fica para sempre. |
+| `lib/settings-sync.ts` | `av.settings.pending.<id>` | Uma mudança compartilhada que ainda não chegou ao arquivo (`{ at, field, value }`). Some quando o `merge` dá certo; nunca é alterada. |
+| `lib/settings-sync.ts` | `av.settings.prefs-migrated` | Marca separada de que as preferências desta origem já migraram (enquanto `done` espera a foto), para o `fill` da migração não rodar de novo. |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
@@ -313,10 +326,30 @@ chaves com o prefixo `av.`:
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |
+| `lib/glass-wallpaper.ts` (IndexedDB) | `av.appearance` | A foto de fundo, ainda por origem; a migração para `app-wallpaper` é a tarefa seguinte. O banco antigo fica como cópia. |
+| `lib/user-settings.ts` (legado) | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Só lidas de versões antigas. `av.autonomy` chega ao arquivo pela migração quando `av.settings` não existe; as outras são locais. |
+| `components/settings/SurfaceColor.tsx` | `av.settings.colors` | As últimas cores experimentadas para a área central; é histórico, não escolha compartilhada. |
+| `components/Board.tsx` | `av.boardView` | A visão escolhida do quadro. |
+| `components/board/plan/PlanView.tsx` | `av.boardPlan` | Filtros e agrupamento da visão Planejamento do quadro. |
+| `components/board/work/WorkView.tsx` | `av.boardWork` | Preferências da visão Trabalho do quadro. |
+| `components/SessionView.tsx` | `av.sessionView` | A forma de ver uma sessão local. |
+| `lib/live-layout.ts` | `av.live.layout` | A visão do Ao vivo e a posição dos cartões. |
+| `components/live-wall/use-live-view.ts` | `av.live.view` | As vistas escolhidas no Canvas do Ao vivo. |
+| `components/live-wall/LiveCanvas.tsx` | `av.live.moved`, `av.live.movedBy` | Onde os cartões foram movidos no Canvas, por quem arrastou. |
+| `components/live-wall/world/LiveWorld.tsx` | `av.live.world` | As posições movidas das peças do Mundo. |
+| `components/ServicesPanel.tsx` | `av.services.list` | A lista da janela Serviços aberta ou recolhida. |
+| `lib/panel-folder.ts` | `av.panelFolder` | A última pasta usada no painel. |
+| `components/NewChatForm.tsx` | `av.chatFolder`, `av.orchMode`, `av.orchProfile` | A última pasta do chat novo, a última escolha de orquestração e o perfil antigo (só lido). |
+| `components/Dashboard.tsx`, `components/delegate/use-delegate-form.ts` | `av.lastProject` | O último projeto usado no Delegar e no Início. |
+| `components/ContinueSessionDialog.tsx` | `av.continueTarget` | A última escolha do diálogo de continuar sessão. |
+| `components/BotRequestCards.tsx` | `av.hiddenBotRequests` | Os pedidos de bot escondidos naquela tela. |
+| `lib/minimized-actions.ts` | `av.actions.minimized` | Os cartões de ações recolhidos. |
+| `components/bots/BotsGuide.tsx` | `av.botsGuide.open`, `av.agendaGuide.open` | As ajudas recolhidas de Bots e Agendamentos. |
 | `hooks/use-chat-draft.ts` | `av.chatDraft.<contexto>` | A primeira mensagem não enviada, uma por contexto: `home` (o bloco do **Início**), `chat` (a tela de chat) e `workspace:<id>` (o chat de um espaço). Some quando o envio dá certo. |
 | `hooks/use-persistent-state.ts` | `av.delegateDraft`, `av.delegateDraftItem` e outras | O rascunho não enviado do Delegar, o item cujo texto está nele e escolhas de cada tela (por exemplo `av.board`, `av.usage`, `av.taskTable`, `av.taskView`, `av.timelineGroup`, `av.commsLayout`). |
 
-Essas chaves valem só naquele navegador ou naquela instalação do app.
+Essas chaves valem só naquele navegador ou naquela instalação do app, menos as compartilhadas que o
+`app-settings.json` leva entre o app desktop, o modo web e as janelas do mesmo projeto.
 
 Os anexos e as opções não enviados de cada campo de mensagem, e o texto do chat novo, ficam só na memória do app
 (`lib/drafts.ts`): resistem à troca de aba e somem ao fechar ou recarregar.
