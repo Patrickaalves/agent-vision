@@ -677,6 +677,8 @@ de uso, login, rede, contexto ou tempo máximo). A tela da tarefa explica e ofer
 | contexto acabou | **Nova tarefa com resumo** |
 | tempo máximo | **Editar e reenviar** (reenviar igual repetiria o mesmo limite) |
 
+Se a resposta falhou e um comando em segundo plano ainda segura a conversa, o aviso já aparece, sem **Reenviar**: a tarefa só termina com o fim do comando.
+
 A causa também aparece no cartão do quadro, na lateral, na tela Tarefas, na comparação, na notificação, no webhook e na CLI (`av ps`,
 `av show`, `av wait`). **Sua atenção**, no Início, e [**Aguardando você**](README.md#aguardando-você) trazem os mesmos botões, e o
 `av doctor` lista as falhas sem reenvio com o que resolve cada uma.
@@ -687,6 +689,12 @@ Com **Continuar quando o limite do plano renovar** ligado ([Ajudas ao agent](../
 padrão), a conversa que parou no limite do plano continua sozinha, na mesma sessão. O aviso da falha mostra a hora, como **Esta conversa
 continua sozinha às 14:32**, e **Cancelar** desmarca. Mandar uma mensagem, reenviar, concluir a
 tarefa ou voltar a uma mensagem anterior também desmarca.
+
+Com a opção desligada, **Continuar quando renovar**, no mesmo aviso, pede a volta só para aquela conversa, uma vez. Se a hora da renovação não
+é conhecida, ou se o limite já renovou, o aviso diz isso e nada é marcado.
+
+Um comando em segundo plano não atrasa a volta: na hora, o agent continua e o comando segue rodando. No Antigravity, a hora só é lida quando o
+comando acaba.
 
 Ela só é marcada quando a CLI diz a hora em que o limite renova, e continua até três vezes seguidas sem uma mensagem sua. Não vale para
 subtarefas, para o que um terminal delegou nem para uma tarefa que ainda tem tentativas automáticas.
