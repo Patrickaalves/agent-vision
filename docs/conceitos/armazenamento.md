@@ -95,7 +95,7 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | `task_deliveries` | `id`, `parent`, `child`, `child_turn`, `state`, `reason`, `reason_code`, `sent_turn`, `cancelled_by_user`, `created_at`, `updated_at`; único por (`parent`, `child`, `child_turn`) | As [entregas de subtarefas](ciclo-da-tarefa.md#entregas-de-subtarefas). Apagar a tarefa que invocou apaga as dela; apagar a subtarefa deixa a entrega aberta pronta, com o motivo. `reason_code` é o que decide; `reason` é só o texto, e linhas antigas sem código o ganham na abertura. |
 | `task_reads` | `reader`, `child`, `turn` | O fim (turno) de cada tarefa que `wait`, `result` ou uma entrega já mostrou a quem a delegou: o id da tarefa ou `terminal:<sessão>`. |
 | `task_notes` | `id`, `parent`, `child`, `text`, `urgent`, `created_at`, `read_at`, `sending`, `severity`, `woke`, `sibling` | Os [avisos e achados](../guias/orquestracao.md#avisos-e-achados-no-meio-do-trabalho) de subtarefas para quem as delegou. `read_at` marca o que foi mostrado no `wait`, no meio do turno ou num turno de entrega; `sending`, o que saiu e a CLI ainda não confirmou. `severity` só existe num achado, e `woke` guarda o turno que ele abriu num pai parado. Com `sibling`, `parent` é a irmã que recebe; o que ela não leu passa a quem delegou as duas. Apagar a tarefa apaga os avisos que ela mandou e recebeu. |
-| `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at`, `service`, `pull` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` conta os turnos abertos por avisos desde a última mensagem do usuário. Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. Com `service`, o alvo é a execução de um serviço ([aviso de queda](../guias/servicos.md#aviso-de-queda)). Com `pull`, são os checks do pull request nesse endereço. |
+| `task_watches` | `id`, `waiter`, `target`, `title`, `state`, `outcome`, `deadline`, `reason`, `sent_turn`, `woken`, `created_at`, `updated_at`, `service`, `pull` | O que cada conversa [espera de fora](../guias/orquestracao.md#esperar-algo-que-não-foi-delegado). `state`: `waiting`, `ready`, `sending`, `held`, `delivered` ou `cancelled`. `woken` numera as mensagens de aviso desde a última mensagem do usuário (0: antes dela). Apagar a conversa apaga as esperas dela; apagar o alvo as deixa prontas, com `outcome` `deleted`. Com `service`, o alvo é a execução de um serviço ([aviso de queda](../guias/servicos.md#aviso-de-queda)). Com `pull`, são os checks do pull request nesse endereço. |
 | `agent_processes` | `pid`, `birth`, `task` | As CLIs que o daemon abriu para trabalhar nas tarefas, com a hora em que cada processo nasceu. Depois de uma queda no Linux, a [subida seguinte](ciclo-da-tarefa.md#interrompidas-na-subida-do-daemon) encerra as que ainda rodam e esvazia a tabela. |
 | `assistant_actions` | `id`, `task_id`, `tool`, `summary`, `arguments`, `state`, `reason`, `result`, `decided_by`, `created_at`, `decided_at`, `expires_at` | As mudanças que o [assistente](../guias/app/assistente.md) pediu em cada conversa: o que esperou o clique e o que executou direto. Guarda também a proposta de plano de uma [orquestração direta](../guias/app/assistente.md#orquestração-direta) e o que um [bot](../guias/app/bots.md#pedidos-de-aprovação) pediu. É o que o app mostra na conversa e o que o teto por hora conta. Some com a conversa. |
 | `search` | | O índice de busca de texto ([abaixo](#busca-fts5)). |
@@ -185,6 +185,9 @@ reinício do daemon.
   transações terminaram, sem buracos (fora os que a retenção abre no começo).
 - **Fim de turno.** Não tem linha própria: continuar uma tarefa parada sempre a leva por `queued` e
   `running`, e a volta a `review` ou `completed` aparece como mudança de estado. O número do turno está em `turns`.
+- **Esperas.** A coluna `wait` marca a linha que diz que a tarefa passou a esperar o usuário (uma pergunta, uma permissão ou um pedido de
+  aprovação), gravada na mesma transação que a pergunta ou o pedido. Ela só sai para o plugin que [a pede](../referencia/plugins.md#changes);
+  `GET /api/changes` não a mostra. No banco é uma mudança de um estado para o mesmo, que uma versão anterior lê sem efeito.
 - **Leitura** por cursor (`Store::changes_after`, `Manager::changes`): as mudanças depois de `after`
   (0 é o começo do que existe), o próximo cursor e `reset` quando o cursor ficou para trás do que a
   retenção guardou ou não é deste banco. Com `reset`, o cliente relê as listas e segue pelo novo cursor.
@@ -292,18 +295,21 @@ chaves com o prefixo `av.`:
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
-| `components/HelpPanel.tsx` | `av.help.chat`, `av.help.screen` | A conversa aberta na janela Assistente e se a mensagem leva a tela atual. |
+| `components/HelpPanel.tsx` | `av.help.screen` | Se a mensagem da janela Assistente leva a tela atual. |
+| `lib/assistant-news.ts` | `av.help.chat`, `av.help.seen` | A conversa aberta na janela Assistente e até onde você a viu, para a marca do botão. |
 | `lib/tool-windows.ts` | `av.layout.windows` | Posição, visibilidade, flutuar e tela cheia das janelas de ferramentas. |
 | `components/PluginWindows.tsx` | `av.layout.pluginWindows` | As telas de plugin abertas em cada lado. |
 | `lib/bottom-panel.ts` | `av.layout.panel` | Abas abertas do painel inferior. |
-| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local. |
+| `lib/task-workspace.tsx` | `av.workspace` | Abas de arquivos, por tarefa ou projeto, e mensagem não enviada, por tarefa ou sessão local, com a tela atual da que voltou ao campo. |
 | `lib/file-drafts.ts` | `av.drafts` | O texto dos arquivos editados e ainda não salvos, até salvar, descartar ou fechar a aba. |
+| `components/live-wall/use-live-chats.ts` | `av.live.chats` | Os chats abertos nos cartões do Canvas do Ao vivo e o tamanho de cada um, das conversas na tela e das últimas 40 que saíram dela. |
 | `lib/sidebar-state.ts` | `av.sidebar` | Projetos expandidos, seções recolhidas, pastas ocultas (caminho e hora), filtro de sessões e última tela. |
 | `lib/work-items.ts` | `av.workItems` | Projeto, fonte, filtros, agrupamento e grupos recolhidos da janela Work Items. |
 | `lib/setup-wizard.ts` | `av.setup` | Se o assistente de configuração foi concluído ou dispensado, os passos pulados e feitos e se o guia **Primeiros passos** foi escondido. Nunca concluído nem dispensado, é também o sinal para abrir o assistente com o daemon fora do ar. |
 | `lib/workbench-tabs.ts` | `av.workbenchTabs` | Rotas abertas nas abas da área central, quais estão fixadas e os grupos (nome, cor e se está recolhido). |
 | `lib/services.ts` | `av.services.selected` | O serviço escolhido na janela Serviços. |
 | `components/ServicesPanel.tsx` | `av.services.suggestions` | A seção **Sugestões** da janela Serviços aberta ou recolhida. |
+| `components/VoiceInput.tsx` | `av.voice.device`, `av.voice.words.<projeto>` | O microfone escolhido para o [ditado](../guias/app/tarefa.md#ditar-uma-mensagem) e o vocabulário de cada projeto (sem projeto, o da pasta). |
 | `lib/dnd.ts` | `av.dnd` | Até quando o "Não perturbe" cala os avisos de tarefa. |
 | `lib/update.ts` | `av.update.skipped`, `av.update.seen` | A versão que você pulou, para o aviso de atualização não voltar, e a da última abertura, para avisar uma vez depois de atualizar. |
 | `lib/summary-reminder.ts` | `av.summarySent` | O dia do último aviso de resumo, para não avisar duas vezes. |

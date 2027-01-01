@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::adapters::{self, Turn};
 use crate::git;
-use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WorktreeState};
+use crate::model::{Autonomy, CancelledBy, Task, TaskSpec, TaskStatus, WaitReason, WorktreeState};
 
 use crate::store::deliveries::TurnStart;
 use super::{Manager, ManagerError, Result, RESUME_MESSAGE, SubmitOptions};
@@ -33,6 +33,7 @@ impl Manager {
         let same = |s: &TaskSpec| {
             s.repeat_daily && s.start_at == Some(at) && s.prompt == spec.prompt && s.cwd == spec.cwd && s.agent == spec.agent
                 && s.preset_id == spec.preset_id && s.model == spec.model && s.effort == spec.effort && account(s) == account(&spec)
+                && s.isolated == spec.isolated && s.base_branch == spec.base_branch
         };
         let queued = self.inner.store.tasks_with_status(TaskStatus::Queued).unwrap_or_default();
         if queued.iter().any(|t| same(&t.spec)) {
@@ -144,6 +145,10 @@ impl Manager {
             return Err(ManagerError::Invalid("sessão sem id".into()));
         }
         crate::model::validate_meta(&options.meta).map_err(ManagerError::Invalid)?;
+        let held = |t: &Task| t.waiting == Some(WaitReason::Background) && t.spec.agent == spec.agent && t.session_id.as_deref() == Some(session_id.trim());
+        if self.inner.store.tasks_with_status(TaskStatus::Running)?.iter().any(held) {
+            return Err(ManagerError::Conflict("esta sessão está aberta numa conversa com algo em segundo plano; continue por ela, ou pare o comando antes".into()));
+        }
         // A sessão pode ser a de uma tarefa com o processo vivo aberto (ADR 0028): ele fecha antes.
         self.close_live_session(spec.agent, session_id.trim());
         spec.isolated = false;
@@ -265,6 +270,7 @@ impl Manager {
             crate::review_form::how_to_finish()
         );
         let spec = TaskSpec {
+            base_branch: None,
             shared_dirs: Vec::new(),
             panels: false,
             agent: preset.agent,
@@ -402,6 +408,15 @@ impl Manager {
             None => None,
         };
         let inside = |cwd: &str| dir.as_deref().is_none_or(|d| crate::paths::is_within(cwd, d));
+        let mut pending = std::collections::HashSet::new();
+        // As que esperam o plano renovar também param. Antes de ler o que está ativo: uma volta que saiu neste meio
+        // tempo já aparece rodando (a volta e o cancelamento dividem a trava da tarefa).
+        for task in self.inner.store.tasks_with_limit_resume()? {
+            if inside(task.origin()) {
+                self.cancel_limit_resume(task.id)?;
+                pending.insert(task.root());
+            }
+        }
         let mut roots = std::collections::HashSet::new();
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
             roots.extend(self.inner.store.tasks_with_status(status)?.iter().map(Task::root));
@@ -420,7 +435,6 @@ impl Manager {
         }
         // As que falharam e ainda iam sair de novo sozinhas também param.
         let retrying: Vec<Uuid> = self.inner.retrying.lock().unwrap().iter().copied().collect();
-        let mut pending = std::collections::HashSet::new();
         for id in retrying {
             if let Some(task) = self.inner.store.get_task(id)?.filter(|t| inside(t.origin()))
                 && self.inner.retrying.lock().unwrap().remove(&id)
@@ -442,6 +456,12 @@ impl Manager {
         let task = self.get_task(id)?;
         if task.status != TaskStatus::Queued || !self.inner.running.lock().unwrap().contains_key(&id) {
             return Err(ManagerError::NotRunning(id));
+        }
+        // A dependência do item planejado não é da fila: começar agora não a fura.
+        if task.waiting == Some(WaitReason::Dependency) && task.spec.after.is_none() && !self.work_dependencies_ready(id)? {
+            return Err(ManagerError::Conflict(
+                "esta execução espera as dependências do item planejado serem aceitas; aceite-as no planejamento para ela começar".into(),
+            ));
         }
         self.inner.forced.lock().unwrap().insert(id);
         self.inner.force_wake.notify_waiters();
@@ -632,6 +652,8 @@ impl Manager {
         } else {
             spec.shared_dirs.clear();
         }
+        let isolated = spec.isolated;
+        spec.base_branch = spec.base_branch.map(|name| name.trim().to_owned()).filter(|name| isolated && !name.is_empty());
         Ok(spec)
     }
 
@@ -798,11 +820,11 @@ impl Manager {
         let gated = options.invoked || options.terminal.is_some();
         let mut included = None;
         let worktree = if spec.isolated && gated {
-            git::check_worktree(Path::new(&spec.cwd))?;
+            git::check_worktree_from(Path::new(&spec.cwd), spec.base_branch.as_deref())?;
             None
         } else if spec.isolated {
             let wt;
-            (wt, included) = self.create_worktree(id, &spec.cwd)?;
+            (wt, included) = self.create_worktree(id, &spec)?;
             if let Err(e) = self.carry_work(&options.carry, &wt) {
                 // A worktree que não serviu não fica para trás.
                 if let Err(err) = git::remove_worktree(&wt) {
@@ -852,6 +874,7 @@ impl Manager {
             retry: None,
             meter: None,
             marks: Default::default(),
+            agent_folder: None,
             limit_resume: None,
             suggestions: Vec::new(),
             wrap_up: None,
@@ -902,9 +925,11 @@ impl Manager {
         Ok(self.start(task, program, turn, 0, start)?)
     }
 
-    pub(super) fn create_worktree(&self, id: Uuid, cwd: &str) -> Result<NewWorktree> {
+    pub(super) fn create_worktree(&self, id: Uuid, spec: &TaskSpec) -> Result<NewWorktree> {
         let short = &id.simple().to_string()[..8];
-        let wt = git::create_worktree(Path::new(cwd), &self.inner.worktrees.join(format!("av-{short}")), short)?;
+        let wt = git::create_worktree_from(
+            Path::new(&spec.cwd), &self.inner.worktrees.join(format!("av-{short}")), short, spec.base_branch.as_deref(),
+        )?;
         // A subpasta do projeto pode não ter nada rastreado e não existir na worktree.
         std::fs::create_dir_all(&wt.dir).map_err(anyhow::Error::from)?;
         let included = self.include_files(&wt);

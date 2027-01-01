@@ -11,12 +11,12 @@ panels: ["help"]
 # App desktop
 
 Guias de cada tela e janela do app (Tauri + React) e os conceitos comuns da interface: projetos,
-lateral, cabeçalho e janelas de ferramentas. Para subir o app, o daemon embutido e a UI no navegador,
-veja [Daemon e app](../../comecar/daemon-e-app.md).
+lateral, cabeçalho e janelas de ferramentas. Para o daemon do app e a UI no navegador, veja
+[Daemon e app](../../comecar/daemon-e-app.md).
 
 Como compilar e abrir o app está em [Instalação](../../comecar/instalacao.md#app-desktop). O app usa um
-daemon que já esteja rodando ou sobe um embutido, que termina quando o app fecha; para que os agents
-sobrevivam ao app, rode `av daemon` separadamente.
+daemon que já esteja rodando ou abre o dele. Ao fechar a janela com algo rodando, você escolhe se os
+agents continuam ([O daemon do app](../../comecar/daemon-e-app.md#o-daemon-do-app)).
 
 ## Documentação no app
 
@@ -230,18 +230,20 @@ mensagem mostram o trecho para revisão antes do envio ao plugin.
 - **Em execução**, na Atividade, no título da janela e na Home, é o que saiu da fila e não acabou: rodando,
   aguardando subtarefas ou com entrega retida. A dica da Atividade e a Home dizem quantas estão em cada espera.
 - O título da janela mostra quantas tarefas estão em execução e quantas falharam desde a última vez que você
-  olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision` (desligue em **Configurações → Geral → Contagem no
+  olhou, por exemplo `(2 ▶ · 1 ✕) agent-vision`. Um `✦` diz que o Assistente tem algo
+  [que você ainda não viu](assistente.md#o-que-você-ainda-não-viu) (desligue em **Configurações → Geral → Contagem no
   título da janela**).
 - O resumo no alto da janela [Atividade](atividade.md) soma o que as tarefas e as sessões locais das CLIs consumiram hoje (fuso local), pelo
   momento de cada turno, como a tela **Uso**: uma tarefa criada ontem e retomada hoje entra com o que
   gastou hoje. O valor se atualiza a cada turno que muda o custo de uma tarefa e segue
-  **Configurações → Uso e custos → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje na Atividade**).
+  **Configurações → Sistema → Custo e manutenção → Custo mostrado**, por exemplo `US$ 1,23 hoje` (desligue em **Configurações → Geral → Gasto de hoje na Atividade**).
 - A caixa de entrada é o [**Aguardando você**](#aguardando-você).
 - Também ficam no cabeçalho as telas, a busca (paleta de comandos), as Configurações e **Novo trabalho**.
 - Dois avisos só aparecem quando existem: o daemon conectando ou fora do ar, e o **Não perturbe** ligado (ver
   [Notificações](notificacoes.md#não-perturbe)).
 - **Atividade**, **Chats e terminais** e a documentação ficam nas [faixas das janelas de ferramentas](#janelas-de-ferramentas).
-  Com as faixas desligadas, os três passam para o cabeçalho.
+  Com as faixas desligadas, os três passam para o cabeçalho, e o Assistente ganha um botão ali enquanto tiver algo
+  [que você ainda não viu](assistente.md#o-que-você-ainda-não-viu).
 
 ### Aguardando você
 
@@ -263,7 +265,7 @@ A lista tem três partes:
 Como cada item funciona:
 
 - **Pergunta**: mostra o texto e as opções. Clicar numa opção, ou escrever outra resposta, manda a mensagem para o agent
-  sem sair da tela. Uma tarefa pode ter
+  sem sair da tela. **Ignorar** fecha a [pergunta registrada](tarefa.md#pergunta-sem-parar-o-trabalho) sem responder. Uma tarefa pode ter
   várias, também com o agent trabalhando. A pergunta de uma subtarefa só abre a conversa, porque quem responde é a tarefa que a delegou.
 - **Aprovação**: um pedido do [assistente](assistente.md) ou de um [bot](bots.md#pedidos-de-aprovação), de qualquer conversa aberta. O cartão traz o
   motivo e tudo o que vai sair, e **Aprovar** e **Recusar** valem ali mesmo. A proposta de um plano só abre a conversa, onde dá para lê-la inteira e editá-la.
@@ -335,7 +337,7 @@ um modal no centro da tela com o app esmaecido atrás. São seis passos, e todo 
    **Gerenciar presets**.
 5. **Ligações** (opcional): ligar as CLIs ao agent-vision, importar os servidores MCP delas como conexões e o
    estado das integrações. Nada acontece sem clique. Sem a CLI `av` no `PATH` do daemon
-   (o caso comum com o daemon embutido do app), o bloco explica como instalá-la e tem **Conferir de novo**.
+   (o caso comum de quem só instalou o app), o bloco explica como instalá-la e tem **Conferir de novo**.
 6. **Primeira tarefa**: pedidos prontos só leitura que abrem o Delegar preenchido com o projeto do passo 3,
    ou **Escrever o meu**. **Quem faz** escolhe a CLI padrão ou um dos presets. Se a CLI disse que o agent
    escolhido está sem login, o passo avisa antes, com o comando de login e **Ir ao passo CLIs**; login não
@@ -377,5 +379,5 @@ o crash `Error 71` do WebKitGTK em Wayland + NVIDIA ou manter a fluidez em monit
 - O app define `RESOURCE_NAME` e `prgname` como `agent-vision-app` antes do GTK iniciar, para casar
   o `WM_CLASS` da janela com o arquivo `.desktop`.
 - As duas mudanças valem só para o app: terminais, serviços, agents e o editor abertos pelo daemon
-  embutido, e o navegador que abre os links, recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o
+  do app, e o navegador que abre os links, recebem `GDK_BACKEND` e `RESOURCE_NAME` como estavam quando o
   app abriu. Um programa gráfico rodado num terminal do app continua no Wayland e com o próprio ícone na barra.

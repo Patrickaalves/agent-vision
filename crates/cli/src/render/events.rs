@@ -148,10 +148,11 @@ pub fn event(ev: &TaskEvent) {
                 outln!("{time} {}", format!("aviso ao agent: {}", one_line(&note.text(), 200)).dimmed());
             }
         }
-        EventKind::UserMessage { text, attachments, .. } => {
+        EventKind::UserMessage { text, attachments, author, .. } => {
             let own = av_core::command_results::own_text(text);
             let own = if own.is_empty() && !text.is_empty() { "(só o resultado de comandos executados)" } else { own };
-            outln!("{time} {} {}", "você:".magenta().bold(), one_line(own, 200));
+            let who = author.as_ref().map_or_else(|| "você:".to_owned(), |author| format!("{}:", strip(&author.label())));
+            outln!("{time} {} {}", who.magenta().bold(), one_line(own, 200));
             for a in attachments {
                 outln!("{time} {}", format!("anexo: {}", strip(&a.path)).dimmed());
             }
@@ -237,7 +238,7 @@ pub fn event(ev: &TaskEvent) {
         EventKind::Raw { line } => outln!("{time} {}", strip(line).dimmed()),
         EventKind::Error { message } => outln!("{time} {}", strip(message).red()),
         // O contexto do turno é dado para consulta; o resto não vai para o log (o `Runner` entrega ao `Manager`).
-        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } => {}
+        EventKind::RateLimit { .. } | EventKind::Context { .. } | EventKind::Partial { .. } | EventKind::AgentFolder { .. } => {}
     }
 }
 

@@ -175,6 +175,7 @@ export function useDelegateForm(defaults: UserSettings) {
       schedule: (schedule: Schedule | null) => patch({ schedule }),
       after: (after: string | null) => patch({ after }),
       reviewWith: (reviewWith: string | null) => patch({ reviewWith }),
+      baseBranch: (baseBranch: string | null) => patch({ baseBranch }),
       criteria: (criteria: string) => patch({ criteria }),
       autoRetry: (autoRetry: number) => patch({ autoRetry }),
       timeout: (timeout: number) => patch({ timeout }),
@@ -377,6 +378,8 @@ export function useDelegateForm(defaults: UserSettings) {
     setPlanned(null);
     setError(null);
     if (next) {
+      // O rascunho e os anexos ficam, mas o aviso de um arquivo recusado era da abertura anterior.
+      attachments.dismissError();
       setIsolate(defaults.delegateIsolated);
       // As conexões e as skills eram do pedido anterior, mesmo que ele não tenha sido enviado.
       setTools({ connections: null, skills: null });
@@ -494,6 +497,7 @@ export function useDelegateForm(defaults: UserSettings) {
     duplicate,
     canIsolate,
     hasRepo,
+    branch: git?.branch ?? null,
     comparing,
     isolated,
     scheduleInvalid,

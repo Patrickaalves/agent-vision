@@ -1,7 +1,7 @@
 import { FLIP_MEASURE, reducedMotion } from "./use-flip";
 
 /**
- * O arraste de uma aba, como no navegador: ela segue o ponteiro na horizontal e as vizinhas abrem espaço. Enquanto dura,
+ * O arraste de uma aba, como no navegador: ela segue o ponteiro no sentido da barra (`axis`) e as vizinhas abrem espaço. Enquanto dura,
  * só os estilos mudam; a ordem é gravada uma vez, ao soltar.
  */
 export interface Slot {
@@ -62,7 +62,8 @@ export function groupOf(stops: readonly Stop[], from: number, to: number, past: 
 }
 
 export interface TabDrag {
-  move: (x: number) => void;
+  /** Onde está o ponteiro, no sentido da barra. */
+  move: (at: number) => void;
   /** A aba vai para outro lugar da tela: na barra, tudo volta para onde estava enquanto isso. */
   rest: () => void;
   /** Termina. Com `commit`, grava o lugar novo, se mudou. */
@@ -73,8 +74,9 @@ interface Slide {
   /** O que o arraste pega e as vizinhas, na ordem. Uma peça pode ser um elemento só ou um grupo inteiro. */
   pieces: readonly (readonly HTMLElement[])[];
   from: number;
-  /** Onde o ponteiro pegou. */
+  /** Onde o ponteiro pegou, no sentido da barra. */
   x: number;
+  axis?: "x" | "y";
   /** O quanto a peça passa do fim da barra. */
   pastEnd?: number;
   /** A peça está em `to`, a `past` px do lugar de descanso dela ali. `resting`: voltou para onde estava. */
@@ -85,21 +87,26 @@ interface Slide {
   onEnd?: () => void;
 }
 
-function slide(bar: HTMLElement, { pieces, from, x, pastEnd = 0, onMove, onDrop, onEnd }: Slide): TabDrag {
+function slide(bar: HTMLElement, { pieces, from, x, axis = "x", pastEnd = 0, onMove, onDrop, onEnd }: Slide): TabDrag {
+  const down = axis === "y";
+  const scroller = down ? "scrollTop" : "scrollLeft";
+  // Numa coluna, `left` e `width` são o topo e a altura.
+  const slotOf = (first: HTMLElement, last = first): Slot => {
+    const start = first.getBoundingClientRect();
+    const end = last.getBoundingClientRect();
+    return down ? { left: start.top, width: end.bottom - start.top } : { left: start.left, width: end.right - start.left };
+  };
   const dragged = pieces[from]!;
-  const slots = pieces.map((els): Slot => {
-    const { left } = els[0]!.getBoundingClientRect();
-    return { left, width: els[els.length - 1]!.getBoundingClientRect().right - left };
-  });
+  const slots = pieces.map((els) => slotOf(els[0]!, els[els.length - 1]!));
   const own = slots[from]!;
   const last = slots[slots.length - 1]!;
   const min = slots[0]!.left - own.left;
   const max = last.left + last.width - (own.left + own.width) + pastEnd;
-  const step = own.width + (parseFloat(getComputedStyle(bar).columnGap) || 0);
+  const step = own.width + (parseFloat(getComputedStyle(bar)[down ? "rowGap" : "columnGap"]) || 0);
   const still = reducedMotion();
-  const scrolled = bar.scrollLeft;
+  const scrolled = bar[scroller];
   // Medido antes de a peça andar: o que ela passa do fim não conta como barra para rolar.
-  const end = bar.scrollWidth - bar.clientWidth;
+  const end = down ? bar.scrollHeight - bar.clientHeight : bar.scrollWidth - bar.clientWidth;
   let pointer = x;
   let to = from;
   let frame = 0;
@@ -109,25 +116,26 @@ function slide(bar: HTMLElement, { pieces, from, x, pastEnd = 0, onMove, onDrop,
   if (!still) for (const el of pieces.flat()) if (!dragged.includes(el)) el.style.transition = "transform 140ms ease-out";
 
   const paint = () => {
-    const offset = resting ? 0 : Math.max(min, Math.min(max, pointer - x + bar.scrollLeft - scrolled));
+    const offset = resting ? 0 : Math.max(min, Math.min(max, pointer - x + bar[scroller] - scrolled));
     to = slotAt(slots, from, offset);
     const place = to > from ? slots[to]!.left + slots[to]!.width - own.width : slots[to]!.left;
     onMove?.(to, own.left + offset - place, resting);
     pieces.forEach((els, index) => {
       const shift = index === from ? offset : index > from && index <= to ? -step : index < from && index >= to ? step : 0;
-      for (const el of els) el.style.transform = shift ? `translateX(${shift}px)` : "";
+      for (const el of els) el.style.transform = shift ? `translate${down ? "Y" : "X"}(${shift}px)` : "";
     });
   };
   // Perto da borda a barra rola sozinha, mais depressa quanto mais perto (ou além) dela.
   const scroll = () => {
-    const box = bar.getBoundingClientRect();
-    const past = pointer < box.left + EDGE ? pointer - box.left - EDGE : pointer > box.right - EDGE ? pointer - box.right + EDGE : 0;
-    const before = bar.scrollLeft;
+    const { left, width } = slotOf(bar);
+    const right = left + width;
+    const past = pointer < left + EDGE ? pointer - left - EDGE : pointer > right - EDGE ? pointer - right + EDGE : 0;
+    const before = bar[scroller];
     if (past && !resting) {
       const by = Math.sign(past) * Math.min(MAX_STEP, Math.ceil((Math.abs(past) / EDGE) * MAX_STEP));
-      bar.scrollLeft = Math.max(0, Math.min(end + pastEnd, before + by));
+      bar[scroller] = Math.max(0, Math.min(end + pastEnd, before + by));
     }
-    if (bar.scrollLeft !== before) paint();
+    if (bar[scroller] !== before) paint();
     frame = requestAnimationFrame(scroll);
   };
   if (end > 0) frame = requestAnimationFrame(scroll);
@@ -177,8 +185,8 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
   const origin = stops[from] as Extract<Stop, { tab: string }>;
   let group = origin.group;
 
-  /** A linha do grupo já aparece na aba enquanto ela é arrastada: dá para ver se entrou ou saiu antes de soltar. */
-  const line = (id: string | undefined) => {
+  /** A cor do grupo já aparece na aba enquanto ela é arrastada: dá para ver se entrou ou saiu antes de soltar. */
+  const tint = (id: string | undefined) => {
     const chip = stops.find((stop) => "chip" in stop && stop.chip === id);
     if (chip && "chip" in chip) {
       dragged.dataset.grouped = "";
@@ -196,7 +204,7 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
     pastEnd: stops.some((stop) => "chip" in stop) ? PAST_END : 0,
     onMove: (to, past, resting) => {
       const next = resting ? origin.group : groupOf(stops, from, to, past);
-      if (next !== group) line(next);
+      if (next !== group) tint(next);
       group = next;
     },
     onDrop: (to) => {
@@ -205,8 +213,16 @@ export function startTabDrag(bar: HTMLElement, key: string, stops: readonly Stop
       return () => save(drop);
     },
     // Como o React deixou: é ele quem grava o grupo novo.
-    onEnd: () => { if (group !== origin.group) line(origin.group); },
+    onEnd: () => { if (group !== origin.group) tint(origin.group); },
   });
+}
+
+/** Começa a arrastar `key` numa barra sem grupos. `keys` são as abas entre as quais ela pode andar. `save` recebe a aba cujo lugar ela toma. */
+export function startOrderDrag(bar: HTMLElement, key: string, keys: readonly string[], x: number, axis: "x" | "y", save: (target: string) => void): TabDrag | null {
+  const items = elementsOf(bar, keys.map((tab) => ({ tab })));
+  const from = keys.indexOf(key);
+  if (from === -1 || !items) return null;
+  return slide(bar, { pieces: items.map((el) => [el]), from, x, axis, onDrop: (to) => (to === from ? null : () => save(keys[to]!)) });
 }
 
 /** As peças entre as quais um grupo anda: cada grupo com o nome e as abas dele, e cada aba solta. */

@@ -1,20 +1,20 @@
 import type { PartialMode } from "@/lib/turn-status";
-import { APPROVALS_KEY, freshBotRequest, invalidateAssistantActions, mayCloseRequest } from "@/lib/assistant";
+import { APPROVALS_KEY, mayCloseRequest } from "@/lib/assistant";
 import { useEffect, useState } from "react";
 import i18next from "i18next";
 import { QueryClient, notifyManager, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notifyApproval, notifyCostAlert, notifyTaskFinished, notifyWorkflow, notifyWorkItemChanges } from "@/lib/notify";
-import { api, isIdle, isSettled, type BusMessage, type PendingApproval, type Task, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
+import { knownTask, notifyWorkflow, notifyWorkItemChanges, taskNotices } from "@/lib/notify";
+import { api, isIdle, type BusMessage, type TaskEvent, type TaskPartial, type ToolsReport } from "@/api";
 import { takeEarlySocket } from "@/lib/early";
-import { openQuestions } from "@/lib/asked-question";
 import { refreshTaskCommands } from "@/lib/command-results";
-import { COMMS_KEY } from "@/lib/comms";
+import { COMMS_KEY, refreshComms } from "@/lib/comms";
 import { invalidateSessions } from "@/lib/session-sync";
 import { codexFileChanges } from "@/lib/work-summary";
 import { upsertJob, useJobTransitions } from "@/lib/jobs";
 import { PACKAGES_KEY, STORE_KEY } from "@/lib/packages";
 import { PLUGIN_USAGE_KEY, PLUGINS_KEY } from "@/lib/plugins";
 import { publishMcpAppToolResult } from "@/lib/mcp-apps";
+import { embeddedQuery, tauri } from "@/lib/tauri";
 import { watchPresence } from "@/lib/presence";
 import { applyWorkWatch, changeText } from "@/lib/work-watch";
 import { SERVICES_KEY, SERVICE_PREFS_KEY, invalidateServiceSuggestions } from "@/lib/services";
@@ -22,7 +22,8 @@ import { WORKFLOWS_KEY } from "@/lib/workflows";
 import { upsertLimits } from "@/lib/limits";
 import type { AgentLimits } from "@/api";
 import { ACTIVITY_TAIL, keys } from "./cache";
-import { eventsQuery, cachedTask } from "./tasks";
+import { eventsQuery } from "./tasks";
+import { daemonProcess } from "./process";
 import { invalidateProjects, invalidateProviders } from "./projects";
 import { workflowKeys } from "./workflows";
 import { upsertTask, removeTask } from "./task-sync";
@@ -38,13 +39,24 @@ export function useBusReceipts() {
   }).data;
 }
 
+/** O que um quadro leva sem trabalho nenhum: só o que passa disso é custo do texto. */
+const FRAME_MS = 17;
+/** Descanso depois de cada leva, em vezes o custo dela, e o máximo. O texto fica com um terço do tempo da página. */
+const REST_TIMES = 2;
+const MAX_REST_MS = 250;
+
 /**
  * Agrupa parciais (`task_partial`) por quadro de pintura (`requestAnimationFrame`) para evitar
  * múltiplos re-renders de Markdown dentro do mesmo quadro durante streaming rápido.
+ *
+ * Com muitas conversas à vista (os chats do Canvas do Ao vivo), um quadro já não basta para desenhar a leva: a seguinte espera
+ * na medida do que a anterior custou. Todas continuam andando juntas, em passos maiores, e sobra tempo para rolar, arrastar e digitar.
  */
 export function createPartialBuffer(qc: QueryClient) {
   const pending = new Map<string, TaskPartial>();
   let frame: number | null = null;
+  let rest: ReturnType<typeof setTimeout> | null = null;
+  let restUntil = 0;
 
   const isStale = (partial: TaskPartial) => {
     const events = qc.getQueryData<TaskEvent[]>(keys.events(partial.task_id));
@@ -56,11 +68,23 @@ export function createPartialBuffer(qc: QueryClient) {
     if (pending.size === 0) return;
     const batch = [...pending.values()];
     pending.clear();
+    const start = performance.now();
     notifyManager.batch(() => {
       for (const partial of batch) {
         if (!isStale(partial)) qc.setQueryData(keys.partial(partial.task_id), partial);
       }
     });
+    // O React desenha depois daqui, e o navegador pinta no quadro seguinte: o custo só se sabe depois dele.
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(() => {
+      const end = performance.now();
+      restUntil = end + Math.min(MAX_REST_MS, Math.max(0, end - start - FRAME_MS) * REST_TIMES);
+    }));
+  };
+
+  const schedule = () => {
+    rest = null;
+    if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(flush);
+    else flush();
   };
 
   return {
@@ -69,9 +93,10 @@ export function createPartialBuffer(qc: QueryClient) {
       const queued = pending.get(partial.task_id);
       if (queued && queued.seq > partial.seq) return;
       pending.set(partial.task_id, partial);
-      if (frame !== null) return;
-      if (typeof requestAnimationFrame === "function") frame = requestAnimationFrame(flush);
-      else flush();
+      if (frame !== null || rest !== null) return;
+      const wait = restUntil - performance.now();
+      if (wait > 0) rest = setTimeout(schedule, wait);
+      else schedule();
     },
     clear(id: string, seq = Number.POSITIVE_INFINITY) {
       const queued = pending.get(id);
@@ -82,6 +107,8 @@ export function createPartialBuffer(qc: QueryClient) {
     cancel() {
       if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
       frame = null;
+      if (rest !== null) clearTimeout(rest);
+      rest = null;
       pending.clear();
     },
   };
@@ -158,16 +185,6 @@ async function refreshCodexEdits(qc: QueryClient, id: string) {
   if (counts.size) qc.setQueryData<TaskEvent[]>(key, (current) =>
     current?.map((event) => counts.get(event.seq) ?? event),
   );
-}
-
-/** Relê os pedidos da conversa. O de um bot vira aviso, uma vez: ninguém está na conversa dele para ver. */
-async function refreshRequests(qc: QueryClient, taskId: string, told: Set<string>) {
-  const before = qc.getQueryData<PendingApproval[]>(APPROVALS_KEY);
-  await invalidateAssistantActions(qc, taskId);
-  const fresh = freshBotRequest(before, qc.getQueryData<PendingApproval[]>(APPROVALS_KEY), taskId);
-  if (!fresh || told.has(fresh.action.id)) return;
-  told.add(fresh.action.id);
-  notifyApproval(fresh.task, fresh.action.summary);
 }
 
 function invalidateBusQueries(qc: QueryClient) {
@@ -265,6 +282,12 @@ function watchedTasks(qc: QueryClient): string[] {
 
 export type Connection = "connecting" | "online" | "offline";
 
+/** O código com que o daemon se despede quando alguém pediu para ele parar (`routes/ws.rs`). */
+const GOING_AWAY = 1001;
+/** Depois de o app dizer que o daemon abriu, ou que não deu, quanto a primeira conexão tem para chegar. */
+const OPENED_GRACE_MS = 2000;
+const OPENING_RETRY_MS = 300;
+
 export function useDaemonSync(): Connection {
   const qc = useQueryClient();
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -275,10 +298,11 @@ export function useDaemonSync(): Connection {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let disposed = false;
+    let open = false;
+    let openingUntil = 0;
     const partials = createPartialBuffer(qc);
     const recover = conversationRecovery(qc, partials, () => disposed);
-    // Os pedidos de bots já avisados: dois avisos do daemon seguidos leem a mesma lista.
-    const told = new Set<string>();
+    const notices = taskNotices(qc);
     // A última lista enviada nesta conexão; `null` força o envio (conexão nova).
     let watched: string | null = null;
 
@@ -303,10 +327,14 @@ export function useDaemonSync(): Connection {
     });
 
     const connect = () => {
+      retry = undefined;
       const early = takeEarlySocket();
       ws = early?.socket ?? new WebSocket(api.wsUrl(), api.wsProtocols());
       const opened = () => {
         attempt = 0;
+        open = true;
+        openingUntil = 0;
+        daemonProcess.connected();
         watched = null;
         watch();
         tellPresence(presence.looking());
@@ -323,7 +351,7 @@ export function useDaemonSync(): Connection {
             [{ kind: bus.kind, at: new Date().toISOString() }, ...(old ?? []).slice(0, 5)]);
         }
         if (bus.kind === "task_updated") {
-          const before = qc.getQueryData<Task | null>(keys.task(bus.data.id)) ?? cachedTask(qc, bus.data.id);
+          const before = knownTask(qc, bus.data.id) ?? undefined;
           upsertTask(qc, bus.data);
           if (isIdle(bus.data.status)) {
             partials.clear(bus.data.id);
@@ -332,22 +360,12 @@ export function useDaemonSync(): Connection {
             }
           }
           if (mayCloseRequest(before, bus.data, qc.getQueryData(APPROVALS_KEY))) void qc.invalidateQueries({ queryKey: APPROVALS_KEY });
-          // Só avisa a transição que este cliente viu acontecer, não o que já estava parado.
-          if (before && !isSettled(before.status)) notifyTaskFinished(bus.data);
-          if (before) notifyCostAlert(bus.data, before);
-          // O pedido de permissão que este cliente viu abrir (ADR 0028): o agent está parado esperando o usuário.
-          if (before && before.waiting !== "permission" && bus.data.waiting === "permission") notifyApproval(bus.data);
-          // Uma pergunta que o agent acabou de registrar, sem parar o trabalho.
-          if (before && !isIdle(bus.data.status) && !bus.data.parent_id) {
-            const known = new Set(openQuestions(before).map((q) => q.number));
-            const fresh = openQuestions(bus.data).find((q) => !known.has(q.number));
-            if (fresh) notifyApproval(bus.data, fresh.text);
-          }
+          if (before) notices.changed(before, bus.data);
         }
         else if (bus.kind === "task_event") {
           appendEvent(qc, partials, bus.data, recover);
           // A mensagem que entra no meio do turno não muda a tarefa, e a comunicação a mostra.
-          if (bus.data.type === "user_message") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
+          if (bus.data.type === "user_message") void refreshComms(qc, [bus.data.task_id, bus.data.author?.task]);
         }
         else if (bus.kind === "task_partial") partials.push(bus.data);
         else if (bus.kind === "task_deleted") {
@@ -358,7 +376,7 @@ export function useDaemonSync(): Connection {
         else if (bus.kind === "task_note") void qc.invalidateQueries({ queryKey: [COMMS_KEY], predicate: (q) => String(q.queryKey[2]).startsWith("task:") });
         else if (bus.kind === "task_watches") void qc.invalidateQueries({ queryKey: keys.watches(bus.data.task_id) });
         else if (bus.kind === "task_commands") void refreshTaskCommands(qc, bus.data.task_id);
-        else if (bus.kind === "assistant_actions") void refreshRequests(qc, bus.data.task_id, told);
+        else if (bus.kind === "assistant_actions") void notices.requested(bus.data.task_id);
         else if (bus.kind === "projects_changed") {
           void invalidateProjects(qc);
           void qc.invalidateQueries({ queryKey: ["run-choice"] });
@@ -417,10 +435,14 @@ export function useDaemonSync(): Connection {
         else invalidateBusQueries(qc);
       };
       ws.onmessage = receive;
-      ws.onclose = () => {
+      ws.onclose = (event?: CloseEvent) => {
         if (disposed) return;
-        setConnection("offline");
-        retry = setTimeout(connect, Math.min(1000 * 2 ** attempt++, 10_000));
+        // As tentativas que falham também caem aqui: só a conexão que existia diz como o daemon saiu.
+        if (open) daemonProcess.lost(event?.code === GOING_AWAY);
+        open = false;
+        const opening = Date.now() < openingUntil;
+        if (!opening) setConnection("offline");
+        retry = setTimeout(connect, opening ? OPENING_RETRY_MS : Math.min(1000 * 2 ** attempt++, 10_000));
       };
       // Já aberta pelo `public/boot.js`, antes do primeiro pedido: nada mudou sem passar por ela, e não há o que reler.
       if (early && ws.readyState === 1) {
@@ -428,9 +450,25 @@ export function useDaemonSync(): Connection {
         early.messages.forEach(receive);
       }
     };
-    connect();
+    if (tauri()) {
+      // O app abre o daemon junto com a janela. Até ele atender, ou o app desistir, não há com quem falar, e o Chromium faz esperar cada vez
+      // mais uma conexão que já foi recusada.
+      void qc.ensureQueryData(embeddedQuery).catch(() => undefined).then(() => {
+        if (disposed) return;
+        openingUntil = Date.now() + OPENED_GRACE_MS;
+        connect();
+      });
+    } else connect();
+    const stopListening = daemonProcess.onOpened(() => {
+      if (retry === undefined) return;
+      clearTimeout(retry);
+      attempt = 0;
+      connect();
+    });
     return () => {
       disposed = true;
+      notices.stop();
+      stopListening();
       partials.cancel();
       unwatch();
       presence.stop();

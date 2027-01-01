@@ -47,7 +47,7 @@ Valem em qualquer posição da linha de comando.
 - [`av search`](#av-search): Busca texto nos prompts, resultados e conversas das tarefas.
 - [`av tree`](#av-tree): Mostra a árvore de delegação de uma tarefa (quem delegou o quê), com o custo total.
 - [`av diff`](#av-diff): Mostra o diff da worktree de uma tarefa isolada contra o commit de onde ela partiu.
-- [`av merge`](#av-merge): Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+- [`av merge`](#av-merge): Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
 - [`av discard`](#av-discard): Joga fora a worktree e a branch de uma tarefa isolada.
 - [`av kill`](#av-kill): Cancela uma tarefa em execução.
 - [`av start`](#av-start): Faz uma tarefa na fila começar já (ignora horário, tarefa anterior, pausa e vaga).
@@ -86,7 +86,7 @@ Subcomandos: `av daemon stop`, `av daemon status`, `av daemon restart`, `av daem
 
 ### `av daemon stop`
 
-Para o daemon e espera ele sair. Antes, ele para os serviços, os plugins e as CLIs das tarefas em andamento, como no `SIGTERM`. O daemon do app recusa: ele termina quando o app fecha.
+Para o daemon e espera ele sair. Antes, ele para os serviços, os plugins e as CLIs das tarefas em andamento, como no `SIGTERM`. O que roda dentro do app recusa: ele termina quando o app fecha.
 
 ```sh
 av daemon stop
@@ -118,7 +118,7 @@ av daemon logs [opções]
 
 | Opção | Padrão | Descrição |
 |---|---|---|
-| `--file <FILE>` | - | De quem é o log: `app` (o app desktop, com o daemon que ele sobe), `daemon` (o `av daemon`) ou `cef` (o Chromium do app). Sem a opção, o do app e o do daemon juntos, pela hora. Valores: `app`, `daemon`, `cef`. |
+| `--file <FILE>` | - | De quem é o log: `app` (o app desktop), `daemon` (o de `av daemon`, da CLI ou do app) ou `cef` (o Chromium do app). Sem a opção, o do app e o do daemon juntos, pela hora. Valores: `app`, `daemon`, `cef`. |
 | `--level <LEVEL>` | `info` | Deste nível para cima: `error`, `warn`, `info`, `debug` ou `trace`. |
 | `--search <SEARCH>` | - | Só os registros com este texto, sem diferenciar maiúsculas. |
 | `-n, --lines <LINES>` | `50` | Quantos registros mostrar. |
@@ -686,7 +686,7 @@ av diff [opções] <ID>
 
 ### `av merge`
 
-Mescla o trabalho da worktree da tarefa na branch atual do projeto e remove a worktree.
+Mescla o trabalho da worktree da tarefa na branch de partida (ou na atual do projeto) e remove a worktree.
 
 ```sh
 av merge <ID>

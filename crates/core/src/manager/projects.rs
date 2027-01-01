@@ -231,7 +231,7 @@ impl Manager {
         .await
     }
 
-    /// Leva o trabalho da tarefa para a branch atual do projeto e remove a worktree.
+    /// Leva o trabalho da tarefa para a branch escolhida no envio, ou a atual do projeto, e remove a worktree.
     pub async fn merge_worktree(&self, id: Uuid) -> Result<Task> {
         if self.inner.task_gate.get().is_some() {
             let manager = self.clone();
@@ -337,6 +337,21 @@ impl Manager {
             ));
         }
         self.check_no_step(id)?;
+        // A worktree de uma subtarefa parte desta e é mesclada nela: sem esta, o que só existe lá ficaria sem para onde ir.
+        for other in self.inner.store.tasks_with_open_worktree()? {
+            let Some(based) = other.worktree.as_ref().filter(|w| other.id != id && crate::paths::is_within(&w.repo, &claimed.1.path))
+            else {
+                continue;
+            };
+            // Sem conseguir conferir, conta como trabalho pendente: descartar a de lá sempre dá. A que não mudou nada não
+            // tem o que perder, mesmo que o commit de onde partiu tenha sido reescrito aqui.
+            if git::contains_work(&claimed.1, based).ok().flatten().is_none() && !git::untouched(based).unwrap_or(false) {
+                return Err(ManagerError::Invalid(format!(
+                    "a tarefa {} tem uma worktree criada a partir desta, com mudanças por mesclar; mescle ou descarte a dela antes",
+                    &other.id.simple().to_string()[..8]
+                )));
+            }
+        }
         // Quem trabalha nesta pasta sem ser o dono: um ramo da conversa, uma subtarefa que o usuário retomou.
         // O que espera subtarefas volta a rodar nela quando as entregas chegam.
         for status in [TaskStatus::Queued, TaskStatus::Running, TaskStatus::Waiting, TaskStatus::Blocked] {
@@ -687,6 +702,14 @@ impl Manager {
     }
 
     /// Estado do git do projeto; `None` se a pasta não estiver num repositório.
+    /// As branches de onde uma worktree do projeto pode partir; `None` fora de um repositório.
+    pub async fn project_branches(&self, id: Uuid) -> Result<Option<Vec<crate::git::GitBranch>>> {
+        let manager = self.clone();
+        tokio::task::spawn_blocking(move || Ok(crate::git::branches(&manager.project_path(id)?)?))
+            .await
+            .map_err(anyhow::Error::from)?
+    }
+
     pub async fn project_git(&self, id: Uuid) -> Result<Option<crate::GitInfo>> {
         let manager = self.clone();
         let path = tokio::task::spawn_blocking(move || manager.project_path(id))

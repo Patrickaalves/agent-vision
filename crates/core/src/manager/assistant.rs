@@ -54,9 +54,9 @@ use crate::problems::{ProblemKind, Remedy};
 use crate::providers::Capability;
 use crate::task_pull::PullText;
 use crate::work::WorkItem;
-use crate::model::{AgentKind, Autonomy, BusMessage, Preset, PresetInput, Project, ProjectScope, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, Workspace};
+use crate::model::{AgentKind, AuthorKind, Autonomy, BusMessage, MessageAuthor, Preset, PresetInput, Project, ProjectScope, QueuedMessage, ServiceInput, ServicePrepare, Task, TaskFilter, TaskSpec, TaskStatus, WaitReason, Workspace};
 
-use super::{Manager, ManagerError, MessageOptions, Result, SubmitOptions};
+use super::{Manager, ManagerError, Result, SubmitOptions};
 
 mod conversations;
 mod operations;
@@ -81,6 +81,27 @@ const MAX_WAIT_RESULT_CHARS: usize = 1_000;
 
 pub(super) fn invalid(message: impl Into<String>) -> ManagerError {
     ManagerError::Invalid(message.into())
+}
+
+/// Onde a mensagem de um `task_message` ficou, para o assistente não dizer que ela já foi lida. `queued`: a que foi para a fila.
+fn message_delivery(task: &Task, queued: Option<&QueuedMessage>) -> (&'static str, &'static str) {
+    match queued {
+        None => ("new_turn", "a tarefa estava parada: a mensagem abriu um turno"),
+        Some(item) if item.at_turn_end || task.status != TaskStatus::Running => {
+            ("queued", "ainda não foi lida: está na fila e abre outro turno quando o de agora acabar bem")
+        }
+        // Depois de uma falha a fila espera o usuário (`Runner::pull_queue`).
+        Some(_) if task.waiting == Some(WaitReason::Background) && task.failure.is_some() => {
+            ("queued", "ainda não foi lida: a última resposta da tarefa falhou, e a mensagem espera na fila até o usuário retomar a conversa")
+        }
+        Some(_) if task.waiting == Some(WaitReason::Background) => {
+            ("enters_turn", "o agent só espera um comando em segundo plano: lê a mensagem em seguida, e o comando continua")
+        }
+        Some(item) if item.enter_turn => {
+            ("enters_turn", "ainda não foi lida: o agent a lê depois da etapa atual; se o turno acabar antes, ela abre outro")
+        }
+        Some(_) => ("queued", "ainda não foi lida: um comando da CLI espera na fila e sai quando o turno acabar bem"),
+    }
 }
 
 /// O serviço de um `service_create`: os mesmos argumentos valem no pedido e, já normalizados, na execução.
@@ -761,7 +782,7 @@ impl Manager {
         let mgr = self.clone();
         super::blocking_op(cuts::carry(move || {
             let projects = mgr.projects()?;
-            let rows: Vec<Value> = tasks.iter().map(|t| task_wait_row(t, super::projects::project_of(&projects, &t.spec.cwd))).collect();
+            let rows: Vec<Value> = tasks.iter().map(|t| task_wait_row(t, super::projects::project_of(&projects, t.origin()))).collect();
             Ok(compact(&Value::Array(rows)))
         }))
         .await
@@ -778,7 +799,7 @@ impl Manager {
         // Numa task própria: a CLI que desiste da chamada não larga uma publicação no meio nem o registro sem fim.
         let mgr = self.clone();
         tokio::spawn(crate::origin::carry(async move {
-            let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments).await;
+            let outcome = mgr.assistant_execute(&conversation, &action.tool, &action.arguments, false).await;
             mgr.assistant_finish(task, action.id, &outcome).await?;
             outcome
         }))
@@ -1213,8 +1234,8 @@ impl Manager {
     }
 
     /// Executa a mudança com os argumentos já conferidos por [`Self::assistant_prepare`]. Fora da trava da
-    /// conversa: mesclar, descartar e publicar esperam o git e o provedor.
-    async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+    /// conversa: mesclar, descartar e publicar esperam o git e o provedor. `approved`: o usuário clicou, e não só o nível deixou.
+    async fn assistant_execute(&self, conversation: &Task, tool: &str, arguments: &Value, approved: bool) -> Result<String> {
         let id = || arguments["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid("pedido sem tarefa"));
         let closed = |task: Task| compact(&json!({ "id": task.id, "status": task.status, "worktree": task.worktree.map(|wt| wt.state) }));
         match tool {
@@ -1235,13 +1256,25 @@ impl Manager {
             }
             _ => {
                 let (mgr, conversation, tool, arguments) = (self.clone(), conversation.clone(), tool.to_owned(), arguments.clone());
-                super::blocking_op(move || mgr.assistant_execute_now(&conversation, &tool, &arguments)).await
+                super::blocking_op(move || mgr.assistant_execute_now(&conversation, &tool, &arguments, approved)).await
             }
         }
     }
 
+    /// Quem assina o que `conversation` escreve a outra tarefa: a execução de um bot, ou uma conversa do assistente.
+    fn message_author(&self, conversation: &Task, approved: bool) -> MessageAuthor {
+        let bot = conversation.meta.get("bot.id").filter(|_| !assistant::is_conversation(conversation));
+        let name = match bot {
+            Some(_) => conversation.meta.get("bot.name").cloned(),
+            None => conversation.spec.preset_id.and_then(|id| self.presets().ok()?.into_iter().find(|p| p.id == id)).map(|p| p.name),
+        };
+        let (kind, fallback) = if bot.is_some() { (AuthorKind::Bot, "Bot") } else { (AuthorKind::Assistant, "Assistente") };
+        let name = name.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| fallback.to_owned());
+        MessageAuthor { kind, task: conversation.id, name, approved }
+    }
+
     /// As mudanças que não esperam nada de fora.
-    fn assistant_execute_now(&self, conversation: &Task, tool: &str, arguments: &Value) -> Result<String> {
+    fn assistant_execute_now(&self, conversation: &Task, tool: &str, arguments: &Value, approved: bool) -> Result<String> {
         let uuid = |field: &str| arguments[field].as_str().and_then(|id| id.parse::<Uuid>().ok()).ok_or_else(|| invalid(format!("pedido sem `{field}`")));
         match tool {
             crate::direct::PROPOSE => self.approve_direct(conversation.id, arguments),
@@ -1336,25 +1369,26 @@ impl Manager {
             }
             "task_message" => {
                 let (id, message) = (uuid("id")?, required(arguments, "text")?.to_owned());
-                // Na subtarefa desta conversa a mensagem é dela, e o resultado volta a ela; nas outras, vale como a
-                // mensagem do usuário que aprovou.
-                let task = if self.get_task(id)?.parent_id == Some(conversation.id) {
-                    let task = {
+                // Na subtarefa desta conversa a mensagem é dela, e o resultado volta a ela; nas outras, vale como uma
+                // mensagem do usuário, que a aprovou, com quem a escreveu ao lado. Rodando, nenhuma das duas é recusada: entra no turno ou na fila.
+                let author = self.message_author(conversation, approved);
+                let (task, queued) = if self.get_task(id)?.parent_id == Some(conversation.id) {
+                    let sent = {
                         // A conversa pode estar parada (o pedido aprovado entre os turnos): vale a regra do pedido a
                         // um bot, não a do `send` de uma tarefa rodando.
                         let _parent_claim = self.inner.claims.lock(conversation.id);
                         if self.get_task(conversation.id)?.status == crate::model::TaskStatus::Cancelled {
                             return Err(invalid("a conversa foi cancelada: o resultado não teria para onde voltar"));
                         }
-                        let _claim = self.inner.claims.lock(id);
-                        self.send_locked(id, message, MessageOptions::default(), super::chat::TurnOrigin::Invoked(conversation.id))?
+                        self.send_or_queue_from(conversation.id, id, message, Some(author))?
                     };
                     self.deliver(conversation.id);
-                    task
+                    sent
                 } else {
-                    self.send_message_with(id, message, MessageOptions::default())?
+                    self.send_or_queue(id, message, author)?
                 };
-                Ok(compact(&json!({ "id": task.id, "status": task.status, "queued": task.queue.len() })))
+                let (delivery, note) = message_delivery(&task, queued.as_ref());
+                Ok(compact(&json!({ "id": task.id, "status": task.status, "delivery": delivery, "note": note, "queued": task.queue.len() })))
             }
             "task_cancel" => {
                 let id = uuid("id")?;
@@ -1411,7 +1445,7 @@ impl Manager {
                 self.remove_project(id)?;
                 Ok(compact(&json!({ "id": id, "removed": true })))
             }
-            other => self.execute_operation(conversation, other, arguments),
+            other => self.execute_operation(conversation, other, arguments, approved),
         }
     }
 
@@ -1604,7 +1638,7 @@ impl Manager {
         })
         .await?;
         if run {
-            let outcome = self.assistant_execute(&conversation, &found.tool, &found.arguments).await;
+            let outcome = self.assistant_execute(&conversation, &found.tool, &found.arguments, true).await;
             self.assistant_finish(task, action, &outcome).await?;
         }
         let mgr = self.clone();

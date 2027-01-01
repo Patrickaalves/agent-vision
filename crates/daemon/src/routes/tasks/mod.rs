@@ -74,9 +74,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/tasks/{id}/background/{task_id}", get(turns::background_command))
         .route("/api/tasks/{id}/background/{task_id}/stop", post(turns::stop_background))
         .route("/api/tasks/{id}/questions/{number}/answer", post(turns::answer_question))
+        .route("/api/tasks/{id}/questions/{number}/ignore", post(turns::ignore_question))
         // O clique do usuário numa sugestão do agent e na volta depois do limite: sem linha em `scopes.rs`, só o token mestre.
         .route("/api/tasks/{id}/suggestions/{number}", post(turns::resolve_suggestion))
-        .route("/api/tasks/{id}/limit-resume", delete(turns::cancel_limit_resume))
+        .route("/api/tasks/{id}/limit-resume", put(turns::ask_limit_resume).delete(turns::cancel_limit_resume))
         .route("/api/tasks/{id}/queue/{item}", delete(turns::unqueue_message))
         .route("/api/tasks/{id}/queue/{item}/send", post(turns::send_queued_now))
         .route("/api/tasks/{id}/queue/{item}/move", post(turns::move_queued))

@@ -142,8 +142,8 @@ houver processo depois de `AV_SERVICE_STOP_SECS` (padrão 10 s). Vale também pa
 deixou filhos no grupo: parar os encerra, e subir de novo não deixa os dois lado a lado. Um processo que saiu do grupo de
 propósito (`setsid`) escapa. Desligar o daemon para todos.
 
-O app com o daemon embutido para os serviços ao fechar: o aviso de fechamento conta os serviços com
-processo, e o app espera até `AV_SERVICE_STOP_SECS` (mais 5 s de folga) para eles saírem.
+Ao fechar o app com um serviço rodando, você escolhe entre deixá-lo de pé e parar tudo
+([Ao fechar a janela](../comecar/daemon-e-app.md#ao-fechar-a-janela)).
 
 As variáveis estão em [Ambiente](../referencia/ambiente.md).
 
@@ -297,7 +297,7 @@ worktree dela**, ao lado dos que você tem de pé (decisão
   mesclada ou descartada.
 
 Quem sobe é o agent, pelas ferramentas de sempre, ou você, em **Versão desta tarefa**, na seção Servidores dos
-[detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no navegador.
+[detalhes da tarefa](app/tarefa.md#detalhes): o botão com a porta abre o endereço no [Navegador](integracoes/navegador.md#abrir-os-links-do-app-aqui).
 
 ## Credenciais do cofre
 
@@ -352,7 +352,7 @@ Ela só organiza: um serviço fora da lista continua subindo pelo nome. O que a 
 ### Aviso de queda
 
 Peça à conversa para avisar se um serviço cair. Ela chama `service_watch` e encerra o turno; se o serviço sair sem ninguém o parar, o
-agent-vision abre outro turno com o código de saída, e o agent lê o log e continua. Parar ou reiniciar não conta como queda. Cada
+agent-vision a avisa com o código de saída, e o agent lê o log e continua. Parar ou reiniciar não conta como queda. Cada
 pedido avisa uma vez, com prazo padrão de um dia e máximo de sete. Enquanto espera, a conversa mostra **Esperando um aviso**, com o
 botão de cancelar. As regras são as das [esperas por outra conversa](orquestracao.md#esperar-algo-que-não-foi-delegado)
 (decisão [0082](../contribuir/decisoes/0082-servicos-de-qualquer-lugar.md)).
@@ -379,8 +379,8 @@ Os serviços aparecem agrupados por projeto, dentro das mesmas pastas da lateral
 - o tempo no ar, a memória e a CPU do grupo de processos (ver
   [Consumo de recursos](../referencia/consumo-de-recursos.md)), o PID e o código de saída da última
   execução;
-- a porta, quando o serviço a anuncia no log: `:8080` abre `http://localhost:8080` no navegador do
-  sistema.
+- a porta, quando o serviço a anuncia no log: `:8080` abre `http://localhost:8080` no
+  [Navegador](integracoes/navegador.md#abrir-os-links-do-app-aqui), ou no navegador do sistema.
 - o ícone de robô, quando a execução foi subida por uma conversa ou tarefa pelas ferramentas do agent: ele diz
   qual e leva a ela. O serviço para quando essa conversa é encerrada; rodar ou reiniciar pela janela o faz seu.
 
