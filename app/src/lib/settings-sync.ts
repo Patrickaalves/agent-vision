@@ -35,7 +35,6 @@ import {
   removePendingRecords,
   scanPendings,
   type PendingRecord,
-  type PendingScan,
 } from "@/lib/settings-pending";
 import {
   SETTINGS_BEFORE_FILE_KEY,
@@ -98,7 +97,7 @@ export interface SettingsSync {
 
 type FillResult = "applied" | "blocked" | "stale";
 type FlushOutcome = "none" | "applied" | "failed" | "blocked" | { kind: "fill"; fields: Record<string, unknown> };
-type BulkOutcome = Exclude<FlushOutcome, { kind: "fill" }> | { kind: "fill"; fields: Record<string, unknown> } | { kind: "send"; captured: PendingScan; latest: Map<SharedSettingKey, PendingRecord> };
+type BulkOutcome = FlushOutcome | { kind: "send"; captured: PendingRecord[]; latest: Map<SharedSettingKey, PendingRecord> };
 type SendStep =
   | { kind: "done"; outcome: "applied" | "failed" | "blocked" }
   | { kind: "fill"; fields: Record<string, unknown>; remaining: [SharedSettingKey, PendingRecord][] };
@@ -161,7 +160,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let currentCheckToken: object | null = null;
   let checkQueued = false;
   let flushChain: Promise<unknown> = Promise.resolve();
-  const pagePendingIds = new Set<string>();
   let readFailureReported = false;
   let writeFailureReported = false;
   let storageFailureReported = false;
@@ -208,7 +206,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       beforeFile = null;
       beforeFileLoaded = false;
     }
-    pagePendingIds.clear();
     stopTicker();
   };
 
@@ -265,13 +262,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   function removeRecords(records: readonly PendingRecord[]) {
     removePendingRecords(storage, memoryPendings, records);
-    for (const record of records) pagePendingIds.delete(record.id);
   }
 
   function queuePending(field: SharedSettingKey, value: unknown) {
     if (!access || !accessUsable()) return;
     const record: PendingRecord = { id: newId(), at: now(), field, value, key: null };
-    pagePendingIds.add(record.id);
     if (createPending(storage, memoryPendings, record)) clearStorage();
     else reportStorage();
   }
@@ -284,7 +279,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   function applyResponse(state: SettingsState, gen: number) {
     if (gen !== generation) return;
-    const pending = latestByField(scanPendings(storage, memoryPendings).entries);
+    const pending = latestByField(scanPendings(storage, memoryPendings));
     const raw = readRaw();
     const requested: Record<string, unknown> = { ...raw };
     for (const key of SHARED_KEYS) {
@@ -400,6 +395,18 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     return outcome;
   }
 
+  function classifyMergeFailure(error: unknown, gen: number): "aborted" | "rejected" | "retry" {
+    if (gen !== generation) return "aborted";
+    if (isUnavailable(error)) {
+      handleUnavailable();
+      return "aborted";
+    }
+    reportWrite(error);
+    return error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")
+      ? "rejected"
+      : "retry";
+  }
+
   async function refreshFromFile(gen: number) {
     if (dueFill) return;
     const state = await readFresh(gen);
@@ -417,8 +424,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (gen !== generation) return "none";
     if (!access || !accessUsable() || !openDone || dueFill) return "blocked";
     const captured = scanPendings(storage, memoryPendings);
-    if (captured.entries.length === 0) return "none";
-    const latest = latestByField(captured.entries);
+    if (captured.length === 0) return "none";
+    const latest = latestByField(captured);
     const set: Record<string, unknown> = {};
     for (const [field, record] of latest) set[field] = record.value;
     if (Object.keys(set).length === 0) return "none";
@@ -427,20 +434,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     try {
       response = await access.merge(set);
     } catch (error) {
-      if (gen !== generation) return "failed";
-      if (isUnavailable(error)) {
-        handleUnavailable();
-        return "failed";
-      }
-      if (error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")) {
-        reportWrite(error);
-        return { kind: "send", captured, latest };
-      }
-      reportWrite(error);
+      if (classifyMergeFailure(error, gen) === "rejected") return { kind: "send", captured, latest };
       return "failed";
     }
     if (gen !== generation) return "failed";
-    removeRecords(captured.entries);
+    removeRecords(captured);
     confirmPendingAccess(storage, memoryPendings);
     writeSeq++;
     clearWrite();
@@ -453,7 +451,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   }
 
   async function sendStepLocked(
-    captured: PendingScan,
+    captured: PendingRecord[],
     entries: [SharedSettingKey, PendingRecord][],
     gen: number,
     applied: boolean,
@@ -467,21 +465,13 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       try {
         response = await access.merge({ [field]: record.value });
       } catch (error) {
-        if (gen !== generation) return { kind: "done", outcome: "failed" };
-        if (isUnavailable(error)) {
-          handleUnavailable();
-          return { kind: "done", outcome: applied ? "applied" : "failed" };
-        }
-        if (error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")) {
-          reportWrite(error);
-          removeRecords(captured.entries.filter((entry) => entry.field === field));
-          continue;
-        }
-        reportWrite(error);
+        const failure = classifyMergeFailure(error, gen);
+        if (failure === "aborted") return { kind: "done", outcome: applied ? "applied" : "failed" };
+        if (failure === "rejected") removeRecords(captured.filter((entry) => entry.field === field));
         continue;
       }
       if (gen !== generation) return { kind: "done", outcome: "failed" };
-      removeRecords(captured.entries.filter((entry) => entry.field === field));
+      removeRecords(captured.filter((entry) => entry.field === field));
       confirmPendingAccess(storage, memoryPendings);
       writeSeq++;
       clearWrite();
@@ -495,7 +485,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     return { kind: "done", outcome: applied ? "applied" : "failed" };
   }
 
-  async function sendOneByOne(captured: PendingScan, latest: Map<SharedSettingKey, PendingRecord>, gen: number): Promise<FlushOutcome> {
+  async function sendOneByOne(captured: PendingRecord[], latest: Map<SharedSettingKey, PendingRecord>, gen: number): Promise<FlushOutcome> {
     let applied = false;
     let entries = [...latest];
     while (entries.length > 0) {
@@ -556,7 +546,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (!readState) return;
     if (dueFill) return;
     prefsMigrated = readPrefsMigrated(storage, beforeFile);
-    const hadPendings = scanPendings(storage, memoryPendings).entries.length > 0;
+    const hadPendings = scanPendings(storage, memoryPendings).length > 0;
     let last: SettingsState | null = readState;
     if (!prefsMigrated || readState.found === "none") {
       dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));

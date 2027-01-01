@@ -57,14 +57,11 @@ export function readInitialSettings(storage: SettingsStorage): UserSettings {
   return parseUserSettings(oldSettingsSource(storage, readKey(storage, SETTINGS_STORAGE_KEY)) as Partial<Record<keyof UserSettings, unknown>>);
 }
 
-export function allSharedFromParsed(parsed: UserSettings): Record<string, unknown> {
+export function allSharedFromText(storage: SettingsStorage, text: string | null): Record<string, unknown> {
+  const parsed = parseUserSettings(oldSettingsSource(storage, text) as Partial<Record<keyof UserSettings, unknown>>);
   const fields: Record<string, unknown> = {};
   for (const key of SHARED_KEYS) fields[key] = parsed[key];
   return fields;
-}
-
-export function allSharedFromText(storage: SettingsStorage, text: string | null): Record<string, unknown> {
-  return allSharedFromParsed(parseUserSettings(oldSettingsSource(storage, text) as Partial<Record<keyof UserSettings, unknown>>));
 }
 
 export function migrationFields(storage: SettingsStorage, oldText: string | null): Record<string, unknown> {

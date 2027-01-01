@@ -15,12 +15,6 @@ export interface PendingRecord {
   key: string | null;
 }
 
-export interface PendingScan {
-  entries: PendingRecord[];
-  /** Só as chaves que existiam no `localStorage` na hora da leitura (incluindo as superadas). */
-  keys: string[];
-}
-
 function parsePending(text: string, id: string, key: string): PendingRecord | null {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -52,9 +46,8 @@ export function confirmPendingAccess(storage: SettingsStorage, memory: Map<strin
   }
 }
 
-export function scanPendings(storage: SettingsStorage, memory: Map<string, PendingRecord>): PendingScan {
+export function scanPendings(storage: SettingsStorage, memory: Map<string, PendingRecord>): PendingRecord[] {
   const entries: PendingRecord[] = [];
-  const keys: string[] = [];
   const seen = new Set<string>();
   for (const key of allKeys(storage)) {
     if (!key.startsWith(SETTINGS_PENDING_PREFIX)) continue;
@@ -64,14 +57,13 @@ export function scanPendings(storage: SettingsStorage, memory: Map<string, Pendi
     const record = parsePending(text, id, key);
     if (!record) continue;
     entries.push(record);
-    keys.push(key);
     seen.add(id);
   }
   for (const record of memory.values()) {
     if (seen.has(record.id)) continue;
     entries.push(record);
   }
-  return { entries, keys };
+  return entries;
 }
 
 export function latestByField(entries: readonly PendingRecord[]): Map<SharedSettingKey, PendingRecord> {
