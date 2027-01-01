@@ -57,7 +57,7 @@ pintura, guarda o que é só dela e as mudanças que ainda não chegaram ao arqu
 
 O quadro Excalidraw "Quadro principal" mostra as mesmas três partes.
 
-**Hoje**, sem ligação entre os dois:
+**Antes**, sem ligação entre os dois:
 
 ```mermaid
 flowchart TB
@@ -65,12 +65,12 @@ flowchart TB
   web["Navegador (modo web)<br/>http://localhost:1420"] -->|grava o objeto inteiro| ls2[("localStorage: preferências<br/>IndexedDB: foto<br/>só deste navegador")]
 ```
 
-**Proposta:**
+**Agora:**
 
 ```mermaid
 flowchart TB
-  ls1[("localStorage<br/>cópia para a primeira pintura<br/>e mudanças pendentes")] <--> app["Interface no app desktop"]
-  ls2[("localStorage<br/>cópia para a primeira pintura<br/>e mudanças pendentes")] <--> web["Interface no modo web"]
+  ls1[("localStorage: cópia das preferências<br/>e mudanças pendentes<br/>IndexedDB: cópia da foto")] <--> app["Interface no app desktop"]
+  ls2[("localStorage: cópia das preferências<br/>e mudanças pendentes<br/>IndexedDB: cópia da foto")] <--> web["Interface no modo web"]
   app <-->|comandos do Tauri| tauri["Shell Tauri (Rust)<br/>gravador do desktop"]
   web <-->|HTTP em /__av| vite["Servidor do Vite (Node)<br/>gravador do modo web"]
   subgraph pasta["Pasta de dados do agent-vision (a do banco, respeitando AV_DB)"]
