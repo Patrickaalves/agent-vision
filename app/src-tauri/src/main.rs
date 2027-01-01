@@ -1,6 +1,7 @@
 // Esconde o console extra no Windows em builds de release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_settings;
 mod browser;
 #[cfg(target_os = "linux")]
 mod cef_poll;
@@ -188,6 +189,7 @@ fn run() -> ExitCode {
     }
 
     let look = look::Look::new(data_dir);
+    let app_settings = app_settings::AppSettings::new(data_dir);
     let window_color = look.color();
     let tray = tray::Tray::new(data_dir);
     let data_dir = data_dir.to_owned();
@@ -203,9 +205,13 @@ fn run() -> ExitCode {
         .manage(update::Pending::default())
         .manage(renderer)
         .manage(look)
+        .manage(app_settings)
         .manage(tray)
         .invoke_handler(browser::only_ui(tauri::generate_handler![
             links::open_url, logs::ui_report, logs::open_logs, close_ack, confirm_close,
+            app_settings::app_settings_read, app_settings::app_settings_version,
+            app_settings::app_settings_merge, app_settings::app_settings_fill,
+            app_settings::app_wallpaper_read, app_settings::app_wallpaper_replace, app_settings::app_wallpaper_remove,
             daemon::daemon_token, daemon::daemon_embedded, daemon::daemon_preparing, daemon::daemon_start,
             look::set_window_color, look::page_ready, tray::tray_set, tray::tray_hide, tray::show_window,
             notices::close_notice,
