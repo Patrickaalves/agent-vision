@@ -419,7 +419,8 @@ campos recém-mandados, e aplicar qualquer uma trocaria por padrões a última c
 **Migração, uma vez por origem**
 
 - Grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica para sempre, como
-  cópia, salvo se a origem se revelar sem gravador antes de migrar: aí a cópia criada por esta página é apagada. Em cada campo, vale a primeira origem aberta depois da atualização.
+  cópia, salvo se a origem se revelar sem gravador antes de migrar: aí `av.settings` é a verdade, e a cópia e todas as chaves `av.settings.pending.*`, de qualquer página, são apagadas. Em cada campo, vale a primeira origem aberta depois da atualização.
+- Marque `av.settings.prefs-migrated` (`"true"`) quando as preferências desta origem já migraram, enquanto `done` espera a foto: com ela, o `fill` da migração não roda de novo.
 - Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. O IndexedDB não é apagado nem regravado.
 - Marque `done: true` quando as duas coisas derem certo **e o arquivo existir** (`version` diferente de `null`). A marca quer dizer "esta origem já
   espelhou o arquivo". Sem essa condição, um navegador novo que abrisse antes de haver arquivo mandaria na vez seguinte todos os padrões, e a
@@ -495,6 +496,7 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | `av.settings` | Os dois | Cópia local dos campos compartilhados e casa dos locais. | sim |
 | `av.settings.before-file` | Local | Nova: a cópia de antes da migração e a marca de que ela foi feita. | nova |
 | `av.settings.pending.<id>` | Local | Nova: uma mudança que ainda não chegou ao arquivo. Some quando ele a recebe. | nova |
+| `av.settings.prefs-migrated` | Local | Nova: marca de que as preferências já migraram, enquanto `done` espera a foto; o `fill` da migração não roda de novo. | sim |
 | `av.appearance` (IndexedDB) | Compartilhado | A foto passa para `app-wallpaper`. O banco antigo fica como cópia. | **falta** |
 | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Local | Só lidas, de versões antigas. `av.autonomy` chega ao arquivo pela migração, se `av.settings` não existir. | **falta** |
 | `av.theme` | Local | Cores do tema da Loja para a primeira pintura, refeitas a partir do daemon. | sim |

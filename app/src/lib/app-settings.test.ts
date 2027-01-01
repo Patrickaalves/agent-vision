@@ -180,6 +180,30 @@ describe("acesso pelo Vite", () => {
     expect(await access.read()).toEqual(state);
   });
 
+  test("200 vazio ou JSON cortado vira io e não desliga o acesso", async () => {
+    for (const makeBroken of [
+      () => new Response("", { status: 200 }),
+      () => new Response('{"found":"ok"', { status: 200, headers: { "Content-Type": "application/json" } }),
+    ]) {
+      let broken = true;
+      const fakeFetch = vi.fn(async () => (broken ? makeBroken() : jsonResponse(state))) as unknown as typeof fetch;
+      const access = createSettingsAccess({ desktop: null, fetch: fakeFetch })!;
+      await expect(access.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+      expect(access.unavailable).toBe(false);
+      broken = false;
+      expect(await access.read()).toEqual(state);
+    }
+  });
+
+  test("só 404, 405 e o 403 forbidden do plugin desligam o Vite; os outros 4xx viram io", async () => {
+    for (const status of [400, 403, 408, 413, 415, 429]) {
+      const refused = vi.fn(async () => new Response("recusa", { status })) as unknown as typeof fetch;
+      const access = createSettingsAccess({ desktop: null, fetch: refused })!;
+      await expect(access.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+      expect(access.unavailable).toBe(false);
+    }
+  });
+
   test("só desliga o Vite diante de ausência inequívoca", async () => {
     for (const status of [404, 405]) {
       const missing = vi.fn(async () => new Response("rota ausente", { status })) as unknown as typeof fetch;

@@ -140,6 +140,35 @@ async function settle() {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 }
 
+function manualLocks() {
+  let active = false;
+  const queue: (() => void)[] = [];
+  const runNext = () => {
+    const next = queue.shift();
+    if (!next) {
+      active = false;
+      return;
+    }
+    active = true;
+    next();
+  };
+  const request = <T,>(_name: string, callback: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const start = () => {
+        Promise.resolve().then(callback).then(resolve, reject).finally(() => {
+          active = false;
+          runNext();
+        });
+      };
+      if (active) queue.push(start);
+      else {
+        active = true;
+        start();
+      }
+    });
+  return { request };
+}
+
 const cleanups: (() => void)[] = [];
 
 function open(options: Omit<SettingsSyncOptions, "onSettings"> & { onSettings?: (s: UserSettings) => void }) {
@@ -322,6 +351,39 @@ describe("falha ao salvar e recarga", () => {
     expect(errors.some((error) => error.code === "storage")).toBe(true);
   });
 
+  test("pendente em memória enviado não é regravado quando o armazenamento abre espaço no meio", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access, mocks } = backend.makeAccess();
+    const { sync } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    const setItem = vi.spyOn(storage, "setItem").mockImplementation(() => { throw new DOMException("cheio", "QuotaExceededError"); });
+    const originalMerge = mocks.merge.getMockImplementation()!;
+    const gate = Promise.withResolvers<void>();
+    mocks.merge.mockImplementationOnce(async (set) => {
+      await gate.promise;
+      return originalMerge(set);
+    });
+    sync.change({ accent: "pink" });
+    await settle();
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    expect(storage.pendingKeys()).toEqual([]);
+    setItem.mockRestore();
+    gate.resolve();
+    await settle();
+    await settle();
+    expect(storage.pendingKeys()).toEqual([]);
+    expect(sync.settings.accent).toBe("pink");
+    expect(backend.file.settings).toMatchObject({ accent: "pink" });
+    const merges = mocks.merge.mock.calls.length;
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    await sync.check();
+    expect(mocks.merge).toHaveBeenCalledTimes(merges);
+  });
+
   test("primeira leitura falha, a mudança fica pendente e chega ao arquivo na próxima abertura", async () => {
     const backend = createBackend({ theme: "dark" });
     const storage = new FakeStorage();
@@ -347,7 +409,7 @@ describe("falha ao salvar e recarga", () => {
     expect(storage.pendingKeys()).toEqual([]);
   });
 
-  test("ausência confirmada apaga só os pendentes e o before-file criados por esta página quando nunca migrou", async () => {
+  test("ausência confirmada e origem nunca migrada apaga o before-file e todos os pendentes, de qualquer página", async () => {
     const backend = createBackend({ theme: "dark" });
     const storage = new FakeStorage();
     const original = JSON.stringify({ theme: "dark" });
@@ -369,13 +431,64 @@ describe("falha ao salvar e recarga", () => {
     rejectRead(new SettingsBackendUnavailable());
     await settle();
     await a.sync.check();
-    expect(storage.pendingKeys()).toEqual([SETTINGS_PENDING_PREFIX + "outra-aba"]);
+    expect(storage.pendingKeys()).toEqual([]);
     expect(storage.getItem(SETTINGS_BEFORE_FILE_KEY)).toBeNull();
     expect(storage.rawSettings()).toMatchObject({ theme: "light" });
+  });
+
+  test("before-file e pendente antigos não ganham de av.settings quando a origem reaparece", async () => {
+    const storage = new FakeStorage();
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ theme: "dark" }));
+    storage.setItem(SETTINGS_BEFORE_FILE_KEY, JSON.stringify({ settings: JSON.stringify({ theme: "dark", accent: "pink" }), done: false }));
+    storage.setItem(SETTINGS_PENDING_PREFIX + "antigo", JSON.stringify({ at: 1, field: "accent", value: "pink" }));
+    const absent = createBackend();
+    const gone = absent.makeAccess();
+    gone.mocks.read.mockRejectedValue(new SettingsBackendUnavailable());
+    const before = open({ access: gone.access, storage });
+    before.sync.start();
+    await before.sync.check();
+    before.sync.change({ theme: "light" });
+    expect(before.sync.settings.theme).toBe("light");
+    expect(storage.pendingKeys()).toEqual([]);
+    expect(storage.getItem(SETTINGS_BEFORE_FILE_KEY)).toBeNull();
+    before.sync.stop();
+
+    const backend = createBackend();
+    const after = open({ access: backend.makeAccess().access, storage });
+    after.sync.start();
+    await after.sync.check();
+    expect(after.sync.settings).toMatchObject({ theme: "light", accent: "preset" });
+    expect(backend.file.settings).toMatchObject({ theme: "light" });
+    expect(backend.file.settings).not.toHaveProperty("accent");
   });
 });
 
 describe("duas janelas", () => {
+  test("abertura relê quando outra aba envia os pendentes enquanto ela espera a trava", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    storage.setItem(SETTINGS_PENDING_PREFIX + "p1", JSON.stringify({ at: 1, field: "accent", value: "pink" }));
+    const locks = manualLocks();
+    let release!: () => void;
+    const blocker = new Promise<void>((resolve) => { release = resolve; });
+    void locks.request(SETTINGS_PENDING_LOCK, () => blocker);
+    const b = open({ access: backend.makeAccess().access, storage, locks });
+    b.sync.start();
+    const bCheck = b.sync.check();
+    await settle();
+    const a = open({ access: backend.makeAccess().access, storage, locks });
+    a.sync.start();
+    const aCheck = a.sync.check();
+    await settle();
+    release();
+    await Promise.all([bCheck, aCheck]);
+    await settle();
+    expect(a.sync.settings.accent).toBe("pink");
+    expect(a.applied.every((entry) => entry.accent === "pink")).toBe(true);
+    expect(storage.pendingKeys()).toEqual([]);
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "pink" });
+  });
   test("campos diferentes não apagam a mudança uma da outra", async () => {
     const backend = createBackend({ theme: "dark" });
     const storageA = new FakeStorage();

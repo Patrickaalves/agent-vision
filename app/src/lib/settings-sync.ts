@@ -333,23 +333,26 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   };
   const clearStorage = () => { storageFailureReported = false; };
 
-  const handleUnavailable = (error: unknown) => {
+  const handleUnavailable = () => {
     accessDisabled = true;
     if (!readPrefsMigrated()) {
-      for (const id of pagePendingIds) {
-        removeKey(storage, SETTINGS_PENDING_PREFIX + id);
-        memoryPendings.delete(id);
+      // Sempre que a origem nunca migrou, av.settings é a verdade: cópia antiga e pendentes de qualquer página saem.
+      for (const key of allKeys(storage)) {
+        if (key.startsWith(SETTINGS_PENDING_PREFIX)) removeKey(storage, key);
       }
-      if (beforeFileCreated) removeKey(storage, SETTINGS_BEFORE_FILE_KEY);
+      memoryPendings.clear();
+      removeKey(storage, SETTINGS_BEFORE_FILE_KEY);
+      beforeFile = null;
+      beforeFileLoaded = false;
+      beforeFileCreated = false;
     }
     pagePendingIds.clear();
     stopTicker();
-    void error;
   };
 
   const handleOpError = (kind: "read" | "write", error: unknown) => {
     if (isUnavailable(error)) {
-      handleUnavailable(error);
+      handleUnavailable();
       return;
     }
     if (kind === "read") reportRead(error);
@@ -585,7 +588,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       } catch (error) {
         if (gen !== generation) return "failed";
         if (isUnavailable(error)) {
-          handleUnavailable(error);
+          handleUnavailable();
           return applied ? "applied" : "failed";
         }
         if (error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")) {
@@ -597,10 +600,10 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
         continue;
       }
       if (gen !== generation) return "failed";
+      removeRecords(captured.entries.filter((entry) => entry.field === field));
       confirmAccess();
       writeSeq++;
       clearWrite();
-      removeRecords(captured.entries.filter((entry) => entry.field === field));
       if (response.found === "none") {
         const fields = prefsMigrated ? allSharedFromText(before) : migrationFields();
         const outcome = await fillAfterNone(fields, gen);
@@ -631,7 +634,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     } catch (error) {
       if (gen !== generation) return "failed";
       if (isUnavailable(error)) {
-        handleUnavailable(error);
+        handleUnavailable();
         return "failed";
       }
       if (error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")) {
@@ -642,10 +645,10 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       return "failed";
     }
     if (gen !== generation) return "failed";
+    removeRecords(captured.entries);
     confirmAccess();
     writeSeq++;
     clearWrite();
-    removeRecords(captured.entries);
     if (response.found === "none") {
       const fields = prefsMigrated ? allSharedFromText(before) : migrationFields();
       return fillAfterNone(fields, gen);
@@ -755,7 +758,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (!readState) return;
     clearRead();
     prefsMigrated = readPrefsMigrated();
-    const opened = await withOriginLock(async (): Promise<"done" | "blocked" | "stale"> => {
+    const hadPendings = scanPendings().entries.length > 0;
+    const opened = await withOriginLock(async (): Promise<"done" | "blocked" | "stale" | "reread"> => {
       if (gen !== generation || !accessUsable()) return "blocked";
       let last: SettingsState = readState;
       if (!prefsMigrated || readState.found === "none") {
@@ -773,12 +777,18 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       const flushOutcome = await flushPendingsLocked(gen);
       if (gen !== generation) return "blocked";
       if (flushOutcome === "blocked") return "blocked";
+      if (flushOutcome === "none" && hadPendings) return "reread";
       if (flushOutcome !== "applied") applyResponse(last, gen);
       return "done";
     });
     if (gen !== generation) return;
     if (opened === "stale") {
       await runOpenFlow(gen);
+      return;
+    }
+    if (opened === "reread") {
+      await refreshFromFile(gen);
+      await finishMigration();
       return;
     }
     if (opened !== "done") return;

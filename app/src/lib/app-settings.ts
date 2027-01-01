@@ -225,8 +225,8 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
       if (refusal && isSettingsErrorCode(refusal.code)) {
         throw new SettingsFileError(refusal.code, refusal.message);
       }
-      // Recusa sem corpo do contrato: 4xx é ausência de rota/gravador; 5xx é falha a tentar de novo.
-      if (response.status >= 400 && response.status < 500) {
+      // Só rota ausente (404/405) e a recusa do plugin (403 `forbidden`) provam que não há gravador aqui.
+      if (response.status === 404 || response.status === 405 || (response.status === 403 && refusal?.code === "forbidden")) {
         markUnavailable();
         throw new SettingsBackendUnavailable(refusal?.message || `HTTP ${response.status}`);
       }
@@ -234,8 +234,11 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
     }
     if (!parsed) {
       // 200 com HTML (o `vite preview`): não há plugin nem gravador atrás desta origem.
-      markUnavailable();
-      throw new SettingsBackendUnavailable("resposta fora do contrato de preferências");
+      if (/text\/html/i.test(response.headers.get("Content-Type") ?? "") || text.trimStart().startsWith("<")) {
+        markUnavailable();
+        throw new SettingsBackendUnavailable("resposta fora do contrato de preferências");
+      }
+      throw new SettingsFileError("io", "resposta fora do contrato de preferências");
     }
     if (!valid(payload)) {
       throw new SettingsFileError("io", "resposta fora do contrato de preferências");
