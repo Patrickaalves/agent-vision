@@ -447,6 +447,30 @@ async fn gatilhos_de_pr_nao_disparam_na_primeira_volta_e_disparam_uma_vez_cada()
 }
 
 #[tokio::test]
+async fn trocar_o_gatilho_para_pr_mesclado_abre_uma_execucao_propria_no_merge() {
+    let (mgr, t) = triggered();
+    open_pulls(&t.fake, &[(1, 'a')]);
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty());
+    open_pulls(&t.fake, &[(1, 'a'), (3, 'c')]);
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    let Ok(Opened::Task(opened)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    wait_settled(&mgr, opened.id).await;
+
+    // O mesmo gatilho passa a ser "PR mesclado"; o PR 3 entra sem commit novo.
+    let merged = BotTriggerInput { id: Some(t.bot.triggers[0].id), event: TriggerEvent::PullMerged, enabled: Some(true), action: TriggerAction::Run, prompt: "Resuma o merge".into(), source: None, workflow: None };
+    mgr.save_bot(Some(t.bot.id), BotInput { name: "Revisor".into(), instructions: "Revise PRs.".into(), link_ids: t.bot.link_ids.clone(), triggers: vec![merged], ..BotInput::default() }).unwrap();
+    assert!(mgr.bot_watch_pulls(t.bot.id).await.unwrap().is_empty(), "primeira volta do evento novo");
+    open_pulls(&t.fake, &[(1, 'a')]);
+    t.fake.respond("pulls/list merged", serde_json::json!({ "pulls": [provider::pull(3, "x", &"c".repeat(40))] }));
+    let fires = mgr.bot_watch_pulls(t.bot.id).await.unwrap();
+    assert_eq!(fired(&fires), vec![(TriggerEvent::PullMerged, 3)]);
+    let Ok(Opened::Task(run)) = &fires[0].outcome else { panic!("{:?}", fires[0].outcome) };
+    assert_ne!(run.id, opened.id, "o merge não é a execução de quando o PR abriu");
+    assert!(run.spec.prompt.starts_with("Resuma o merge"), "{}", run.spec.prompt);
+    wait_settled(&mgr, run.id).await;
+}
+
+#[tokio::test]
 async fn execucao_sem_ninguem_olhando_fica_abaixo_do_teto_dos_vinculos_e_do_projeto() {
     let Setup { mgr, source, docs, bot } = setup();
     let full = preset(&mgr, "Livre", Autonomy::Full);
@@ -556,6 +580,36 @@ fn at(minutes: i64) -> Option<String> {
 
 fn event_trigger(event: TriggerEvent, prompt: &str) -> BotTriggerInput {
     BotTriggerInput { id: None, event, enabled: None, action: TriggerAction::Run, prompt: prompt.into(), source: None, workflow: None }
+}
+
+#[test]
+fn automacoes_contam_so_o_que_ainda_vai_acontecer_sozinho() {
+    use av_core::schedules::{Recurrence, ScheduleInput, ScheduleTarget};
+    let Setup { mgr, source, bot, .. } = setup();
+    assert_eq!(mgr.automations().unwrap(), 0, "um bot sem gatilho só responde a quem o chama");
+    let input = |paused, enabled| BotInput {
+        home_project: Some(source.id),
+        link_ids: bot.link_ids.clone(),
+        paused: Some(paused),
+        triggers: vec![BotTriggerInput { enabled: Some(enabled), ..event_trigger(TriggerEvent::TaskFailed, "") }],
+        ..BotInput { name: "Investigador".into(), ..BotInput::default() }
+    };
+    for (paused, enabled, count) in [(false, true, 1), (true, true, 0), (false, false, 0)] {
+        mgr.save_bot(Some(bot.id), input(paused, enabled)).unwrap();
+        assert_eq!(mgr.automations().unwrap(), count, "pausado: {paused}, gatilho ligado: {enabled}");
+    }
+    let schedule = |enabled| ScheduleInput {
+        name: "Relatório".into(),
+        enabled: Some(enabled),
+        recurrence: Recurrence::Interval { minutes: 60 },
+        target: ScheduleTarget::Task { project_id: source.id, preset_id: None, prompt: "Resuma.".into() },
+        catch_up: None,
+        skip_if_running: None,
+    };
+    let saved = mgr.save_schedule(None, schedule(true)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 1);
+    mgr.save_schedule(Some(saved.id), schedule(false)).unwrap();
+    assert_eq!(mgr.automations().unwrap(), 0, "o agendamento desligado");
 }
 
 #[tokio::test]
@@ -1103,4 +1157,17 @@ async fn gatilho_roda_um_workflow_com_o_teto_do_bot() {
     let mut paused = input(saved.triggers[0].workflow.clone());
     (paused.paused, paused.triggers[0].id) = (Some(true), Some(saved.triggers[0].id));
     assert!(mgr.save_bot(Some(bot.id), paused).unwrap().paused);
+}
+
+/// O preset que pede worktree ("quando a pasta for um repositório git") não impede o bot numa pasta fora de um.
+#[tokio::test]
+async fn bot_com_preset_de_worktree_roda_na_pasta_que_nao_e_repositorio() {
+    let mgr = manager();
+    let notes = project(&mgr, &folder(), "notas");
+    let writer = preset(&mgr, "Escritor", Autonomy::Full);
+    let bot = mgr
+        .save_bot(None, BotInput { preset_id: Some(writer.id), home_project: Some(notes.id), ..input(&mgr, "Resumos", vec![]) })
+        .unwrap();
+    let task = mgr.bot_run(bot.id, BotRunInput { prompt: "Resuma a semana.".into(), ..BotRunInput::default() }).unwrap();
+    assert_eq!((task.spec.cwd.as_str(), task.spec.isolated), (notes.path.as_str(), false));
 }

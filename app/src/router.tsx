@@ -37,7 +37,7 @@ import { SkillActionHost } from "@/components/SkillActionHost";
 import { PackageActionHost } from "@/components/store/PackageActionHost";
 import { TrialBar } from "@/components/store/TrialBar";
 import { PackageArtContext } from "@/lib/package-art";
-import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
+import { PackageShellContext, usePackageLook, useMovedMascots, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -53,14 +53,15 @@ import { PluginNavBadge, PluginStripes, usePluginWindows } from "@/components/Pl
 import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
-import { OpenLogsButton } from "@/components/settings/system/SystemLogs";
 import { ActivityButton } from "@/components/ActivityButton";
+import { AssistantNewsButton } from "@/components/AssistantNewsButton";
 import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
 import { useSummaryReminder } from "@/lib/summary-reminder";
 import type { SubagentRoute } from "@/components/SubagentScope";
 import { conversationRoute } from "@/lib/chats";
+import { useNoticeOpener } from "@/lib/notice-open";
 import { lazyScreen as createLazyScreen } from "@/lib/lazy-screen";
 import {
   useDaemonSync,
@@ -79,17 +80,20 @@ import { applyLanguage } from "@/lib/i18n";
 import { setItemTitles } from "@/lib/task-name";
 import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-context";
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
-import { useNativeBrowserLink } from "@/lib/native-browser";
+import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
+import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
-import { useDocumentTitle } from "@/hooks/use-document-title";
+import { DocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { AssistantNewsHost } from "@/lib/assistant-news";
+import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
 import { useTray } from "@/lib/tray";
 import { useOpeningLines } from "@/lib/opening-lines";
@@ -99,12 +103,12 @@ import { NewsHost } from "@/components/NewsDialog";
 import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
-import { APP_VERSION } from "@/lib/version";
 import { panel, usePanel } from "@/lib/bottom-panel";
-import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
+import { screenChanged } from "@/lib/workspaces";
 import { PlanPulse } from "@/components/PlanPulse";
 
 // Telas secundárias carregam sob demanda: ficam fora do pedaço principal do bundle.
@@ -157,8 +161,8 @@ function AppShell() {
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const { run, local: own } = splitSettings(patch);
-    // Escolher outro tema, visual ou companheiro encerra a prévia da loja: ela cobriria a escolha.
-    if (["preset", "liveSkin", "companion"].some((key) => key in own)) stopTrial();
+    // Escolher outro tema, visual, companheiro ou ícone encerra a prévia da loja: ela cobriria a escolha.
+    if (["preset", "liveSkin", "companion", "appIcon"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
@@ -185,16 +189,19 @@ function AppShell() {
   }, [settings.language]);
   useRestoreLastLocation();
   setItemTitles(settings.taskItemTitle);
-  useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
+  useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
+  useMovedMascots(local, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
   const pluginNavDrop = usePluginNavDrop();
-  useNativeBrowserLink(usePlugins().data, settings.nativeBrowser, connection === "online");
+  const plugins = usePlugins().data;
+  useNativeBrowserLink(plugins, settings.nativeBrowser, connection === "online");
+  useLinksInBrowser(plugins, settings.nativeBrowser, settings.browserLinks, connection === "online");
   const sidebarCollapsed = !isVisible(layout, "projects");
   const panelState = usePanel();
   const fullscreen = panelState.open && panelState.maximized;
@@ -212,6 +219,7 @@ function AppShell() {
   const [startup] = useState(() => ({ restoring: restoresOtherPath(href) }));
   useLayoutEffect(() => {
     if (previousPath.current !== pathname) {
+      screenChanged();
       if (startup.restoring) startup.restoring = false;
       else if (fullscreen) panel.setMaximized(false);
     }
@@ -225,6 +233,8 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
+    <DocumentTitle settings={settings} />
+    <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">
@@ -296,6 +306,7 @@ function AppShell() {
           <ConnectionIndicator connection={connection} />
           <UpdateButton />
           <AttentionButton />
+          {!settings.toolWindowStripes && settings.helpBot && <AssistantNewsButton />}
           <ActivityButton />
           {/* Com as faixas, os botões delas já abrem estas janelas; aqui seriam repetidos. */}
           {!settings.toolWindowStripes && <Button
@@ -319,20 +330,7 @@ function AppShell() {
 
       {connection === "connecting" && <PreparingNotice />}
       {connection === "online" && <VersionMismatch />}
-      {connection === "offline" && (
-        <p role="status" className="bg-failed/10 border-line border-b px-4 py-2 text-sm">
-          <Trans
-            i18nKey="router.daemonUnavailable"
-            values={{ address: DAEMON_ADDR, command: "av daemon" }}
-            components={{
-              addressCode: <code className="font-mono" />,
-              commandCode: <code className="font-mono" />,
-            }}
-          />{" "}
-          <span className="text-muted-fg">{t("news.appVersion", { version: APP_VERSION })}</span>{" "}
-          <OpenLogsButton className="ms-1 align-middle" />
-        </p>
-      )}
+      {connection === "offline" && <DaemonOffline />}
 
       <UpdateUserSettingsContext value={updateSettings}>
       <TrialBar />
@@ -340,7 +338,7 @@ function AppShell() {
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
-            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(["plugins", "pluginsLeft"] as const).filter((id) => pluginWindows.panels[id])]}
+            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...Object.values(PLUGIN_WINDOW).filter((id) => pluginWindows.panels[id])]}
             stripes={settings.toolWindowStripes}
             split={settings.workbenchTabs ? <WorkbenchSplitPane /> : null}
             contents={{
@@ -364,6 +362,7 @@ function AppShell() {
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />
+          <AssistantNewsHost />
           <CloseGuard />
           <UpdateHost />
           <NewsHost />

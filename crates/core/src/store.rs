@@ -19,7 +19,7 @@ pub(crate) mod bots;
 mod catalog;
 mod changes;
 pub(crate) mod deliveries;
-mod events;
+pub(crate) mod events;
 mod filter;
 mod lock;
 pub(crate) mod notes;
@@ -182,7 +182,8 @@ impl Store {
                  kind        TEXT NOT NULL,
                  from_status TEXT,
                  to_status   TEXT,
-                 at          TEXT NOT NULL
+                 at          TEXT NOT NULL,
+                 wait        TEXT
              );
              CREATE TABLE IF NOT EXISTS events (
                  task_id TEXT NOT NULL,
@@ -275,6 +276,10 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS session_usage_hour ON session_usage(hour);",
         )?;
+        // O banco de antes das esperas no feed.
+        if !has_column(&conn, "task_changes", "wait")? {
+            conn.execute("ALTER TABLE task_changes ADD COLUMN wait TEXT", [])?;
+        }
         deliveries::init(&conn)?;
         notes::init(&conn)?;
         watches::init(&conn)?;
@@ -373,6 +378,7 @@ impl Store {
         migrate_review(&conn)?;
         vault::init(&conn)?;
         workspaces::init(&conn)?;
+        events::init(&conn)?;
         // Atualiza as estatísticas que o planejador usa para escolher os índices.
         conn.execute_batch("PRAGMA optimize = 0x10002;")?;
         Ok(Self {

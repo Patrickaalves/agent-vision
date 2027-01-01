@@ -321,7 +321,7 @@ impl Manager {
             for event in events {
                 let at = event.at().unwrap_or_else(Utc::now);
                 let kind = match event.kind().clone() {
-                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None },
+                    ConversationKind::UserMessage { text } => EventKind::UserMessage { text, attachments: Vec::new(), message_id: None, from: None, author: None, by_tool: false },
                     ConversationKind::Message { text } => EventKind::Message { text },
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
@@ -333,6 +333,9 @@ impl Manager {
                     }
                 };
                 mark.push(task.id, at, kind);
+            }
+            for kind in self.take_read_answers(task.id) {
+                mark.push(task.id, Utc::now(), kind);
             }
         }
         self.flush_terminal(mark);
@@ -372,8 +375,7 @@ impl Manager {
         task.exit_code = exit_code;
         let status = if cancelled { TaskStatus::Cancelled } else { TaskStatus::Completed };
         // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
-        task.asking = !cancelled
-            && (mark.last_text.as_deref().is_some_and(crate::model::asks_question) || task.questions.iter().any(crate::questions::AgentQuestion::is_open));
+        task.asking = !cancelled && task.still_asks(mark.last_text.as_deref());
         off_runtime(|| super::turn_notes::mark_branch(&mut task, mark.branch.as_deref()));
         self.close_turn(&mut task, status, None);
         if self.stopping() { return; }

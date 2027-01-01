@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { scaleOf } from "@/lib/scale";
 
 /**
  * Leva a rolagem até uma mensagem que a conversa ainda não montou (`useTranscriptWindow`). O painel de detalhes e a
@@ -45,12 +46,20 @@ export function useRevealed(ids: readonly string[], open: () => void) {
 /** Quantos quadros esperar a chamada aparecer: cada bloco fechado só monta o de dentro depois de abrir. */
 const REVEAL_FRAMES = 12;
 
+/** A conversa em volta de `from`: a menor parte da tela com ele e com alguma mensagem. Sem ela, a tela toda. */
+function conversationOf(from: Element | null | undefined): ParentNode {
+  for (let el = from ?? null; el; el = el.parentElement) if (el.querySelector("[data-message]")) return el;
+  return document;
+}
+
 /**
- * Mostra uma chamada na conversa, aberta e no meio da tela. A de um subagente com a própria tela não está ali: leva ao bloco dele,
+ * Mostra uma chamada na conversa, aberta e no meio da tela. `from` é de onde veio o pedido: a mesma conversa pode estar duas vezes na
+ * tela (no cartão do Canvas e ao lado), e rola a de quem clicou. A de um subagente com a própria tela não está ali: leva ao bloco dele,
  * e na falta dele, à mensagem.
  */
-export function jumpToCall({ id, message, parent }: { id: string; message: string; parent?: string }) {
-  const find = (selector: string, value: string) => document.querySelector<HTMLElement>(`[${selector}="${escapeId(value)}"]`);
+export function jumpToCall({ id, message, parent }: { id: string; message: string; parent?: string }, from?: Element | null) {
+  const root = conversationOf(from);
+  const find = (selector: string, value: string) => root.querySelector<HTMLElement>(`[${selector}="${escapeId(value)}"]`);
   if (!find("data-message", message)) for (const reveal of windows) reveal(message);
   revealed = { id };
   for (const listener of listeners) listener();
@@ -84,7 +93,7 @@ export function scrollToMessage(root: HTMLElement, messageId: string, target: (r
   const settle = (left: number) => {
     if (!row.isConnected) return;
     const inside = target(row);
-    const top = (inside ?? row.getBoundingClientRect()).top - root.getBoundingClientRect().top;
+    const top = ((inside ?? row.getBoundingClientRect()).top - root.getBoundingClientRect().top) / scaleOf(root);
     root.scrollTop += top - (inside ? root.clientHeight / 3 : 16);
     if (left > 0) requestAnimationFrame(() => settle(left - 1));
   };

@@ -101,6 +101,9 @@ Com um espaço de trabalho, mostra os projetos dele juntos, cada um como uma rai
 O plugin [Git](https://github.com/pedroluizmossi/agent-vision-store/blob/main/packages/git-plugin/plugin/README.md), também da Loja, mostra as mudanças e o grafo dos commits. Num espaço de trabalho, cada repositório é um
 grupo. Ele acompanha o Explorador: a pasta ou o espaço que você escolher num vale no outro.
 
+Em **Espaço atual** ou **Projeto atual**, os painéis mostram o que você escolheu por último: o espaço de trabalho do topo ou a conversa aberta.
+Trocar o espaço muda o painel na hora, mesmo com uma conversa de outro projeto na tela; abrir outra conversa de fora do espaço mostra o projeto dela.
+
 ## Pesquisar no projeto
 
 Para achar e substituir texto em todos os arquivos, como no Search do VS Code, instale pela Loja o plugin
@@ -127,6 +130,5 @@ navegador ou app: elas não chegam ao daemon nem ao agent até você salvar.
 
 ## Fechar o app
 
-O desktop pede confirmação se fechar o daemon embutido interromper tarefas ou serviços.
-Com o daemon externo, os processos continuam. Veja
-[Daemon e app](../comecar/daemon-e-app.md).
+Com tarefas ou serviços rodando, o desktop pergunta se eles continuam ou param. Veja
+[Ao fechar a janela](../comecar/daemon-e-app.md#ao-fechar-a-janela).

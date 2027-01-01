@@ -28,6 +28,7 @@ pub(super) mod assistant;
 pub(super) mod services;
 pub(super) mod sessions;
 pub(super) mod settings;
+pub(super) mod speech;
 pub(super) mod stats;
 pub(super) mod store;
 pub(super) mod system;
@@ -45,6 +46,13 @@ pub(super) mod ws;
 #[derive(Deserialize)]
 struct BaseQuery {
     path: String,
+}
+
+impl BaseQuery {
+    /// O git não lê um caminho com NUL, e a falha dele sairia como 500: é pedido errado (400), como em `/file`.
+    fn check(&self) -> Option<Response> {
+        self.path.contains('\0').then(|| error(StatusCode::BAD_REQUEST, "caminho de arquivo inválido"))
+    }
 }
 
 /// Pastas dos projetos cadastrados: só sessões dentro delas são lidas.

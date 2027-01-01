@@ -7,11 +7,14 @@ import { api } from "@/api";
 import { PlainButton } from "@/components/PlainButton";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { ASSISTANT_CONVERSATION, ASSISTANT_LEVEL, ASSISTANT_ROLE } from "@/lib/assistant";
+import { useHelpChat } from "@/lib/assistant-news";
 import { cx } from "@/lib/cx";
 import { useAgents, useSubmitTask, useTask } from "@/lib/daemon";
 import { clearDraft, useDraftState, useDropEmptyDraft } from "@/lib/drafts";
 import { useRunChoice } from "@/lib/run-choice";
+import { scaleOf } from "@/lib/scale";
 import { useScreenContext, type ScreenContext } from "@/lib/screen-context";
+import { withScreen as addScreen } from "@/lib/screen-line";
 import { useUserSettings } from "@/lib/settings-context";
 import { useShownConversation } from "@/lib/shown-conversation";
 import { ChatView } from "./ChatView";
@@ -44,7 +47,7 @@ function clampSize(value: unknown): Size {
  */
 export function HelpPanel({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
-  const [chatId, setChatId] = usePersistentState<string | null>("av.help.chat", null);
+  const [chatId, setChatId] = useHelpChat();
   const [saved, setSaved] = usePersistentState<Size>("av.layout.help", DEFAULT_SIZE, 300);
   const [withScreen, setWithScreen] = usePersistentState("av.help.screen", true);
   const size = clampSize(saved);
@@ -52,13 +55,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const conversation = chatId && chat.data ? chat.data : null;
   useShownConversation(conversation?.id);
   const screen = useScreenContext(chatId);
-  // A mesma tela não se repete a cada mensagem: só vai de novo quando muda.
-  const told = useRef<string | null>(null);
-  const decorate = (text: string) => {
-    if (!withScreen || !screen || told.current === screen.line) return text;
-    told.current = screen.line;
-    return text + "\n\n" + screen.line;
-  };
+  // A mesma tela não se repete a cada mensagem: só vai de novo quando muda, ou quando saiu da conversa com uma volta.
+  const decorate = (text: string, told: string | null = null) =>
+    withScreen && screen && told !== screen.line ? addScreen(text, screen.line) : text;
 
   // Flutuando, fica presa no canto inferior direito com tamanho próprio; encaixada, ocupa a posição.
   const floating = useToolWindow()?.floating ?? true;
@@ -71,7 +70,8 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         ? "border-line bg-bg fixed right-14 bottom-4 z-40 flex max-h-[calc(100dvh-6rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border shadow-xl"
         : "bg-bg flex h-full min-h-0 min-w-0 flex-col"}
     >
-      {floating && <ResizeGrip size={size} onResize={setSaved} />}
+      {floating && <ResizeGrip size={size} label={t("help.resize")} onReset={() => setSaved(DEFAULT_SIZE)}
+        onResize={({ w, h }) => setSaved(clampSize({ w: Math.min(w, window.innerWidth - 32), h: Math.min(h, window.innerHeight - 96) }))} />}
       <header className="border-line flex items-center gap-2 border-b py-2 ps-5 pe-3">
         <span className="bg-primary/15 text-primary rounded-pill flex size-7 shrink-0 items-center justify-center">
           <SparklesIcon aria-hidden className="size-4" />
@@ -83,7 +83,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         <div className="ms-auto flex items-center">
           {conversation && (
             <Button className={ghost} aria-label={t("help.newConversation")} title={t("help.newConversation")}
-              onClick={() => { told.current = null; setChatId(null); }}>
+              onClick={() => setChatId(null)}>
               <PlusIcon aria-hidden className="size-4" />
             </Button>
           )}
@@ -97,7 +97,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1">
         {conversation
           ? <ChatView task={conversation} compact decorate={decorate} />
-          : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onFailed={() => { told.current = null; }} onStarted={setChatId} />}
+          : <NewQuestion screen={withScreen ? screen : null} decorate={decorate} onStarted={setChatId} />}
       </div>
     </section>
   );
@@ -118,53 +118,60 @@ function ScreenBar({ screen, on, onChange }: { screen: ScreenContext; on: boolea
 }
 
 /**
- * Alça no canto superior esquerdo: o painel fica preso no canto inferior direito, então arrastar para
- * cima e para a esquerda aumenta. Setas mudam de 32 em 32 px; duplo clique volta ao tamanho padrão.
+ * Alça de um canto. No superior esquerdo, o painel fica preso no canto inferior direito, então arrastar para cima e para a
+ * esquerda aumenta; no inferior direito (os cartões do Canvas, que podem estar com zoom), para baixo e para a direita. Setas
+ * mudam de 32 em 32 px; duplo clique volta ao tamanho padrão. Os limites são de quem usa.
  */
-function ResizeGrip({ size, onResize }: { size: Size; onResize: (size: Size) => void }) {
+export function ResizeGrip({ size, onResize, onReset, label, corner = "top-left" }: {
+  size: Size;
+  onResize: (size: Size) => void;
+  onReset: () => void;
+  label: string;
+  corner?: "top-left" | "bottom-right";
+}) {
   const { t } = useTranslation();
-  const drag = useRef<{ x: number; y: number; size: Size } | null>(null);
-  const resize = (next: Size) => onResize(clampSize({
-    w: Math.min(next.w, window.innerWidth - 32),
-    h: Math.min(next.h, window.innerHeight - 96),
-  }));
+  const drag = useRef<{ x: number; y: number; size: Size; scale: number } | null>(null);
+  const grows = corner === "top-left" ? -1 : 1;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, size };
+    drag.current = { x: e.clientX, y: e.clientY, size, scale: scaleOf(e.currentTarget) };
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const start = drag.current;
     if (!start) return;
-    resize({ w: start.size.w + (start.x - e.clientX), h: start.size.h + (start.y - e.clientY) });
+    const by = grows / start.scale;
+    onResize({ w: start.size.w + (e.clientX - start.x) * by, h: start.size.h + (e.clientY - start.y) * by });
   };
   const onPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
     drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
   const onKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const delta = { ArrowLeft: [STEP, 0], ArrowRight: [-STEP, 0], ArrowUp: [0, STEP], ArrowDown: [0, -STEP] }[e.key];
+    const delta = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
     if (!delta) return;
     e.preventDefault();
-    resize({ w: size.w + delta[0], h: size.h + delta[1] });
+    onResize({ w: size.w + delta[0]! * grows, h: size.h + delta[1]! * grows });
   };
 
   return (
     <button
       type="button"
-      aria-label={t("help.resize")}
+      aria-label={label}
       title={t("help.resizeHint")}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => onResize(DEFAULT_SIZE)}
-      className="group focus-visible:outline-primary absolute top-0 left-0 z-10 size-4 cursor-nwse-resize touch-none rounded-tl-lg focus-visible:outline-2"
+      onDoubleClick={onReset}
+      className={cx("nodrag nokey group focus-visible:outline-primary pointer-events-auto absolute z-10 size-4 cursor-nwse-resize touch-none focus-visible:outline-2",
+        corner === "top-left" ? "top-0 left-0 rounded-tl-lg" : "right-0 bottom-0 rounded-br-lg")}
     >
-      <span aria-hidden className="border-muted-fg/60 group-hover:border-primary absolute top-1 left-1 size-2 border-t-2 border-l-2" />
+      <span aria-hidden className={cx("border-muted-fg/60 group-hover:border-primary absolute size-2",
+        corner === "top-left" ? "top-1 left-1 border-t-2 border-l-2" : "right-1 bottom-1 border-r-2 border-b-2")} />
     </button>
   );
 }
@@ -175,11 +182,9 @@ const suggestionsFor = (screen: ScreenContext | null) => [
   ...(screen ? ["help.suggestion." + screen.kind] : []), "help.suggestion.waiting", "help.suggestion.ask", "help.suggestion.schedule",
 ];
 
-function NewQuestion({ screen, decorate, onFailed, onStarted }: {
+function NewQuestion({ screen, decorate, onStarted }: {
   screen: ScreenContext | null;
   decorate: (text: string) => string;
-  /** O envio não saiu: a tela precisa ir de novo na próxima. */
-  onFailed: () => void;
   onStarted: (taskId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -196,7 +201,8 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
   useDropEmptyDraft(HELP_DRAFT, question !== "" || draft.pending.length > 0);
   const canSend = ready && question.trim() !== "" && !sending && !draft.uploading;
 
-  const send = async (text: string) => {
+  // `written`: o pedido é o do campo. Uma sugestão vai sozinha, e o que estava escrito (com os anexos dele) fica.
+  const send = async (text: string, written = false) => {
     if (!ready || !text.trim() || sending) return;
     setError(null);
     setSending(true);
@@ -211,12 +217,11 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
         chat: true,
         // No painel toda mudança pede o clique; o usuário afrouxa na própria conversa.
         meta: { [ASSISTANT_ROLE]: ASSISTANT_CONVERSATION, [ASSISTANT_LEVEL]: "ask" },
-        ...(draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
+        ...(written && draft.ready.length ? { attachments: draft.ready.map((a) => a.name) } : {}),
       });
-      clearDraft(HELP_DRAFT);
+      if (written) clearDraft(HELP_DRAFT);
       onStarted(task.id);
     } catch (e) {
-      onFailed();
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSending(false);
@@ -229,7 +234,7 @@ function NewQuestion({ screen, decorate, onFailed, onStarted }: {
       className="flex h-full flex-col gap-4 overflow-y-auto p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        void send(question);
+        void send(question, true);
       }}
       onDragOver={draft.onDragOver}
       onDrop={draft.onDrop}

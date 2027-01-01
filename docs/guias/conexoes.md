@@ -44,8 +44,8 @@ Até 64 conexões. Pela CLI: `av connections` lista e `av connections test <nome
 
 ## Cofre
 
-Em **Configurações → Cofre → Novo segredo**, dê um nome como `jira_token`, cole o valor e confirme
-o nome. Também dá para criar o segredo durante o cadastro da conexão. Use letras, números, `_` ou
+Em **Configurações → Cofre → Novo segredo**, dê um nome como `jira_token` e cole o valor.
+Também dá para criar o segredo durante o cadastro da conexão. Use letras, números, `_` ou
 `-`, começando por letra, até 64 caracteres. Um nome composto tem três partes, como `equipe/api/teste`.
 O nome fica visível. Nunca cole a chave no nome.
 
@@ -184,12 +184,16 @@ O que vira o quê:
   variável do daemon. Só uma por conexão; as outras viram aviso.
 - **Segredo escrito no arquivo não é copiado**: uma variável ou cabeçalho que parece segredo (o nome tem
   `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PAT`, `AUTH`...) fica de fora, e a conexão entra com uma nota
-  pedindo para definir a credencial. Vale também para os argumentos do comando (`--api-key abc`,
-  `--header "Authorization: Bearer abc"`).
-- Nos argumentos, `${VAR:-padrão}` vira o padrão; `${VAR}` fica como está, com aviso, porque a conexão roda sem shell.
+  pedindo para definir a credencial. O mesmo acontece com uma variável cujo valor é um segredo, qualquer que seja
+  o nome (`DATABASE_URL` com a senha no endereço, um token `ghp_...`). Vale também para os argumentos do comando
+  (`--api-key abc`, `--header "Authorization: Bearer abc"`).
+- Nos argumentos e nas variáveis, `${VAR:-padrão}` vira o padrão; `${VAR}` no meio de um valor fica como está, com
+  aviso, porque a conexão roda sem shell.
 - Cabeçalhos fixos que não são segredo também ficam de fora, com aviso.
+- As ferramentas limitadas no Codex continuam limitadas: `enabled_tools` (menos `disabled_tools`) vira o filtro da
+  conexão. Só com `disabled_tools`, ou sem nenhuma permitida, a conexão entra desligada, para você escolher.
 - Um servidor de projeto que cita um arquivo dele pelo caminho relativo (`./tools/mcp.js`) entra com a pasta do
-  projeto. Uma `${VAR}` no endereço ou nos argumentos não é trocada pelo valor, e vira aviso.
+  projeto. Uma `${VAR}` no endereço, nos argumentos ou no meio de uma variável não é trocada pelo valor, e vira aviso.
 - O servidor `agent-vision` (o próprio `av mcp`) não aparece; um servidor igual a uma conexão existente
   aparece marcado; um nome reservado ganha o sufixo `-mcp`.
 
@@ -247,8 +251,8 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
-`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O daemon
-embutido do app desktop não traz o binário: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
+`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O app
+desktop não traz o `av`: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
 CLI `av`, como em [Instalação](../comecar/instalacao.md#cli-av), pôr a pasta no PATH de quem roda o daemon e
 reiniciá-lo) e tem **Conferir de novo**.
 

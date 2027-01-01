@@ -16,7 +16,6 @@
 //! - Só os arquivos com o nome exato daqui são apagados: as cópias antigas e a parcial de um daemon encerrado no meio dela.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context;
 use chrono::{NaiveDateTime, Utc};
@@ -36,27 +35,9 @@ const STAMP: &str = "%Y%m%dT%H%M%S%3fZ";
 /// A versão anterior de um banco de antes desta marca.
 const UNKNOWN: &str = "unknown";
 
-/// Uma cópia em andamento neste processo: o app desktop avisa o que a abertura está esperando.
-static COPYING: AtomicBool = AtomicBool::new(false);
-
-pub fn copying() -> bool {
-    COPYING.load(Ordering::Relaxed)
-}
-
-/// Desmarca também quando a cópia falha.
-struct Copying;
-
-impl Copying {
-    fn start() -> Self {
-        COPYING.store(true, Ordering::Relaxed);
-        Self
-    }
-}
-
-impl Drop for Copying {
-    fn drop(&mut self) {
-        COPYING.store(false, Ordering::Relaxed);
-    }
+/// Um daemon está copiando este banco: o app desktop, que é outro processo, avisa o que a abertura está esperando. Quem conta é a parcial.
+pub fn copying(db: &Path) -> bool {
+    partials(&folder(db)).next().is_some()
 }
 
 /// `AV_DB_BACKUP`: `0`, `false`, `off` ou `no` desligam a cópia.
@@ -99,7 +80,10 @@ pub(super) fn opened(conn: &Connection, db: &Path, version: &str) -> anyhow::Res
         [VERSION_KEY, version],
     )?;
     // Sem a pasta (nenhuma cópia ainda) não há o que apagar. O banco já migrou: uma falha aqui não o impede de abrir.
-    let pending = folder(db).join(PENDING);
+    let dir = folder(db);
+    // Quem voltou à versão anterior depois de uma cópia interrompida não copia de novo, e ela contaria como em andamento.
+    clear_partials(&dir);
+    let pending = dir.join(PENDING);
     if pending.exists()
         && let Err(e) = std::fs::remove_file(&pending)
     {
@@ -129,7 +113,6 @@ fn copy(conn: &Connection, db: &Path, previous: &str, version: &str) -> anyhow::
         return Ok(());
     }
 
-    let _copying = Copying::start();
     let start = std::time::Instant::now();
     // A versão vem do banco: só o que cabe num nome de arquivo.
     let label: String = previous.chars().map(|c| if c.is_ascii_alphanumeric() || ".-+".contains(c) { c } else { '-' }).take(64).collect();
@@ -164,16 +147,22 @@ fn copy(conn: &Connection, db: &Path, previous: &str, version: &str) -> anyhow::
 /// Apaga o que sobrou de cópias interrompidas (um `kill`, a queda da máquina). A trava do banco já é deste processo:
 /// nenhuma está em andamento.
 fn clear_partials(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        // O nome que o `tempfile` dá: o prefixo e 6 letras ou números.
-        let ours = entry.file_name().to_str().and_then(|n| n.strip_prefix(PARTIAL)).is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_alphanumeric()));
-        if ours && entry.file_type().is_ok_and(|t| t.is_file())
-            && let Err(e) = std::fs::remove_file(entry.path())
-        {
-            tracing::warn!("não deu para apagar a cópia interrompida {}: {e}", entry.path().display());
+    for partial in partials(dir) {
+        if let Err(e) = std::fs::remove_file(&partial) {
+            tracing::warn!("não deu para apagar a cópia interrompida {}: {e}", partial.display());
         }
     }
+}
+
+/// Pelo nome que o `tempfile` dá: o prefixo e 6 letras ou números.
+fn partials(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    let ours = |name: &str| name.strip_prefix(PARTIAL).is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_alphanumeric()));
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(move |entry| entry.file_name().to_str().is_some_and(ours) && entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.path())
 }
 
 /// Só o dono entra, qualquer que seja o modo do banco: a cópia tem as mesmas conversas.
@@ -308,17 +297,22 @@ mod tests {
     }
 
     #[test]
-    fn a_parcial_de_uma_copia_interrompida_sai_na_proxima() {
+    fn a_parcial_diz_que_ha_uma_copia_e_a_interrompida_sai_na_proxima_abertura() {
         let (_dir, db) = scene();
         drop(Store::open_as(&db, "1.0.0", true).unwrap());
         let dir = folder(&db);
         create_private_dir(&dir).unwrap();
-        // O daemon morto no meio da cópia não roda a limpeza do `tempfile`.
-        let (_, left) = tempfile::Builder::new().prefix(PARTIAL).tempfile_in(&dir).unwrap().keep().unwrap();
         let other = dir.join("partial-minha.db");
         std::fs::write(&other, "x").unwrap();
-        drop(Store::open_as(&db, "2.0.0", true).unwrap());
-        assert!(!left.exists() && other.exists());
+        assert!(!copying(&db));
+        // Na troca, que copia de novo, e em quem voltou à versão de antes, que não copia.
+        for version in ["2.0.0", "2.0.0"] {
+            // O daemon morto no meio da cópia não roda a limpeza do `tempfile`.
+            let (_, left) = tempfile::Builder::new().prefix(PARTIAL).tempfile_in(&dir).unwrap().keep().unwrap();
+            assert!(copying(&db));
+            drop(Store::open_as(&db, version, true).unwrap());
+            assert!(!left.exists() && other.exists() && !copying(&db));
+        }
         assert!(copies(&db).iter().any(|n| n.starts_with("1.0.0_")));
     }
 

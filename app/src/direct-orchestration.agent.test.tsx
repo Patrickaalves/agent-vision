@@ -196,6 +196,27 @@ test("com o plano em execução, minimizar deixa a faixa com o nome e o andament
   expect(await plan.findByRole("button", { name: "Pausar plano" })).toBeTruthy();
 });
 
+test("minimizado, a faixa conta as decisões de todos os planos, também com um pedido esperando", async () => {
+  const other = "22222222-2222-3333-4444-555555555555";
+  const done = (id: string, n: number): AssistantAction => ({ ...proposal, id: `aaaaaaaa-0000-0000-0000-00000000000${n}`, state: "done", decided_by: "user",
+    result: JSON.stringify({ id, work_id: item.id, project: "Loja" }) });
+  const asking = planState({ ...item, title: "Vitrine", execution_id: other }, { next: "decision", decisions: ["decision"] });
+  asking.tasks = asking.tasks.map((row) => ({ ...row, asking: true, question: "Qual porta?" }));
+  let actions = [done(other, 1), done(chat.id, 2)];
+  vi.spyOn(api, "assistantActions").mockImplementation(async () => actions);
+  vi.spyOn(api, "planState").mockImplementation(async (id) => (id === other ? asking : planState(item)));
+  renderApp(`/chat/${chat.id}`);
+  // Só o segundo plano pede decisão, e a faixa leva o nome do primeiro.
+  fireEvent.click(await screen.findByRole("button", { name: /^Plano desta conversa/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Plano desta conversa/ }).textContent).toMatch(/· Login.*· Precisa de você 1Expandir$/));
+
+  cleanup();
+  actions = [...actions, { ...proposal, id: "aaaaaaaa-0000-0000-0000-000000000003" }];
+  renderApp(`/chat/${chat.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: /^1 pedido esperando você/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^1 pedido esperando você/ }).textContent).toMatch(/· Login· Precisa de você 1Ver e decidir$/));
+});
+
 test("sem proposta, a mensagem preparada pede plan_propose, e a central leva à conversa", async () => {
   vi.spyOn(api, "assistantActions").mockResolvedValue([]);
   renderApp("/orchestration");

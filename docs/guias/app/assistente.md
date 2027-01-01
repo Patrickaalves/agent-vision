@@ -22,12 +22,24 @@ descobrir por que algo não funciona ou pedir que ele cuide de uma tarefa ou con
 
 - **Saúde:** antes da primeira pergunta, o painel mostra o que não está bem no app, com o botão que leva ao conserto e o que pergunta ao
   assistente. Se falta só o login de uma CLI, **Fazer login** abre um terminal com o comando. Isso funciona mesmo sem nenhuma CLI de agent
-  instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#o-que-a-aba-mostra) e do `av doctor`.
+  instalada, e a lista é a mesma da [aba Sistema](../../referencia/configuracoes-do-app.md#estado-e-diagnóstico) e do `av doctor`.
 - **A tela atual:** a mensagem leva o nome da tela, da tarefa ou do projeto aberto, para "esta tarefa" fazer sentido. O topo do painel mostra o
-  que vai, e um clique ali desliga.
+  que vai, e um clique ali desliga. Na conversa, ela aparece numa linha embaixo da sua mensagem (**Em: …**), que abre a tela, a tarefa ou o
+  projeto. O que já não existe fica só com o nome. A mesma tela não se repete a cada mensagem.
 - **Respostas pela documentação:** ele procura na documentação da sua versão e termina com links que abrem a tela ou a seção certa.
 - **Toda mudança espera o seu clique:** a conversa aberta por aqui começa no nível [**Perguntar**](#níveis), mesmo que o padrão das
   Configurações seja o total. Você muda o nível na própria conversa.
+
+### O que você ainda não viu
+
+Com a conversa fora da vista, o botão do Assistente na faixa ganha um ponto quando há algo que você ainda não viu. O ponto tem a cor de
+destaque quando ele respondeu ou o turno falhou, e a cor de espera quando há uma pergunta ou um pedido de aprovação. A dica do botão diz o motivo. A marca
+some quando você abre a conversa, na janela ou no chat, e continua ali se você recarregar o app.
+
+- **Sem as faixas:** com as [barras das janelas de ferramentas](../../referencia/configuracoes-do-app.md) desligadas, um botão do Assistente aparece
+  no cabeçalho só enquanto houver algo não visto, com o mesmo ponto e a mesma dica. O clique abre a janela.
+- **No título da janela:** um `✦` aparece junto das contagens, como `(2 ▶ · 1 ✕ · ✦) agent-vision`. Vale a opção
+  [**Contagem no título da janela**](../../referencia/configuracoes-do-app.md).
 
 O motivo de ser uma coisa só está no [ADR 0104](../../contribuir/decisoes/0104-a-ajuda-e-o-assistente.md).
 
@@ -145,7 +157,7 @@ cadastrado, o chat já abre com ele. **Quem responde** continua sendo a CLI que 
 Com ele escolhido, a tela muda:
 
 - **Saúde:** é a mesma do [painel](#ao-lado-de-qualquer-tela), com o que não está bem no app e como resolver.
-- **Sugestões:** são sobre o agent-vision, como o que espera por você, o que falhou, uma rotina ou um plano. Elas só preenchem o campo: complete e envie.
+- **Sugestões:** são sobre o agent-vision, como o que espera por você, o que falhou, uma rotina ou um plano. Elas só preenchem o campo, sem apagar o que você já tinha escrito: complete e envie.
 - **Conversas recentes:** mostra só as que você teve com ele, se houver alguma.
 - **Nível:** ao lado da pasta, escolha entre **Total** e **Perguntar** para a conversa que vai abrir. Sem escolher, vale o [padrão das Configurações](#níveis). O
   painel do `Alt+3` começa sempre em **Perguntar**.
@@ -161,8 +173,8 @@ preset **Assistente** para outra tarefa, ou ser subtarefa da conversa, não dá 
 esperam você e qual é o plano; **Ver e decidir** abre o cartão de novo. Nada é aprovado nem recusado por ali, e o que você já aceitou ou
 estava editando fica como estava.
 
-Com o plano em execução, **Minimizar** deixa na faixa o nome dele, quantas tarefas foram aceitas e quantas decisões precisam de você;
-**Expandir** o traz de volta.
+Com o plano em execução, **Minimizar** deixa na faixa o nome dele e quantas tarefas foram aceitas; **Expandir** o traz de volta. A faixa
+também soma as decisões que os planos da conversa esperam de você, mesmo com um pedido pendente.
 
 A escolha vale por conversa e continua ao reabrir o app. Um pedido novo, ou a mesma proposta refeita pelo agent, abre o cartão sozinho.
 
@@ -278,6 +290,17 @@ identificador local do plano, diferente do número de uma issue. Confira a propo
 Se o plano mudar enquanto o cartão estiver aberto, peça uma nova proposta. A coordenação precisa de dois níveis
 de delegação e de um agent autorizado a delegar. O resultado de cada retomada volta à conversa.
 
+A mensagem dele chega também a uma tarefa que está rodando, como a que você digita no
+[campo da conversa](tarefa.md#campo-da-conversa): entra no turno depois da etapa atual ou, sem a sessão viva, espera na fila. Se
+só falta um comando em segundo plano, o agent a lê logo, e o comando continua. O resultado do pedido diz se ela abriu um
+turno, entra no de agora ou ficou na fila. Se o turno falhar ou for interrompido antes de o agent a ler, a mensagem a uma
+tarefa que ele não delegou continua na fila, e a de uma que ele delegou é descartada: o assistente recebe o fim e decide.
+
+Na conversa que a recebe, a mensagem aparece com o nome do Assistente, o link da conversa dele e, se você clicou para enviar, **aprovado por
+você**. O agent também fica sabendo: antes do texto, ele lê que foi o Assistente quem escreveu e que você aprovou o envio. Vale o mesmo para a
+mensagem que um [bot](bots.md) pediu para mandar, e para a resposta que o Assistente leva a uma pergunta. Se você voltar a conversa até uma
+mensagem dessas e a reenviar sem mexer no texto, ela continua sendo de quem a escreveu; editada, passa a ser sua.
+
 A tarefa que ele delega fica ligada à conversa, como subtarefa dela: aparece debaixo da conversa, mostra de onde
 veio, e o resultado volta sozinho para o assistente quando ela termina, sem ele ficar esperando. A pausa e os
 tetos do projeto valem. Cancelar a conversa cancela o que ela delegou.
@@ -350,16 +373,16 @@ O nível diz quanto ele faz sem perguntar. Ler nunca pergunta.
 - **Total** (o padrão): o que segue o nível executa e fica registrado na conversa. A própria conversa roda com
   autonomia `full`: o assistente instala uma ferramenta, confere um estado ou roda um teste sem delegar.
 - **Perguntar**: cada mudança vira um pedido acima do campo da conversa e em [**Aguardando você**](README.md#aguardando-você), com
-  **Aprovar** e **Recusar** nos dois lugares. O assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
+  **Aprovar** e **Recusar** nos dois lugares. Com a conversa fora da vista, um [aviso](notificacoes.md#quando-o-app-avisa) chega na hora. O assistente recebe o resultado numa mensagem e continua dali. A conversa roda só leitura: comando e edição vão
   por uma tarefa delegada, que você aprova.
 
 Quem decide a autonomia da conversa é o nível, não o preset nem quem a abriu, e a troca de nível vale do turno
 seguinte em diante. Chamado com `@assistente`, ele roda no máximo com a autonomia da conversa que o chamou, e o
 que ele delega dali também: a menção não serve para subir a autonomia de uma conversa.
 
-O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu: escolha ao abrir ou depois, no seletor ao lado
-de **Mudanças do assistente**. **Padrão** devolve a conversa ao nível das Configurações. O nível substitui as permissões da mensagem, que por
-isso não aparecem embaixo do campo. O assistente não tem ferramenta para mudar o nível.
+O padrão fica em **Configurações → Autonomia → Assistente**. Cada conversa pode ter o seu: escolha ao abrir ou depois, no seletor
+embaixo do campo. **Padrão** devolve a conversa ao nível das Configurações. O nível fica no lugar das permissões da mensagem, que
+ele substitui. O assistente não tem ferramenta para mudar o nível.
 
 Mesmo no nível total:
 
@@ -390,9 +413,16 @@ um pedido seu, no painel da tarefa.
 
 ## O registro
 
-**Mudanças do assistente**, acima do campo da conversa, mostra o que espera você e, em **Histórico**, tudo o
-que ele já fez ou tentou: `feito` (executou sem perguntar), `aprovado`, `recusado`, `falhou` e `venceu`. Passe o
-ponteiro numa linha para ver o que a execução devolveu.
+Na conversa do assistente, o item **5 mudanças**, embaixo do campo e ao lado do nível, abre a lista do que ele já fez ou tentou:
+`feito` (executou sem perguntar), `aprovado`, `recusado`, `falhou` e `venceu`. Passe o ponteiro numa linha para ver o que a
+execução devolveu. O item só aparece depois da primeira mudança respondida.
+
+**Mudanças do assistente**, acima do campo, aparece só quando há um pedido esperando você ou um plano para acompanhar. Na conversa
+que chamou o `@assistente`, na orquestração direta e na execução de um bot, a lista fica ali em cima, em **Histórico**.
+
+O fim de um pedido que esperava você também aparece na conversa, numa linha: **Aprovado**, **Aprovado, mas falhou**, **Recusado** ou
+**Venceu**. Se ele abriu ou mudou uma tarefa, **Abrir tarefa** leva a ela. Aberta, a linha mostra o projeto, o agent e o estado de agora, ou a
+causa da falha.
 
 ## O que ainda não faz
 

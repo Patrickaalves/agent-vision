@@ -73,7 +73,7 @@ Decisão: [ADR 0011](../contribuir/decisoes/0011-plugins-fora-do-processo-e-iden
 - **`GET /api/mcp-app-frame` é livre**, pelo mesmo motivo: é a casca fixa em que a interface de um plugin ou servidor MCP
   (`ui://`) roda, sem rede, sem armazenamento e sem o token. A interface só chama ferramentas da fonte que a serviu, e só as que a
   fonte não reservou ao modelo. Um link ou uma mensagem que ela proponha espera o seu clique.
-- **`GET /api/health` é livre**: sem o token, só responde `ok` e a versão; com ele, o resto.
+- **`GET /api/health` é livre**: sem o token, só responde `ok`, a versão e, enquanto o daemon para, `stopping`; com ele, o resto.
 - **Token por tarefa no MCP.** `/mcp/{task}` só aceita o token daquela tarefa, criado quando o turno
   abre e descartado quando ele acaba (e no desligamento), só em memória. A tarefa aberta no terminal
   também abre um turno: o token vale enquanto o processo do terminal estiver vivo e cai quando ele sai
@@ -103,7 +103,7 @@ daemon para garantir isso.
 | Quem | Credencial | Alcance |
 | ---- | ---------- | ------- |
 | Usuário (app, CLI `av`) | Token mestre | Tudo. |
-| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só `ok` e a versão). |
+| Sistema externo | Token com escopo (`avt_...`) | Só as rotas dos escopos dele e `GET /api/health` (que, sem o mestre, mostra só o básico). |
 | Tarefa (a CLI do agent) | Token da tarefa | Só `/mcp/{id daquela tarefa}`. |
 | Plugin | Nenhum segredo: o hospedeiro de plugins chama o roteador dentro do processo | Só as rotas dos escopos aprovados ao ligar, com teto de autonomia nas tarefas (ver [abaixo](#o-que-um-plugin-alcança)). |
 
@@ -272,7 +272,7 @@ O `av-core` não faz rede. O daemon faz requisições HTTP em poucos lugares:
   cada pacote e cada imagem, com o SHA-256 que está nele.
 
 - **[Provedores](../referencia/provedores.md):** o plugin de uma integração pede a requisição e o daemon a faz (`http/request`), só nos
-  domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou, nos outros. A credencial é posta pelo daemon e o
+  domínios liberados: os do serviço, no GitHub e no Azure DevOps; os que você aprovou ao ligar ou liberou depois, nos outros. A credencial é posta pelo daemon e o
   plugin não a recebe. O login do GitHub e do Azure DevOps sai de `gh auth token` e `az account get-access-token`, ou da variável
   `AZURE_DEVOPS_EXT_PAT`, e fica só em memória, por até 5 minutos. Um redirecionamento só é seguido para o mesmo host.
 
@@ -406,11 +406,12 @@ O sandbox limita o **processo** do plugin; o que ele faz **pela API** segue outr
   ao roteador do daemon com a identidade dele), e só alcança as rotas dos escopos que você aprovou ao
   ligar. Terminais, arquivos, serviços, configurações, tokens, plugins e sistema ficam de fora para
   qualquer plugin. Ele não chama `/mcp/` nem abre WebSocket.
+- **Segredos só dele.** O que o plugin declara em [`secrets`](../referencia/plugins.md#segredos) você preenche na tela dele. O valor fica no chaveiro, num nome que o Cofre, as conexões e os outros plugins não conseguem citar, e chega só ao processo dele, sem passar pela linha de comando. No Windows, sem sandbox, essa separação não vale contra um plugin malicioso.
 - **Concessões adicionais.** O token mestre pode liberar arquivos individuais por `project/read` e entregar credenciais ao processo. Os comandos de credencial são do usuário e rodam fora do sandbox. Nunca copie comandos de uma fonte que não conferiu.
 - **Criar tarefas é executar código fora do sandbox.** Com `tasks:write`, o agent que o plugin dispara
   roda como você, com a autonomia pedida. Por isso o plugin tem um **teto de autonomia**
   (`max_autonomy`, aprovado junto) que vale no envio, no reenvio, na mensagem que continua uma tarefa, no
-  modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
+  começar agora de uma agendada, no modelo e na sessão continuada, inclusive para tarefas acima do teto que não são dele; e só cria ou
   continua tarefas **dentro de projetos cadastrados**. Com `full`, o agent roda sem sandbox nem
   aprovações: aprovar `full` num plugin é dar a ele o que um agent `full` faz.
 - **Age sobre qualquer tarefa do escopo.** Não há posse: com `tasks:write` ele cancela ou anota qualquer

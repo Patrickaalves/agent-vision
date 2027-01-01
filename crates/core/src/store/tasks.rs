@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use uuid::Uuid;
 
 use crate::model::{LabelCount, Task, TaskCounts, TaskStatus};
-use super::changes::record_change;
+use super::changes::{self, record_change};
 use super::{Store, StoreFilter, TurnUsage, UNSETTLED, assistant, deliveries, json_row, json_rows, notes, usage, watches};
 
 /// Campos da tarefa que só o usuário muda ([`Store::update_task`]); quem grava o andamento
@@ -50,6 +50,9 @@ struct UserFields {
     /// Não é escrita pelo usuário, mas também só muda fora da cópia de quem roda a tarefa.
     #[serde(default)]
     asked_by_user: bool,
+    /// Marcada e desmarcada por fora do turno enquanto só o segundo plano roda.
+    #[serde(default)]
+    limit_resume: Option<crate::model::LimitResume>,
     #[serde(default)]
     closed_at: Option<DateTime<Utc>>,
     /// O estado gravado: não é do usuário, só diz se a tarefa voltou a trabalhar.
@@ -92,9 +95,28 @@ pub(super) fn keep_user_fields(conn: &Connection, task: &mut Task) -> anyhow::Re
         task.dismissed_plan = user.dismissed_plan;
         task.asked_by_user = user.asked_by_user;
         let before = user.status.unwrap_or(task.status);
+        // Com a resposta já falha e só o segundo plano de pé, a volta é marcada e desmarcada por fora.
+        if before == TaskStatus::Running && task.status == TaskStatus::Running && task.waiting == Some(crate::model::WaitReason::Background) {
+            task.limit_resume = user.limit_resume;
+        }
         task.closed_at = user.closed_at.filter(|_| Task::keeps_closed(before, task.status));
     }
     Ok(())
+}
+
+/// As perguntas abertas que a tarefa gravada ainda não tem.
+fn new_questions(conn: &Connection, task: &Task) -> anyhow::Result<Vec<u32>> {
+    let mut open: Vec<u32> = task.questions.iter().filter(|q| q.is_open()).map(|q| q.number).collect();
+    if open.is_empty() {
+        return Ok(open);
+    }
+    // O número só cresce, e a mais nova fica no fim da lista.
+    let last: Option<u32> = conn
+        .query_row("SELECT json_extract(data, '$.questions[#-1].number') FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
+        .optional()?
+        .flatten();
+    open.retain(|number| last.is_none_or(|last| *number > last));
+    Ok(open)
 }
 
 /// O único lugar que grava uma tarefa. Sempre dentro de uma transação de quem chama: lê o estado
@@ -109,6 +131,7 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
     let previous: Option<String> = conn
         .query_row("SELECT status FROM tasks WHERE id = ?1", [task.id.to_string()], |r| r.get(0))
         .optional()?;
+    let asked = new_questions(conn, task)?;
     conn.execute(
         "INSERT INTO tasks (id, status, created_at, data) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data",
@@ -125,6 +148,9 @@ pub(super) fn upsert_task(conn: &Connection, task: &Task) -> anyhow::Result<()> 
             record_change(conn, task.id, TaskChangeKind::Status, before.parse().ok(), Some(task.status))?
         }
         Some(_) => {}
+    }
+    for number in asked {
+        changes::record_wait(conn, task.id, crate::model::TaskWaitKind::Question, number.to_string())?;
     }
     deliveries::task_saved(conn, task)?;
     watches::task_saved(conn, task)?;
@@ -442,7 +468,7 @@ impl Store {
 
     /// As conversas paradas no limite do plano com a volta marcada (ADR 0106).
     pub(crate) fn tasks_with_limit_resume(&self) -> anyhow::Result<Vec<Task>> {
-        json_rows(&self.read(), "SELECT data FROM tasks WHERE status = 'failed' AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
+        json_rows(&self.read(), "SELECT data FROM tasks WHERE status IN ('failed', 'running') AND json_extract(data, '$.limit_resume') IS NOT NULL", [])
     }
 
     /// Tarefas com a worktree encerrada cuja pasta ou branch ainda não saiu.

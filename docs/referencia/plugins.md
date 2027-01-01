@@ -68,6 +68,7 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `command` | sim | Programa e argumentos (até 32 itens). O programa é um caminho relativo **dentro** da pasta do plugin (sem `..`; seguindo os links simbólicos, continua dentro dela) ou um caminho absoluto, sem `..`, de um arquivo que existe. No sandbox, ele precisa ser da pasta do plugin ou do sistema (`/usr`...): um `node` em `~/.nvm` deixa o plugin bloqueado. |
 | `contributes.actions` | não | [Ações sugeridas](extensoes.md#ações) para revisão pelo usuário. Não concede acesso automaticamente. |
 | `contributes.events` | não | Recebe as mudanças das tarefas (pedido [`changes`](#changes)). Plugin com eventos sobe junto com o daemon. |
+| `contributes.waiting` | não | Junto com `events`: recebe também as mudanças `waiting`, de quando uma tarefa [passa a esperar o usuário](#changes). Versões do agent-vision anteriores a este campo recusam o manifesto que o tem. |
 | `contributes.tools` | não | Oferece ferramentas MCP aos agents ([`tools/list` e `tools/call`](#toolslist-e-toolscall)). Plugin só com ferramentas sobe sob demanda. |
 | `contributes.settings` | não | Arquivo do esquema das configurações, dentro da pasta ([abaixo](#esquema-das-configurações)). |
 | `contributes.work_items` | não | `{ label = "Jira" }`: o plugin é uma fonte de work items ([`work_items/*`](#fonte-de-work-items)), com o id dele como id da fonte e `label` (1 a 40 caracteres, sem controle) como nome na tela. Sobe sob demanda. É a forma curta de `[provides]`. |
@@ -75,6 +76,8 @@ A leitura é estrita: um campo que o daemon não conhece invalida o manifesto. O
 | `contributes.connections` | não | [Conexões MCP](../guias/conexoes.md) sugeridas: `[[contributes.connections]]` com `label`, `name`, `transport` e `credential` opcional, no formato de `POST /api/connections`. O diálogo de conexão nova começa preenchido, e nada é criado sem o usuário salvar. Até 10. Num plugin de fora, só `transport = { kind = "http", url = "…" }` e credencial em variável ou no cofre: um comando rodaria fora do sandbox. |
 | `provides` | não | O [provedor](provedores.md) que o plugin é: as capacidades que atende (itens, pull requests, CI...) e as regras de endereço. |
 | `rate_limit` | não | Em que cabeçalhos da resposta o serviço informa o limite de uso ([abaixo](#limite-de-uso-do-serviço)). |
+| `secrets` | não | [Os segredos](#segredos) que o usuário preenche para o plugin: `[[secrets]]`. Até 8. |
+| `http` | não | [Os sites](#segredos) que o daemon chama pelo plugin: `[[http]]`. Até 16. |
 | `permissions.network` | não | No sandbox do Linux, rede ligada ou desligada (padrão desligada). No Windows o AV não restringe a rede. Não existe lista de domínios: o sandbox não teria como aplicar. |
 | `permissions.scopes` | não | Escopos da API que o plugin usa ([abaixo](#escopos)). Escopo desconhecido invalida o manifesto. |
 | `permissions.max_autonomy` | não | `read_only` ou `full` (`edit`, de manifestos antigos, vale `full`): teto da autonomia das tarefas que o plugin cria ou continua. Só vale com `tasks:write` (padrão `read_only`); sem ele, é erro. |
@@ -149,7 +152,40 @@ O arquivo de `contributes.settings` é JSON (até 64 KiB) num formato fechado, n
 - `project_only`: `true` num campo que só faz sentido por projeto. Ele fica fora da configuração geral e vale na dos
   [projetos](extensoes.md).
 - **Campo secreto é recusado** (`"secret": true`, `"type": "password"` e afins): a configuração fica no
-  banco em texto claro e aparece na tela. Para autenticação, vincule [referências de credenciais](extensoes.md#credenciais) pelo token mestre.
+  banco em texto claro e aparece na tela. Para autenticação, declare [segredos](#segredos).
+
+## Segredos
+
+O plugin declara a chave de que precisa e os sites onde ela vai. O usuário a preenche na configuração do plugin.
+
+```toml
+[[secrets]]
+name = "API_KEY"
+label = "Chave da API"
+description = "Use uma chave só de leitura."
+url = "https://exemplo.com/chaves"
+
+[[http]]
+host = "api.exemplo.com"
+secret = "API_KEY"
+scheme = { header = "X-Api-Key" }
+```
+
+| Campo de `secrets` | Regra |
+| --- | --- |
+| `name` | Letras maiúsculas, números e `_`, começando por letra, até 64 caracteres. Não pode ser `ID` nem `API`. |
+| `label` | O nome do campo na tela. |
+| `description` | Opcional. Uma ajuda curta. |
+| `url` | Opcional. A página `https://` onde o usuário consegue o valor. |
+| `required` | `true` por padrão: sem o valor, o plugin não abre, e a chamada diz o que falta. |
+
+- **O processo recebe o valor em `AV_PLUGIN_<name>`**, como `AV_PLUGIN_API_KEY`. Um opcional sem valor não cria a variável. Gravar ou apagar reinicia o plugin.
+- **Só ele lê.** O valor fica no chaveiro do sistema, fora do [Cofre](../guias/conexoes.md#cofre). O manifesto não consegue pedir o segredo de outro plugin, do Cofre nem do
+  sistema.
+- **`http`** libera o site para o [`http/request`](provedores.md#chamadas-com-o-login-do-usuário) sem outra configuração. `host` é um domínio público exato, e `secret`, um dos
+  segredos declarados. `scheme` é `bearer` (o padrão), `basic` (o valor é `usuário:senha`) ou `{ header = "<nome>" }`. Sem `secret`, o pedido sai sem credencial.
+- **Um segredo ou um site novo pede nova aprovação.** Atualizar o plugin mantém os valores. Remover o plugin os apaga.
+- **O log do plugin** troca o valor por um aviso. Mesmo assim, não o escreva em respostas nem em arquivos.
 
 ## O processo
 
@@ -171,6 +207,7 @@ No Linux, o daemon abre o plugin dentro do sandbox ([Segurança](../conceitos/se
   | -------- | ----- |
   | `AV_PLUGIN_ID` | O `id` do plugin. |
   | `AV_PLUGIN_API` | A versão do protocolo (`1`). |
+  | `AV_PLUGIN_<name>` | O valor de cada [segredo](#segredos) preenchido. |
 
 - **Canais:** a entrada e a saída padrão são o JSON-RPC; a saída de erro vai para o log do plugin, linha a
   linha (cada linha até 16 KiB).
@@ -246,6 +283,16 @@ Só com `contributes.events`. Um **pedido** (não notificação), com até **100
   listas pela API antes de seguir.
 - Os lotes vão um por vez, na ordem do feed. Sem mudança nova, o daemon acorda com o barramento e relê o
   feed pelo menos a cada 5 s.
+
+Com `contributes.waiting`, o lote traz também as mudanças de quando uma tarefa passa a esperar o usuário. Sem ele, o feed é o de sempre: essas
+linhas não chegam, e o `seq` só pula.
+
+```json
+{"seq":43,"task_id":"0193…","kind":"waiting","from_status":null,"to_status":null,"at":"2026-11-28T12:00:00Z","wait":{"kind":"question","id":"3"}}
+```
+
+`wait.kind` é `question`, `permission` ou `approval`. A linha conta que a espera começou, não que ela continua: antes de avisar alguém, leia
+`GET /api/tasks/{id}/brief` e procure em `waits` a de mesmo `kind` e `id`. Se ela não está lá, já foi respondida.
 
 #### `tools/list` e `tools/call`
 
@@ -383,7 +430,7 @@ identidade é o canal que o daemon abriu.
 ### Tarefas criadas por um plugin
 
 Nas rotas que criam ou continuam uma tarefa (`POST /api/tasks`, `/api/tasks/{id}/retry`,
-`/api/tasks/{id}/messages`, `/api/sessions/{agent}/{id}/continue`):
+`/api/tasks/{id}/messages`, `/api/tasks/{id}/start-now`, `/api/sessions/{agent}/{id}/continue`):
 
 - **A autonomia não passa de `max_autonomy`**: pedir mais responde `403` (`code: "forbidden"`). Vale
   também para reenviar ou mandar mensagem a uma tarefa que já está acima do teto (criada pelo usuário,

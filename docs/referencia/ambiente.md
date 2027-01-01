@@ -1,8 +1,8 @@
 # Ambiente e configuração
 
 As variáveis de ambiente que o daemon, a CLI e o app leem, com o padrão de cada uma, e onde ficam as
-preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinicie o daemon (ou o app,
-se ele usa o daemon embutido).
+preferências do app. O daemon lê as variáveis só ao subir: mudou uma, reinicie o daemon.
+[O que o app abre](../comecar/daemon-e-app.md#o-daemon-do-app) usa as do app.
 
 ## Preferências do app
 
@@ -83,7 +83,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | -------- | ------ | --------- | -------------- |
 | `AV_LIVE_SESSIONS` | `10` | Processos vivos das CLIs (as quatro) abertos ao mesmo tempo. O padrão é o mesmo das subtarefas simultâneas (`AV_MAX_SUBTASKS`). Um processo do Claude Code usa perto de 250 MB, e o ocioso fecha por `AV_LIVE_IDLE_SECS`: numa máquina com pouca memória, diminua. Cheio, o processo ocioso mais antigo fecha; com todos ocupados, o turno novo abre um processo só para ele, como no modo por turno. `0` desliga a sessão viva: cada turno abre um processo. | sim |
 | `AV_LIVE_IDLE_SECS` | `600` | Segundos sem turno até o processo vivo de uma tarefa fechar; o próximo turno abre outro com `--resume`. Mínimo 1. | sim |
-| `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. Mínimo 1. | sim |
+| `AV_LIVE_BACKGROUND_SECS` | `9000` | Segundos que uma tarefa espera, depois do fim do turno da CLI, os comandos que ela deixou em segundo plano. Passado o prazo, o daemon os encerra (`stop_task`), grava isso no log e o turno assenta. Fica acima do limite do próprio Claude Code (2 h por comando): é só a rede de segurança. O mesmo prazo vai ao Claude Code em `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, que sem ele encerraria em 10 min o que roda em segundo plano num turno sem sessão viva; se a variável já estiver no ambiente do daemon, vale a sua. Mínimo 1. | sim |
 | `AV_PERMISSION_TIMEOUT_SECS` | `1800` | Segundos que uma [pergunta do agent](../guias/app/tarefa.md#perguntas-do-agent) espera você responder. Passado o prazo, ela é negada com "sem resposta do usuário" e o modelo segue o turno. O tempo máximo da tarefa não corre enquanto ela espera. Mínimo 1. | sim |
 | `AV_BOT_RUNS_PER_HOUR` | `10` | Execuções que um [bot](../guias/app/bots.md#eventos) abre por hora a partir de eventos (PR, tarefa que falhou, work item novo), contadas por bot. Acima disso o disparo não abre nada e fica no histórico do bot (o PR é tentado de novo na volta seguinte). Pedido direto e agendamento não contam. `0` desliga o teto. | sim |
 | `AV_ASSISTANT_ACTIONS_PER_HOUR` | `30` | Mudanças que o [assistente](../guias/app/assistente.md#níveis) executa por hora sem a aprovação do usuário, contadas por conversa. Acima disso a ferramenta recusa com o motivo; o que o usuário aprova não conta. `0`: sem teto. |
@@ -117,7 +117,7 @@ O processo da CLI que fica aberto entre os turnos de uma tarefa (ver
 | Variável | Padrão | Descrição | Na aba Sistema |
 | -------- | ------ | --------- | -------------- |
 | `AV_SHELL` | no Linux, `$SHELL` ou `/bin/sh`; no Windows, `pwsh` no PATH, senão `powershell`, senão `%COMSPEC%` | Shell dos terminais soltos e dos comandos dos [serviços](../guias/servicos.md#o-shell-que-roda-o-comando). A sintaxe sai do nome: no Linux sempre POSIX (`-l`, `-lc`); no Windows, `pwsh`/`powershell` são PowerShell, `cmd` é o cmd e qualquer outro (o `bash` do Git) é POSIX. No Windows, um nome sem pasta é procurado no PATH (`shell` e `shell_kind` de `GET /api/system`). | sim |
-| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O app desktop espera esse tempo mais 8 s ao fechar o daemon embutido. | sim |
+| `AV_SERVICE_STOP_SECS` | `10` | Segundos entre o `SIGTERM` e o `SIGKILL` ao parar um serviço (`service_stop_secs` de `GET /api/system`). O daemon do app tem esse tempo mais 8 s para terminar. | sim |
 | `AV_SERVICE_HEALTH_SECS` | `5` | Segundos entre consultas à `health_url` de um serviço rodando; mínimo 1 (`0` vale o padrão) (`service_health_secs` de `GET /api/system`). | sim |
 | `AV_TASK_SERVICES_MAX` | `8` | Quantos serviços de tarefas (os que rodam na [worktree de uma tarefa](../guias/servicos.md#na-worktree-de-uma-tarefa)) ficam de pé ao mesmo tempo; os do projeto não contam (`task_services_max` de `GET /api/system`). | sim |
 | `AV_JDK_DIRS` | vazio | Pastas extras, separadas por `:` (`;` no Windows), onde as sugestões de serviço procuram JDKs; cada uma pode ser um JDK ou uma pasta de JDKs. Somam-se a `/usr/lib/jvm`, `~/.sdkman/candidates/java`, `~/.jdks`, `~/.local/share/*` e afins; no Windows, também às pastas dos instaladores em `%ProgramFiles%` (`Java`, `Eclipse Adoptium`, `Microsoft`, `Zulu`, `Amazon Corretto`, `BellSoft`, `Semeru`) (`jdk_dirs` de `GET /api/system`). | sim |
@@ -161,6 +161,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | -------- | --------- |
 | `AV_PLUGIN_ID` | O `id` do plugin. |
 | `AV_PLUGIN_API` | A versão do protocolo entre daemon e plugin (`1`). |
+| `AV_PLUGIN_<name>` | O valor de um [segredo](plugins.md#segredos) que o plugin declara. |
 
 ### Só de teste
 
@@ -177,6 +178,7 @@ O processo de um plugin não recebe nenhuma variável do daemon: só `PATH`, `HO
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Conta principal do Claude Code, a que as tarefas usam. |
 | `CODEX_HOME` | `~/.codex` | Pasta do Codex, de onde o daemon lê as sessões e os limites (só leitura). |
 | `VITE_AV_ADDR` (UI) | `127.0.0.1:7317` | Endereço do daemon que a UI usa, lido pelo Vite no `pnpm dev` e no build do frontend. Só para a UI no navegador: a CSP do app desktop libera apenas `127.0.0.1:7317`. |
+| `AV_EMBEDDED_DAEMON` (app desktop) | desligado | Com `1` (ou `true`, `yes`, `on`), o app roda o daemon [dentro dele](../comecar/daemon-e-app.md#daemon-embutido-no-app), e não num processo próprio. O `pnpm tauri` define `1`. |
 | `AV_LOG_USAGE_SECS` (app desktop) | `60` | De quantos em quantos segundos a memória e a CPU dos processos do app vão para o [log](../comecar/daemon-e-app.md#logs). `0` desliga. |
 | `AV_CEF_RENDERER` (app desktop, Linux) | `auto` | Modo de renderização do CEF embutido no Linux (`auto`, `vulkan`, `max` ou `default`). Sobrescreve a escolha de [Configurações → Geral](configuracoes-do-app.md#geral) (`<dados>/cef-renderer`): `auto` desliga o VSync da GPU em sessão Wayland (XWayland), com Vulkan ou, no driver da NVIDIA, OpenGL, e mantém o padrão do CEF no X11 puro; `vulkan` força Vulkan em qualquer sessão Linux; `max` desliga o VSync em qualquer sessão, com a mesma escolha entre Vulkan e OpenGL, e, no XWayland, desenha na taxa do [monitor mais rápido](configuracoes-do-app.md#geral); `default` mantém o padrão puro do CEF. |
 

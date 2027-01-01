@@ -93,6 +93,7 @@ import type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -412,6 +413,7 @@ export type {
   FileDiff,
   FormatSource,
   FormatStats,
+  GitBranch,
   GitCommit,
   GitInfo,
   HourActivity,
@@ -591,6 +593,8 @@ export interface MessageOptions {
   panel?: { id: string; values: unknown };
   /** Na fila, entra no turno em andamento assim que o agent puder ler (ADR 0073). */
   enter_turn?: boolean;
+  /** Repete a mensagem que tem este `seq`: o daemon mantém quem a escreveu (ADR 0114). */
+  resend?: number;
 }
 
 export type BusMessage =
@@ -641,7 +645,7 @@ function filterParams(filter: TaskFilter, params = new URLSearchParams()) {
 /** Sintaxe do shell do daemon (`av_core::shell::ShellKind`). */
 export type ShellKind = "posix" | "powershell" | "cmd";
 
-/** Os arquivos de log do agent-vision: o app (com o daemon embutido), o `av daemon` e o Chromium. */
+/** Os arquivos de log do agent-vision: o app (com o daemon, se for o embutido), o daemon e o Chromium. */
 export type LogName = "app" | "daemon" | "cef";
 export type LogLevel = "trace" | "debug" | "info" | "warn" | "error";
 
@@ -676,7 +680,7 @@ export interface SystemInfo {
   version: string;
   addr: string;
   pid: number;
-  /** `av` quando sobe por `av daemon`; o binário do app quando é o daemon embutido. */
+  /** `av` quando sobe por `av daemon`; o binário do app quando foi ele que abriu. */
   executable: string | null;
   started_at: string;
   db_path: string;
@@ -958,6 +962,19 @@ export interface PluginManifest {
   /** O provedor que o plugin é, e o que ele atende. */
   provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
+  /** Os segredos que o usuário preenche, lidos só por este plugin. */
+  secrets?: PluginSecret[];
+  /** Os sites que o daemon chama por ele, com o segredo que vai em cada um. */
+  http?: { host: string; secret?: string }[];
+}
+
+export interface PluginSecret {
+  name: string;
+  label: string;
+  description?: string;
+  /** Onde o usuário consegue o valor. */
+  url?: string;
+  required: boolean;
 }
 
 export interface PluginApproval extends PluginPermissions {
@@ -1050,6 +1067,8 @@ export interface PluginInfo {
   dir: string;
   manifest?: PluginManifest;
   has_settings: boolean;
+  /** Os segredos do manifesto que já têm valor. O valor nunca vem. */
+  filled_secrets?: string[];
   /** Já vem com o app: sem pasta, aprovação nem extensões. */
   embedded?: boolean;
   enabled: boolean;
@@ -1113,6 +1132,12 @@ export interface DaemonHealth {
   terminals?: number;
   /** Serviços com processo. */
   services?: number;
+  /** O que ainda vai acontecer sozinho: agendamentos, bots com gatilho, workflows no meio e esperas. */
+  automations?: number | null;
+  /** Quem abriu o daemon: o app só encerra e troca o que ele mesmo abriu (ADR 0112). */
+  started_by?: "app" | "cli";
+  /** Já recebeu o pedido de parar, e ainda responde enquanto encerra os serviços e as tarefas. */
+  stopping?: boolean;
 }
 
 /** Consumo de um processo (`GET /usage`): `null` onde o daemon não sabe medir. */
@@ -1662,6 +1687,8 @@ export const api = {
   taskPatch,
   exportTasksCsv,
   health: () => request<DaemonHealth>("/health"),
+  /** Encerra o daemon e tudo o que roda nele. Responde antes de parar. */
+  shutdown: () => request<{ ok: boolean }>("/shutdown", { method: "POST" }),
   systemTools: () => request<SystemTools>("/system/tools"),
   /** O que não está bem agora. `check` confere antes as CLIs e os logins: abre processos e leva segundos. */
   problems: (check = false) => request<ProblemReport>(check ? "/problems?check=true" : "/problems"),
@@ -1799,9 +1826,9 @@ export const api = {
   connectionUsage: (days: number) => request<ConnectionUsage>(`/connections/usage?days=${days}`),
   vault: () => request<VaultOverview>("/vault"),
   vaultHistory: (name: string) => request<{ events: VaultEvent[] }>(`/vault/${encodeURIComponent(name)}/history`),
-  /** Define ou troca o valor; `confirmName` é o nome digitado pela pessoa (o daemon recusa se não conferir). */
-  setVaultSecret: (name: string, value: string, confirmName: string) =>
-    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value, confirm_name: confirmName }) }),
+  /** Define ou troca o valor. */
+  setVaultSecret: (name: string, value: string) =>
+    request<VaultEntry>(`/vault/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   deleteVaultSecret: (name: string) =>
     request<{ name: string; used_by: VaultUse[] }>(`/vault/${encodeURIComponent(name)}`, { method: "DELETE" }),
   skills: () => request<Skill[]>("/skills"),
@@ -1864,6 +1891,10 @@ export const api = {
   pluginConfig: (id: string) => request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`),
   savePluginConfig: (id: string, values: Record<string, unknown>) =>
     request<PluginConfig>(`/plugins/${encodeURIComponent(id)}/config`, { method: "PUT", body: JSON.stringify(values) }),
+  setPluginSecret: (id: string, name: string, value: string) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
+  deletePluginSecret: (id: string, name: string) =>
+    request<PluginInfo>(`/plugins/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, { method: "DELETE" }),
   pluginLogs: (id: string) => request<PluginLogLine[]>(`/plugins/${encodeURIComponent(id)}/logs`),
   benchmarks: () => request<BenchmarkSnapshot>("/benchmarks"),
   saveBenchmarkSource: (provider: IntegrationProvider) =>
@@ -1957,6 +1988,8 @@ export const api = {
   projectDeliveries: (id: string) =>
     request<DeliveryGroup[]>(`/projects/${id}/deliveries?days=30&tz_offset=${-new Date().getTimezoneOffset()}`),
   projectGit: (id: string) => request<GitInfo | null>(`/projects/${id}/git`),
+  /** `null` fora de um repositório. */
+  projectBranches: (id: string) => request<GitBranch[] | null>(`/projects/${id}/branches`),
   repoStatus: (refresh?: boolean) =>
     request<ProjectRepoStatus[]>(`/repos/status${refresh ? "?refresh=true" : ""}`),
   projectIntegrations: (id: string) => request<IntegrationInfo[]>(`/projects/${id}/integrations`),
@@ -2053,6 +2086,8 @@ export const api = {
   promoteChat: (id: string) => request<Task>(`/tasks/${id}/promote`, { method: "POST" }),
   startNow: (id: string) => request<void>(`/tasks/${id}/start-now`, { method: "POST" }),
   retry: (id: string) => request<Task>(`/tasks/${id}/retry`, { method: "POST" }),
+  /** O usuário não vai responder à pergunta #`number`: ela fecha, e o agent fica sabendo. */
+  ignoreQuestion: (id: string, number: number) => request<Task>(`/tasks/${id}/questions/${number}/ignore`, { method: "POST" }),
   /** Responde a uma pergunta que o agent registrou (`question_create`): a letra de uma opção ou uma mensagem da conversa. */
   answerQuestion: (id: string, number: number, answer: { option: string } | ({ text: string } & Omit<MessageOptions, "queue">)) =>
     request<Task>(`/tasks/${id}/questions/${number}/answer`, { method: "POST", body: JSON.stringify(answer) }),
@@ -2061,6 +2096,8 @@ export const api = {
   /** O clique numa tarefa que o agent sugeriu (`suggest_task`). Devolve a tarefa da conversa. */
   resolveSuggestion: (id: string, number: number, action: SuggestionAction) =>
     request<Task>(`/tasks/${id}/suggestions/${number}`, { method: "POST", body: JSON.stringify({ action }) }),
+  /** Pede que só esta conversa continue sozinha quando o limite do plano renovar (ADR 0106). */
+  askLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "PUT" }),
   /** Desmarca a volta sozinha depois do limite do plano (ADR 0106). */
   cancelLimitResume: (id: string) => request<Task>(`/tasks/${id}/limit-resume`, { method: "DELETE" }),
   /** Tira uma mensagem da fila da conversa sem enviá-la. */
@@ -2223,6 +2260,8 @@ export const api = {
   /** Ctrl+C num comando que ainda roda. */
   stopTaskCommand: (id: string, command: string) => request<void>(`/tasks/${id}/commands/${command}/stop`, { method: "POST" }),
   closeTerminal: (id: string) => request<void>(`/terminals/${id}/close`, { method: "POST" }),
+  /** Um ditado reconhecido por um plugin. */
+  speechWsUrl: () => `${wsBase()}/speech`,
   terminalWsUrl: (id: string) => `${wsBase()}/terminals/${id}/ws`,
   services: () => request<Service[]>("/services"),
   resourceUsage: () => request<ResourceUsage>("/usage"),
