@@ -1,4 +1,4 @@
-# 0118. As preferências da interface moram num arquivo, gravado por quem serve a interface
+# 0119. As preferências da interface moram num arquivo, gravado por quem serve a interface
 
 - **Estado:** aceita, ainda não implementada
 - **Data:** 2027-01-01
