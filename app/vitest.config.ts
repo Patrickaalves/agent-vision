@@ -6,7 +6,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "jsdom",
-      setupFiles: ["./src/test/setup.ts"],
+      setupFiles: ["./build/vitest-setup.ts"],
       // Os testes de UI montam o app inteiro; com a suíte toda em paralelo, 5 s às vezes não bastam.
       testTimeout: 15_000,
     },
