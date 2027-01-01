@@ -300,8 +300,8 @@ chaves com o prefixo `av.`:
 | Onde | Chaves | O que guarda |
 | ---- | ------ | ------------ |
 | `lib/user-settings.ts` | `av.settings` | Cópia local dos campos compartilhados de **Configurações** e casa dos campos locais. O agent, o modelo e a conta padrão ficam no daemon (`run_defaults`) e nunca entram no arquivo; os que uma versão antiga deixou aqui vão para lá na abertura. Ver [Configurações do app](../referencia/configuracoes-do-app.md). |
-| `lib/settings-sync.ts` | `av.settings.before-file` | Cópia de antes da migração (`{ settings, done }`) e marca de que a desta origem já espelhou o arquivo; `done` só vira `true` quando a foto também migrar. Fica para sempre. |
-| `lib/settings-sync.ts` | `av.settings.pending.<id>` | Uma mudança compartilhada que ainda não chegou ao arquivo (`{ at, field, value }`). Some quando o `merge` dá certo; nunca é alterada. |
+| `lib/settings-sync.ts` | `av.settings.before-file` | Cópia de antes da migração (`{ settings, done }`) e marca de que a desta origem já espelhou o arquivo; `done` só vira `true` quando a foto também migrar. Fica para sempre, salvo se a origem se revelar sem gravador antes de migrar: aí a cópia criada por esta página some. |
+| `lib/settings-sync.ts` | `av.settings.pending.<id>` | Uma mudança compartilhada que ainda não chegou ao arquivo (`{ at, field, value }`). Some quando o `merge` dá certo ou quando a origem se revela sem gravador e nunca migrou (só nas chaves criadas por esta página); nunca é alterada. |
 | `lib/settings-sync.ts` | `av.settings.prefs-migrated` | Marca separada de que as preferências desta origem já migraram (enquanto `done` espera a foto), para o `fill` da migração não rodar de novo. |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |

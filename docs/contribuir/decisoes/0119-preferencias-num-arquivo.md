@@ -419,7 +419,7 @@ campos recém-mandados, e aplicar qualquer uma trocaria por padrões a última c
 **Migração, uma vez por origem**
 
 - Grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica para sempre, como
-  cópia. Em cada campo, vale a primeira origem aberta depois da atualização.
+  cópia, salvo se a origem se revelar sem gravador antes de migrar: aí a cópia criada por esta página é apagada. Em cada campo, vale a primeira origem aberta depois da atualização.
 - Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. O IndexedDB não é apagado nem regravado.
 - Marque `done: true` quando as duas coisas derem certo **e o arquivo existir** (`version` diferente de `null`). A marca quer dizer "esta origem já
   espelhou o arquivo". Sem essa condição, um navegador novo que abrisse antes de haver arquivo mandaria na vez seguinte todos os padrões, e a

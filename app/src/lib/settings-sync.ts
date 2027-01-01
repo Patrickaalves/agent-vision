@@ -281,11 +281,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let started = false;
   let generation = 0;
   let accessDisabled = false;
-  let accessConfirmed = false;
   let initialTextCaptured = false;
   let capturedBeforeText: string | null = null;
   let beforeFile: BeforeFile | null = null;
   let beforeFileLoaded = false;
+  let beforeFileCreated = false;
   let prefsMigrated = false;
   let appliedVersion: string | null = null;
   let wallpaperKnown = false;
@@ -297,7 +297,10 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let timer: ReturnType<typeof setInterval> | null = null;
   let listenersAttached = false;
   let currentCheck: Promise<void> | null = null;
+  let currentCheckGen = -1;
+  let currentCheckToken: object | null = null;
   let checkQueued = false;
+  const pagePendingIds = new Set<string>();
   let readFailureReported = false;
   let writeFailureReported = false;
   let storageFailureReported = false;
@@ -332,7 +335,14 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   const handleUnavailable = (error: unknown) => {
     accessDisabled = true;
-    if (!accessConfirmed) memoryPendings.clear();
+    if (!readPrefsMigrated()) {
+      for (const id of pagePendingIds) {
+        removeKey(storage, SETTINGS_PENDING_PREFIX + id);
+        memoryPendings.delete(id);
+      }
+      if (beforeFileCreated) removeKey(storage, SETTINGS_BEFORE_FILE_KEY);
+    }
+    pagePendingIds.clear();
     stopTicker();
     void error;
   };
@@ -381,7 +391,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     const record: BeforeFile = { settings: capturedBeforeText, done: false };
     beforeFile = record;
     beforeFileLoaded = true;
-    if (!writeKey(storage, SETTINGS_BEFORE_FILE_KEY, JSON.stringify(record))) reportStorage();
+    if (writeKey(storage, SETTINGS_BEFORE_FILE_KEY, JSON.stringify(record))) beforeFileCreated = true;
+    else reportStorage();
   }
 
   function readPrefsMigrated(): boolean {
@@ -421,11 +432,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     for (const record of records) {
       if (record.key) removeKey(storage, record.key);
       memoryPendings.delete(record.id);
+      pagePendingIds.delete(record.id);
     }
   }
 
   function confirmAccess() {
-    accessConfirmed = true;
     for (const record of [...memoryPendings.values()]) {
       if (record.key !== null) continue;
       const key = SETTINGS_PENDING_PREFIX + record.id;
@@ -437,18 +448,16 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   function createPending(field: SharedSettingKey, value: unknown) {
     if (!access || !accessUsable()) return;
-    const record: PendingRecord = { id: newId(), at: now(), field, value, key: null };
-    if (accessConfirmed) {
-      const key = SETTINGS_PENDING_PREFIX + record.id;
-      const text = JSON.stringify({ at: record.at, field: record.field, value: record.value });
-      if (writeKey(storage, key, text)) {
-        clearStorage();
-      } else {
-        memoryPendings.set(record.id, record);
-        reportStorage();
-      }
+    const id = newId();
+    const record: PendingRecord = { id, at: now(), field, value, key: null };
+    const key = SETTINGS_PENDING_PREFIX + id;
+    const text = JSON.stringify({ at: record.at, field: record.field, value: record.value });
+    pagePendingIds.add(id);
+    if (writeKey(storage, key, text)) {
+      clearStorage();
     } else {
-      memoryPendings.set(record.id, record);
+      memoryPendings.set(id, record);
+      reportStorage();
     }
   }
 
@@ -516,26 +525,47 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (!writeKey(storage, SETTINGS_BEFORE_FILE_KEY, JSON.stringify(beforeFile))) reportStorage();
   }
 
-  async function fillAfterNone(fields: Record<string, unknown>, gen: number): Promise<"applied" | "blocked"> {
-    if (!access || !accessUsable()) return "blocked";
+  type FillOutcome =
+    | { kind: "filled"; state: SettingsState }
+    | { kind: "blocked" }
+    | { kind: "stale" };
+
+  /** Deve ser chamado com a trava da origem na mão (`withOriginLock`). */
+  async function fillLocked(fields: Record<string, unknown>, gen: number): Promise<FillOutcome> {
+    if (!access || !accessUsable() || gen !== generation) return { kind: "blocked" };
+    const seq = writeSeq;
     let filled: SettingsState;
     try {
       filled = await access.fill(fields);
     } catch (error) {
       if (gen === generation) {
-        if (isUnavailable(error)) handleUnavailable(error);
-        else reportWrite(error);
+        handleOpError("write", error);
         retryFill = fields;
       }
-      return "blocked";
+      return { kind: "blocked" };
     }
-    if (gen !== generation) return "blocked";
+    if (gen !== generation) return { kind: "blocked" };
     confirmAccess();
+    if (seq !== writeSeq) {
+      // Outra gravação terminou durante o fill: a resposta guardada é anterior; relê.
+      retryFill = null;
+      return { kind: "stale" };
+    }
     writeSeq++;
     clearWrite();
     retryFill = null;
     if (!prefsMigrated) migrationFillDone = true;
-    applyResponse(filled, gen);
+    return { kind: "filled", state: filled };
+  }
+
+  async function fillAfterNone(fields: Record<string, unknown>, gen: number): Promise<"applied" | "blocked"> {
+    const outcome = await fillLocked(fields, gen);
+    if (outcome.kind === "stale") {
+      triggerCheck();
+      return "blocked";
+    }
+    if (outcome.kind !== "filled") return "blocked";
+    applyResponse(outcome.state, gen);
     return "applied";
   }
 
@@ -586,7 +616,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   async function flushPendingsLocked(gen: number): Promise<"none" | "applied" | "failed" | "blocked"> {
     if (gen !== generation) return "none";
-    if (!access || !accessUsable() || !accessConfirmed) return "failed";
+    if (!access || !accessUsable() || !openDone) return "blocked";
     if (retryFill) return "blocked";
     const captured = scanPendings();
     if (captured.entries.length === 0) return "none";
@@ -637,10 +667,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   }
 
   function scheduleFlush() {
-    if (!access || !accessUsable() || !accessConfirmed) return;
+    if (!openDone || retryFill) return;
+    if (!access || !accessUsable()) return;
     const gen = generation;
     void withOriginLock(async () => {
-      if (gen !== generation || !accessUsable() || !accessConfirmed) return;
+      if (gen !== generation || !accessUsable() || !openDone || retryFill) return;
       await flushPendingsLocked(gen);
     }).catch(() => undefined);
   }
@@ -668,18 +699,19 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       const fields = prefsMigrated
         ? allSharedFromText(readKey(storage, SETTINGS_STORAGE_KEY))
         : migrationFields();
-      let filled: SettingsState;
-      try {
-        filled = await access.fill(fields);
-      } catch (error) {
-        if (gen === generation) handleOpError("write", error);
+      const outcome = await withOriginLock(async (): Promise<FillOutcome | "done"> => {
+        const result = await fillLocked(fields, gen);
+        if (gen !== generation) return { kind: "blocked" };
+        if (result.kind !== "filled") return result;
+        applyResponse(result.state, gen);
+        return "done";
+      });
+      if (gen !== generation) return;
+      if (outcome === "done") return;
+      if (outcome.kind === "stale") {
+        await refreshFromFile(gen);
         return;
       }
-      if (gen !== generation) return;
-      confirmAccess();
-      writeSeq++;
-      clearWrite();
-      applyResponse(filled, gen);
       return;
     }
     applyResponse(state, gen);
@@ -704,7 +736,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   async function runOpenFlow(gen: number) {
     if (!access || !accessUsable()) return;
-    ensureInitialCapture();
+    ensureBeforeFile();
     let readState: SettingsState | null = null;
     for (let attempt = 0; attempt < 50; attempt++) {
       if (gen !== generation) return;
@@ -722,33 +754,34 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     }
     if (!readState) return;
     clearRead();
-    ensureBeforeFile();
     prefsMigrated = readPrefsMigrated();
-    let last: SettingsState = readState;
-    if (!prefsMigrated || readState.found === "none") {
-      const fields = !prefsMigrated
-        ? migrationFields()
-        : allSharedFromText(readKey(storage, SETTINGS_STORAGE_KEY));
-      let filled: SettingsState;
-      try {
-        filled = await access.fill(fields);
-      } catch (error) {
-        if (gen === generation) handleOpError("write", error);
-        return;
+    const opened = await withOriginLock(async (): Promise<"done" | "blocked" | "stale"> => {
+      if (gen !== generation || !accessUsable()) return "blocked";
+      let last: SettingsState = readState;
+      if (!prefsMigrated || readState.found === "none") {
+        const fields = !prefsMigrated
+          ? migrationFields()
+          : allSharedFromText(readKey(storage, SETTINGS_STORAGE_KEY));
+        const outcome = await fillLocked(fields, gen);
+        if (gen !== generation) return "blocked";
+        if (outcome.kind === "stale") return "stale";
+        if (outcome.kind !== "filled") return "blocked";
+        last = outcome.state;
+        if (last.version !== null) markPrefsMigrated();
       }
-      if (gen !== generation) return;
-      confirmAccess();
-      writeSeq++;
-      clearWrite();
-      last = filled;
-      if (!prefsMigrated) migrationFillDone = true;
-      if (filled.version !== null) markPrefsMigrated();
-    }
-    openDone = true;
-    const outcome = await withOriginLock(() => flushPendingsLocked(gen));
+      openDone = true;
+      const flushOutcome = await flushPendingsLocked(gen);
+      if (gen !== generation) return "blocked";
+      if (flushOutcome === "blocked") return "blocked";
+      if (flushOutcome !== "applied") applyResponse(last, gen);
+      return "done";
+    });
     if (gen !== generation) return;
-    if (outcome === "blocked") return;
-    if (outcome !== "applied") applyResponse(last, gen);
+    if (opened === "stale") {
+      await runOpenFlow(gen);
+      return;
+    }
+    if (opened !== "done") return;
     await finishMigration();
   }
 
@@ -756,19 +789,21 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (!access || !accessUsable()) return;
     if (retryFill) {
       const fields = retryFill;
-      let filled: SettingsState;
-      try {
-        filled = await access.fill(fields);
-      } catch (error) {
-        if (gen === generation) handleOpError("write", error);
+      const outcome = await withOriginLock(async (): Promise<FillOutcome | "done"> => {
+        const result = await fillLocked(fields, gen);
+        if (gen !== generation) return { kind: "blocked" };
+        if (result.kind !== "filled") return result;
+        applyResponse(result.state, gen);
+        return "done";
+      });
+      if (gen !== generation) return;
+      if (outcome !== "done") {
+        if (outcome.kind === "stale") {
+          if (!openDone) await runOpenFlow(gen);
+          else await refreshFromFile(gen);
+        }
         return;
       }
-      if (gen !== generation) return;
-      confirmAccess();
-      writeSeq++;
-      clearWrite();
-      retryFill = null;
-      applyResponse(filled, gen);
       await finishMigration();
     }
     if (!openDone) {
@@ -804,22 +839,30 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   function runCheck(): Promise<void> {
     if (!started || !accessUsable()) return Promise.resolve();
-    if (currentCheck) return currentCheck;
+    if (currentCheck && currentCheckGen === generation) return currentCheck;
     const gen = generation;
-    currentCheck = (async () => {
+    const token = {};
+    currentCheckToken = token;
+    const check = (async () => {
       try {
         await performCheck(gen);
       } catch (error) {
         if (gen === generation) reportRead(error);
       } finally {
-        currentCheck = null;
-        if (checkQueued && started) {
-          checkQueued = false;
-          void runCheck();
+        if (currentCheckToken === token) {
+          currentCheck = null;
+          currentCheckGen = -1;
+          currentCheckToken = null;
+          if (checkQueued && started) {
+            checkQueued = false;
+            void runCheck();
+          }
         }
       }
     })();
-    return currentCheck;
+    currentCheck = check;
+    currentCheckGen = gen;
+    return check;
   }
 
   /** Foco, visibilidade e o relógio pedem uma conferência; se já houver uma em curso, ela terá outra depois. */
@@ -886,6 +929,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       if (started) return;
       started = true;
       ensureInitialCapture();
+      if (accessUsable()) ensureBeforeFile();
       attachListeners();
       startTicker();
       void runCheck();
@@ -907,6 +951,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       }
       if (local.length === 0 && shared.length === 0) return;
 
+      if (accessUsable()) ensureBeforeFile();
       const next: Record<string, unknown> = { ...settings };
       for (const [key, value] of [...local, ...shared]) next[key] = value;
       settings = next as unknown as UserSettings;
@@ -927,7 +972,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
       if (shared.length > 0) {
         for (const [field, value] of shared) createPending(field, value);
-        if (accessConfirmed) scheduleFlush();
+        if (openDone && !retryFill) scheduleFlush();
+        else triggerCheck();
       }
     },
     check() {

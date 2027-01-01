@@ -65,8 +65,44 @@ describe("acesso pelo Tauri", () => {
     await expect(access.read()).rejects.toBeInstanceOf(SettingsBackendUnavailable);
     expect(access.unavailable).toBe(true);
     const malformed = createSettingsAccess({ desktop: desktop(async () => undefined) as never, vite: false })!;
-    await expect(malformed.read()).rejects.toBeInstanceOf(SettingsBackendUnavailable);
-    expect(malformed.unavailable).toBe(true);
+    await expect(malformed.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+    expect(malformed.unavailable).toBe(false);
+  });
+
+  test("antes da primeira resposta boa, resposta quebrada no Tauri vira io e tenta de novo", async () => {
+    let malformed = true;
+    const shell = desktop(async (command) => {
+      if (command !== "app_settings_read") throw new Error(`comando inesperado: ${command}`);
+      return malformed ? undefined : state;
+    });
+    const access = createSettingsAccess({ desktop: shell as never, vite: false })!;
+    await expect(access.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+    expect(access.unavailable).toBe(false);
+    malformed = false;
+    expect(await access.read()).toEqual(state);
+  });
+
+  test("só desliga o Tauri quando o comando chamado não existe", async () => {
+    const wrong = createSettingsAccess({
+      desktop: desktop(async () => { throw new Error("Command app_settings_merge not found"); }) as never,
+      vite: false,
+    })!;
+    await expect(wrong.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "invalid" });
+    expect(wrong.unavailable).toBe(false);
+
+    const generic = createSettingsAccess({
+      desktop: desktop(async () => { throw new Error("file not found"); }) as never,
+      vite: false,
+    })!;
+    await expect(generic.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "invalid" });
+    expect(generic.unavailable).toBe(false);
+
+    const exact = createSettingsAccess({
+      desktop: desktop(async (command) => { throw new Error(`Command ${command} not found`); }) as never,
+      vite: false,
+    })!;
+    await expect(exact.read()).rejects.toBeInstanceOf(SettingsBackendUnavailable);
+    expect(exact.unavailable).toBe(true);
   });
 });
 
@@ -118,7 +154,43 @@ describe("acesso pelo Vite", () => {
 
     const network = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
     const down = createSettingsAccess({ desktop: null, fetch: network })!;
-    await expect(down.read()).rejects.toBeInstanceOf(SettingsBackendUnavailable);
+    await expect(down.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+    expect(down.unavailable).toBe(false);
+  });
+
+  test("antes da primeira resposta boa, falhas que não são ausência viram io e a próxima conferência tenta de novo", async () => {
+    let mode: "network" | "500" | "503" | "json" | "ok" = "network";
+    const fakeFetch = vi.fn(async () => {
+      if (mode === "network") throw new TypeError("Failed to fetch");
+      if (mode === "500") return new Response("erro interno", { status: 500 });
+      if (mode === "503") return new Response("ocupado", { status: 503 });
+      if (mode === "json") return jsonResponse({ foo: "bar" });
+      return jsonResponse(state);
+    }) as unknown as typeof fetch;
+    const access = createSettingsAccess({ desktop: null, fetch: fakeFetch })!;
+
+    await expect(access.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+    expect(access.unavailable).toBe(false);
+    for (const next of ["500", "503", "json"] as const) {
+      mode = next;
+      await expect(access.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "io" });
+      expect(access.unavailable).toBe(false);
+    }
+    mode = "ok";
+    expect(await access.read()).toEqual(state);
+  });
+
+  test("só desliga o Vite diante de ausência inequívoca", async () => {
+    for (const status of [404, 405]) {
+      const missing = vi.fn(async () => new Response("rota ausente", { status })) as unknown as typeof fetch;
+      const access = createSettingsAccess({ desktop: null, fetch: missing })!;
+      await expect(access.read()).rejects.toBeInstanceOf(SettingsBackendUnavailable);
+      expect(access.unavailable).toBe(true);
+    }
+    const contract = vi.fn(async () => jsonResponse({ code: "busy", message: "trava" }, 404)) as unknown as typeof fetch;
+    const withContract = createSettingsAccess({ desktop: null, fetch: contract })!;
+    await expect(withContract.read()).rejects.toMatchObject({ name: "SettingsFileError", code: "busy" });
+    expect(withContract.unavailable).toBe(false);
   });
 
   test("depois de conhecido, um erro de rede do Vite é io e mantém o acesso", async () => {

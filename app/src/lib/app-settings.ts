@@ -128,15 +128,13 @@ function remoteRefusal(error: unknown): { code: string; message: string } | null
   return { code: error.code, message: typeof error.message === "string" ? error.message : "" };
 }
 
-/** O Tauri recusa um comando que o shell antigo não tem com um texto sem `code`. */
-function isMissingCommand(error: unknown): boolean {
-  const text = messageOf(error);
-  return /not found|não existe|unknown command|command .* not/i.test(text);
+/** O Tauri recusa um comando que o shell antigo não tem com o texto `Command <nome> not found`. */
+function isMissingCommand(error: unknown, command: string): boolean {
+  return messageOf(error).trim() === `Command ${command} not found`;
 }
 
 function createTauriAccess(desktop: Desktop): SettingsAccess {
   let unavailable = false;
-  let established = false;
 
   const markUnavailable = () => {
     unavailable = true;
@@ -153,31 +151,20 @@ function createTauriAccess(desktop: Desktop): SettingsAccess {
       const refusal = remoteRefusal(error);
       if (refusal) {
         if (isSettingsErrorCode(refusal.code)) {
-          established = true;
           throw new SettingsFileError(refusal.code, refusal.message);
-        }
-        if (!established) {
-          markUnavailable();
-          throw new SettingsBackendUnavailable(refusal.message);
         }
         throw new SettingsFileError("invalid", refusal.message || `recusa desconhecida: ${refusal.code}`);
       }
-      if (isMissingCommand(error)) {
+      if (isMissingCommand(error, command)) {
         markUnavailable();
         throw new SettingsBackendUnavailable(messageOf(error));
       }
       // Uma recusa sem `code` (argumento que nem virou JSON) conta como `invalid`.
-      established = true;
       throw new SettingsFileError("invalid", messageOf(error));
     }
     if (!valid(raw)) {
-      if (!established) {
-        markUnavailable();
-        throw new SettingsBackendUnavailable(`resposta inválida de ${command}`);
-      }
       throw new SettingsFileError("io", `resposta inválida de ${command}`);
     }
-    established = true;
     return raw;
   }
 
@@ -206,7 +193,6 @@ function createTauriAccess(desktop: Desktop): SettingsAccess {
 
 function createViteAccess(doFetch: typeof fetch): SettingsAccess {
   let unavailable = false;
-  let established = false;
 
   const markUnavailable = () => {
     unavailable = true;
@@ -218,17 +204,18 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
     try {
       response = await doFetch(path, init);
     } catch (error) {
-      if (!established) {
-        markUnavailable();
-        throw new SettingsBackendUnavailable(messageOf(error));
-      }
+      throw new SettingsFileError("io", messageOf(error) || "sem resposta do Vite");
+    }
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
       throw new SettingsFileError("io", messageOf(error) || "sem resposta do Vite");
     }
     let payload: unknown = null;
     let parsed = false;
     try {
-      const text = await response.text();
-      payload = text ? JSON.parse(text) : null;
+      payload = JSON.parse(text);
       parsed = true;
     } catch {
       parsed = false;
@@ -236,24 +223,23 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
     if (!response.ok) {
       const refusal = parsed ? remoteRefusal(payload) : null;
       if (refusal && isSettingsErrorCode(refusal.code)) {
-        established = true;
         throw new SettingsFileError(refusal.code, refusal.message);
       }
-      // Sem corpo do contrato (rota ausente, HTML do preview, recusa de outro servidor): não há gravador aqui.
-      if (!established) {
+      // Recusa sem corpo do contrato: 4xx é ausência de rota/gravador; 5xx é falha a tentar de novo.
+      if (response.status >= 400 && response.status < 500) {
         markUnavailable();
         throw new SettingsBackendUnavailable(refusal?.message || `HTTP ${response.status}`);
       }
       throw new SettingsFileError("io", refusal?.message || `HTTP ${response.status}`);
     }
-    if (!parsed || !valid(payload)) {
-      if (!established) {
-        markUnavailable();
-        throw new SettingsBackendUnavailable("resposta fora do contrato de preferências");
-      }
+    if (!parsed) {
+      // 200 com HTML (o `vite preview`): não há plugin nem gravador atrás desta origem.
+      markUnavailable();
+      throw new SettingsBackendUnavailable("resposta fora do contrato de preferências");
+    }
+    if (!valid(payload)) {
       throw new SettingsFileError("io", "resposta fora do contrato de preferências");
     }
-    established = true;
     return payload;
   }
 

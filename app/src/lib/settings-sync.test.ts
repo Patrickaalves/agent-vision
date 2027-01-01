@@ -321,6 +321,58 @@ describe("falha ao salvar e recarga", () => {
     expect(sync.settings.accent).toBe("pink");
     expect(errors.some((error) => error.code === "storage")).toBe(true);
   });
+
+  test("primeira leitura falha, a mudança fica pendente e chega ao arquivo na próxima abertura", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const first = backend.makeAccess();
+    first.mocks.read.mockRejectedValue(new SettingsFileError("busy", "trava"));
+    const a = open({ access: first.access, storage });
+    a.sync.start();
+    await a.sync.check();
+    expect(a.errors.length).toBeGreaterThan(0);
+
+    a.sync.change({ accent: "pink" });
+    expect(storage.pendingKeys()).toHaveLength(1);
+    a.sync.stop();
+
+    const second = backend.makeAccess();
+    const b = open({ access: second.access, storage });
+    b.sync.start();
+    await b.sync.check();
+    await settle();
+    expect(b.sync.settings).toMatchObject({ theme: "dark", accent: "pink" });
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "pink" });
+    expect(storage.pendingKeys()).toEqual([]);
+  });
+
+  test("ausência confirmada apaga só os pendentes e o before-file criados por esta página quando nunca migrou", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    const original = JSON.stringify({ theme: "dark" });
+    storage.setItem(SETTINGS_STORAGE_KEY, original);
+    storage.setItem(
+      SETTINGS_PENDING_PREFIX + "outra-aba",
+      JSON.stringify({ at: 1, field: "accent", value: "pink" }),
+    );
+    let rejectRead!: (error: unknown) => void;
+    const first = backend.makeAccess();
+    first.mocks.read.mockImplementationOnce(() => new Promise<SettingsState>((_, reject) => { rejectRead = reject; }));
+    const a = open({ access: first.access, storage });
+    a.sync.start();
+    await settle();
+    a.sync.change({ theme: "light" });
+    expect(storage.pendingKeys().sort()).toHaveLength(2);
+    expect(storage.getItem(SETTINGS_BEFORE_FILE_KEY)).not.toBeNull();
+
+    rejectRead(new SettingsBackendUnavailable());
+    await settle();
+    await a.sync.check();
+    expect(storage.pendingKeys()).toEqual([SETTINGS_PENDING_PREFIX + "outra-aba"]);
+    expect(storage.getItem(SETTINGS_BEFORE_FILE_KEY)).toBeNull();
+    expect(storage.rawSettings()).toMatchObject({ theme: "light" });
+  });
 });
 
 describe("duas janelas", () => {
@@ -411,6 +463,51 @@ describe("migração", () => {
     await other.sync.check();
     expect(JSON.parse(otherStorage.getItem(SETTINGS_BEFORE_FILE_KEY)!)).toEqual({ settings: original, done: false });
     expect(otherStorage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true");
+  });
+
+  test("primeira leitura falha e a mudança preserva o before-file original byte a byte", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    const original = JSON.stringify({ theme: "dark", accent: "pink", campoFuturo: 7 });
+    storage.setItem(SETTINGS_STORAGE_KEY, original);
+    const first = backend.makeAccess();
+    first.mocks.read.mockRejectedValueOnce(new SettingsFileError("io", "disco"));
+    const a = open({ access: first.access, storage });
+    a.sync.start();
+    await a.sync.check();
+    expect(a.errors).toHaveLength(1);
+
+    a.sync.change({ theme: "light" });
+    const stored = storage.getItem(SETTINGS_BEFORE_FILE_KEY);
+    expect(stored).not.toBeNull();
+    expect(JSON.parse(stored!).settings).toBe(original);
+    a.sync.stop();
+
+    const b = open({ access: backend.makeAccess().access, storage });
+    b.sync.start();
+    await b.sync.check();
+    expect(JSON.parse(storage.getItem(SETTINGS_BEFORE_FILE_KEY)!).settings).toBe(original);
+  });
+
+  test("abertura incompleta com fill da migração recusado não envia merge nem troca o resto", async () => {
+    const backend = createBackend({ theme: "light" });
+    const storage = new FakeStorage();
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ theme: "dark", accent: "pink" }));
+    const { access, mocks } = backend.makeAccess();
+    mocks.fill.mockRejectedValue(new SettingsFileError("busy", "trava"));
+    const { sync, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    expect(errors.length).toBeGreaterThan(0);
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
+
+    sync.change({ language: "pt-BR" });
+    await settle();
+    await settle();
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(sync.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    expect(storage.rawSettings()).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    expect(storage.pendingKeys()).toHaveLength(1);
   });
 
   test("readCliMascots continua valendo na migração e ao aplicar a resposta do arquivo", async () => {
@@ -511,6 +608,52 @@ describe("found: none", () => {
     expect(sync.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
     expect(mocks.version.mock.calls.length).toBeGreaterThanOrEqual(beforeVersion);
   });
+
+  test("read none no refresh com fill falho guarda os campos para a próxima conferência", async () => {
+    const backend = createBackend({ theme: "dark", accent: "pink" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+
+    backend.file.deleteFile();
+    mocks.fill.mockRejectedValueOnce(new SettingsFileError("busy", "trava"));
+    await sync.check();
+    expect(errors).toHaveLength(1);
+
+    backend.file.setExternal({ language: "pt-BR" });
+    const base = applied.length;
+    await sync.check();
+    expect(sync.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    for (const entry of applied.slice(base)) {
+      expect(entry).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    }
+  });
+
+  test("read none na abertura com fill falho guarda os campos para a próxima conferência", async () => {
+    const backend = createBackend();
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const { access, mocks } = backend.makeAccess();
+    mocks.fill.mockRejectedValueOnce(new SettingsFileError("busy", "trava"));
+    const { sync, applied, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    expect(errors).toHaveLength(1);
+    expect(applied).toEqual([]);
+    expect(storage.rawSettings()).toMatchObject({ theme: "dark", accent: "pink" });
+
+    backend.file.setExternal({ language: "pt-BR" });
+    await sync.check();
+    expect(sync.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    for (const entry of applied) {
+      expect(entry).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
+    }
+  });
 });
 
 describe("conferência", () => {
@@ -582,7 +725,7 @@ describe("conferência", () => {
     const storage = new FakeStorage();
     migrated(storage, { theme: "dark" });
     const { access, mocks } = backend.makeAccess();
-    const { sync } = open({ access, storage });
+    const { sync, applied } = open({ access, storage });
     sync.start();
     await sync.check();
 
@@ -602,11 +745,97 @@ describe("conferência", () => {
     expect(sync.settings).toMatchObject({ theme: "light", accent: "pink" });
 
     // O read antigo chega com o conteúdo de antes do merge: é descartado e outro é feito.
+    const beforeRelease = applied.length;
     releaseRead({ found: "ok", settings: { theme: "dark" }, version: "v2", wallpaper: null });
     await settle();
     await sync.check();
     expect(mocks.read.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(sync.settings).toMatchObject({ theme: "light", accent: "pink" });
+    for (const entry of applied.slice(beforeRelease)) {
+      expect(entry).toMatchObject({ theme: "light", accent: "pink" });
+    }
+  });
+
+  test("fill em voo não sobrescreve uma mudança aplicada pelo merge", async () => {
+    const backend = createBackend({ theme: "dark", accent: "pink" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied } = open({ access, storage });
+    sync.start();
+    await sync.check();
+
+    backend.file.deleteFile();
+    let releaseFill!: (state: SettingsState & { added: string[] }) => void;
+    mocks.fill.mockImplementationOnce(() => new Promise<SettingsState & { added: string[] }>((resolve) => { releaseFill = resolve; }));
+    const pendingCheck = sync.check();
+    await settle();
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
+
+    sync.change({ accent: "blue" });
+    await settle();
+    const base = applied.length;
+    releaseFill({ found: "ok", settings: { theme: "dark", accent: "pink" }, version: "v-antiga", wallpaper: null, added: [] });
+    await settle();
+    await settle();
+    await pendingCheck;
+    await sync.check();
+    await settle();
+    for (const entry of applied.slice(base)) {
+      expect(entry.accent).toBe("blue");
+    }
+    expect(sync.settings).toMatchObject({ theme: "dark", accent: "blue" });
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "blue" });
+  });
+
+  test("fill cuja gravação mudou durante a espera é descartado e relido", async () => {
+    const backend = createBackend({ theme: "dark", accent: "pink" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const locks = {
+      request: <T,>(_name: string, callback: () => Promise<T>) => callback(),
+    };
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied } = open({ access, storage, locks });
+    sync.start();
+    await sync.check();
+
+    backend.file.deleteFile();
+    let releaseFill!: (state: SettingsState & { added: string[] }) => void;
+    mocks.fill.mockImplementationOnce(() => new Promise<SettingsState & { added: string[] }>((resolve) => { releaseFill = resolve; }));
+    const pendingCheck = sync.check();
+    await settle();
+    sync.change({ accent: "blue" });
+    await settle();
+    await settle();
+    const base = applied.length;
+    releaseFill({ found: "ok", settings: { theme: "dark", accent: "pink" }, version: "v-antiga", wallpaper: null, added: [] });
+    await settle();
+    await settle();
+    await pendingCheck;
+    await settle();
+    for (const entry of applied.slice(base)) {
+      expect(entry.accent).toBe("blue");
+    }
+    expect(sync.settings).toMatchObject({ theme: "dark", accent: "blue" });
+    expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "blue" });
+  });
+
+  test("start, stop e start seguidos aplicam o arquivo sem avançar o relógio e migram uma vez", async () => {
+    const backend = createBackend({ theme: "light" });
+    const storage = new FakeStorage();
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ theme: "dark", accent: "pink" }));
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied } = open({ access, storage });
+    sync.start();
+    sync.stop();
+    sync.start();
+    await settle();
+    await settle();
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
+    expect(backend.file.settings).toMatchObject({ accent: "pink" });
+    expect(sync.settings).toMatchObject({ theme: "light", accent: "pink" });
+    expect(applied.length).toBeGreaterThan(0);
   });
 
   test("usa navigator.locks na fila de pendentes", async () => {
