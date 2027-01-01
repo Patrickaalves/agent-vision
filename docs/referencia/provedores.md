@@ -242,7 +242,7 @@ outro que falta. É opcional.
 {"jsonrpc":"2.0","id":3,"result":{"status":200,"text":"{\"issues\":[]}"}}
 ```
 
-- **Domínios e origens locais:** só os que o usuário liberou em `http`, nas [extensões](extensoes.md#chamadas-com-credencial). Aceita domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback com porta explícita (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Funciona com
+- **Domínios e origens locais:** só os que o usuário liberou em `http`, nas [extensões](extensoes.md#chamadas-com-credencial). Aceita domínios HTTPS na porta padrão (ex.: `empresa.atlassian.net`) ou origens HTTP em loopback, na porta exata (ex.: `http://127.0.0.1:49374`, `http://localhost:49374`, `http://[::1]:49374`). Sem porta, `http://localhost` libera só a 80. Funciona com
   `permissions.network = false`.
 - **Cabeçalhos:** `accept`, `accept-language`, `content-type`, `if-match`, `if-none-match`, `mcp-session-id`, `mcp-protocol-version` e `x-*`. O de autenticação é do daemon. Quando o servidor devolve `Mcp-Session-Id`, ele volta em `result.headers["mcp-session-id"]`.
 - **Redirecionamento:** só para o mesmo esquema, host e porta. Um `GET` segue qualquer um; os outros métodos, só o `307` e o `308`, que repetem o pedido como ele é.
