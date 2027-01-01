@@ -118,6 +118,9 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
     ["Densidade", "Compacta"],
     ["Janelas", "Coladas"],
     ["Espaço entre as janelas", "12 px"],
+    ["Estilo dos grupos de abas", "Linha"],
+    ["Posição da linha do grupo", "Embaixo"],
+    ["Cor da aba ativa no grupo", "Do grupo"],
     ["Arredondamento", "Médio"],
     ["Reduzir animações", "Sempre"],
   ]) await run(option(ref!, label!));
@@ -140,6 +143,7 @@ test("a aparência vale na hora e, com os padrões de delegação, após reabrir
   const rootAttributes = () =>
     Object.fromEntries(Object.keys(appearance).map((name) => [name, document.documentElement.getAttribute(name)]));
   expect(rootAttributes()).toEqual(appearance);
+  expect(loadUserSettings()).toMatchObject({ tabGroupStyle: "line", tabGroupLine: "bottom", tabGroupActive: "group" });
   app.unmount();
 
   renderApp();
@@ -327,6 +331,7 @@ test("o campo de modelo consulta a CLI ao abrir e omite os modelos bloqueados", 
 test("o companheiro do campo começa desligado e é escolhido pelo mascote", async () => {
   await openSettings();
   openTab("Conversa");
+  openTab("Ajudas e mascotes");
   const pick = (name: string) => within(screen.getByRole("radiogroup", { name: "Companheiro no campo da conversa" })).getByRole("radio", { name });
   expect(pick("Desligado").getAttribute("aria-checked")).toBe("true");
   fireEvent.click(pick("Coruja"));
@@ -347,6 +352,7 @@ test("Sortear deixa escolher quem entra, e a lista só vale com ele ligado", asy
   vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
   await openSettings();
   openTab("Conversa");
+  openTab("Ajudas e mascotes");
   const pool = () => within(screen.getByRole("group", { name: "Quem entra no sorteio" }));
   const inPool = (name: string) => pool().getByRole("checkbox", { name });
   expect(screen.queryByRole("group", { name: "Quem entra no sorteio" })).toBeNull();
@@ -366,6 +372,7 @@ test("cada CLI ganha o mascote escolhido, e voltar à coruja apaga a escolha", a
   vi.spyOn(api, "packages").mockResolvedValue([foxPackage]);
   await openSettings();
   openTab("Conversa");
+  openTab("Ajudas e mascotes");
   const group = () => screen.getByRole("group", { name: "Mascote de cada CLI" });
   const pick = async (name: string) => {
     fireEvent.click(within(group()).getByRole("combobox", { name: "Codex" }));

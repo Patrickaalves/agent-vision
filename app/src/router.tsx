@@ -54,6 +54,7 @@ import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
+import { AssistantNewsButton } from "@/components/AssistantNewsButton";
 import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
@@ -87,10 +88,11 @@ import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
-import { useDocumentTitle } from "@/hooks/use-document-title";
+import { DocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { AssistantNewsHost } from "@/lib/assistant-news";
 import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
 import { useTray } from "@/lib/tray";
@@ -102,7 +104,7 @@ import { Brand, VersionMismatch } from "@/components/VersionStatus";
 import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { panel, usePanel } from "@/lib/bottom-panel";
-import { isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
 import { WorkbenchTabs } from "@/components/workbench/WorkbenchTabs";
@@ -187,7 +189,6 @@ function AppShell() {
   }, [settings.language]);
   useRestoreLastLocation();
   setItemTitles(settings.taskItemTitle);
-  useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
   useNoticeOpener();
@@ -232,6 +233,7 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
+    <DocumentTitle settings={settings} />
     <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
@@ -304,6 +306,7 @@ function AppShell() {
           <ConnectionIndicator connection={connection} />
           <UpdateButton />
           <AttentionButton />
+          {!settings.toolWindowStripes && settings.helpBot && <AssistantNewsButton />}
           <ActivityButton />
           {/* Com as faixas, os botões delas já abrem estas janelas; aqui seriam repetidos. */}
           {!settings.toolWindowStripes && <Button
@@ -335,7 +338,7 @@ function AppShell() {
         <TaskWorkspaceProvider>
           <PluginStripes value={pluginWindows.stripes}>
           <Workbench
-            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...(["plugins", "pluginsLeft"] as const).filter((id) => pluginWindows.panels[id])]}
+            available={["projects", "console", "services", "workItems", "activity", "review", ...(settings.helpBot ? ["help"] : []), ...Object.values(PLUGIN_WINDOW).filter((id) => pluginWindows.panels[id])]}
             stripes={settings.toolWindowStripes}
             split={settings.workbenchTabs ? <WorkbenchSplitPane /> : null}
             contents={{
@@ -359,6 +362,7 @@ function AppShell() {
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />
+          <AssistantNewsHost />
           <CloseGuard />
           <UpdateHost />
           <NewsHost />

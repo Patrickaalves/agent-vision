@@ -40,6 +40,12 @@ export const DENSITIES = ["comfortable", "compact"] as const;
 export const PANES = ["theme", "separated", "joined"] as const;
 /** O espaço entre as janelas separadas, em px; `theme` segue o tema (os vidros com profundidade têm o próprio). */
 export const PANE_GAPS = ["theme", "2", "4", "6", "8", "12", "16"] as const;
+/** Como a barra de abas mostra um grupo: um fundo da cor dele, ou o nome numa caixa e uma linha nas abas. */
+export const TAB_GROUP_STYLES = ["filled", "line"] as const;
+/** De que lado das abas fica a linha do grupo, no estilo `line`. */
+export const TAB_GROUP_LINES = ["top", "bottom"] as const;
+/** A cor da aba ativa dentro de um grupo: a de destaque do tema, como fora dele, ou a do grupo. */
+export const TAB_GROUP_ACTIVES = ["theme", "group"] as const;
 export const RADII = ["none", "sm", "md"] as const;
 export const MOTIONS = ["system", "always", "never"] as const;
 /** Como o texto novo entra na tela (`lib/text-motion.ts`). */
@@ -154,6 +160,9 @@ export type FontSize = (typeof FONT_SIZES)[number];
 export type Density = (typeof DENSITIES)[number];
 export type Panes = (typeof PANES)[number];
 export type PaneGap = (typeof PANE_GAPS)[number];
+export type TabGroupStyle = (typeof TAB_GROUP_STYLES)[number];
+export type TabGroupLine = (typeof TAB_GROUP_LINES)[number];
+export type TabGroupActive = (typeof TAB_GROUP_ACTIVES)[number];
 export type Radius = (typeof RADII)[number];
 export type ReduceMotion = (typeof MOTIONS)[number];
 export type TextAnimation = (typeof TEXT_ANIMATIONS)[number];
@@ -275,6 +284,11 @@ export type UserSettings = {
   browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
+  voiceInput: boolean;
+  /** Quem reconhece o ditado: vazio é o TinyASR, no computador; `provedor/modelo`, um plugin. */
+  voiceModel: string;
+  voiceLanguage: "pt" | "en" | "es" | "it" | "auto";
+  voiceClean: boolean;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
   messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
   /**
@@ -331,6 +345,10 @@ export type UserSettings = {
   toolWindowStripes: boolean;
   /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
   workbenchTabs: boolean;
+  /** Visual dos grupos na barra de abas. */
+  tabGroupStyle: TabGroupStyle;
+  tabGroupLine: TabGroupLine;
+  tabGroupActive: TabGroupActive;
   /** Liga/desliga geral dos avisos de fim de tarefa; os campos `notify*` refinam quais e como. */
   notifications: boolean;
   notifyCompleted: boolean;
@@ -446,6 +464,8 @@ export type UserSettings = {
   delegateMode: DelegateModeDefault;
   /** O Delegar começa com a tarefa isolada numa worktree (só em repositório git com commit). */
   delegateIsolated: boolean;
+  /** A conversa nova começa numa worktree, se o projeto não disser outra coisa. */
+  chatIsolated: boolean;
   /** O Delegar abre com as Opções expandidas. */
   delegateOptionsOpen: boolean;
 };
@@ -521,6 +541,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   browserFollow: true,
   browserPresence: true,
   toolDiffs: "block",
+  voiceInput: false,
+  voiceModel: "",
+  voiceLanguage: "pt",
+  voiceClean: false,
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "compact",
@@ -554,6 +578,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   helpBot: true,
   toolWindowStripes: true,
   workbenchTabs: true,
+  tabGroupStyle: "filled",
+  tabGroupLine: "top",
+  tabGroupActive: "theme",
   notifications: true,
   notifyCompleted: true,
   notifyFailed: true,
@@ -620,6 +647,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   coordinatorPreset: DEFAULT_COORDINATOR,
   delegateMode: "none",
   delegateIsolated: false,
+  chatIsolated: false,
   delegateOptionsOpen: false,
 };
 
@@ -743,6 +771,10 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
+    voiceInput: bool(values.voiceInput, d.voiceInput),
+    voiceModel: typeof values.voiceModel === "string" && /^([\w-]+\/.{0,100})?$/.test(values.voiceModel) ? values.voiceModel : d.voiceModel,
+    voiceLanguage: oneOf(["pt", "en", "es", "it", "auto"] as const, values.voiceLanguage, d.voiceLanguage),
+    voiceClean: bool(values.voiceClean, d.voiceClean),
     messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),
@@ -771,6 +803,9 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
+    tabGroupStyle: oneOf(TAB_GROUP_STYLES, values.tabGroupStyle, d.tabGroupStyle),
+    tabGroupLine: oneOf(TAB_GROUP_LINES, values.tabGroupLine, d.tabGroupLine),
+    tabGroupActive: oneOf(TAB_GROUP_ACTIVES, values.tabGroupActive, d.tabGroupActive),
     notifications: bool(values.notifications, d.notifications),
     notifyCompleted: bool(values.notifyCompleted, d.notifyCompleted),
     notifyFailed: bool(values.notifyFailed, d.notifyFailed),
@@ -836,6 +871,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     defaultModels: readModels(values.defaultModels),
     delegateMode: oneOf(DELEGATE_MODE_DEFAULTS, values.delegateMode, d.delegateMode),
     delegateIsolated: bool(values.delegateIsolated, d.delegateIsolated),
+    chatIsolated: bool(values.chatIsolated, d.chatIsolated),
     delegateOptionsOpen: bool(values.delegateOptionsOpen, d.delegateOptionsOpen),
     coordinatorPreset: isPresetChoice(values.coordinatorPreset) ? values.coordinatorPreset : d.coordinatorPreset,
     claudeAccount: typeof values.claudeAccount === "string" && values.claudeAccount.length <= 120 ? values.claudeAccount : d.claudeAccount,

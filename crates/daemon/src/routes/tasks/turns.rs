@@ -262,6 +262,11 @@ pub(super) async fn answer_question(
     respond(blocking(&s.manager, answer).await)
 }
 
+/// O usuário não vai responder à pergunta. Devolve a tarefa. Só o token mestre, como em [`answer_question`].
+pub(super) async fn ignore_question(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>) -> Response {
+    respond(blocking(&s.manager, move |m| m.ignore_question(id, number)).await)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SuggestionBody {
@@ -272,6 +277,11 @@ pub(super) struct SuggestionBody {
 /// tarefa que a guarda, com o id do que nasceu dela.
 pub(super) async fn resolve_suggestion(State(s): State<AppState>, Path((id, number)): Path<(Uuid, u32)>, Json(body): Json<SuggestionBody>) -> Response {
     respond(blocking(&s.manager, move |m| m.resolve_suggestion(id, number, body.action)).await)
+}
+
+/// O usuário pediu que a conversa parada no limite do plano continue quando ele renovar, mesmo com a opção geral desligada.
+pub(super) async fn ask_limit_resume(State(s): State<AppState>, Path(id): Path<Uuid>) -> Response {
+    respond(blocking(&s.manager, move |m| m.ask_limit_resume(id)).await)
 }
 
 /// A conversa parada no limite do plano não continua mais sozinha (ADR 0106).
