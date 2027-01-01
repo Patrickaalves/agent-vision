@@ -134,3 +134,42 @@ test("o botão direito junta as telas sem arrastar", async () => {
   expect(await view.findByText("Conteúdo dois")).toBeTruthy();
   expect(view.getByText("Conteúdo um")).toBeTruthy();
 });
+
+const stripeOf = (name: string) => button(name).closest<HTMLElement>("[data-stripe-group]")!.dataset.stripeGroup;
+
+test("arrastar um plugin para a outra faixa move só o ícone dele", async () => {
+  const view = within(await openWindow(true));
+  const mouse = { pointerId: 1, pointerType: "mouse", button: 0 };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("av-workbench")) return new DOMRect(0, 100, 1080, 800);
+    if (this.dataset.stripe) return new DOMRect(this.dataset.stripe === "left" ? 0 : 1040, 100, 40, 800);
+    if (this.dataset.stripeGroup) return this.dataset.stripeGroup === "bottom" ? new DOMRect(0, 830, 40, 70) : new DOMRect(0, 100, 40, 40);
+    return new DOMRect(0, 0, 0, 0);
+  });
+  const from = document.querySelector<HTMLElement>('[data-stripe-key$="dois/tela"]')!;
+  from.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(from, { ...mouse, clientX: 1060, clientY: 120 });
+  fireEvent.pointerMove(from, { ...mouse, clientX: 20, clientY: 200 });
+  expect([...document.querySelectorAll<HTMLElement>("[data-dragging]")].map((b) => b.dataset.stripeButton)).toEqual(["dois/tela"]);
+  fireEvent.pointerUp(from, { ...mouse, clientX: 20, clientY: 200 });
+  fireEvent.click(from, { detail: 1 });
+
+  await waitFor(() => expect(document.querySelector('[data-stripe-group=left] [data-stripe-button="dois/tela"]')).not.toBeNull());
+  expect(stripeOf("um")).toBe("right");
+  // A janela aberta não muda, e a tela movida só abre quando pedirem.
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+  expect(screen.queryByText("Conteúdo dois")).toBeNull();
+  fireEvent.click(document.querySelector('[data-stripe-button="dois/tela"]')!);
+  expect((await screen.findByText("Conteúdo dois")).closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsLeft");
+  expect(view.getByText("Conteúdo um")).toBeTruthy();
+});
+
+test("Mover para leva a tela aberta para baixo, ainda aberta, e a outra fica", async () => {
+  await openWindow(true);
+  fireEvent.contextMenu(button("um"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mover para" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Embaixo" }));
+  await waitFor(() => expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsBottom"));
+  expect(stripeOf("dois")).toBe("right");
+  expect(screen.queryByText("Conteúdo dois")).toBeNull();
+});
