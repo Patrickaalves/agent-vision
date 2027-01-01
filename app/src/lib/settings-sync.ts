@@ -151,7 +151,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let knownWallpaper: string | null = null;
   let openDone = false;
   let migrationFillDone = false;
-  let retryFill: Record<string, unknown> | null = null;
+  /** Campos do `fill` devido: nenhuma outra resposta do arquivo vale até ele dar certo. */
+  let dueFill: Record<string, unknown> | null = null;
   let writeSeq = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   let listenersAttached = false;
@@ -377,19 +378,17 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       } catch (error) {
         if (gen === generation) {
           handleOpError("write", error);
-          retryFill = fields;
+          dueFill = fields;
         }
         return "blocked";
       }
       if (gen !== generation) return "blocked";
+      // O fill gravou; nada mais fica devendo antes de reler ou aplicar.
+      dueFill = null;
       confirmPendingAccess(storage, memoryPendings);
-      if (seq !== writeSeq) {
-        retryFill = null;
-        return "stale";
-      }
+      if (seq !== writeSeq) return "stale";
       writeSeq++;
       clearWrite();
-      retryFill = null;
       if (!prefsMigrated) migrationFillDone = true;
       applyResponse(filled, gen);
       return "applied";
@@ -402,10 +401,13 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   }
 
   async function refreshFromFile(gen: number) {
+    if (dueFill) return;
     const state = await readFresh(gen);
     if (!state) return;
+    if (dueFill) return;
     if (state.found === "none") {
-      await fillAndApply(noneFields(readKey(storage, SETTINGS_STORAGE_KEY)), gen);
+      dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));
+      await fillAndApply(dueFill, gen);
       return;
     }
     applyResponse(state, gen);
@@ -413,7 +415,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
   async function bulkMergeLocked(gen: number): Promise<BulkOutcome> {
     if (gen !== generation) return "none";
-    if (!access || !accessUsable() || !openDone || retryFill) return "blocked";
+    if (!access || !accessUsable() || !openDone || dueFill) return "blocked";
     const captured = scanPendings(storage, memoryPendings);
     if (captured.entries.length === 0) return "none";
     const latest = latestByField(captured.entries);
@@ -442,7 +444,10 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     confirmPendingAccess(storage, memoryPendings);
     writeSeq++;
     clearWrite();
-    if (response.found === "none") return { kind: "fill", fields: noneFields(before) };
+    if (response.found === "none") {
+      dueFill = noneFields(before);
+      return { kind: "fill", fields: dueFill };
+    }
     applyResponse(response, gen);
     return "applied";
   }
@@ -481,7 +486,8 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       writeSeq++;
       clearWrite();
       if (response.found === "none") {
-        return { kind: "fill", fields: noneFields(before), remaining: entries.slice(index + 1) };
+        dueFill = noneFields(before);
+        return { kind: "fill", fields: dueFill, remaining: entries.slice(index + 1) };
       }
       applyResponse(response, gen);
       applied = true;
@@ -516,11 +522,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   }
 
   function scheduleFlush() {
-    if (!openDone || retryFill) return;
+    if (!openDone || dueFill) return;
     if (!access || !accessUsable()) return;
     const gen = generation;
     void (async () => {
-      if (gen !== generation || !accessUsable() || !openDone || retryFill) return;
+      if (gen !== generation || !accessUsable() || !openDone || dueFill) return;
       await flushPendings(gen);
     })().catch(() => undefined);
   }
@@ -545,13 +551,16 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   async function runOpenFlow(gen: number) {
     if (!access || !accessUsable()) return;
     ensureBeforeFile();
+    if (dueFill) return;
     const readState = await readFresh(gen);
     if (!readState) return;
+    if (dueFill) return;
     prefsMigrated = readPrefsMigrated(storage, beforeFile);
     const hadPendings = scanPendings(storage, memoryPendings).entries.length > 0;
     let last: SettingsState | null = readState;
     if (!prefsMigrated || readState.found === "none") {
-      const outcome = await fillAndApply(noneFields(readKey(storage, SETTINGS_STORAGE_KEY)), gen);
+      dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));
+      const outcome = await fillAndApply(dueFill, gen);
       if (gen !== generation) return;
       if (outcome !== "applied") return;
       if (appliedVersion !== null) markPrefsMigrated();
@@ -566,14 +575,15 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       await finishMigration();
       return;
     }
+    if (dueFill) return;
     if (flushOutcome !== "applied" && last) applyResponse(last, gen);
     await finishMigration();
   }
 
   async function performCheck(gen: number) {
     if (!access || !accessUsable()) return;
-    if (retryFill) {
-      const outcome = await fillAndApply(retryFill, gen);
+    if (dueFill) {
+      const outcome = await fillAndApply(dueFill, gen);
       if (gen !== generation) return;
       if (outcome !== "applied") return;
       await finishMigration();
@@ -582,7 +592,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       await runOpenFlow(gen);
       return;
     }
-    if (retryFill) return;
+    if (dueFill) return;
     const outcome = await flushPendings(gen);
     if (gen !== generation) return;
     if (outcome === "blocked") return;
@@ -748,7 +758,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
       if (shared.length > 0) {
         for (const [field, value] of shared) queuePending(field, value);
-        if (openDone && !retryFill) scheduleFlush();
+        if (openDone && !dueFill) scheduleFlush();
         else triggerCheck();
       }
     },

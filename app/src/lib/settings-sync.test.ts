@@ -868,6 +868,111 @@ describe("found: none", () => {
       expect(entry).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
     }
   });
+
+  test("conferência no version não aplica o arquivo do merge none enquanto o fill está em voo", async () => {
+    const backend = createBackend({ theme: "dark", accent: "pink" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const { access, mocks } = backend.makeAccess();
+    const originalFill = mocks.fill.getMockImplementation()!;
+    const { sync, applied, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+
+    const keep = { theme: "dark", accent: "pink" };
+    const assertKept = () => {
+      expect(sync.settings).toMatchObject(keep);
+      expect(storage.rawSettings()).toMatchObject(keep);
+      for (const entry of applied) expect(entry).toMatchObject(keep);
+    };
+    assertKept();
+
+    backend.file.deleteFile();
+    let releaseVersion!: (value: { version: string | null; wallpaper: string | null }) => void;
+    const versionGate = new Promise<{ version: string | null; wallpaper: string | null }>((resolve) => { releaseVersion = resolve; });
+    let releaseFill!: () => void;
+    const fillGate = new Promise<void>((resolve) => { releaseFill = resolve; });
+    mocks.version.mockImplementationOnce(() => versionGate);
+    mocks.fill.mockImplementationOnce(async (set) => {
+      await fillGate;
+      return originalFill(set);
+    });
+
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(mocks.version).toHaveBeenCalledTimes(1);
+
+    sync.change({ language: "pt-BR" });
+    await settle();
+    await settle();
+    expect(mocks.merge).toHaveBeenCalledWith({ language: "pt-BR" });
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
+    assertKept();
+
+    releaseVersion({ version: backend.file.version, wallpaper: null });
+    await settle();
+    await settle();
+    assertKept();
+
+    releaseFill();
+    await settle();
+    await settle();
+    expect(errors).toEqual([]);
+    expect(sync.settings).toMatchObject({ ...keep, language: "pt-BR" });
+    expect(storage.rawSettings()).toMatchObject({ ...keep, language: "pt-BR" });
+    expect(backend.file.settings).toMatchObject({ ...keep, language: "pt-BR" });
+    assertKept();
+  });
+
+  test("read iniciado antes do merge none não aplica o arquivo incompleto quando o fill falha", async () => {
+    const backend = createBackend({ theme: "dark", accent: "pink" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark", accent: "pink" });
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+
+    const keep = { theme: "dark", accent: "pink" };
+    const assertKept = () => {
+      expect(sync.settings).toMatchObject(keep);
+      expect(storage.rawSettings()).toMatchObject(keep);
+      for (const entry of applied) expect(entry).toMatchObject(keep);
+    };
+
+    backend.file.setExternal({ theme: "dark", accent: "pink", language: "es" });
+    let releaseRead!: (state: SettingsState) => void;
+    const readGate = new Promise<SettingsState>((resolve) => { releaseRead = resolve; });
+    mocks.read.mockImplementationOnce(() => readGate);
+
+    const readCalls = mocks.read.mock.calls.length;
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(mocks.read).toHaveBeenCalledTimes(readCalls + 1);
+    assertKept();
+
+    backend.file.deleteFile();
+    mocks.fill.mockRejectedValueOnce(new SettingsFileError("busy", "trava"));
+    sync.change({ language: "pt-BR" });
+    await settle();
+    await settle();
+    expect(mocks.merge).toHaveBeenCalledWith({ language: "pt-BR" });
+    expect(mocks.fill).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveLength(1);
+    assertKept();
+
+    releaseRead({ found: "ok", settings: { language: "pt-BR" }, version: backend.file.version, wallpaper: null });
+    await settle();
+    await settle();
+    assertKept();
+
+    await sync.check();
+    await settle();
+    expect(sync.settings).toMatchObject({ ...keep, language: "pt-BR" });
+    expect(storage.rawSettings()).toMatchObject({ ...keep, language: "pt-BR" });
+    expect(backend.file.settings).toMatchObject({ ...keep, language: "pt-BR" });
+    assertKept();
+  });
 });
 
 describe("conferência", () => {
