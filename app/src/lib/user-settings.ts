@@ -284,6 +284,11 @@ export type UserSettings = {
   browserPresence: boolean;
   /** O diff das edições: somado no bloco, uma linha por edição à vista na conversa, ou só dentro da ferramenta. */
   toolDiffs: ToolDiffs;
+  voiceInput: boolean;
+  /** Quem reconhece o ditado: vazio é o TinyASR, no computador; `provedor/modelo`, um plugin. */
+  voiceModel: string;
+  voiceLanguage: "pt" | "en" | "es" | "it" | "auto";
+  voiceClean: boolean;
   /** Mensagem mandada com o agent trabalhando (ADR 0073). */
   messageDuringTurn: (typeof MESSAGES_DURING_TURN)[number];
   /**
@@ -536,6 +541,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   browserFollow: true,
   browserPresence: true,
   toolDiffs: "block",
+  voiceInput: false,
+  voiceModel: "",
+  voiceLanguage: "pt",
+  voiceClean: false,
   messageDuringTurn: "enter",
   transcriptLevel: "thinking",
   conversationIndex: "compact",
@@ -762,6 +771,10 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     newMessagesLine: bool(values.newMessagesLine, d.newMessagesLine),
     subtaskOpen: oneOf(SUBTASK_OPENS, values.subtaskOpen, d.subtaskOpen),
     subtaskWidth: typeof values.subtaskWidth === "number" && Number.isFinite(values.subtaskWidth) ? subtaskWidth(values.subtaskWidth) : d.subtaskWidth,
+    voiceInput: bool(values.voiceInput, d.voiceInput),
+    voiceModel: typeof values.voiceModel === "string" && /^([\w-]+\/.{0,100})?$/.test(values.voiceModel) ? values.voiceModel : d.voiceModel,
+    voiceLanguage: oneOf(["pt", "en", "es", "it", "auto"] as const, values.voiceLanguage, d.voiceLanguage),
+    voiceClean: bool(values.voiceClean, d.voiceClean),
     messageDuringTurn: oneOf(MESSAGES_DURING_TURN, values.messageDuringTurn, d.messageDuringTurn),
     transcriptLevel: oneOf(TRANSCRIPT_LEVELS, values.transcriptLevel, d.transcriptLevel),
     codeFontSize: oneOf(CODE_FONT_SIZES, values.codeFontSize, d.codeFontSize),

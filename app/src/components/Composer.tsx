@@ -25,6 +25,7 @@ import { nextMode } from "@/lib/autonomy";
 import { useAgentFeature, useAgents, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
+import { VoiceInput } from "./VoiceInput";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
 import { DueCommands, useDueCommands } from "./CommandResults";
 import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
@@ -127,7 +128,7 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
-  const { messageDuringTurn, companion } = useUserSettings();
+  const { messageDuringTurn, companion, voiceInput } = useUserSettings();
   const enters = messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
@@ -360,6 +361,7 @@ export function Composer({
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
+  const [voiceButtons, setVoiceButtons] = useState<HTMLSpanElement | null>(null);
   const shownError = error ?? draft.error;
   // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
   const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
@@ -453,6 +455,7 @@ export function Composer({
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
+        {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} insert={appendText} buttons={voiceButtons} />}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
         {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
           draft={draft}
@@ -462,6 +465,7 @@ export function Composer({
           start={
             <>
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
+              {!blocked && voiceInput && <span ref={setVoiceButtons} className="flex items-center" />}
               {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
                 submit={(value) => onSend(value, [], {})} />}
