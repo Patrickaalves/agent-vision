@@ -8,10 +8,10 @@ icon: Workflow
 
 # Ciclo da tarefa
 
-O que acontece com uma tarefa do envio ao fim: os estados, as esperas antes de abrir a CLI (horário,
-dependência, pausa, vaga), a revisão e a tentativa automáticas, o que o daemon faz com
-as tarefas que rodavam quando ele parou e como continuar uma conversa. As regras estão no `//!` de
-`crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
+Se a tarefa ainda não começou, confira as [esperas antes de abrir a CLI](#esperas-antes-de-abrir-a-cli).
+Se o agent já respondeu, consulte os [estados](#estados) para saber se ainda falta uma revisão.
+Se o daemon reiniciou, veja [como retomar tarefas interrompidas](#interrompidas-na-subida-do-daemon).
+As regras estão no `//!` de `crates/core/src/manager/mod.rs` e no `Runner` (`manager/runner.rs`).
 
 ## Estados
 
@@ -28,7 +28,7 @@ O estado (`TaskStatus`) é o do **trabalho**, e não só o da CLI: o turno pode 
 | `waiting` | O turno acabou bem e há [entregas de subtarefas](#entregas-de-subtarefas) em aberto. |
 | `blocked` | O turno acabou bem e há uma entrega retida, que espera o usuário. |
 | `review` | A tarefa terminou bem e a [worktree](worktrees.md) própria continua aberta, para mesclar ou descartar. |
-| `completed` | A tarefa terminou bem e não tem worktree própria aberta. |
+| `completed` | A tarefa terminou bem e não tem nada para revisar: sem worktree própria aberta, ou uma [subtarefa que não mudou nada](../guias/app/revisao.md#subtarefas-que-não-mudaram-nada). |
 | `failed` | A CLI terminou com erro, passou do tempo máximo, não abriu, ou o daemon caiu com ela rodando. |
 | `cancelled` | O usuário cancelou, ou a dependência dela não terminou bem. |
 
@@ -40,8 +40,8 @@ Cada regra olha um de dois grupos:
 | trabalho acabado (`is_settled`) | `review`, `completed`, `failed`, `cancelled` | `after`, revisão automática, `wait`, avisos, webhook, limpeza, mesclar e descartar |
 
 Quem **terminou bem** (`succeeded`) está em `review` ou `completed`. Dos estados de trabalho acabado a tarefa
-só sai se você continuar a conversa, com uma exceção: mesclar ou descartar a worktree leva `review` a
-`completed`, na mesma gravação. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
+só sai se você continuar a conversa, com duas exceções: mesclar ou descartar a worktree leva `review` a
+`completed`, na mesma gravação, e a subtarefa que não mudou nada passa a `completed` um dia depois de quem a delegou terminar. Uma tarefa `failed` ou `cancelled` que perde a worktree continua como estava.
 
 
 ```mermaid
@@ -525,7 +525,7 @@ apaga). Depois de apagar, a limpeza [devolve o espaço ao disco](armazenamento.m
 
 ## Eventos
 
-O log de uma tarefa é uma sequência de eventos (`EventKind`), numerados por `seq` e só de inserção: a
+O log de uma tarefa é uma sequência de eventos (`EventKind`), numerados por `seq` e só de inserção (a [retenção do detalhe](armazenamento.md#espaço-em-disco), se ligada, encurta os antigos): a
 instrução enviada (`user_message`), a sessão aberta, o texto e o raciocínio do agent, as chamadas de
 ferramenta e os resultados, o `result` do fim de cada turno, o stderr, as linhas que o adapter não
 entendeu (`raw`) e os erros. A lista com os campos de cada tipo está em

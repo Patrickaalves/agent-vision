@@ -2,16 +2,16 @@
 id: atalhos-e-paleta
 title: Atalhos e paleta
 title_en: Shortcuts and command palette
-category: start
-order: 50
+category: tutorial
+order: 80
 icon: Keyboard
 ---
 
 # Atalhos e paleta de comandos
 
-Como navegar e agir pelo teclado: a paleta de comandos, os atalhos de uma tecla e como mudar ou
-desligar as teclas. A lista completa de ações e teclas padrão está em
-[Atalhos](../../referencia/atalhos.md).
+Pressione `Ctrl+K`, digite **Todas as tarefas** e escolha a ação para abrir a lista.
+Ao lado das ações, a paleta mostra os atalhos em vigor. Para consultar as teclas padrão,
+veja [Atalhos](../../referencia/atalhos.md).
 
 ## Paleta de comandos
 

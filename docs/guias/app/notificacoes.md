@@ -1,16 +1,17 @@
 ---
 id: notificacoes
 title_en: Notifications
-category: start
-order: 60
+category: settings
+order: 30
 icon: Bell
 ---
 
 # Notificações
 
-Os avisos que o app dá sobre as tarefas: fim ou falha, custo passando de um valor, resumo do dia, e o
-**Não perturbe** para calar tudo por um tempo. As escolhas ficam em **Configurações → Notificações**.
-O webhook, que avisa mesmo com o app fechado, também do que espera você, está em [Webhook](../integracoes/webhook.md).
+Em **Configurações → Notificações**, escolha os avisos de conclusão e falha, o alerta de custo e o resumo do dia.
+Para silenciar os avisos temporariamente, use **Não perturbe**.
+Para receber avisos mesmo com o app fechado, configure o [Webhook](../integracoes/webhook.md).
+Nos filtros, você também pode incluir perguntas, pedidos de permissão e aprovações pendentes.
 
 ## Quando o app avisa
 

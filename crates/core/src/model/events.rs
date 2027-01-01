@@ -31,6 +31,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         commit: Option<String>,
+        /// O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pull: Option<super::MergedPull>,
     },
     /// A CLI resumiu a conversa para caber no contexto. Campo ausente: a CLI não disse.
     Compacted {
@@ -214,6 +218,11 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         script: Option<String>,
+        /// O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
+        /// ele vai inteiro, sem este campo.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        full_content: Option<ContentSize>,
     },
     /// O que faz o script `id` ([`EventKind::ToolCall`]), nas palavras do agent. Pode vir depois das chamadas: a CLI
     /// só o conta no histórico, que ela grava com atraso.
@@ -318,6 +327,17 @@ pub enum EventKind {
         /// Uma ferramenta da CLI acabou de levar o agent até lá. `false`: a CLI só informou onde ele está.
         moved: bool,
     },
+}
+
+/// Quanto um conteúdo tinha antes de a retenção o encurtar ([`EventKind::ToolCall`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export, export_to = "core.ts")]
+pub struct ContentSize {
+    #[ts(type = "number")]
+    pub chars: u64,
+    /// Como o git conta: a quebra no fim do arquivo não abre outra linha.
+    #[ts(type = "number")]
+    pub lines: u64,
 }
 
 /// Uma nova tentativa da CLI depois de uma falha do provedor do modelo ([`Task::retry`]). Campo ausente: a CLI não disse.

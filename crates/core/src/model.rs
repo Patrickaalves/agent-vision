@@ -12,6 +12,7 @@ mod events;
 mod mcp;
 mod meta;
 mod query;
+mod triage;
 mod usage;
 mod watches;
 mod worktree;
@@ -23,6 +24,7 @@ pub use events::*;
 pub use mcp::*;
 pub use meta::*;
 pub use query::*;
+pub use triage::*;
 pub use usage::*;
 pub use watches::*;
 pub use worktree::*;
@@ -294,7 +296,7 @@ pub enum TaskStatus {
     Blocked,
     /// Terminou bem e a worktree própria continua aberta, à espera de mesclar ou descartar.
     Review,
-    /// Terminou bem e sem worktree própria aberta.
+    /// Terminou bem e sem nada para revisar.
     Completed,
     Failed,
     Cancelled,
@@ -621,6 +623,14 @@ pub fn asks_question(text: &str) -> bool {
 
 /// O texto da pergunta com que `text` termina o turno, sem o "Pergunta:" nem as opções. `None` se ele não pergunta.
 pub(crate) fn asked_text(text: &str) -> Option<String> {
+    let at = asked_at(text)?;
+    let lines: Vec<&str> = text.lines().collect();
+    let asked: Vec<&str> = lines[at..].iter().enumerate().take_while(|(i, line)| *i == 0 || !(line.trim().is_empty() || is_option(line, 'A'))).map(|(_, line)| *line).collect();
+    asked.join(" ").split_once(':').map(|(_, rest)| rest.trim_start_matches([' ', '*', '_']).to_owned())
+}
+
+/// A linha de `text` em que começa a pergunta que termina o turno. `None` se ele não pergunta.
+pub(crate) fn asked_at(text: &str) -> Option<usize> {
     if !asks_question(text) {
         return None;
     }
@@ -628,9 +638,7 @@ pub(crate) fn asked_text(text: &str) -> Option<String> {
     let heads = lines.iter().enumerate().filter(|(_, line)| asks_line(line)).map(|(at, _)| at);
     let first = lines.iter().position(|line| !line.trim().is_empty())?;
     // Como em `asks_question`: a resposta que já começa perguntando, ou a linha seguida das opções.
-    let at = heads.clone().find(|at| *at == first).or_else(|| heads.clone().find(|at| asks_question(&lines[*at..].join("\n")) && lines[*at + 1..].iter().any(|l| is_option(l, 'A'))))?;
-    let asked: Vec<&str> = lines[at..].iter().enumerate().take_while(|(i, line)| *i == 0 || !(line.trim().is_empty() || is_option(line, 'A'))).map(|(_, line)| *line).collect();
-    asked.join(" ").split_once(':').map(|(_, rest)| rest.trim_start_matches([' ', '*', '_']).to_owned())
+    heads.clone().find(|at| *at == first).or_else(|| heads.clone().find(|at| asks_question(&lines[*at..].join("\n")) && lines[*at + 1..].iter().any(|l| is_option(l, 'A'))))
 }
 
 fn asks_line(line: &str) -> bool {
@@ -704,11 +712,12 @@ impl Task {
     }
 
     /// O estado que a tarefa grava ao terminar em `status`: quem terminou bem fica em revisão enquanto
-    /// a worktree própria estiver aberta e conclui quando ela é mesclada ou descartada.
+    /// a worktree própria estiver aberta e conclui quando ela é mesclada ou descartada, ou quando se sabe que não há o que
+    /// revisar nela ([`TaskWorktree::unchanged`]).
     pub fn settled_as(&self, status: TaskStatus) -> TaskStatus {
         match status {
             s if !s.succeeded() => s,
-            _ if self.has_open_worktree() => TaskStatus::Review,
+            _ if self.worktree.as_ref().is_some_and(|w| w.state == WorktreeState::Active && !w.unchanged) => TaskStatus::Review,
             _ => TaskStatus::Completed,
         }
     }

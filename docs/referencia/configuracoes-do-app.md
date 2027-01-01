@@ -1,3 +1,13 @@
+---
+id: configuracoes
+title: Preferências do app
+title_en: App preferences
+category: settings
+order: 5
+icon: Settings
+keywords: [configurações, settings]
+---
+
 # Configurações do app
 
 Todas as opções da janela **Configurações** (ícone de engrenagem no cabeçalho), aba por aba, com o valor
@@ -7,7 +17,7 @@ no desktop e o servidor do Vite no modo web. O `localStorage` (`av.settings`, `a
 `DEFAULT_SETTINGS`) é a cópia local de cada janela, a casa dos campos locais e as mudanças que ainda não
 chegaram ao arquivo; as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
 cliente. Formato, cópia, trava e comandos estão na
-[ADR 0119](../contribuir/decisoes/0119-preferencias-num-arquivo.md) e em
+[ADR 0126](../contribuir/decisoes/0126-preferencias-num-arquivo.md) e em
 [Armazenamento](../conceitos/armazenamento.md#preferências-compartilhadas-no-arquivo).
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
@@ -16,7 +26,7 @@ cliente. Formato, cópia, trava e comandos estão na
 - **Modificadas** mostra a contagem na lateral e reúne as preferências restauráveis que diferem do padrão, marcadas por uma faixa, com **Restaurar tudo** no alto.
 - Uma opção diferente do padrão mostra o botão de restaurar (↺) ao lado do rótulo; **Restaurar padrões da seção** volta todas as do tópico aberto aos valores desta página. O idioma fica de fora, e nenhum dos dois mexe nas opções do daemon.
 - **CLIs** tem uma página para cada uma, com tudo que é só dela ([Página da CLI](#página-da-cli)). A tela [Agents](../guias/app/bots.md#agents) é outra coisa: os presets que você monta sobre uma CLI.
-- **Buscar nas configurações**, no alto da janela (atalho `/`), acha opções de todas as áreas pelo nome, pela descrição, pelos valores e pelos títulos das páginas e blocos, sem diferenciar acentos. Também reconhece sinônimos, como “avatares” para os rostos. Antes das opções, **Ir para** lista as páginas e os blocos com esse nome: “microfone” leva à página **Voz**. Edite a preferência ali mesmo ou abra o painel no trecho destacado. Com texto digitado, a [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções e abre o tópico com a opção marcada.
+- **Buscar nas configurações**, no alto da janela (atalho `/`), acha opções de todas as áreas pelo nome, pela descrição, pelos valores e pelos títulos das páginas e blocos, sem diferenciar acentos. Também reconhece sinônimos, como “avatares” para os rostos. Antes das opções, **Ir para** lista as páginas e os blocos com esse nome: “microfone” leva à página **Voz**. Edite a preferência ali mesmo ou abra o painel no trecho destacado. Com texto digitado, a [paleta de comandos](../guias/app/atalhos-e-paleta.md) também lista as opções, pelo nome, pela descrição e pelos sinônimos de cada uma, e abre o tópico com a opção marcada.
 - As opções **(daemon)** são gravadas no banco do daemon pelo botão de salvar do próprio bloco
   (**Salvar integrações**, **Salvar regras**...), porque o daemon pode recusar.
 - O comportamento do daemon (caminhos, limites, binários) não se configura aqui: são as variáveis
@@ -741,13 +751,20 @@ vale mais, e o campo aparece travado com o nome dela
 | --- | --- | --- | --- |
 | **Custo mostrado** | Gasto + equivalente em API, Só o gasto real | Gasto + equivalente em API | o que entra em todo custo do app; com o equivalente em API, as assinaturas contam e o valor leva `~` ([Custos e limites](../conceitos/custos-e-limites.md#custo-mostrado-no-app)) |
 
-Sem preferências: ações sobre o banco do daemon (apagar tarefas antigas, exportar e importar presets,
-bots e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
+Estas ficam guardadas no daemon:
+
+| Opção | Valores | Padrão | O que faz |
+| --- | --- | --- | --- |
+| **Encerrar a tarefa quando o PR for mesclado** | Ligado, Desligado | Ligado | apaga a worktree e a branch [um dia depois de todo o trabalho estar num PR mesclado](../guias/app/manutencao.md#encerrar-quando-o-pr-é-mesclado) |
+| **Limpar sozinho**, em Build das worktrees paradas | Desligado, ou depois de 1, 3, 7 ou 30 dias | Depois de 7 dias | apaga o [`target` do Cargo e o do Maven](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas) nas worktrees das tarefas paradas |
+| **Encurtar sozinho** | Desligado, ou depois de 30, 90 ou 180 dias | Desligado | [encurta o detalhe das ferramentas](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas) nas tarefas antigas |
+
+O resto são ações sobre o banco e o disco (apagar tarefas antigas, exportar e importar presets, bots e configurações, worktrees abertas). Ver [Manutenção](../guias/app/manutencao.md).
 
 ## Outras preferências guardadas no navegador
 
 Fora da janela Configurações, o app lembra escolhas de tela em chaves `av.*` do `localStorage`:
-`av.layout.*` (tamanhos e janelas), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
+`av.layout.*` (tamanhos e janelas), `av.zoom` (o tamanho de cada tela e janela), `av.board`, `av.boardView`, `av.boardPlan`, `av.boardWork`, `av.sidebar`, `av.taskView`, `av.taskTable`, `av.usage`, `av.commsLayout`,
 `av.live.*`, `av.services.list`, `av.services.suggestions`, `av.workItems`, `av.dnd`, `av.workspace`, `av.drafts`, `av.setup` (o
 assistente de configuração e o guia Primeiros passos) e
 `av.delegateDraft`. Cada uma está descrita no guia da tela correspondente. Ver

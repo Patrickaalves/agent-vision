@@ -96,7 +96,7 @@ function rejectUnknownKeys(value: Record<string, unknown>, allowed: Set<string>,
   for (const key of Object.keys(value)) if (!allowed.has(key)) throw new Error(`chave de ${label} desconhecida: ${key}`);
 }
 
-describe("contrato ADR 0119: constantes", () => {
+describe("contrato ADR 0126: constantes", () => {
   it("confere as constantes do código com o contrato", () => {
     const codeConstants = {
       settingsFile: SETTINGS_FILE,
@@ -126,7 +126,7 @@ describe("contrato ADR 0119: constantes", () => {
   });
 });
 
-describe("contrato ADR 0119: casos de arquivo", () => {
+describe("contrato ADR 0126: casos de arquivo", () => {
   it.each(cases.cases.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, testCase: any) => {
     const dir = await tempDir();
     for (const key of Object.keys(testCase)) if (!["name", "files", "steps", "after", "slow"].includes(key)) throw new Error(`chave de caso desconhecida: ${key}`);
@@ -240,7 +240,7 @@ async function makeHttpServer(dir: string): Promise<ReturnType<typeof createNode
   return server;
 }
 
-describe("contrato HTTP ADR 0119", () => {
+describe("contrato HTTP ADR 0126", () => {
   it.each(cases.http.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, item: any) => {
     rejectUnknownKeys(item, HTTP_ITEM_KEYS, "http");
     const dir = await tempDir();

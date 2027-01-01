@@ -10,8 +10,9 @@ routes: ["/live"]
 
 # Mural ao vivo
 
-O **Mural ao vivo** (`#/live`, **Ao vivo** no cabeçalho) mostra o que está rodando agora e o que espera por você:
-tarefas, conversas, sessões das CLIs no terminal e serviços. Tudo se atualiza sozinho.
+Abra **Ao vivo** no cabeçalho (`#/live`) para acompanhar tarefas, conversas, sessões de terminal
+e serviços. Comece por [Precisa de você](#precisa-de-você) para encontrar pendências.
+O mural se atualiza automaticamente.
 
 A tela tem três formas, e o app lembra a última (`av.live.layout`):
 
@@ -154,6 +155,7 @@ mostra o que faz agora e há quanto tempo.
 - Quem passa do limite de **tarefa parada** sem dar sinal muda de cor (ver [Quadro](quadro.md#o-que-cada-execução-mostra)).
   Na Lista, a equipe dele sobe.
 - Com mais de três terminados, eles viram um resumo, como **10 concluídos · 1 falhou**. Clique para ver todos.
+  Quem ainda tem alguém trabalhando abaixo dele, em qualquer nível, fica fora do resumo.
 - Na Lista, **Fluxo** abre a conversa da equipe já no desenho dela.
 - Na Lista, a linha tracejada do Canvas é uma linha no pé da equipe, como **Coordenar a entrega → Montar a página · 2 mensagens**.
 

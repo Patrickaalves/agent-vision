@@ -188,6 +188,9 @@ impl Manager {
         task.waiting = None;
         // A pergunta era do turno anterior; este pode ser a resposta.
         task.asking = false;
+        if let Some(wt) = &mut task.worktree {
+            wt.delivery = None;
+        }
         let opened = std::mem::take(&mut mark.pending);
         let (tx, cancel) = oneshot::channel();
         self.inner.running.lock().unwrap().insert(id, tx);
@@ -326,7 +329,7 @@ impl Manager {
                     ConversationKind::Thinking { text } if text.trim().is_empty() => continue,
                     ConversationKind::Thinking { text } => EventKind::Thinking { text },
                     ConversationKind::Script { id, title } => EventKind::Script { id, title },
-                    ConversationKind::ToolCall { id, name, input, script } => EventKind::ToolCall { id: Some(id), name, input, parent: None, script },
+                    ConversationKind::ToolCall { id, name, input, script } => EventKind::ToolCall { id: Some(id), name, input, parent: None, script, full_content: None },
                     ConversationKind::ToolResult { id, output, is_error, patch } => {
                         let (output, full_chars) = crate::adapters::truncate(&output);
                         EventKind::ToolResult { id: Some(id), output, is_error, full_chars, parent: None, images: Vec::new(), patch }
@@ -377,7 +380,7 @@ impl Manager {
         // O `summary` só muda quando o terminal escreveu: a pergunta é a do texto deste turno.
         task.asking = !cancelled && task.still_asks(mark.last_text.as_deref());
         off_runtime(|| super::turn_notes::mark_branch(&mut task, mark.branch.as_deref()));
-        self.close_turn(&mut task, status, None);
+        self.close_turn(&mut task, status, None, false);
         if self.stopping() { return; }
         // Olhar a tarefa no terminal não pede outra revisão automática.
         off_runtime(|| self.turn_ended(&task, false));

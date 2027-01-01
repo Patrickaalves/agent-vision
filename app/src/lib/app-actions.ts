@@ -57,6 +57,8 @@ import {
   ZoomOutIcon,
   StoreIcon,
 } from "lucide-react";
+import { CrowIcon } from "@/components/CrowIcon";
+import { setTriageOpen } from "@/lib/worktree-triage";
 import { dndUntil, nextMorning, setDnd } from "@/lib/dnd";
 import { defineActions, runAction, type ActionContext, type ActionDef } from "@/lib/actions";
 import { panel } from "@/lib/bottom-panel";
@@ -433,6 +435,18 @@ export const APP_ACTIONS: ActionDef[] = [
     run: () => toolWindows.toggle("review", { focus: true }),
   },
   {
+    id: "view.openTriage",
+    title: "triage.open",
+    icon: CrowIcon,
+    category: "window",
+    keywords: ["coveiro", "gravedigger", "triagem", "triage", "worktree", "descartar", "discard", "limpar", "clean", "corvo", "crow"],
+    // A janela Revisão é quem mostra a tela.
+    run: () => {
+      toolWindows.show("review", { focus: true });
+      setTriageOpen(true);
+    },
+  },
+  {
     id: "view.togglePluginWindow",
     title: "plugins.toggleWindow",
     icon: PuzzleIcon,
@@ -628,6 +642,17 @@ export const APP_ACTIONS: ActionDef[] = [
     ] as const
   ).map(([id, title, keys, icon]): ActionDef => ({
     id, title, icon, category: "view", keys: [...keys], wheel: true, scope: FILES_SCOPE, allowIn: ["input", "editor"],
+  })),
+  ...(
+    [
+      ["view.zoomIn", "zoom.in", ["mod+wheelup", "mod+="], ZoomInIcon],
+      ["view.zoomOut", "zoom.out", ["mod+wheeldown", "mod+-"], ZoomOutIcon],
+      ["view.zoomReset", "zoom.reset", ["mod+0"], undefined],
+    ] as const
+  ).map(([id, title, keys, icon]): ActionDef => ({
+    // Num arquivo aberto, as mesmas teclas mudam só o texto dele (`files.zoom*`, de escopo mais interno).
+    id, title, icon, category: "view", keys: [...keys], wheel: true, allowIn: ["input", "editor", "terminal"],
+    keywords: ["zoom", "aba", "tab", "tamanho", "size", "fonte", "font"],
   })),
   {
     id: "terminal.clear",

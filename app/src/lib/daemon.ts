@@ -30,6 +30,8 @@ export {
   useCostliestTasks,
   useProjectDeliveries,
   useUsage,
+  useContextTasks,
+  useContextTurns,
 } from "./daemon/usage";
 export {
   useProjects,
@@ -58,6 +60,7 @@ export {
   useSavePanels, useSaveSubtaskLimits, useSystem,
   useCheckSuites,
   useHealth,
+  useSetupTools,
   useSystemTools,
   useModelName,
   useModels,

@@ -1,4 +1,4 @@
-// Acesso ao arquivo de preferências compartilhadas (`app-settings.json`) e à foto (`app-wallpaper`), ADR 0119.
+// Acesso ao arquivo de preferências compartilhadas (`app-settings.json`) e à foto (`app-wallpaper`), ADR 0126.
 // Com o Tauri na página, fala pelos comandos do shell; sem ele, pelo `/__av/` do servidor do Vite.
 // Sem nenhum dos dois (ou com um shell antigo sem os comandos), a origem segue só com a cópia local.
 import { tauri } from "@/lib/tauri";

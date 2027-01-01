@@ -1,12 +1,26 @@
+---
+id: central
+title: Central de guias
+title_en: Guide library
+category: start
+order: 0
+icon: Library
+keywords: [documentação, ajuda, docs, help]
+---
+
 # Documentação do agent-vision
 
 O agent-vision é um orquestrador local de agents de IA. Ele delega tarefas para as CLIs **Claude Code**
 (`claude`), **Codex** (`codex`), **Oh My Pi** (`omp`) e **Antigravity** (`agy`), guarda tudo em SQLite e mostra o andamento ao vivo
 pela CLI `av`, pela API HTTP/WebSocket e pelo app desktop.
 
+<!-- av:interactive central -->
+
+<!-- av:static -->
 As páginas estão divididas pelo que você quer fazer: **começar** do zero, seguir um **guia** para uma
 tarefa, consultar a **referência** ou entender os **conceitos** por trás. Quem vai mexer no código começa
 em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
+<!-- /av:static -->
 
 ## Começar
 
@@ -55,6 +69,11 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
   [Webhook](guias/integracoes/webhook.md) ·
   [Navegador](guias/integracoes/navegador.md)
 
+## Operação e diagnóstico
+
+- [Para agents](agents/README.md) · [Operações](agents/operacoes.md) · [Delegação](agents/delegacao.md) · [Validação](agents/validacao.md)
+- [Diagnóstico e recuperação](agents/recuperacao-de-erros.md)
+
 ## Referência
 
 - [CLI](referencia/cli.md) *(gerada)* · [Ferramentas MCP](referencia/mcp.md) *(gerada)* ·
@@ -67,7 +86,8 @@ em **Contribuir** e no [`AGENTS.md`](../AGENTS.md).
 - [Provedores: as capacidades de um plugin](referencia/provedores.md): itens de trabalho, pull requests, estado dos
   repositórios, links e login do Git, e o que o plugin responde em cada uma.
 - [Variáveis de ambiente](referencia/ambiente.md) · [Configurações do app](referencia/configuracoes-do-app.md)
-- [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
+- [Autonomia](referencia/autonomia.md) · [Compatibilidade entre as CLIs](referencia/paridade-entre-clis.md) ·
+  [Suporte por linguagem](referencia/suporte-por-linguagem.md) *(gerada)* · [Consumo de memória e CPU](referencia/consumo-de-recursos.md)
 
 ## Conceitos
 

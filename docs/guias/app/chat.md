@@ -10,13 +10,26 @@ keywords: ["por dentro", "mensagem", "inside", "message"]
 
 # Chat
 
-O chat é a conversa direta com um agent numa pasta de projeto, como abrir o Claude Code no terminal: você escreve,
-o agent trabalha ali mesmo e responde. Por baixo é uma tarefa com `chat: true` (custo, sessão viva, fila,
-aprovações e continuação como as outras). Ele aparece no [quadro](quadro.md#chats), nas contagens e no resumo do dia, com
-uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o passa para a lista de tarefas. As decisões estão nos ADRs [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
-[0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
+Abra **Chat** para conversar com um agent na pasta do projeto. Comece com uma pergunta,
+acompanhe a resposta e envie outra mensagem para continuar. Para incluir arquivos ou uma tarefa
+anterior, veja [Contexto na mensagem](#contexto-na-mensagem).
 
 ## Onde começa
+
+<!-- av:static -->
+Confira a pasta em **Onde o chat roda** e o agent em **Quem responde**. Experimente perguntar
+“Mostre como este projeto está organizado e indique por onde começar a ler o código”.
+<!-- /av:static -->
+
+<!-- av:interactive chat-exemplos -->
+
+**O que esperar:** a resposta aparece enquanto é escrita, e a conversa ganha uma aba. Confira os caminhos citados: clique num deles para
+abrir o arquivo ao lado. Para continuar, envie outra mensagem no mesmo campo, por exemplo “Quais testes cobrem esse fluxo?”.
+
+Para revisar alterações em **Somente leitura**, cole o diff na mensagem. Nesse nível de
+[autonomia](../../referencia/autonomia.md), o agent não executa comandos como `git diff`.
+
+### Abrir e escolher a pasta
 
 - **Chat** no cabeçalho, ou a tecla **C** (e `Ctrl+Shift+O`), abre a tela de chat (`#/chat`). Aberta da página ou do
   quadro de um projeto, a pasta já começa nele (`#/chat?project=<id>`); senão, na última usada.
@@ -42,6 +55,8 @@ já trabalha isolado, só a branch se escolhe.
 O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
 
+### Rascunhos
+
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
 aba e volta, até o envio dar certo. A tela de chat tem um rascunho só, com a pasta em que ele começou: abrir o **Chat** a
 partir de outro projeto traz o mesmo rascunho. O bloco da Visão geral, cada aba do painel inferior, a conversa de cada
@@ -53,9 +68,12 @@ trabalho) são recuperados: confira a pasta ao voltar e escolha os anexos de nov
 A tela é a mesma da [tarefa](tarefa.md): arquivos e editor ao lado, terminal, **Encerrar**, o menu **Mais** e os avisos.
 Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre ao lado da conversa.
 
+### Abas
+
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
-Quando as abas não cabem, os nomes longos encurtam e uma barra de rolagem fina aparece embaixo delas.
+Com espaço livre na barra, a aba cresce para mostrar o nome inteiro, até 40rem; abas de nome curto não encolhem.
+Quando as abas não cabem, as de nome longo encurtam até um mínimo e uma barra de rolagem fina aparece embaixo delas.
 Pelo teclado, `Alt+Shift+PageUp` e `Alt+Shift+PageDown` movem a aba ativa; o clique direito na aba também tem **Mover para a
 esquerda** e **Mover para a direita**.
 
@@ -83,6 +101,8 @@ Uma aba fixada não fica em grupo: fixar tira dele. **Reabrir aba fechada** devo
 As abas fixadas ficam à esquerda e só trocam de posição entre si. O app lembra a ordem e os grupos ao reabrir.
 Em janelas com menos de 1920 px de largura, as abas ficam numa linha própria, abaixo dos botões.
 
+### Conversa longa e início lento
+
 Uma conversa longa abre pelo fim, e as mensagens antigas entram conforme você rola para cima. Enviar uma mensagem volta ao fim. Para ver tudo de
 uma vez, use **Mostrar N mensagens anteriores**, no topo. Ao trocar de aba e voltar, a conversa reabre na
 mensagem em que você parou, seja chat, tarefa ou sessão local.
@@ -91,17 +111,6 @@ Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparec
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
 de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
 aviso, abra **Configurações → Trabalho → Acompanhamento → Avisar de inicialização lenta**.
-
-## Por dentro do Chat
-
-Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu
-“Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
-A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
-
-Se editar o arquivo depois da prévia e antes de enviar, a nova consulta pode incluir esse caminho.
-Se a mensagem já entrou na fila, envie outra com a referência atualizada para incluir a mudança.
-
-Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
 
 ## Contexto na mensagem
 
@@ -192,8 +201,7 @@ estreitas o painel cobre a conversa.
 - O **↑** no campo vazio do começo traz os pedidos dos chats recentes.
 
 Essas listas mostram só as suas conversas (`chat_kind` `panel`): as antigas do bot de ajuda e as do assistente do
-planejamento ficam nas telas delas. Uma subtarefa que o chat delega o acompanha: **Virar
-tarefa** leva a árvore inteira para a lista de tarefas.
+planejamento ficam nas telas delas. Veja como [transformar a conversa em tarefa](#transformar-uma-conversa-em-tarefa).
 
 ## No campo da conversa
 
@@ -224,3 +232,26 @@ tarefa** leva a árvore inteira para a lista de tarefas.
   linhas dele. A lista de arquivos de cada edição do Codex (com as contagens recuperadas do histórico local, quando
   disponíveis) fica dentro da chamada, em qualquer opção, para não repetir o resumo. Quando só parte das edições
   tem contagem, o total aparece como parcial.
+
+## Transformar uma conversa em tarefa
+
+Abra **Mais → Virar tarefa**. A conversa sai da lista de chats e passa à lista de tarefas
+com as subtarefas que delegou. Confira a mudança no [quadro](quadro.md#chats).
+
+## Por dentro do Chat
+
+Como saber quais mudanças entraram numa revisão? Imagine que você anexou **Alterações do Git** e pediu
+“Resuma o que mudou nesta branch”. Se você editar mais um arquivo enquanto espera, ele entra na revisão?
+A resposta depende de [quando o contexto foi capturado](#contexto-na-mensagem).
+
+Se editar o arquivo depois da prévia e antes de enviar, a nova consulta pode incluir esse caminho.
+Se a mensagem já entrou na fila, envie outra com a referência atualizada para incluir a mudança.
+
+Para conhecer os componentes do sistema e consultar as métricas do daemon no app, abra [Arquitetura](../../conceitos/arquitetura.md).
+
+O daemon registra cada chat como uma tarefa com `chat: true`. Por isso, o chat participa das contagens
+e do resumo do dia e usa as mesmas regras de custo, fila, aprovação e continuação de uma tarefa.
+Veja as decisões [0031](../../contribuir/decisoes/0031-chat-como-porta-de-entrada.md) e
+[0072](../../contribuir/decisoes/0072-uma-tela-so-de-conversa.md).
+
+<!-- av:interactive chat-guias -->

@@ -1,3 +1,13 @@
+---
+id: websocket
+title: WebSocket
+title_en: WebSocket
+category: reference
+order: 30
+icon: Radio
+keywords: [eventos, events]
+---
+
 # WebSocket
 
 O daemon tem um WebSocket para o barramento (`/api/ws`), um por terminal
@@ -110,7 +120,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `status` | `status`, `cancelled_by?` | Mudança de status da tarefa. Num `cancelled`, `cancelled_by` diz quem pediu: `user`, `parent` (a tarefa que delegou), `terminal` (um agent pelo `av mcp`), `workflow` ou `assistant`; ausente, ninguém pediu (a tarefa anterior falhou, o plano parou). |
 | `interrupted` | | O daemon parou com a tarefa em andamento. Gravado na subida seguinte, antes do `status` `failed`. |
 | `settings_changed` | `changes` | O modelo, o esforço ou a autonomia mudaram com a mensagem que vem a seguir: `[{setting, from, to}]` (`setting`: `model`, `effort` ou `autonomy`; `null`: o padrão da CLI). |
-| `worktree_closed` | `state`, `commit?` | A worktree da tarefa foi mesclada (`merged`, com o commit) ou descartada (`discarded`). |
+| `worktree_closed` | `state`, `commit?`, `pull?` | A worktree da tarefa foi mesclada (`merged`, com o commit) ou descartada (`discarded`). Com `pull` (`{number, url}`), ela foi encerrada porque esse pull request foi mesclado, e `commit` fica ausente. |
 | `compacted` | `trigger?`, `before?`, `after?`, `duration_ms?` | A CLI resumiu a conversa para caber no contexto, com os tokens de antes e de depois (`trigger`: `manual` ou `auto`). O Claude Code informa tudo, o Oh My Pi só o tamanho anterior, o Codex só que aconteceu, e do Antigravity o agent-vision não lê esse aviso. |
 | `retry` | `attempt?`, `max?`, `delay_ms?`, `reason?` | O provedor do modelo falhou e a CLI vai tentar de novo. |
 | `context` | `used`, `window?` | Quanto da janela do modelo a conversa ocupa, uma vez por turno, no fim dele. |
@@ -125,7 +135,7 @@ Um `TaskEvent` é `{task_id, seq, ts}` mais os campos do evento, achatados, com 
 | `session_started` | `session_id`, `model?`, `commands?` | A CLI abriu (ou retomou) a sessão. `commands`: os comandos de barra que o Claude Code aceita nela, sem a barra (o campo da conversa os oferece). |
 | `message` | `text` | Texto do agent. |
 | `thinking` | `text` | Raciocínio. |
-| `tool_call` | `id?`, `name`, `input`, `script?` | Chamada de ferramenta. `id` liga ao resultado; vem `null` quando a CLI não fornece ou a ação já chega concluída. `script`: o script do [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code) que fez a chamada; as do mesmo script têm o mesmo valor. |
+| `tool_call` | `id?`, `name`, `input`, `script?`, `full_content?` | Chamada de ferramenta. `id` liga ao resultado; vem `null` quando a CLI não fornece ou a ação já chega concluída. `script`: o script do [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code) que fez a chamada; as do mesmo script têm o mesmo valor. `full_content`: `{chars, lines}` do arquivo que a chamada escreveu inteiro, só quando a [retenção do detalhe](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas) encurtou o conteúdo em `input`. |
 | `script` | `id`, `title` | O que faz o script `id`, nas palavras do agent. Pode chegar depois das chamadas dele, e falta quando o agent não o descreveu. |
 | `tool_result` | `id?`, `output`, `is_error`, `patch?` | Resultado da ferramenta (saída limitada a 4.000 caracteres). `patch`: `{added, removed, diff}`, o que uma escrita do Claude Code mudou num arquivo que já existia (diff com o mesmo limite). |
 | `result` | `text?`, `is_error`, `cost_usd?`, `duration_ms?`, `tokens?`, `model?` | Fim do turno, com custo, duração e tokens quando a CLI informa. |

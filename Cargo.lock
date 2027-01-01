@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "agent-vision-app"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -355,7 +355,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "av"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -365,24 +365,21 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "clap",
- "flate2",
  "futures-util",
  "owo-colors",
  "reqwest",
  "serde",
  "serde_json",
- "tar",
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
  "uuid",
- "zip",
 ]
 
 [[package]]
 name = "av-core"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "av-fake-cli",
@@ -413,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "av-daemon"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "av-core",
@@ -452,15 +449,16 @@ dependencies = [
  "trash",
  "uuid",
  "which",
+ "zip",
 ]
 
 [[package]]
 name = "av-fake-cli"
-version = "0.46.0"
+version = "0.47.0"
 
 [[package]]
 name = "av-official-plugins"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "av-plugin-sdk",
  "base64 0.23.1",
@@ -475,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "av-plugin-sdk"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "serde",
  "serde_json",

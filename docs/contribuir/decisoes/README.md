@@ -117,7 +117,7 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0075](0075-limite-de-compactacao.md) | Limite de compactação herdado da CLI, com um só lugar para mudar | 2026-12-27 |
 | [0076](0076-orquestracao-direta.md) | Orquestração direta, em um chat só | 2026-12-27 |
 | [0077](0077-copia-do-banco-ao-trocar-de-versao.md) | Cópia do banco antes de abri-lo em outra versão | 2026-12-28 |
-| [0078](0078-canal-beta.md) | Canal beta do Linux, por pré-releases do GitHub | 2026-12-28 |
+| [0078](0078-canal-beta.md) | Canal beta, por pré-releases do GitHub | 2026-12-28 |
 | [0079](0079-esperas-por-tarefas-de-fora.md) | Uma conversa pode esperar uma tarefa que ela não delegou | 2026-12-28 |
 | [0080](0080-uso-dos-plugins-medido-pelo-daemon.md) | O daemon mede os plugins, e eles não participam | 2026-12-29 |
 | [0081](0081-avisos-modelos-e-eventos-em-plugins.md) | Webhook e benchmarks como plugins, e plugins que disparam bots | 2026-12-29 |
@@ -157,4 +157,10 @@ substituído. Correções de texto e links podem ser feitas a qualquer momento.
 | [0116](0116-padrao-novo-e-oferecido-uma-vez.md) | Um preset padrão novo é oferecido uma vez, e só o que mudou é reaplicado | 2026-12-31 |
 | [0117](0117-fala-como-capacidade.md) | O reconhecimento de fala é uma capacidade, e o TinyASR é só o padrão | 2027-01-01 |
 | [0118](0118-segredos-que-o-plugin-declara.md) | O plugin declara os segredos de que precisa, e só ele os lê | 2027-01-01 |
-| [0119](0119-preferencias-num-arquivo.md) | As preferências da interface moram num arquivo, gravado por quem serve a interface | 2027-01-01 |
+| [0119](0119-o-app-traz-o-av.md) | O app traz o `av`, e o daemon mantém uma cópia dele | 2027-01-01 |
+| [0120](0120-retencao-do-detalhe-das-ferramentas.md) | O detalhe das ferramentas encurta nas tarefas antigas, só se o usuário ligar | 2027-01-01 |
+| [0121](0121-worktree-entregue-e-build-das-paradas.md) | A worktree entregue por um pull request se encerra, e o build das paradas é apagado | 2027-01-01 |
+| [0122](0122-instalador-do-windows-em-uma-tela.md) | O instalador do Windows tem uma tela só, por cima do modelo do Tauri | 2027-01-01 |
+| [0123](0123-perfil-de-linguagem.md) | O perfil de linguagem responde por tudo o que depende da linguagem do projeto | 2027-01-01 |
+| [0124](0124-coveiro-triagem-das-worktrees-paradas.md) | O Coveiro diz o que já morreu na revisão, e só a pessoa descarta | 2027-01-01 |
+| [0126](0126-preferencias-num-arquivo.md) | As preferências da interface moram num arquivo, gravado por quem serve a interface | 2027-01-01 |

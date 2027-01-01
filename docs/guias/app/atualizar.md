@@ -1,15 +1,16 @@
 ---
 id: atualizar
 title_en: Update agent-vision
-category: automation
-order: 80
+category: settings
+order: 50
 icon: Download
 keywords: [atualização, nova versão, upgrade, update, release, instalar, canal, beta, estável, novidades, changelog, notas]
 ---
 
 # Atualizar o agent-vision
 
-Quando sai uma versão nova, o cabeçalho do app mostra **Atualizar**. Nada é baixado nem instalado sem você pedir.
+Clique no número da versão no cabeçalho para ler as novidades. Quando houver uma versão
+disponível, escolha **Atualizar**. O app só baixa e instala a atualização quando você pede.
 
 ## Novidades
 
@@ -62,7 +63,8 @@ A primeira versão com esse aviso é a 0.28.0. Quem usa uma anterior baixa essa 
 
 ## Pela CLI
 
-O app e a CLI `av` são instalados separados, então cada um se atualiza:
+Atualizar o app atualiza também o `av` que as CLIs ligadas usam, sem ligá-las de novo. A CLI `av` que você instalou à parte se
+atualiza sozinha:
 
 ```sh
 av update --check     # só diz se há versão nova
@@ -97,7 +99,8 @@ av update --channel stable    # volta para as estáveis
 Ao voltar para **Estável**, nada é desinstalado: você fica na versão que tem até sair uma estável mais nova. Por exemplo, na
 `0.36.0-beta.4`, a próxima oferecida é a `0.36.0`.
 
-As betas só existem para Linux x86_64, e o app só as instala no AppImage. Fora disso, **Beta** aparece desligado. Com
+As betas existem para Linux e Windows x86_64. O app só as instala se veio do AppImage ou do `-setup.exe`: num `.deb`, `.rpm` ou
+`.msi`, **Beta** aparece desligado. Com
 [`AV_UPDATE_URL`](../../referencia/ambiente.md#endereço-armazenamento-e-segurança) definida, vale o endereço dela, e o canal fica travado.
 
 ## Se precisar voltar

@@ -1,4 +1,4 @@
-// A foto de fundo do vidro: o arquivo compartilhado `app-wallpaper` (ADR 0119) e uma cópia local no
+// A foto de fundo do vidro: o arquivo compartilhado `app-wallpaper` (ADR 0126) e uma cópia local no
 // IndexedDB (`av.appearance`). A foto mostrada é `shared` se o registro existir, senão a chave
 // antiga `glass`; com gravador, `glass` nunca é apagada nem regravada e é a fonte da migração.
 import { useEffect } from "react";

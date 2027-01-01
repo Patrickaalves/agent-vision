@@ -1,7 +1,7 @@
 import { connections, graph, vertices, views } from "@/docs/architecture/model";
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { readCatalog } from "../build/doc-index";
+import { readCatalog, searchSections } from "../build/doc-index";
 import { join, resolve } from "node:path";
 import { createProcessor } from "@mdx-js/mdx";
 import GithubSlugger from "github-slugger";
@@ -9,7 +9,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { expect, test } from "vitest";
-import { icons, pages } from "virtual:av-docs";
+import { categories, icons, pages } from "virtual:av-docs";
 import { router } from "@/router";
 import { TOOL_WINDOWS } from "@/lib/tool-windows";
 import { docForRoute } from "@/lib/documentation";
@@ -20,6 +20,7 @@ const root = resolve("../docs");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 test("a central cobre as rotas e janelas reais e usa ícones existentes", () => {
+  for (const group of Object.values(categories)) expect(icons[group.icon]).toBeDefined();
   const routes = pages.flatMap((p) => p.routes);
   expect(routes.sort()).toEqual(Object.keys(router.routesByPath).sort());
   expect(pages.flatMap((p) => p.panels).sort()).toEqual(TOOL_WINDOWS.map((w) => w.id).sort());
@@ -83,6 +84,12 @@ test("cada interação tem MDX, componentes conhecidos e estruturas equivalentes
           if (!node.name || !/^[A-Z]/.test(node.name)) return;
           expect(Object.hasOwn(components, node.name), name + " → " + node.name).toBe(true);
           structure.push(node.name);
+          if (node.name === "GuideCard") {
+            const topic = node.attributes.find((a) => a.type === "mdxJsxAttribute" && a.name === "topic");
+            if (topic?.type !== "mdxJsxAttribute" || typeof topic.value !== "string") throw Error(name);
+            expect(pages.some((page) => page.id === topic.value), name + " → " + topic.value).toBe(true);
+            structure.push(topic.value);
+          }
           if (node.name === "Sample") {
             const source = node.attributes.find((a) => a.type === "mdxJsxAttribute" && a.name === "source");
             if (source?.type !== "mdxJsxAttribute" || typeof source.value !== "string") throw Error(name);
@@ -101,7 +108,7 @@ test("cada interação tem MDX, componentes conhecidos e estruturas equivalentes
 test("um guia novo só precisa do Markdown e o índice recusa IDs repetidos ou categorias inválidas", () => {
   const dir = mkdtempSync(join(tmpdir(), "av-doc-index-"));
   try {
-    writeFileSync(join(dir, "categorias.yaml"), "start: {pt: Início, en: Start}");
+    writeFileSync(join(dir, "categorias.yaml"), "start: {pt: Início, en: Start, icon: Rocket}");
     const page = "---\nid: teste\ntitle_en: Test\ncategory: start\norder: 10\nroutes: [/]\n---\n# Exemplo";
     writeFileSync(join(dir, "exemplo.md"), page);
     expect(readCatalog(dir).pages).toMatchObject([{ id: "teste", pt: "Exemplo", routes: ["/"] }]);
@@ -150,4 +157,12 @@ test("a central mantém os dois diagramas originais como alternativas expansíve
   expect(text).toContain("## Veja também");
   const sample = "~~~md\n<!-- av:static -->\nexemplo\n<!-- /av:static -->\n~~~";
   expect(docParts(sample)).toEqual([{ text: sample }]);
+});
+
+test("a busca separa células, omite diagramas e preserva comandos", () => {
+  const [section] = searchSections([
+    "# Referência", "", "| Campo | Valor |", "| --- | --- |", "| Estado | **Ativo** |", "",
+    "```mermaid", "graph TD", "A --> B", "```", "", "```sh", "av ps -a", "```",
+  ].join("\n"));
+  expect(section.text.trim()).toBe("Campo Valor Estado Ativo av ps -a");
 });

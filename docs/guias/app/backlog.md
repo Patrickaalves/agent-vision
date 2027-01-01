@@ -2,18 +2,18 @@
 id: backlog
 title_en: Project backlog
 category: work
-order: 30
+order: 20
 icon: Layers
 routes: ["/projects/$projectId/backlog"]
 ---
 
 # Backlog do projeto
 
-O backlog organiza o trabalho de um projeto em **épicos**, **features** e **tarefas de trabalho**, sem abrir
-uma CLI. Ele fica na visão **Plano** do quadro ([Planejamento](planejamento.md#o-plano)): abra pelo quadro, pela
-visão do projeto ou cadastre um item por **Novo trabalho → Novo item de trabalho** (o
-formulário e o assistente de planejamento estão em [Delegar tarefa](delegar.md)). As regras de fundo estão nas
-decisões [0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) e
+Abra **Plano** pelo quadro ou pela visão do projeto para consultar o backlog.
+Para registrar uma ideia sem iniciar um agent, escolha **Novo trabalho → Novo item de trabalho**.
+Organize o item em [Planejamento](planejamento.md#o-plano) e, quando estiver pronto,
+[delegue a tarefa](#delegar-uma-tarefa). Veja também o [formulário de criação](delegar.md)
+e as decisões [0016](../../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) e
 [0018](../../contribuir/decisoes/0018-feature-executada-por-um-coordenador.md).
 
 O estado do item diz **o que falta entregar**: aberto, em andamento, esperando, em revisão ou aceito. O
@@ -174,8 +174,8 @@ No painel do plano, autorize uma suíte apenas em projetos confiáveis. Ela exec
 | `python` | `python3 -I -B -m unittest discover` (no Windows, `python`) |
 | `go` | `go test ./...` |
 
-Fora o `cargo`, cada suíte vem do [perfil de serviço](../servicos.md) da linguagem, que também diz quando a saída
-mostra que nenhum teste rodou: essa rodada não vale como prova, mesmo com código 0.
+Cada suíte vem do [perfil da linguagem](../../referencia/suporte-por-linguagem.md), que também diz quando a saída
+mostra que nenhum teste rodou: essa rodada não vale como prova, mesmo com código 0. Num workspace, basta um crate ou módulo ter rodado testes.
 
 Com uma suíte autorizada e as entregas aceitas e integradas, a coordenadora pode chamar `verify_plan` sem argumentos. Se o teste falhar, ela recebe o trecho final da saída filtrada para pedir a correção, integrar e testar de novo. Mudanças no código, inclusive sem commit, podem invalidar a prova. Arquivos ignorados e dependências externas ficam fora da comparação Git. Confira a cobertura da suíte e o resumo antes de aceitar. O aceite do objetivo continua sendo seu.
 

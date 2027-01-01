@@ -112,6 +112,11 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   usuário, ou do assistente para o que ele delegou (`auto_pulls` do plugin oficial, ADR 0039)**, pela capacidade `pulls` do provedor (sem `git push`), e a tarefa segue em revisão com a worktree de
   pé. **O texto que sai passa por `redaction::redact`** e sai com as menções desarmadas. Ele descreve a mudança, nunca o pedido, e o de um PR aberto só muda a pedido e se ninguém o editou no serviço. Refazer o
   branch só com `rebuild`, depois do `PublishWarn`.
+- `git/delivered.rs` + `manager/delivered.rs` e `manager/build_cleanup.rs` (ADR 0121): a worktree encerrada quando o pull request é mesclado e o build das
+  paradas. **Apagam pastas: o que não deu para saber deixa como está.** Quem passa a usar a pasta de uma tarefa entra em `Manager::parked` ou, no daemon, em
+  `set_folder_watch`.
+- `git/triage.rs` + `manager/triage.rs` (ADR 0124): o Coveiro. A triagem só lê, sem rede; **só a pessoa descarta, e a cópia conferida vem antes**. Quem está em
+  uso é dito por `parked` e `engaged`, nunca por um critério novo.
 - `conversation_links.rs` + `manager/conversation_links.rs` (ADR 0069): os PRs e itens ligados à conversa, achados no fim do turno
   pelas regras de link dos provedores. **Só lê do provedor**, e o que o usuário tirou fica `hidden`, para não voltar. O que conta como criação sai de `creates`.
 - `assistant.rs` + `manager/assistant.rs` + `store/assistant.rs` (ADR 0039): o assistente que controla o agent-vision.
@@ -128,8 +133,10 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
 - `direct.rs` + `manager/direct.rs` (ADR 0076): a orquestração direta, a conversa raiz que propõe o plano e o coordena ela mesma. **Sem
   plano aprovado ela é só leitura e não abre subtarefa por caminho nenhum** (`awaiting_plan`), nunca recebe as ferramentas do
   assistente, e só o token mestre aprova. Caminho novo que crie subtarefa passa por `check_tree_room`.
-- `service_profiles/`: perfis de linguagem dos serviços. O núcleo não sabe de linguagem: um perfil novo é
-  um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`).
+- `service_profiles/` (ADR 0123): os perfis de linguagem, para os serviços, as suítes, a limpeza do build, as buscas e a atividade ao vivo. **O que
+  depende da linguagem é um método do perfil, sem padrão**, nunca uma lista em outro módulo. Um perfil novo é
+  um arquivo ao lado, listado em `PROFILES` (passo a passo em `docs/contribuir/adicionar-perfil-de-servico.md`). Mudou o que um atende? Regere a
+  tabela com `UPDATE_REFERENCE_DOCS=1 cargo test -p av-core suporte_em_dia`.
   O conteúdo do projeto não é confiável: leitura limitada por `ProjectFiles` e comando sempre montado pelo perfil.
 - `agent_folder.rs`: a pasta em que o agent está, se a CLI o levou para outra worktree no meio da conversa. **Só para mostrar**: `Task::run_dir()`
   não muda. Outra CLI informa pelo mesmo `EventKind::AgentFolder`.
@@ -153,6 +160,8 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   leitura: nunca escreva nessas pastas.** As exceções são o statusline (`statusline.rs`) e ligar as CLIs ao
   agent-vision (`cli_link.rs`), e só a pedido do usuário. `session_folders` olha fora dos projetos só atrás do caminho e da
   data, para o assistente de configuração sugerir pastas (rota só do token mestre).
+- `turn_context.rs` + `store/usage/context.rs`: o contexto por turno (início, pico, fim e composição) no histórico de uso. **Não é o uso, que soma as
+  chamadas**, e a regra do crescimento e da quebra mora só em `ContextTurn::after`. O que a CLI não informou fica nulo.
 - `sessions/subagents.rs` + `manager/cli_subagents.rs` (ADR 0070): os subagentes que a CLI abriu numa tarefa, lidos do histórico a
   partir da sessão dela. **É só para mostrar: não passa pelo índice nem pelo uso**, e um subagente só abre pelo id que saiu da lista.
 - `connections.rs` (ADR 0013): conexões, os servidores MCP do usuário. **A credencial é só referência**
@@ -164,8 +173,9 @@ Regras do domínio, adapters das CLIs, `Manager` e SQLite. **Cada módulo explic
   no arquivo nunca é copiado.
 - `cli_link.rs`: registra `av mcp` como servidor `agent-vision` nas CLIs, só a pedido do usuário: pelo
   `mcp add` da própria CLI (também o `agy`), e no Oh My Pi pelo `mcp.json` com backup.
-- `cli_skill.rs` + `agent_vision_skill.md`: a skill embutida que ensina as CLIs a usar o MCP e a `av`. Só mexe na
-  cópia com o carimbo dela; mudou uma ferramenta ou um comando que ela cita? Atualize o texto.
+- `cli_skill.rs`: as skills embutidas, `agent_vision_skill.md` (usar o MCP e a `av`) e `agent_vision_plugin_skill.md` (escrever um
+  plugin, que vale também dentro de uma tarefa). Só mexe na cópia com o carimbo dela; mudou uma ferramenta ou um comando que elas
+  citam? Atualize o texto.
 - `jobs.rs` + `manager/jobs.rs` (ADR 0017): operações longas pedidas pelo usuário rodam como job
   (`Manager::start_job`), com a rota respondendo `202`. Operação nova desse tipo vira job em vez de inventar
   trava própria; confira o pedido antes de abrir o job e chame `check_cancelled` nos pontos seguros.
@@ -218,6 +228,8 @@ As tabelas estão descritas em `docs/conceitos/armazenamento.md`. O esquema e as
 
 - **Fonte da verdade:** SQLite via `rusqlite` (WAL). Uma conexão grava (`conn()`) e várias só leem (`read()`): **use `read()` em todo método que só lê.** As rotas chamam o `Manager` por `blocking` (`spawn_blocking`).
 - Toda gravação de tarefa passa por `upsert_task`, que grava o feed `task_changes` na mesma transação; nada grava `tasks` por fora.
+- `store/history.rs` + `manager/history_retention.rs` (ADR 0120): a retenção do detalhe das ferramentas. Um evento gravado só muda com `UPDATE`,
+  que não refaz o índice da busca. **Na gravação, o arquivo que o agent escreve fica inteiro**: só a retenção o corta.
 - Índices sobre expressões JSON: a consulta precisa usar a expressão idêntica à do índice para ele valer.
 - Mudanças de esquema usam `CREATE TABLE IF NOT EXISTS` no `open`. **Bancos existentes precisam continuar abrindo.**
 

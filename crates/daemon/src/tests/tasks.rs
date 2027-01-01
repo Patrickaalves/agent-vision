@@ -21,6 +21,32 @@ async fn run_job(app: &Router, method: Method, uri: &str, body: Option<serde_jso
 }
 
 #[tokio::test]
+async fn a_triagem_e_o_descarte_seguem_o_escopo_das_worktrees_e_o_laudo_e_do_token_mestre() {
+    let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(), std::collections::HashMap::new()).unwrap();
+    let app = router(manager, &Config::for_tests());
+    let token = async |scope: &str| {
+        let (_, created) = call(&app, Method::POST, "/api/tokens", Some(json!({ "name": scope, "scopes": [scope] }))).await;
+        created["token"].as_str().unwrap().to_owned()
+    };
+    let (owner, reader) = (token("worktrees:write").await, token("tasks:read").await);
+    let (list, discard, ask) = ("/api/worktrees/triage", "/api/worktrees/triage/discard", "/api/worktrees/triage/opinions");
+    let (status, body) = call_with(&app, Method::GET, list, None, Some(&owner)).await;
+    assert_eq!((status, &body["items"]), (StatusCode::OK, &json!([])));
+    assert_eq!(call_with(&app, Method::GET, list, None, Some(&reader)).await.0, StatusCode::FORBIDDEN);
+
+    // Uma que não existe não é erro do pedido: o motivo vem nela.
+    let picks = json!({ "picks": [{ "id": Uuid::new_v4(), "stamp": "x" }] });
+    let (status, body) = call_with(&app, Method::POST, discard, Some(picks.clone()), Some(&owner)).await;
+    assert!(status == StatusCode::OK && body[0]["error"].is_string() && body[0]["patch"].is_null(), "{body}");
+    assert_eq!(call_with(&app, Method::POST, discard, Some(picks), Some(&reader)).await.0, StatusCode::FORBIDDEN);
+
+    let asking = |level: &str| Some(json!({ "ids": [Uuid::new_v4()], "level": level }));
+    assert_eq!(call_with(&app, Method::POST, ask, asking("light"), Some(&owner)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&app, Method::POST, ask, asking("light")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, Method::POST, ask, asking("strong")).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn resolve_prefixo_acima_de_mil_tarefas_com_visibilidade_e_escopo() {
     let store = av_core::Store::in_memory().unwrap();
     let antigo = uuid::Uuid::parse_str("deadbeef-aaaa-4000-8000-000000000001").unwrap();
@@ -111,6 +137,15 @@ async fn rotas_de_busca_uso_limpeza_e_exportacao() {
     assert_eq!((scan["kind"].as_str(), scan["status"].as_str()), (Some("sessions.scan"), Some("done")));
     assert_eq!(scan["result"], json!({ "files": 0, "updated": 0 }));
     assert_eq!(call(&app, Method::GET, "/api/sessions/codex/x/stats", None).await.0, StatusCode::NOT_FOUND);
+    let empty = json!({ "tasks": [], "more_tasks": false, "turns": [] });
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z&limit=5", None).await, (StatusCode::OK, empty.clone()));
+    let one = format!("/api/stats/context?task={id}&project={id}", id = uuid::Uuid::nil());
+    assert_eq!(call(&app, Method::GET, &one, None).await, (StatusCode::OK, empty));
+    // O recorte da barra de projetos, como na lista de tarefas.
+    assert_eq!(call(&app, Method::GET, &format!("/api/stats/context?project=workspace:{}", uuid::Uuid::nil()), None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?project=none", None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?project=x", None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, Method::GET, "/api/stats/context?from=2027-02-01T00:00:00Z&to=2027-01-01T00:00:00Z", None).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?days=7&source=all", None).await, (StatusCode::OK, json!([])));
     assert_eq!(call(&app, Method::GET, "/api/stats/tools?source=x", None).await.0, StatusCode::BAD_REQUEST);

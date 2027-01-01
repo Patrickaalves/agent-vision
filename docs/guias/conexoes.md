@@ -1,3 +1,13 @@
+---
+id: conexoes
+title: Conexões e skills
+title_en: Connections and skills
+category: extensions
+order: 30
+icon: Cable
+keywords: [mcp, integração]
+---
+
 # Conexões e skills
 
 Uma **conexão** é um servidor MCP seu (Jira, Sentry, Context7, um script local) e uma **skill** é um
@@ -251,10 +261,9 @@ Ligar uma CLI só acontece a pedido seu (o comando acima ou **Conectar minhas CL
 - **Oh My Pi**, que não tem esse comando: o daemon acrescenta só a entrada `agent-vision` ao
   `~/.omp/agent/mcp.json`, guardando o arquivo anterior em `mcp.json.av-backup`.
 
-`<av>` é o próprio executável quando o daemon roda por `av daemon`, ou o `av` do PATH do daemon. O app
-desktop não traz o `av`: sem um `av` no PATH do daemon, o app explica o que fazer (instalar a
-CLI `av`, como em [Instalação](../comecar/instalacao.md#cli-av), pôr a pasta no PATH de quem roda o daemon e
-reiniciá-lo) e tem **Conferir de novo**.
+`<av>` é o que o daemon achar ([a ordem](../comecar/instalacao.md#onde-o-daemon-acha-o-av)). O app instalado já o traz. Se ele
+faltar, como num app compilado à mão, **Instalar o av** baixa o da mesma versão do daemon para `~/.local/bin`, com a assinatura
+conferida.
 
 **Dentro de uma tarefa delegada**, o `av mcp` responde vazio: a CLI da tarefa também carrega a sua
 configuração, mas as ferramentas dela já chegam pelo `agent_vision` do daemon, com o filtro de autonomia. Ele
@@ -269,16 +278,24 @@ anterior fica ao lado com o sufixo `.av-hooks-backup`.
 
 ### A skill agent-vision
 
-O `av` traz embutida uma skill que ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os
-cuidados. Ligar uma CLI a instala em `skills/agent-vision/SKILL.md` da CLI (Claude Code, na conta escolhida; Codex;
-Oh My Pi), e desligar a tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza a skill.
+O `av` traz embutidas duas skills, que andam juntas:
+
+- **`agent-vision`** ensina a CLI a usar o MCP e a `av`: quando delegar, o ciclo até o `merge` e os cuidados. Ela manda
+  ignorá-la quem está dentro de uma tarefa.
+- **`agent-vision-plugin`** ensina a [escrever um plugin](escrever-um-plugin.md#pedir-a-um-agent) e deixá-lo instalado para você
+  ligar. Vale também nas conversas do agent-vision.
+
+Ligar uma CLI as instala na pasta `skills` dela (Claude Code, na conta escolhida; Codex; Oh My Pi; Antigravity), e desligar as
+tira. Numa CLI já ligada, `av mcp install` só instala ou atualiza as skills. Quem ligou a CLI antes de a segunda existir vê a
+skill como **desatualizada** até atualizar.
 
 **Configurações → Sistema** e **Configurações → Conexões** mostram, por CLI, se o MCP está ligado (e se o programa
 registrado existe) e se a skill está instalada, desatualizada ou editada, com os botões de instalar e tirar. Pela
-CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Ela
-não aparece em **Importar das CLIs**, e manda ignorá-la quem está dentro de uma tarefa.
+CLI, `av mcp clis`. Uma skill editada por você, ou que seja um link simbólico, nunca é sobrescrita nem apagada. Elas
+não aparecem em **Importar das CLIs**.
 
-Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md`.
+Noutra CLI com suporte a skills, grave o texto na pasta dela: `av mcp skill > <pasta>/agent-vision/SKILL.md` e
+`av mcp skill agent-vision-plugin > <pasta>/agent-vision-plugin/SKILL.md`.
 
 ## Delegar do terminal
 

@@ -9,9 +9,10 @@ keywords: ["SQLite", "banco de dados"]
 
 # Armazenamento
 
-Onde o agent-vision guarda os dados: o banco SQLite do daemon, que é a fonte da verdade, e o
-`localStorage` do app, que guarda só preferências de interface. O código do banco está em
-`crates/core/src/store.rs` e, por assunto, na pasta `store/` ao lado.
+Procure tarefas e histórico no [banco SQLite do daemon](#o-banco-do-daemon).
+O [armazenamento local do app](#o-que-o-app-guarda) conserva preferências da interface.
+Para localizar arquivos auxiliares, veja [Fora do banco](#fora-do-banco).
+O código do banco está em `crates/core/src/store.rs` e nos módulos de `store/`.
 
 O hospedeiro de plugins mantém a fila e o histórico de tentativas em `settings`, chave `plugin-queue:<id>`. A geração identifica a política que autorizou os dados. A fila deixa de valer quando a geração muda. Veja [entrega e recuperação](../referencia/extensoes.md#entrega-e-recuperação).
 
@@ -81,7 +82,8 @@ colunas existem só para chave, índice e ordenação. Os filtros usam `json_ext
 | Tabela | Colunas | O que guarda |
 | ------ | ------- | ------------ |
 | `tasks` | `id`, `status`, `created_at`, `data` | As tarefas (`Task` em JSON), com a fila de mensagens e as perguntas do agent (`questions`, as 30 últimas). Lista paginada por cursor (`before` = id da última tarefa da página). |
-| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. |
+| `events` | `task_id`, `seq`, `data` | O log de eventos de cada tarefa (`TaskEvent` em JSON), **só de inserção**, menos quando a [retenção do detalhe](#espaço-em-disco) encurta um evento antigo. A rota aceita leitura incremental (`events?after=<seq>`), que o app usa no `resync`. O índice `events_tool_calls` só tem as chamadas de ferramenta, para somar o uso delas sem ler o log. |
+| `history_shortened` | `task_id`, `seq` | Até que evento a [retenção do detalhe](#espaço-em-disco) já passou em cada tarefa. |
 | `workspaces` | `id`, `data` | Configurações compartilhadas e revisão do espaço. |
 | `workspace_projects` | `workspace_id`, `project_id` | Vínculos e indicação da única origem de padrões por projeto. |
 | `projects` | `id`, `path` (único), `data` | As pastas que você cadastrou como projetos. |
@@ -159,6 +161,9 @@ Chaves conhecidas de `settings`:
 | `claude_code_mode` | Se as sessões novas do Claude Code nascem em [Code Mode](../guias/app/terminais.md#code-mode-do-claude-code): `true` ou `false`. Sem a chave, desligado. |
 | `agent_helpers` | As [ajudas ao agent](../referencia/configuracoes-do-app.md#ajudas-ao-agent): `{turn_notes, resume_on_limit, suggest_tasks, wrap_up}`. O campo que faltar fica no padrão. |
 | `worktree_include` | Se as worktrees novas recebem os arquivos do [`.worktreeinclude`](worktrees.md#arquivos-que-o-git-ignora): `true` ou `false`. Sem a chave, ligado. |
+| `history_retention` | Depois de quantos dias parada uma tarefa tem o [detalhe encurtado](#espaço-em-disco): `30`, `90`, `180` ou `null`. Sem a chave, desligado. |
+| `close_when_merged` | Se a worktree é encerrada [quando o pull request é mesclado](worktrees.md#quando-o-pull-request-é-mesclado): `true` ou `false`. Sem a chave, ligado. |
+| `build_cleanup` | Depois de quantos dias parada uma tarefa perde o [build da worktree](../guias/app/manutencao.md#limpar-o-build-das-worktrees-paradas): `1`, `3`, `7`, `30` ou `0` (desligado). Sem a chave, 7. |
 | `model_levels` | Quem atende cada [nível de modelo](../guias/niveis-de-modelo.md). |
 | `favorite_prompts` | Os prompts favoritos. |
 | `preferences` | As [preferências para os agents](../guias/app/delegar.md#preferências-para-os-agents): `[{id, text, source, created_at}]`. |
@@ -247,6 +252,12 @@ observações. Quando o log de uma sessão é truncado ou reescrito, o que já f
 recomeça com um piso de horário: só entra uso posterior ao último já registrado da sessão. Um item
 reaberto sai de `usage_accepted` até o próximo aceite, que vale como a data da entrega.
 
+`usage_context` guarda o [contexto de cada turno](custos-e-limites.md#contexto-por-turno): uma linha por tarefa e turno, com as
+medidas em `data` e a composição em `parts`, sem conteúdo da conversa. Segue as mesmas regras: sobrevive à tarefa, e a limpeza do
+histórico de uso a apaga com os mesmos filtros. Na primeira subida depois da atualização, o daemon lê o log uma vez, já
+atendendo, e refaz as linhas dos turnos antigos (chave `usage_context_v1` em `settings`). O log não traz o número do turno: a
+tarefa em que a contagem dos turnos não fecha fica de fora.
+
 O [planejamento](../contribuir/decisoes/0016-planejamento-e-execucao-de-tarefas.md) guarda os itens
 em `work_items`, a associação com a fila em `work_executions` e os aceites em `work_acceptances`. O vínculo
 de um item com a fonte externa fica em `work_external` (um por item, e um externo só em um item), e a
@@ -262,14 +273,21 @@ a indicação de aceite pendente de processamento e o turno que recebeu o aviso
 
 ### Espaço em disco
 
-Nada é apagado sozinho: sem `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)), tarefas e eventos
-ficam para sempre, e o índice de busca guarda uma segunda cópia do texto. A aba **Sistema** mostra o
-tamanho do banco.
+Por padrão, nada sai sozinho: as tarefas e os eventos ficam para sempre, e o índice de busca guarda uma segunda cópia
+do texto. A aba **Sistema** mostra o tamanho do banco.
 
-Apagar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
-que apaga alguma tarefa termina com `Store::compact`:
+Na gravação, só a saída de ferramenta tem teto (`AV_TOOL_OUTPUT_CHARS`, em [Ambiente](../referencia/ambiente.md)), e o evento diz quanto havia. O
+arquivo que o agent escreve fica inteiro: às vezes o histórico é a única cópia. Duas opções, desligadas, diminuem o que já está gravado:
 
-- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres e trunca o WAL;
+- **Encurtar o detalhe** ([Manutenção](../guias/app/manutencao.md#encurtar-o-detalhe-das-tarefas-antigas)): nas tarefas paradas há mais de 30, 90 ou
+  180 dias, a saída das ferramentas e o arquivo escrito ficam com 2.000 caracteres. Nenhuma tarefa é apagada, e mensagens, diffs, imagens, custo e busca
+  não mudam ([ADR 0120](../contribuir/decisoes/0120-retencao-do-detalhe-das-ferramentas.md)).
+- **Apagar tarefas inteiras**: `AV_PRUNE_DAYS` ([Ambiente](../referencia/ambiente.md)).
+
+Apagar ou encurtar linhas não encolhe o arquivo: o SQLite só reaproveita as páginas. Por isso toda limpeza por idade
+que muda alguma tarefa termina com `Store::compact`:
+
+- o banco usa `auto_vacuum = INCREMENTAL`, e a limpeza solta as páginas livres aos poucos, sem travar quem grava, e trunca o WAL;
 - um banco criado antes dessa opção é reescrito uma vez (`VACUUM`) na primeira limpeza, o que demora em
   bancos grandes, precisa de espaço livre do tamanho do banco e segura as gravações enquanto roda.
 
@@ -288,7 +306,7 @@ As preferências compartilhadas da interface ficam em `app-settings.json`, na pa
 respeitando `AV_DB`), ao lado de `app-settings.backup.json` (cópia do último conteúdo válido), `app-settings.corrupt.json`,
 `app-wallpaper` e da trava `app-settings.lock/`. Quem grava é quem serve a interface: o shell Tauri no desktop e o servidor do
 Vite no modo web. **O daemon não lê nem grava esses arquivos.** O formato, a trava, a cópia e os comandos estão na
-[ADR 0119](../contribuir/decisoes/0119-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
+[ADR 0126](../contribuir/decisoes/0126-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
 `app/src/lib/app-settings.ts` e `app/src/lib/settings-sync.ts`. A foto de fundo fica em `app-wallpaper`, e `lib/glass-wallpaper.ts`
 guarda uma cópia local no IndexedDB `av.appearance` para abrir rápido; sem gravador, só a cópia local vale.
 
@@ -305,6 +323,7 @@ chaves com o prefixo `av.`:
 | `lib/settings-migration.ts` | `av.settings.prefs-migrated` | Marca separada de que as preferências desta origem já migraram (enquanto `done` espera a foto), para o `fill` da migração não rodar de novo. |
 | `lib/package-themes.ts` | `av.theme` | As cores do tema da [Loja](../guias/app/loja.md) em uso, para ele entrar antes da primeira pintura. Quem manda é a lista de pacotes do daemon: sem o tema lá, a chave some. |
 | `lib/layout.ts` | `av.layout.*` | Tamanhos dos painéis, detalhes da sessão e blocos da visão geral. |
+| `lib/pane-zoom.ts` | `av.zoom` | O tamanho de cada tela e janela, de 50% a 300%, guardado por tela ou janela. |
 | `lib/opening-lines.ts` | `av.opening` | Só no app desktop: a posição e as bordas do cabeçalho, das faixas e dos painéis, para as linhas deles se desenharem na próxima abertura. |
 | `lib/slash-commands.ts` | `av.commands.recent` | Os últimos comandos escolhidos no menu `/`, por CLI. |
 | `lib/dismissed-attention.ts` | `av.attention.dismissed` | O que você dispensou de **Sua atenção** e de **Aguardando você**, com o estado de cada item na hora. |
@@ -373,6 +392,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   pasta, em `plugin-logs/<id>.log` ao lado do banco (até 1 MiB; o anterior vira `<id>.log.1`).
 - **Janela do app desktop:** `window-color`, a cor de fundo do tema em uso, para a janela abrir com ela, e `show-window`, um arquivo vazio
   com que uma segunda abertura pede a janela [escondida na bandeja](../comecar/daemon-e-app.md#fechar-para-a-bandeja).
+- **A cópia do `av`** que veio com o app, que as CLIs ligadas abrem: pasta `bin` ao lado do banco, com o `av.stamp`, que diz de qual
+  arquivo ela saiu ([Onde o daemon acha o `av`](../comecar/instalacao.md#onde-o-daemon-acha-o-av)).
 - **Logs** do app e do daemon: pasta `logs` ao lado do banco, com modo `0700`
   ([Logs](../comecar/daemon-e-app.md#logs)).
 - `plugin-data/<id>/`, ao lado do banco, é a pasta de dados de um plugin que vem com o app. Só o Navegador a usa: `profile/` é o
@@ -383,6 +404,8 @@ API do daemon. Mesmo o histórico de prompts do Delegar (`↑`/`↓`) é derivad
   quando o projeto sai da lista.
 - **Workflows:** pasta `workflows` ao lado do banco, um arquivo YAML por workflow. Só o que está ali roda: o daemon
   não lê workflows da pasta de um projeto.
+- **Cópias do que foi descartado:** pasta `discarded` ao lado do banco, um `.patch` por tarefa descartada pelo
+  [Coveiro](../guias/app/revisao.md#descartar-as-marcadas), legível só por você. Nada as apaga.
 - **Anexos das mensagens:** pasta `attachments` ao lado do banco, uma subpasta por tarefa ou execução de workflow, com os
   arquivos anexados à conversa (de qualquer tipo; nome `<32 hex>-<nome limpo>`, gerado pelo daemon). Os da primeira mensagem esperam o envio em
   `attachments/pending` (os que ninguém usa somem em 24 horas), e a lista

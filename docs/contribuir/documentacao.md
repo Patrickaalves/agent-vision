@@ -31,6 +31,36 @@ o que muda se eu editar um arquivo entre a prévia de uma referência e o envio?
 As responsabilidades do daemon, o transporte dos eventos e as métricas globais ficam em
 [Arquitetura](../conceitos/arquitetura.md). Mantenha uma única entrada **Chat** no menu.
 
+### Um roteiro para pessoas e agents
+
+Abra com a tarefa, o ponto de entrada e os pré-requisitos. Mostre um exemplo curto que funcione
+no escopo indicado. Antes de uma ação que grava dados, indique a permissão, a pasta afetada e
+o que é reversível. Termine com o resultado observável e uma forma de verificá-lo. Se a operação
+falhar, aponte para o sintoma em [Diagnóstico](../agents/recuperacao-de-erros.md).
+
+Use os nomes da tela e os identificadores exatos da CLI ou do MCP. Dê contexto suficiente para
+entender uma seção encontrada pela busca. Separe condições em listas ou tabelas quando mudarem
+a decisão. Omita etapas que não se aplicam. Confira exemplos no código e identifique simulações.
+
+### Revisar um guia pelo percurso do leitor
+
+Use [Chat](../guias/app/chat.md) como exemplo. A abertura identifica a ação e o lugar onde ela começa.
+O guia oferece um pedido que a pessoa pode copiar, mostra o que esperar e explica como continuar
+quando o contexto muda. As decisões internas ficam no fim, em **Por dentro**.
+
+<!-- av:static -->
+
+Compare a [abertura antiga do Chat](../imagens/central/chat-antes.png) com o
+[guia revisado](../imagens/central/chat-depois.png). Na primeira tela, confira se é possível
+identificar onde começar, escolher um exemplo e encontrar a seção seguinte sem perder o menu.
+
+<!-- /av:static -->
+
+Para um tutorial com várias telas, escolha um exemplo que continue fazendo sentido na etapa seguinte.
+Em [Primeira tarefa](../comecar/primeira-tarefa.md#do-primeiro-pedido-à-revisão), o leitor identifica
+um arquivo, pede uma alteração isolada e confere a entrega. Separe operações destrutivas dos comandos
+que a pessoa pode copiar em sequência. Nas referências, comece pela consulta que a página resolve.
+
 ## Markdown e MDX na central
 
 O arquivo `.md` em `docs/` é a página que o GitHub e o app compartilham. Escreva nele o conteúdo
@@ -65,7 +95,7 @@ Abra uma tarefa com edições e selecione o nome de um arquivo para conferir a m
 | `id` | Identificador estável e único com letras minúsculas sem acento, números e hífens. |
 | `title` | Opcional. Rótulo curto em português quando o título `#` for longo. |
 | `title_en` | Rótulo em inglês para o mesmo guia. O app sinaliza que o texto base está em português. |
-| `category` | Chave de [categorias.yaml](../categorias.yaml). Para criar um grupo, inclua os dois idiomas ali. A ordem dos grupos segue o arquivo. |
+| `category` | Chave de [categorias.yaml](../categorias.yaml). Para criar um grupo, inclua os dois idiomas e o campo `icon` com um ícone do Lucide. A ordem dos grupos segue o arquivo. |
 | `order` | Inteiro para ordenar a página no grupo. Prefira intervalos de dez. O desempate usa o ID. |
 | `icon` | Exportação de `lucide-react`, por exemplo `MessagesSquare`. O padrão é `BookOpen`. |
 | `keywords` | Lista opcional de sinônimos em português e inglês para a busca e a paleta. |
@@ -79,7 +109,9 @@ de quem abriu a documentação.
 
 Todas as páginas de `docs/guias/app/` entram no menu. Nas outras pastas, o Markdown sem cabeçalho continua
 acessível por links relativos. Mantenha esses links válidos para quem lê pelo GitHub. O Vite gera o
-índice em memória a partir dos cabeçalhos. Evite manter listas de páginas, rotas ou ícones no frontend.
+índice em memória a partir dos cabeçalhos. A busca da central carrega o texto das seções Markdown
+do catálogo na primeira consulta. Mantenha os termos importantes no texto, pois exemplos MDX,
+diagramas alternativos e trechos exclusivos do repositório ficam fora desse índice. Evite manter listas de páginas, rotas ou ícones no frontend.
 
 ### Site
 
@@ -88,10 +120,13 @@ A pasta `site/` tem só a página inicial, os modelos e o gerador (`build.mjs`):
 cada build e nada gerado entra no git. Um push na `master` que mexa em `docs/` ou em `site/` publica de novo
 (`.github/workflows/pages.yml`).
 
-- O menu segue as seções e os links do [índice](../README.md). Os guias do app usam a categoria, a ordem e o nome
-  curto do cabeçalho, como na central. Uma página que o índice não cita entra no fim da
-  seção que tem mais páginas da mesma pasta. As decisões ficam só no [índice delas](decisoes/README.md).
-- Um bloco `Compare` vira uma tabela com todos os exemplos. O mapa de arquitetura só existe no app.
+- A navegação começa pelo catálogo do app, com ícones, títulos curtos, categorias e ordem compartilhados.
+  O restante segue o [índice](../README.md). As decisões ficam no [índice delas](decisoes/README.md).
+- Os cartões, passos, exemplos, avisos e detalhes usam o MDX em português. Um bloco `Compare` vira
+  uma tabela com todos os exemplos. O mapa interativo de arquitetura só existe no app.
+- O link **Markdown** abre a página sem front matter, com links absolutos para uso fora do site.
+  O build publica `llms.txt` (guias), `llms-full.txt` (texto completo) e `docs/index.json`
+  (títulos, categorias, palavras-chave, URLs e âncoras). Essas versões usam o Markdown sem os blocos MDX.
 - O build falha com um link ou uma âncora inexistente.
 
 Para ver o site no seu computador, em `site/`, rode `pnpm install`, `pnpm build` e `pnpm preview`, e abra
@@ -146,6 +181,19 @@ Edite os dados em [diagramas/arquitetura](../diagramas/arquitetura/). O app impo
   `<!-- /av:diagram -->`, cada marcador em linha própria. O GitHub mostra o desenho normalmente.
 - Reserve `<!-- av:static -->` e `<!-- /av:static -->` para trechos exclusivos do repositório,
   como links para arquivos HTML locais. Deixe títulos e conclusões fora desses marcadores.
+
+### Componentes dos guias
+
+Use os exemplos de [Chat](../interativos/chat-exemplos.pt.mdx) e seus [cartões](../interativos/chat-guias.pt.mdx)
+como ponto de partida. Os blocos complementam o Markdown na central. Mantenha as instruções essenciais no guia.
+
+- `Steps` numera os filhos `Step` pela ordem de leitura.
+- `Examples` recebe o nome do grupo em `label`. Cada filho `Example` usa um `label` único para a aba.
+- `Snippet` mostra e copia o texto de `value`. Use `label` para identificar o exemplo e `language` para a linguagem do código.
+- `Callout` usa `label` como título e `tone` para escolher entre `tip`, `info`, `warning`, `danger` e `success`.
+- `Expand` mostra o conteúdo ao abrir o botão com o texto de `label`.
+- Em `GuideCards`, cada `GuideCard` recebe em `topic` o ID do guia. Escreva uma descrição curta dentro do cartão.
+  O título e o ícone vêm do catálogo.
 
 ### Dados reais
 

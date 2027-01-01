@@ -928,7 +928,7 @@ function readCliFaces(value: unknown): Partial<Record<AgentKind, Avatar>> {
 export const MASCOTS_FROM = "store";
 /** Os padrões de execução moram no daemon (ADR 0065, `lib/run-choice.ts`). */
 export const RUN_KEYS = ["agent", "defaultModels", "claudeAccount"] as const satisfies readonly (keyof UserSettings)[];
-/** Campos que ficam só na cópia local desta origem (ADR 0119). Campo novo fora desta lista é compartilhado. */
+/** Campos que ficam só na cópia local desta origem (ADR 0126). Campo novo fora desta lista é compartilhado. */
 export const LOCAL_KEYS = ["detailsOpen", "planOpen", "detailWidth", "subtaskWidth", "terminalGpu"] as const satisfies readonly (keyof UserSettings)[];
 export type LocalSettingKey = (typeof LOCAL_KEYS)[number];
 export type RunSettingKey = (typeof RUN_KEYS)[number];

@@ -22,6 +22,7 @@ pub(crate) mod plugins;
 pub use av_core::memory::limit_allocator;
 /// Para quem escreve plugins: o que o `av plugin` usa sem passar pelo daemon (conferir uma pasta...).
 pub use plugins::dev as plugin_dev;
+pub mod av_cli;
 mod project_context;
 mod remote_image;
 mod routes;
@@ -300,11 +301,18 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || limited.apply_resource_limits()).await {
         tracing::warn!("o limite de CPU e memória não entrou: {e}");
     }
+    // Antes da orquestração, que já grava o caminho do `av` para o Antigravity.
+    let db = config.db_path.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || av_cli::keep_bundled(&db)).await {
+        tracing::warn!("a cópia do av do app parou no meio: {e}");
+    }
     manager.enable_orchestration(&format!("http://{}/mcp", config.addr));
     // Antes de religar as interrompidas: elas entram como em andamento para o gatilho `task_failed`.
     let task_failures = bots::spawn_task_failures(manager.clone());
     spawn_auto_prune(manager.clone());
+    spawn_history_retention(manager.clone());
     spawn_trim_changes(manager.clone());
+    spawn_context_backfill(manager.clone());
     spawn_session_scan(manager.clone(), config.session_scan_secs);
     spawn_session_watch(manager.clone(), config.session_watch_secs);
     match manager.resume_scheduled() {
@@ -359,6 +367,11 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
     let bot_pr_watch = bots::spawn_watch(manager.clone(), config.bot_pr_watch_secs);
     let pull_watch = task_pulls::spawn_watch(manager.clone(), config.task_pr_watch_secs, state.presence.clone());
     let scheduler = scheduler::spawn(manager.clone(), config.schedules);
+    let delivered = tokio::spawn(av_core::origin::scope(
+        av_core::plugin_usage::UsageOrigin::Watch,
+        manager.clone().run_delivered(UPKEEP_FIRST, DELIVERED_EVERY),
+    ));
+    let build_cleanup = spawn_build_cleanup(manager.clone());
     let stage = state.stage.clone();
     let work_sync = routes::work_sync::spawn(state);
     // Ao receber o sinal, para os serviços, os plugins e as CLIs das tarefas pelo grupo de processos
@@ -381,7 +394,7 @@ pub async fn serve(mut config: Config, shutdown: impl Future<Output = ()> + Send
         let _ = work_sync.await;
         follow_tasks.abort();
         let _ = follow_tasks.await;
-        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(awake), Some(command_results), Some(command_news)].into_iter().flatten() {
+        for watch in [work_watch, bot_pr_watch, pull_watch, scheduler, Some(task_failures), Some(watches), Some(limit_resumes), Some(awake), Some(command_results), Some(command_news), Some(delivered), Some(build_cleanup)].into_iter().flatten() {
             watch.abort();
             let _ = watch.await;
         }
@@ -484,6 +497,75 @@ fn spawn_auto_prune(manager: Manager) {
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }
     });
+}
+
+/// Com a opção ligada, encurta o detalhe das tarefas antigas ao subir e depois uma vez por dia. A opção é lida a cada passada: ligar
+/// ou desligar não pede reinício.
+fn spawn_history_retention(manager: Manager) {
+    tokio::spawn(async move {
+        loop {
+            let shortening = manager.clone();
+            match tokio::task::spawn_blocking(move || shortening.apply_history_retention()).await {
+                Ok(Ok(Some(report))) if report.tasks > 0 => {
+                    tracing::info!("detalhe antigo: {} tarefa(s) encurtada(s), {} bytes devolvidos ao disco", report.tasks, report.freed_bytes)
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("encurtar o detalhe antigo falhou: {e}"),
+                Err(e) => tracing::warn!("encurtar o detalhe antigo foi interrompido: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+        }
+    });
+}
+
+/// O contexto dos turnos de antes do histórico dele, refeito pelo log uma vez, com o daemon já atendendo.
+fn spawn_context_backfill(manager: Manager) {
+    tokio::task::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        match manager.backfill_turn_context() {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("histórico de contexto: {n} turno(s) refeitos pelo log em {} ms", started.elapsed().as_millis()),
+            Err(e) => tracing::warn!("histórico de contexto: o log antigo não foi lido: {e}"),
+        }
+    });
+}
+
+/// Quanto as passadas que apagam worktree e build esperam depois da subida: o que o daemon religa vem antes.
+const UPKEEP_FIRST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const DELIVERED_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Apaga o build das worktrees paradas, de hora em hora (`Manager::apply_build_cleanup`), e tira da revisão as subtarefas sem nenhuma
+/// mudança (`Manager::release_unchanged`). Esvazia já na subida a lixeira que uma
+/// limpeza interrompida deixou.
+fn spawn_build_cleanup(manager: Manager) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let emptying = manager.clone();
+        match tokio::task::spawn_blocking(move || emptying.empty_build_trash()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!("a lixeira do build não esvaziou: {e}"),
+            Err(e) => tracing::warn!("esvaziar a lixeira do build foi interrompido: {e}"),
+        }
+        tokio::time::sleep(UPKEEP_FIRST).await;
+        loop {
+            let cleaning = manager.clone();
+            match tokio::task::spawn_blocking(move || cleaning.apply_build_cleanup()).await {
+                Ok(Ok(Some(report))) if report.tasks > 0 => {
+                    tracing::info!("build das worktrees paradas: {} tarefa(s), {} bytes", report.tasks, report.bytes)
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("limpar o build das worktrees paradas falhou: {e}"),
+                Err(e) => tracing::warn!("limpar o build das worktrees paradas foi interrompido: {e}"),
+            }
+            let releasing = manager.clone();
+            match tokio::task::spawn_blocking(move || releasing.release_unchanged()).await {
+                Ok(Ok(n)) if n > 0 => tracing::info!("{n} subtarefa(s) sem nenhuma mudança saíram da revisão"),
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => tracing::warn!("não deu para conferir as subtarefas sem mudanças: {e}"),
+                Err(e) => tracing::warn!("conferir as subtarefas sem mudanças foi interrompido: {e}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
+        }
+    })
 }
 
 /// Retenção do feed de mudanças (`Manager::trim_changes`) ao subir e depois a cada hora. Não depende
@@ -691,6 +773,12 @@ pub(crate) fn router_parts(
     };
     // O assistente opera os serviços pelo core, e quem os roda é o daemon.
     state.manager.set_service_runner(std::sync::Arc::new(service_tools::UserServices(state.services.downgrade())));
+    // Antes de apagar algo de uma worktree, o core pergunta se alguém roda nela.
+    let (services, terminals) = (state.services.downgrade(), state.terminals.clone());
+    state.manager.set_folder_watch(move |dir| {
+        let real = av_core::paths::canonicalize(std::path::Path::new(dir)).map(|p| p.display().to_string()).unwrap_or_else(|_| dir.to_owned());
+        [dir, &real].into_iter().any(|dir| terminals.runs_in(dir) || services.upgrade().is_none_or(|s| s.runs_in(dir)))
+    });
     // Os fatos que faltam ao core para dizer o que não está bem.
     state.manager.set_problem_host(problem_facts::DaemonFacts::new(&state));
     let origins: Vec<HeaderValue> = config

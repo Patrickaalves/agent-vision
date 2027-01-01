@@ -1,4 +1,4 @@
-// Migração das preferências antigas (ADR 0119): a cópia de antes do arquivo, a marca de migração,
+// Migração das preferências antigas (ADR 0126): a cópia de antes do arquivo, a marca de migração,
 // a origem das preferências antigas e os campos que o `fill` manda.
 import { isObject } from "@/lib/app-settings";
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, SHARED_KEYS, parseUserSettings, type UserSettings } from "@/lib/user-settings";

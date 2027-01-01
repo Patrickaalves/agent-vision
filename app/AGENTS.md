@@ -74,11 +74,11 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 (`open_url`) abre só `https://` (e `http://` em host local).
 
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
-(`scripts/xvfb.mjs`). Não chame a CLI do Tauri por fora dele para empacotar.
+(`scripts/xvfb.mjs`) e compila o `av` que vai nos pacotes (`scripts/sidecar.mjs`, ADR 0119). Não chame a CLI do Tauri por fora dele para empacotar.
 
 `app_settings.rs` (com `src/app_settings/store.rs`) é o gravador das preferências e da foto compartilhadas no desktop: comandos
 Tauri em `spawn_blocking`, registrados no `only_ui`, com a mesma trava de pasta do gravador do Vite
-(`build/app-settings-vite.ts`, ADR 0119). O daemon não lê nem grava esses arquivos.
+(`build/app-settings-vite.ts`, ADR 0126). O daemon não lê nem grava esses arquivos.
 
 ## Preferências do app
 

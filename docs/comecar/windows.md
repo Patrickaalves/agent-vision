@@ -1,3 +1,12 @@
+---
+id: windows
+title: Windows
+title_en: Windows
+category: start
+order: 40
+icon: Monitor
+---
+
 # Windows
 
 O daemon, a CLI `av` e o app rodam nativos no Windows (x86_64), como no Linux: as CLIs dos agents, os
@@ -9,12 +18,17 @@ Linux; o resto da documentação vale igual.
 
 1. Instale e faça o login das CLIs dos agents no Windows (`claude`, `codex`, `omp` e/ou `agy`; ver
    [CLIs dos agents](instalacao.md#clis-dos-agents)), e do `gh` e do `az`, se for usar as integrações.
-2. Instale o app (`.msi` ou `.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release)). Para instalar
-   só no seu perfil, escolha o `-setup.exe` (NSIS). Ele usa `%LOCALAPPDATA%\agent-vision` e registra
-   a desinstalação para seu usuário. O app traz o daemon: ao abrir, usa um que já responda em `127.0.0.1:7317` ou abre o dele, que pode continuar
+2. Baixe o `-setup.exe` do [GitHub Release](instalacao.md#binários-prontos-github-release), abra e clique em **Instalar**. Ele
+   instala só no seu perfil, sem senha de administrador, e abre o app no fim. Em **Opções** você troca a pasta
+   (`%LOCALAPPDATA%\agent-vision`) e decide se quer o atalho. Se já houver uma versão, o botão vira **Atualizar** e seus dados ficam.
+   O `.msi` serve para quem distribui o app em várias máquinas. O app traz o daemon: ao abrir, usa um que já responda em `127.0.0.1:7317` ou abre o dele, que pode continuar
    com a janela fechada ([O daemon do app](daemon-e-app.md#o-daemon-do-app)).
-3. Para usar a CLI, rodar o daemon separado do app ou ligar as CLIs ao agent-vision
-   ([Terminal](../guias/conexoes.md#terminal)), instale também o `av.exe`: extraia o
+
+   ![O instalador do agent-vision, com o botão Instalar e as opções](../imagens/comecar/instalador-windows.png)
+
+3. O app já traz o `av.exe` que as CLIs ligadas usam ([Terminal](../guias/conexoes.md#terminal)), e o `-setup.exe` o põe no `PATH` do seu
+   usuário: abra um PowerShell novo e use `av`. Desinstalar o app o tira de lá. Quem instalou pelo `.msi`, ou quer rodar o daemon
+   separado do app, instala também a CLI: extraia o
    `av-vX.Y.Z-x86_64-pc-windows-msvc.zip` do mesmo release numa pasta que esteja no `PATH`, ou compile com
    `cargo install --path crates/cli` ([CLI `av`](instalacao.md#cli-av)). Compilar no Windows pede o Rust com
    o alvo MSVC e o Visual Studio Build Tools com o C++ (o libgit2 e o SQLite são compilados junto).

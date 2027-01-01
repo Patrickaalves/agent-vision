@@ -601,6 +601,28 @@ workflow?: WorkflowCall, };
 export type BotTriggerInput = { id?: string, event: TriggerEvent, enabled?: boolean, action: TriggerAction, prompt: string, source?: PluginTrigger, workflow?: WorkflowCall, };
 
 /**
+ * Depois de quantos dias parada uma tarefa perde o build da worktree (`Manager::build_cleanup`).
+ */
+export type BuildCleanup = { 
+/**
+ * 1, 3, 7 ou 30. `null`: desligada.
+ */
+days: number | null, };
+
+/**
+ * Resultado de limpar o build das worktrees paradas (`POST /api/build-cleanup/run`).
+ */
+export type BuildReport = { 
+/**
+ * Tarefas com build apagado (ou a apagar, na contagem).
+ */
+tasks: number, bytes: number, 
+/**
+ * Tarefas paradas cujo build ficou: algo usa a pasta, ele mudou há pouco ou não deu para mexer.
+ */
+skipped: number, dry_run: boolean, };
+
+/**
  * Mensagem do barramento consumida pela API/WebSocket.
  */
 export type BusMessage = { "kind": "task_updated", "data": Task } | { "kind": "task_event", "data": TaskEvent } | { "kind": "task_partial", "data": TaskPartial } | { "kind": "task_deleted", "data": string } | { "kind": "projects_changed" } | { "kind": "presets_changed" } | { "kind": "bots_changed" } | { "kind": "limits_updated", "data": AgentLimits } | { "kind": "panels_changed" } | { "kind": "subtask_limits_changed" } | { "kind": "run_defaults_changed" } | { "kind": "preferences_changed" } | { "kind": "sessions_changed", "data": Array<SessionRef> } | { "kind": "services_changed" } | { "kind": "service_suggestions_changed", "data": { project_id: string, } } | { "kind": "plugins_changed" } | { "kind": "packages_changed" } | { "kind": "job_changed", "data": Job } | { "kind": "work_watch_changed", "data": { changes: Array<WorkItemChange>, } } | { "kind": "task_note", "data": { parent: string, child: string, } } | { "kind": "task_watches", "data": { task_id: string, } } | { "kind": "task_commands", "data": { task_id: string, } } | { "kind": "assistant_actions", "data": { task_id: string, } } | { "kind": "workflows_changed" } | { "kind": "workflow_run_changed", "data": { run: string, notice?: WorkflowNotice | null, } };
@@ -786,6 +808,11 @@ last: ActiveLine | null, };
  * O que se sabe do trabalho de um subagente.
  */
 export type CliSubagentState = "running" | "completed" | "failed" | "stopped";
+
+/**
+ * Se a worktree é encerrada sozinha quando o trabalho dela entra por um pull request mesclado (`Manager::close_when_merged`).
+ */
+export type CloseWhenMerged = { enabled: boolean, };
 
 export type CodeDependent = { name: string, display_name: string, 
 /**
@@ -1096,6 +1123,131 @@ env?: { [key in string]: string },
 cwd?: string | null, };
 
 /**
+ * Quanto um conteúdo tinha antes de a retenção o encurtar ([`EventKind::ToolCall`]).
+ */
+export type ContentSize = { chars: number, 
+/**
+ * Como o git conta: a quebra no fim do arquivo não abre outra linha.
+ */
+lines: number, };
+
+/**
+ * Por que não há com o que comparar o turno.
+ */
+export type ContextBreak = "first" | "gap" | "session" | "compacted" | "rewritten";
+
+/**
+ * Uma compactação no turno, com o que a CLI disse dela.
+ */
+export type ContextCompaction = { before: number | null, after: number | null, };
+
+/**
+ * Um grupo do que ocupa o contexto.
+ */
+export type ContextGroup = { kind: ContextPart, 
+/**
+ * O nome que a CLI dá.
+ */
+name: string, tokens: number, 
+/**
+ * Os maiores itens, quando a CLI os separa.
+ */
+items?: Array<ContextItem>, };
+
+/**
+ * Resposta de `GET /api/stats/context`.
+ */
+export type ContextHistory = { 
+/**
+ * Da que mais cresceu para a que menos cresceu.
+ */
+tasks: Array<ContextTask>, 
+/**
+ * Há mais tarefas do que as devolvidas.
+ */
+more_tasks: boolean, 
+/**
+ * Os turnos em ordem, com a composição. Só quando o pedido é de uma tarefa.
+ */
+turns: Array<ContextTurn>, };
+
+/**
+ * Uma parte de um grupo, como uma ferramenta ou uma skill.
+ */
+export type ContextItem = { name: string, tokens: number, };
+
+/**
+ * O que um grupo da composição é, com o mesmo nome em todas as CLIs.
+ */
+export type ContextPart = "system_prompt" | "tools" | "mcp" | "skills" | "memory" | "subagents" | "plugins" | "messages" | "other";
+
+/**
+ * Uma tarefa na lista das que mais crescem, só com os turnos do filtro.
+ */
+export type ContextTask = { task_id: string, 
+/**
+ * O título, ou o começo do pedido. Nulo: a tarefa foi apagada.
+ */
+title: string | null, project: UsageProject, agent: AgentKind, 
+/**
+ * O modelo, a janela e o limite do último turno.
+ */
+model: string | null, window: number | null, limit: number | null, turns: number, 
+/**
+ * A soma do crescimento dos turnos que se comparam com o anterior. Nulo: nenhum se compara.
+ */
+growth: number | null, 
+/**
+ * O turno que mais cresceu.
+ */
+largest_growth: number | null, peak: number | null, end: number | null, compactions: number, 
+/**
+ * Algum turno foi refeito a partir do log.
+ */
+reconstructed: boolean, last_at: string, };
+
+/**
+ * Um turno com o quanto o contexto cresceu desde o anterior, ou por que isso não se compara.
+ */
+export type ContextTurn = { growth: number | null, break_reason: ContextBreak | null, task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
+
+/**
  * Quanto da janela do modelo a conversa ocupa. Sem `window`, a CLI não disse o tamanho.
  */
 export type ContextUse = { used: number, window?: number, 
@@ -1304,7 +1456,11 @@ cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_
 /**
  * O commit que ficou na branch do projeto, numa mesclagem.
  */
-commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+commit?: string, 
+/**
+ * O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+ */
+pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger, 
 /**
  * Tokens da conversa antes e depois.
  */
@@ -1396,7 +1552,12 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
+ * ele vai inteiro, sem este campo.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -1521,6 +1682,32 @@ head: GitCommit | null,
  * Branch remota que a atual acompanha, como `origin/main`.
  */
 upstream: string | null, ahead: number, behind: number, staged: number, unstaged: number, untracked: number, conflicted: number, };
+
+/**
+ * Resultado de encurtar o detalhe das tarefas antigas (`POST /api/history-retention/run`).
+ */
+export type HistoryReport = { 
+/**
+ * Tarefas com algo encurtado (ou a encurtar, na contagem).
+ */
+tasks: number, 
+/**
+ * Quanto os eventos delas perdem, em bytes.
+ */
+bytes: number, dry_run: boolean, 
+/**
+ * Quanto o arquivo do banco encolheu, em bytes.
+ */
+freed_bytes: number, };
+
+/**
+ * Depois de quantos dias parada uma tarefa tem o detalhe das ferramentas encurtado (`Manager::history_retention`).
+ */
+export type HistoryRetention = { 
+/**
+ * 30, 90 ou 180. `null`: desligada.
+ */
+days: number | null, };
 
 /**
  * Atividade por dia da semana e hora local (`GET /api/stats/hours`): tarefas criadas naquela hora
@@ -1929,6 +2116,11 @@ conflicts: Array<string>,
  * Arquivos com mudança local no projeto que o merge sobrescreveria.
  */
 local_changes: Array<string>, };
+
+/**
+ * O pull request mesclado que levou o trabalho de uma worktree.
+ */
+export type MergedPull = { number: number, url: string, };
 
 /**
  * Quem escreveu uma mensagem em nome do usuário (ADR 0114). **Só diz a autoria:** entrega, alcance e aprovação não a leem.
@@ -4141,7 +4333,11 @@ cancelled_by?: CancelledBy, } | { "type": "interrupted" } | { "type": "settings_
 /**
  * O commit que ficou na branch do projeto, numa mesclagem.
  */
-commit?: string, } | { "type": "compacted", trigger?: CompactTrigger, 
+commit?: string, 
+/**
+ * O pull request mesclado que a encerrou. O trabalho entrou por ele, e `commit` fica ausente.
+ */
+pull?: MergedPull, } | { "type": "compacted", trigger?: CompactTrigger, 
 /**
  * Tokens da conversa antes e depois.
  */
@@ -4233,7 +4429,12 @@ parent?: string,
  * O script que fez a chamada (Code Mode do Claude Code); `None` na chamada direta. As chamadas do mesmo script
  * são um passo só na conversa.
  */
-script?: string, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
+script?: string, 
+/**
+ * O tamanho do arquivo que a chamada escreveu, quando a retenção encurtou o conteúdo em `input` (ADR 0120). Na gravação
+ * ele vai inteiro, sem este campo.
+ */
+full_content?: ContentSize, } | { "type": "script", id: string, title: string, } | { "type": "tool_result", id: string | null, output: string, is_error: boolean, 
 /**
  * Quantos caracteres a saída tinha, quando foi cortada.
  */
@@ -4604,7 +4805,16 @@ turn_base_tree?: string | null, state: WorktreeState,
  * A worktree foi mesclada ou descartada, mas a pasta ou a branch não saiu (no Windows, um processo ainda
  * está na pasta). O daemon tenta de novo até conseguir.
  */
-cleanup_pending?: boolean, };
+cleanup_pending?: boolean, 
+/**
+ * O que a última conferência achou diante de um pull request mesclado (`manager/delivered.rs`). Some quando um turno abre.
+ */
+delivery?: WorktreeDelivery, 
+/**
+ * A subtarefa terminou sem mudar nada, e quem a delegou também: a worktree segue aberta, para a conversa poder continuar, mas
+ * não espera revisão (`manager/triage.rs`). Some quando um turno abre.
+ */
+unchanged?: boolean, };
 
 /**
  * A sessão do terminal de onde uma tarefa saiu.
@@ -4704,6 +4914,94 @@ export type ToolUsage = { agent: AgentKind, tool: string, calls: number,
 tasks: number, };
 
 /**
+ * O que a triagem contou.
+ */
+export type TriageFacts = { folder: boolean, branch: boolean, 
+/**
+ * Commits próprios da tarefa.
+ */
+commits: number, 
+/**
+ * Arquivos mudados sem commit, sem os ignorados.
+ */
+uncommitted: number, 
+/**
+ * Arquivos que o trabalho todo muda, e quantos deles são novos ou apagados.
+ */
+files: number, new_files: number, removed_files: number, additions: number, deletions: number, 
+/**
+ * A branch com que foi comparada.
+ */
+into: string | null, 
+/**
+ * `into` é a branch principal do projeto ou a escolhida no envio, e não só a que a pasta do projeto tem aberta.
+ */
+in_main: boolean, 
+/**
+ * O commit de `into` com o mesmo patch.
+ */
+proof: string | null, 
+/**
+ * Quantos por cento das linhas acrescentadas já estão no mesmo arquivo de `into`.
+ */
+similarity: number | null, 
+/**
+ * Nomes dos arquivos que o git ignora e só existem assim na worktree: não entram na cópia.
+ */
+ignored: Array<string>, ignored_more: number, };
+
+/**
+ * O laudo de um agent, pedido pelo usuário. Só informa.
+ */
+export type TriageOpinion = { 
+/**
+ * A tarefa que o escreve.
+ */
+task_id: string, status: TaskStatus, 
+/**
+ * `null` enquanto ela trabalha, ou se a resposta não disse.
+ */
+verdict: TriageVerdict | null, text: string | null, 
+/**
+ * O trabalho mudou depois do laudo.
+ */
+stale: boolean, at: string, };
+
+/**
+ * O que aconteceu com uma tarefa marcada.
+ */
+export type TriageOutcome = { id: string, 
+/**
+ * `null`: feito.
+ */
+error: string | null, 
+/**
+ * A cópia do que foi descartado. `null` quando não havia o que copiar. Com `error`, a worktree já saiu e só a gravação falhou.
+ */
+patch: string | null, };
+
+/**
+ * Uma tarefa que o usuário marcou, com o selo que ele viu.
+ */
+export type TriagePick = { id: string, stamp: string, };
+
+/**
+ * Por que a triagem deu aquele destino.
+ */
+export type TriageReason = "no_changes" | "merge_changes_nothing" | "same_patch" | "similar_lines" | "different_lines" | "partly_compared" | "nothing_to_compare" | "nets_to_nothing" | "left_out_of_pull" | "unreadable" | "folder_missing" | "nothing_left" | "closes_itself" | "in_use" | "parent_active";
+
+/**
+ * O que há nas worktrees em revisão (`GET /api/worktrees/triage`).
+ */
+export type TriageReport = { items: Array<WorktreeTriage>, 
+/**
+ * Onde as cópias ficam.
+ */
+patches: string, };
+
+export type TriageVerdict = "merged" | "superseded" | "stands" | "unknown";
+
+/**
  * O que um gatilho faz.
  */
 export type TriggerAction = "run" | "workflow";
@@ -4712,6 +5010,47 @@ export type TriggerAction = "run" | "workflow";
  * Quando um gatilho dispara.
  */
 export type TriggerEvent = "pull_opened" | "pull_updated" | "pull_merged" | "checks_failed" | "checks_passed" | "task_failed" | "work_item_added" | "plugin_event";
+
+/**
+ * O contexto de um turno de uma tarefa. Campo nulo: a CLI não informou.
+ */
+export type TurnContext = { task_id: string, turn: number, session_id: string | null, project: UsageProject, agent: AgentKind, model: string | null, preset_id: string | null, 
+/**
+ * O fim do turno.
+ */
+at: string, 
+/**
+ * A primeira medida do turno; se ele começou por uma compactação, o que havia antes dela.
+ */
+start: number | null, 
+/**
+ * O maior valor do turno, contando o de antes de cada compactação.
+ */
+peak: number | null, 
+/**
+ * A última medida. Nulo também depois de uma compactação que a CLI não mediu.
+ */
+end: number | null, window: number | null, 
+/**
+ * Até onde a conversa cresce antes de a CLI compactar.
+ */
+limit: number | null, 
+/**
+ * Quantas vezes a CLI mediu o contexto: em geral, uma por chamada ao modelo.
+ */
+measures: number | null, compactions: Array<ContextCompaction>, 
+/**
+ * Entre o turno anterior e o fim deste a conversa foi refeita: voltou a uma mensagem ou foi compactada.
+ */
+rewritten: boolean, 
+/**
+ * Refeito a partir do log: `start` e `measures` se perderam, e `peak` é só um mínimo.
+ */
+reconstructed: boolean, 
+/**
+ * O que ocupava o contexto no fim do turno. Nulo: a CLI não informou, ou esta leitura não traz a composição.
+ */
+groups: Array<ContextGroup> | null, };
 
 /**
  * O que a tarefa lembra entre os turnos, para comparar e para não repetir um aviso. Grava quem grava o andamento.
@@ -5637,6 +5976,28 @@ repo: string, check: MergeCheck | null,
 error: string | null, };
 
 /**
+ * A worktree diante do pull request mesclado dela. Sem nada fora dele, está entregue e se encerra depois do prazo.
+ */
+export type WorktreeDelivery = { pull: MergedPull, 
+/**
+ * Os que ficaram fora dele.
+ */
+commits: number, files: number, 
+/**
+ * O último commit da worktree e os turnos da tarefa quando ela foi conferida.
+ */
+head: string, turns: number, 
+/**
+ * Desde quando a conferência dá isto.
+ */
+at: string, };
+
+/**
+ * O destino que a triagem sugere para uma worktree.
+ */
+export type WorktreeFate = "unchanged" | "merged" | "likely" | "doubtful" | "lost" | "gone" | "delivered" | "busy";
+
+/**
  * Se a worktree de uma tarefa nova recebe os arquivos do `.worktreeinclude` do projeto (`Manager::worktree_include`).
  */
 export type WorktreeIncludeSetting = { enabled: boolean, };
@@ -5647,6 +6008,27 @@ export type WorktreeIncludeSetting = { enabled: boolean, };
 export type WorktreeReport = { open: Array<OpenWorktree>, orphans: Array<string>, };
 
 export type WorktreeState = "active" | "merged" | "discarded";
+
+/**
+ * Uma tarefa em revisão diante da triagem.
+ */
+export type WorktreeTriage = { task: Task, fate: WorktreeFate, reason: TriageReason, facts: TriageFacts, error: string | null, 
+/**
+ * É entrega de um plano ou passo de um workflow, que têm o próprio fechamento.
+ */
+planned: boolean, 
+/**
+ * Pode vir marcada para o descarte.
+ */
+preselect: boolean, 
+/**
+ * Dá para descartar por aqui.
+ */
+discardable: boolean, 
+/**
+ * O que foi examinado. O descarte o manda de volta, e recusa se mudou.
+ */
+stamp: string, opinion: TriageOpinion | null, };
 
 /**
  * O fecho de um trabalho de várias etapas.
