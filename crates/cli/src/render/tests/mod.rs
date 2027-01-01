@@ -130,6 +130,7 @@ fn task(n: u128, parent: Option<u128>, status: TaskStatus, cost: Option<f64>, pr
         context: None,
         retry: None,
         meter: None,
+        agent_folder: None,
         marks: Default::default(),
         limit_resume: None,
         suggestions: Vec::new(),
@@ -281,6 +282,7 @@ fn stat_alinha_arquivos_e_escala_a_barra() {
 fn merge_e_descarte_mostram_commit_e_branch() {
     let mut t = task(7, None, TaskStatus::Completed, None, "p");
     t.worktree = Some(TaskWorktree {
+        target: None,
         repo: "/r".into(),
         name: "av-7".into(),
         path: "/w".into(),
@@ -345,6 +347,7 @@ fn comentario_padrao_traz_resultado_branch_e_custo() {
     t.cost_usd = None;
     t.summary = None;
     t.worktree = Some(TaskWorktree {
+        target: None,
         repo: "/r".into(),
         name: "av-5".into(),
         path: "/w".into(),

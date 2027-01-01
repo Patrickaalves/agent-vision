@@ -88,6 +88,15 @@ background_subagents?: number | null, desktop?: ClaudeDesktop | null, };
  */
 export type AgendaEntry = { schedule_id: string, at: string, };
 
+/**
+ * A pasta em que o agent está, fora da pasta da tarefa.
+ */
+export type AgentFolder = { dir: string, 
+/**
+ * Ausente com o HEAD destacado, ou fora de um repositório.
+ */
+branch?: string, };
+
 export type AgentHelpers = { 
 /**
  * Avisa o agent do que mudou em volta da conversa ([`crate::turn_notes`]).
@@ -235,9 +244,14 @@ answer?: string,
  */
 author?: MessageAuthor, 
 /**
- * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`. Na ignorada,
+ * a que avisa o agent.
  */
-message?: string, created_at: string, };
+message?: string, 
+/**
+ * Quando o usuário a ignorou.
+ */
+ignored_at?: string, created_at: string, };
 
 /**
  * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
@@ -612,7 +626,7 @@ export type CandidateStatus = "new" | "same" | "updated" | "different";
 /**
  * O que um provedor sabe fazer. O reconhecimento de endereços não é uma capacidade: são as regras do manifesto.
  */
-export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models";
+export type Capability = "work_items" | "pulls" | "repo_status" | "links" | "git_auth" | "account" | "code_insights" | "models" | "speech";
 
 /**
  * De onde veio um chat ([`TaskSpec::chat`]). As conversas do usuário (o painel, a lateral, a tela de chat e as
@@ -1310,7 +1324,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -1420,7 +1438,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background" | "agent_folder";
 
 /**
  * Um pacote em destaque. Sem título e texto, valem o nome e o resumo dele.
@@ -1470,6 +1488,19 @@ unknown_lines: number,
  * Os tipos desconhecidos mais frequentes, do maior para o menor.
  */
 unknown_types: Array<UnknownType>, last_unknown_at: string | null, };
+
+/**
+ * Uma branch de onde uma worktree pode partir ([`branches`]).
+ */
+export type GitBranch = { 
+/**
+ * Como se pede em `TaskSpec.base_branch`: `main`, ou `origin/x` se ela só existe no remoto.
+ */
+name: string, remote: boolean, 
+/**
+ * Quando foi o último commit dela.
+ */
+time: string, };
 
 export type GitCommit = { id: string, short_id: string, summary: string, author: string, time: string, };
 
@@ -1663,7 +1694,11 @@ appearance: ItemAppearance, };
  */
 export type ItemIcon = "list" | "issue" | "board";
 
-export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+export type ItemKind = { "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -1771,7 +1806,11 @@ export type LimitResume = { at: string,
 /**
  * Qual volta seguida esta é, sem uma mensagem do usuário no meio, e quantas cabem.
  */
-attempt: number, max: number, };
+attempt: number, max: number, 
+/**
+ * O usuário a pediu nesta conversa: vale mesmo com a opção geral desligada.
+ */
+asked?: boolean, };
 
 /**
  * Situação de uma janela de limite de uso.
@@ -2142,7 +2181,11 @@ export type PackageItem = {
 /**
  * Único no pacote. No app, um item é `<pacote>/<item>`.
  */
-id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
+id: string, name: Localized, } & ({ "type": "theme", colors: { [key in string]: [string, string] }, } | { "type": "skin", path: string, spec: unknown, } | { "type": "mascot", path: string, spec: unknown, } | { "type": "icon", path: string, art: string, 
+/**
+ * O tema que combina com ele, pelo `id` no mesmo pacote. O app oferece, sem aplicar.
+ */
+theme?: string | null, } | { "type": "plugin", path: string, asks: PluginAsks, offers: PluginOffers, 
 /**
  * O que precisa estar instalado no computador, em palavras.
  */
@@ -2783,7 +2826,7 @@ official: boolean,
  * O assistente, no nível total, abre e atualiza sem o clique o pull request do que ele delegou. É a configuração
  * `auto_pulls` do plugin, e só um oficial a tem: um de fora sempre pede o clique.
  */
-auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, rules: UrlRules, };
+auto_pulls: boolean, cli: ProviderCli | null, work_items: ItemFeatures, pulls: PullFeatures, models: ModelFeatures, speech: SpeechFeatures, rules: UrlRules, };
 
 /**
  * A CLI que guarda o login do serviço, quando o provedor usa uma.
@@ -2933,7 +2976,7 @@ export type PullStanding = { draft: boolean, merge?: PullMerge, review?: PullRev
  */
 export type PullWords = { title: string, body: string, };
 
-export type QuestionState = "open" | "answered" | "cancelled";
+export type QuestionState = "open" | "answered" | "cancelled" | "ignored";
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -3568,6 +3611,24 @@ blocked?: string | null, };
 export type SkillState = "missing" | "current" | "outdated" | "foreign";
 
 /**
+ * O reconhecimento de fala do provedor (`[provides.speech]`).
+ */
+export type SpeechFeatures = { 
+/**
+ * Atende `speech/start`, `speech/audio` e `speech/cancel`: o texto aparece enquanto o usuário fala.
+ */
+streaming: boolean, 
+/**
+ * Vazio: o provedor tem um só, e decide qual.
+ */
+models: Array<SpeechModel>, };
+
+/**
+ * Um modelo que o usuário pode escolher.
+ */
+export type SpeechModel = { id: string, label: string, };
+
+/**
  * Linha de stack trace que o app transforma em link: expressão regular (sintaxe do JavaScript, com
  * a flag `g`) com o grupo nomeado `file` e os grupos opcionais `symbol` e `line`.
  */
@@ -3782,6 +3843,11 @@ usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter,
  */
 limit_resume?: LimitResume, 
 /**
+ * Onde o agent está, se a CLI o levou para outra worktree no meio da conversa. Só para mostrar: a tarefa continua rodando em
+ * [`Task::run_dir`].
+ */
+agent_folder?: AgentFolder, 
+/**
  * O que os avisos ao agent comparam e já disseram (ADR 0105).
  */
 marks?: TurnMarks, 
@@ -3905,6 +3971,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4016,12 +4087,16 @@ export type TaskActivity = { id: string, last_event_at: string, };
  * Uma linha do feed durável de mudanças das tarefas (tabela `task_changes`), gravada na mesma
  * transação que a tarefa. `seq` cresce sempre, na ordem em que as gravações aconteceram.
  */
-export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, };
+export type TaskChange = { seq: number, task_id: string, kind: TaskChangeKind, from_status: TaskStatus | null, to_status: TaskStatus | null, at: string, 
+/**
+ * Só em [`TaskChangeKind::Waiting`].
+ */
+wait?: TaskWait, };
 
 /**
  * O que mudou numa linha do feed durável ([`TaskChange`]).
  */
-export type TaskChangeKind = "created" | "status" | "deleted";
+export type TaskChangeKind = "created" | "status" | "deleted" | "waiting";
 
 /**
  * Uma página do feed ([`crate::Manager::changes`]).
@@ -4086,7 +4161,11 @@ from?: string,
 /**
  * Quem a escreveu, se não foi o usuário nem quem delegou a tarefa. Ausente nas de antes da ADR 0114: não se sabe.
  */
-author?: MessageAuthor, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
+author?: MessageAuthor, 
+/**
+ * O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+ */
+by_tool?: boolean, } | { "type": "turn_notes", notes: Array<TurnNote>, } | { "type": "rewound", to: number, 
 /**
  * Os arquivos que voltaram junto.
  */
@@ -4305,6 +4384,11 @@ effort: string | null, autonomy: Autonomy,
  */
 isolated: boolean, 
 /**
+ * A branch de onde a worktree parte e para onde o trabalho volta (local, ou remota como `origin/x`). Ausente: o commit
+ * atual da pasta. Só vale com `isolated`.
+ */
+base_branch?: string, 
+/**
  * Issue ou work item de onde a tarefa saiu.
  */
 source: WorkItemRef | null, 
@@ -4452,6 +4536,16 @@ chat?: boolean, role: string | null, source: WorkItemRef | null, preset_id: stri
 account?: string | null, after?: string | null, start_at?: string | null, };
 
 /**
+ * Qual espera é: o número da pergunta, ou o id do pedido.
+ */
+export type TaskWait = { kind: TaskWaitKind, id: string, };
+
+/**
+ * O que uma tarefa espera do usuário.
+ */
+export type TaskWaitKind = "question" | "permission" | "approval";
+
+/**
  * Cópia de trabalho isolada de uma tarefa (`git worktree` numa branch `av/…`).
  */
 export type TaskWorktree = { 
@@ -4471,6 +4565,10 @@ path: string,
  * Pasta dentro da worktree equivalente ao `cwd` da tarefa; é onde o agent roda.
  */
 dir: string, branch: string, 
+/**
+ * A branch escolhida no envio, que recebe o merge e o pull request. Ausente: a que o projeto tiver aberta ao mesclar.
+ */
+target?: string, 
 /**
  * Commit em que a worktree nasceu. A branch pode ter passado a partir de outro (`git reset`, rebase): quem compara
  * ou publica usa `git::start_point`.

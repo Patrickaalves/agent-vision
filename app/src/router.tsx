@@ -37,7 +37,7 @@ import { SkillActionHost } from "@/components/SkillActionHost";
 import { PackageActionHost } from "@/components/store/PackageActionHost";
 import { TrialBar } from "@/components/store/TrialBar";
 import { PackageArtContext } from "@/lib/package-art";
-import { PackageShellContext, usePackageLook, usePackageUpdates } from "@/lib/packages";
+import { PackageShellContext, usePackageLook, useMovedMascots, usePackageUpdates } from "@/lib/packages";
 import { PluginAdminActionHost } from "@/components/PluginAdminActionHost";
 import { ApiTokenActionHost } from "@/components/ApiTokenActionHost";
 import { ServiceActionHost } from "@/components/ServiceActionHost";
@@ -54,6 +54,7 @@ import { CenterEditorSplit } from "@/components/CenterEditorSplit";
 import { ProjectSidebar } from "@/components/ProjectSidebar";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { ActivityButton } from "@/components/ActivityButton";
+import { AssistantNewsButton } from "@/components/AssistantNewsButton";
 import { AttentionButton } from "@/components/AttentionButton";
 import { DndButton } from "@/components/DndButton";
 import { Onboarding } from "@/components/Onboarding";
@@ -81,15 +82,17 @@ import { UpdateUserSettingsContext, UserSettingsContext } from "@/lib/settings-c
 import { useGlassWallpaper } from "@/lib/glass-wallpaper";
 import { useLinksInBrowser, useNativeBrowserLink } from "@/lib/native-browser";
 import { usePlugins } from "@/lib/plugins";
+import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, saveUserSettings, type UserSettings } from "@/lib/user-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
 import { BOT_TABS, type BotTab } from "@/lib/bots";
-import { useDocumentTitle } from "@/hooks/use-document-title";
+import { DocumentTitle } from "@/hooks/use-document-title";
 import { useProviders } from "@/lib/providers";
 import { TaskWorkspaceProvider } from "@/lib/task-workspace";
 import { CloseGuard } from "@/components/CloseGuard";
+import { AssistantNewsHost } from "@/lib/assistant-news";
 import { DaemonOffline } from "@/components/DaemonBanner";
 import { PreparingNotice } from "@/components/PreparingNotice";
 import { useTray } from "@/lib/tray";
@@ -158,8 +161,8 @@ function AppShell() {
   // Funcional: duas mudanças no mesmo instante (um controle que grava dois campos) não se perdem.
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     const { run, local: own } = splitSettings(patch);
-    // Escolher outro tema, visual ou companheiro encerra a prévia da loja: ela cobriria a escolha.
-    if (["preset", "liveSkin", "companion"].some((key) => key in own)) stopTrial();
+    // Escolher outro tema, visual, companheiro ou ícone encerra a prévia da loja: ela cobriria a escolha.
+    if (["preset", "liveSkin", "companion", "appIcon"].some((key) => key in own)) stopTrial();
     if (run) saveRunDefaults(run, { onError: (e) => toast.error(t("settings.runDefaultsError"), { description: e.message }) });
     if (Object.keys(own).length === 0) return;
     setLocal((current) => {
@@ -186,12 +189,12 @@ function AppShell() {
   }, [settings.language]);
   useRestoreLastLocation();
   setItemTitles(settings.taskItemTitle);
-  useDocumentTitle(settings.titleCounts, settings);
   useSummaryReminder(settings);
   const connection = useDaemonSync();
   useNoticeOpener();
   useProviders();
   const storeUpdates = usePackageUpdates(settings, connection === "online");
+  useMovedMascots(local, connection === "online");
   const layout = useLayout();
   const pluginWindows = usePluginWindows(settings, updateSettings);
   const pluginNavDrag = usePluginNavDrag((key) => pluginWindows.navigation.find((a) => a.key === key)?.nav);
@@ -230,6 +233,8 @@ function AppShell() {
     <UserSettingsContext value={settings}>
     <PackageArtContext value={art}>
     <PackageShellContext value={shell}>
+    <DocumentTitle settings={settings} />
+    <AppIconSync />
     <TitleTooltip />
     <PluginNavGhost />
     <div className="relative flex h-dvh flex-col overflow-clip">
@@ -301,6 +306,7 @@ function AppShell() {
           <ConnectionIndicator connection={connection} />
           <UpdateButton />
           <AttentionButton />
+          {!settings.toolWindowStripes && settings.helpBot && <AssistantNewsButton />}
           <ActivityButton />
           {/* Com as faixas, os botões delas já abrem estas janelas; aqui seriam repetidos. */}
           {!settings.toolWindowStripes && <Button
@@ -356,6 +362,7 @@ function AppShell() {
           </Workbench>
           </PluginStripes>
           <SetupDialog connection={connection} />
+          <AssistantNewsHost />
           <CloseGuard />
           <UpdateHost />
           <NewsHost />

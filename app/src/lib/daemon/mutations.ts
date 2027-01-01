@@ -174,6 +174,15 @@ export function useAnswerQuestion() {
   });
 }
 
+/** Fecha sem responder uma pergunta que o agent registrou. */
+export function useIgnoreQuestion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, number }: { id: string; number: number }) => api.ignoreQuestion(id, number),
+    onSuccess: (task) => upsertTask(qc, task),
+  });
+}
+
 /** O que fazer com uma tarefa que o agent sugeriu. "Fazer aqui" é uma mensagem: os comandos pendentes vão com ela. */
 export function useResolveSuggestion() {
   const qc = useQueryClient();
@@ -184,6 +193,12 @@ export function useResolveSuggestion() {
       void refreshTaskCommands(qc, id);
     },
   });
+}
+
+/** A conversa parada no limite do plano continua sozinha quando ele renovar. */
+export function useAskLimitResume() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => api.askLimitResume(id), onSuccess: (task) => upsertTask(qc, task) });
 }
 
 /** A conversa parada no limite do plano não continua mais sozinha. */
