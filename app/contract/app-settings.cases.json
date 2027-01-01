@@ -1,6 +1,6 @@
 {
   "contract": 1,
-  "about": "Casos do contrato do arquivo de preferências (ADR 0126). Os testes do Rust (app/src-tauri) e do Node (app/build) leem este arquivo. O formato dos casos está na ADR.",
+  "about": "Casos do contrato do arquivo de preferências (ADR 0127). Os testes do Rust (app/src-tauri) e do Node (app/build) leem este arquivo. O formato dos casos está na ADR.",
   "constants": {
     "settingsFile": "app-settings.json",
     "backupFile": "app-settings.backup.json",

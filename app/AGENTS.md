@@ -78,7 +78,7 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 
 `app_settings.rs` (com `src/app_settings/store.rs`) é o gravador das preferências e da foto compartilhadas no desktop: comandos
 Tauri em `spawn_blocking`, registrados no `only_ui`, com a mesma trava de pasta do gravador do Vite
-(`build/app-settings-vite.ts`, ADR 0126). O daemon não lê nem grava esses arquivos.
+(`build/app-settings-vite.ts`, ADR 0127). O daemon não lê nem grava esses arquivos.
 
 ## Preferências do app
 

@@ -1,4 +1,4 @@
-# 0126. As preferências da interface moram num arquivo, gravado por quem serve a interface
+# 0127. As preferências da interface moram num arquivo, gravado por quem serve a interface
 
 - **Estado:** aceita (as preferências e a foto de fundo já usam o arquivo)
 - **Data:** 2027-01-01

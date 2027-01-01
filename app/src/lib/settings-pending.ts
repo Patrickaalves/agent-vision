@@ -1,4 +1,4 @@
-// Pendentes das preferências compartilhadas (ADR 0126): uma mudança por campo, guardada no
+// Pendentes das preferências compartilhadas (ADR 0127): uma mudança por campo, guardada no
 // `localStorage` ou, sem espaço, na memória da página até caber.
 import { isObject } from "@/lib/app-settings";
 import { isSharedSettingKey, type SharedSettingKey } from "@/lib/user-settings";

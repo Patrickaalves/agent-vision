@@ -1,4 +1,4 @@
-// Leitura e escrita seguras das preferências no `localStorage` (ADR 0126): nenhuma falha de
+// Leitura e escrita seguras das preferências no `localStorage` (ADR 0127): nenhuma falha de
 // armazenamento derruba a tela; sem armazenamento, cai para um mapa em memória.
 export interface SettingsStorage {
   readonly length: number;

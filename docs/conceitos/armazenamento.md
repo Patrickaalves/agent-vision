@@ -306,7 +306,7 @@ As preferências compartilhadas da interface ficam em `app-settings.json`, na pa
 respeitando `AV_DB`), ao lado de `app-settings.backup.json` (cópia do último conteúdo válido), `app-settings.corrupt.json`,
 `app-wallpaper` e da trava `app-settings.lock/`. Quem grava é quem serve a interface: o shell Tauri no desktop e o servidor do
 Vite no modo web. **O daemon não lê nem grava esses arquivos.** O formato, a trava, a cópia e os comandos estão na
-[ADR 0126](../contribuir/decisoes/0126-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
+[ADR 0127](../contribuir/decisoes/0127-preferencias-num-arquivo.md); o que a interface usa e como ela sincroniza está em
 `app/src/lib/app-settings.ts` e `app/src/lib/settings-sync.ts`. A foto de fundo fica em `app-wallpaper`, e `lib/glass-wallpaper.ts`
 guarda uma cópia local no IndexedDB `av.appearance` para abrir rápido; sem gravador, só a cópia local vale.
 

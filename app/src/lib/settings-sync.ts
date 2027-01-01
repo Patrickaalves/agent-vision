@@ -1,4 +1,4 @@
-// Sincronização das preferências do app (ADR 0126): separa o que é só desta origem do arquivo
+// Sincronização das preferências do app (ADR 0127): separa o que é só desta origem do arquivo
 // compartilhado, migra a cópia antiga uma vez e mantém o arquivo e as janelas em dia.
 //
 // Não depende do React: recebe o acesso (`SettingsAccess`), o armazenamento local e os retornos de

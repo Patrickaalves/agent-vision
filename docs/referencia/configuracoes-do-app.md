@@ -17,7 +17,7 @@ no desktop e o servidor do Vite no modo web. O `localStorage` (`av.settings`, `a
 `DEFAULT_SETTINGS`) é a cópia local de cada janela, a casa dos campos locais e as mudanças que ainda não
 chegaram ao arquivo; as opções marcadas **(daemon)** ficam no banco do daemon e valem para qualquer
 cliente. Formato, cópia, trava e comandos estão na
-[ADR 0126](../contribuir/decisoes/0126-preferencias-num-arquivo.md) e em
+[ADR 0127](../contribuir/decisoes/0127-preferencias-num-arquivo.md) e em
 [Armazenamento](../conceitos/armazenamento.md#preferências-compartilhadas-no-arquivo).
 
 - As preferências do app valem e são gravadas na hora, sem botão de salvar.
