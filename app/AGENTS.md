@@ -38,6 +38,7 @@ Interface web/desktop em React + Vite + TanStack Query/Router + `@ui-sdk/react` 
 - Plugins e tokens: a lista dos escopos vem do daemon (`useApiScopes`, `GET /api/scopes`); não copie a lista no app.
 - Mural ao vivo (`live-wall/LiveBoard.tsx`, regras em `lib/live-board.ts`): canvas e lista mostram o mesmo, então recurso novo
   entra nos dois. Subtarefa e subagente ficam embaixo de quem os abriu. Os cartões do canvas são os do Fluxo (`CommsFlow.tsx`).
+  O mini chat do cartão (`CardChat.tsx`) é só do canvas e é o `ChatView` com `compact`: mude a conversa lá, não crie outra.
   As opções de **Exibição** (arranjo, campos, cores e vistas) moram em `lib/live-view.ts` e só valem no Canvas.
 - Mundo (`live-wall/world/`, regras em `lib/live-world.ts`): o palco só sabe de terrenos, lugares e estados; a cara é do pacote em
   `src/skins/<nome>/`, que é só dado. **Nada compara o nome de um pacote.** Como criar um: `docs/contribuir/pacotes-visuais.md`.
@@ -94,6 +95,9 @@ Para adicionar uma preferência de UI:
   `text-failed`, `primary`...), não cores fixas: temas e cor de destaque são configuráveis.
   Os cantos também são configuráveis: as classes `rounded-*` seguem `--ui-radius`. Use `rounded-pill` para
   pílulas e pontos, **nunca `rounded-full`**, que fica redondo mesmo com cantos retos.
+- `:has()` fora do alvo (`x:has(y) > z`) só com classe ou id em `z`: terminando em `[data-slot]` ou numa tag, cada elemento novo recalcula a
+  página inteira. As regras assim do `web.css` são trocadas na compilação por `build/narrow-has.ts`; ao atualizar o ui-sdk, reveja-as
+  (`docs/contribuir/consumo-de-recursos.md`).
 - Cores de marca dos provedores de IA: `src/lib/brands.ts` + tokens `--brand-*` em `index.css`. Use
   `data-brand` com `text-brand`/`bg-brand` (ou `AgentChip`/`BrandDot`) em vez de cores fixas por agent.
 - Ícones: `lucide-react`, sempre com `aria-hidden` e rótulo acessível no controle.

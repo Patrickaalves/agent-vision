@@ -60,6 +60,34 @@ subtarefa faz a quem a delegou não aparece, porque quem responde é esse agent.
 - Os cartões e as linhas são os mesmos do [Fluxo](comunicacao.md#fluxo) da aba Comunicação: pedido, atividade, código,
   revisão, tempo e custo. Lá, a cor é a de cada participante.
 
+### Chat no cartão
+
+O balão no canto de baixo do cartão abre a conversa ali mesmo, com o histórico, as ferramentas, as imagens e o campo de mensagem.
+O **X**, no mesmo cartão, fecha. Você pode deixar várias abertas: todas recebem o texto ao mesmo tempo, em qualquer zoom.
+
+- **Abrir todos** abre as conversas em andamento ou na fila e enquadra o desenho, ao lado do que espera por você se houver largura. As que já terminaram ficam fechadas; abra-as uma a
+  uma. **Fechar todos** fecha tudo.
+- O chat abre em qualquer [arranjo](#exibição-e-vistas), com o mesmo tamanho, e os cartões em volta abrem espaço. Em **Para baixo** e **Para o lado**, as
+  linhas contornam os chats abertos, também depois de você arrastar ou mudar o tamanho de um cartão.
+- Arraste a alça no canto do cartão para mudar o tamanho, ou use as setas com o foco nela. O mínimo é 320 × 320 e o duplo clique
+  volta a 360 × 520. Os cartões em volta abrem espaço. Um cartão que você arrastou fica onde você o pôs em relação ao lugar dele, e pode
+  ficar por baixo de um chat aberto ao lado; **Arrumar** resolve.
+- O cabeçalho do cartão já tem o nome e o link da conversa. Embaixo dele aparecem só o custo, o motivo da espera e **Cancelar tudo**,
+  quando houver. As outras ações, como **Virar tarefa**, estão no botão direito do cabeçalho.
+- Solte um arquivo em qualquer ponto do chat: ele vai para o campo daquela conversa.
+- Mandar uma mensagem a quem já terminou tira o cartão de **Terminou agora**. O cartão em uso fica parado na tela, e o resto se arruma em volta.
+- Dentro do chat, a roda do mouse rola a conversa e arrastar seleciona o texto. Para mover o cartão, arraste pelo cabeçalho.
+- Com a mesma conversa aberta [ao lado](#conversa-ao-lado), o campo de mensagem fica só no painel, e o que você digitou vai junto.
+- O texto entra direto, sem a [animação de entrada](../../referencia/configuracoes-do-app.md), para o desenho não pesar.
+- O tamanho e quais estão abertos ficam em `av.live.chats`, neste aparelho: das conversas na tela e das
+  últimas 40 que saíram dela.
+
+Você, as sessões do terminal, os subagentes da CLI e o resumo dos terminados não têm chat no cartão.
+
+Cada chat aberto custa ao navegador. Com dez conversas escrevendo ao mesmo tempo, a tela continua fluida. Perto de vinte ela ainda responde
+bem, mas o texto chega em passos maiores e arrastar um cartão perde fluidez se as conversas forem longas
+([medições](../../contribuir/consumo-de-recursos.md#muitas-conversas-abertas-no-canvas-regras-has-e-partes-redesenhadas)).
+
 ### Exibição e vistas
 
 **Exibição**, no alto à direita, muda o Canvas na hora:

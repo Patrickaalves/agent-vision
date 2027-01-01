@@ -1,5 +1,6 @@
 // Como o usuário quer ver o Canvas do Ao vivo: o arranjo, o que cada cartão mostra, as cores e as vistas salvas.
 import { USER_KEY, type CommsFlowCard } from "@/lib/comms";
+import { sameSize, type Grow } from "@/lib/live-chats";
 
 export const ARRANGES = ["down", "right", "team", "state"] as const;
 export type Arrange = (typeof ARRANGES)[number];
@@ -124,24 +125,25 @@ type HeightOf<C> = (card: C) => number;
 
 /**
  * O organograma deitado: cada nível é uma coluna, e cada pai fica no meio dos seus. No vão entre um cartão e o de baixo passam as
- * conversas de lado (`edge-route.ts`), até quatro por vez.
+ * conversas de lado (`edge-route.ts`), até quatro por vez. `height` já conta o chat aberto; `grow` diz quanto ele alarga o cartão, e só
+ * quem está abaixo dele na equipe anda para o lado.
  */
-export function sidePositions<C extends Card>(cards: readonly C[], height: HeightOf<C>, column: number, gap = 44): Map<string, Spot> {
+export function sidePositions<C extends Card>(cards: readonly C[], height: HeightOf<C>, column: number, gap = 44, grow: Grow = sameSize): Map<string, Spot> {
   const at = new Map<string, Spot>();
   let next = 0;
   /** Devolve o meio do cartão. */
-  const place = (card: C, depth: number): number => {
+  const place = (card: C, depth: number, push: number): number => {
     const start = next;
-    const middles = cards.filter((other) => other.parent === card.key).map((child) => place(child, depth + 1));
+    const middles = cards.filter((other) => other.parent === card.key).map((child) => place(child, depth + 1, push + grow(card.key).w));
     const size = height(card);
     let middle = middles.length ? (middles[0]! + middles.at(-1)!) / 2 : next + size / 2;
     // Um pai mais alto que os filhos não invade a equipe de cima.
     middle = Math.max(middle, start + size / 2);
-    at.set(card.key, { x: depth * column, y: middle - size / 2 });
+    at.set(card.key, { x: depth * column + push, y: middle - size / 2 });
     next = Math.max(next, middle + size / 2 + gap);
     return middle;
   };
-  cards.filter((card) => card.parent === null).forEach((card) => place(card, 0));
+  cards.filter((card) => card.parent === null).forEach((card) => place(card, 0, 0));
   return at;
 }
 
@@ -175,7 +177,7 @@ const TITLE = 32;
 // A linha desce por dentro do recuo: menos do que isto e ela dá uma volta para entrar no cartão.
 const INDENT = 40;
 
-export function columnPositions<C extends Card>(columns: readonly CardColumn<C>[], height: HeightOf<C>, width: number, gap = 16): { at: Map<string, Spot>; labels: ({ id: string } & Spot)[] } {
+export function columnPositions<C extends Card>(columns: readonly CardColumn<C>[], height: HeightOf<C>, width: number, gap = 16, grow: Grow = sameSize): { at: Map<string, Spot>; labels: ({ id: string } & Spot)[] } {
   const at = new Map<string, Spot>();
   let x = 0;
   const labels = columns.map(({ id, cards }) => {
@@ -185,7 +187,7 @@ export function columnPositions<C extends Card>(columns: readonly CardColumn<C>[
       at.set(card.key, { x: x + indent * INDENT, y });
       y += height(card) + gap;
     }
-    x += width + Math.max(...cards.map(({ indent }) => indent)) * INDENT + 40;
+    x += width + Math.max(...cards.map(({ card, indent }) => indent * INDENT + grow(card.key).w)) + 40;
     return label;
   });
   return { at, labels };

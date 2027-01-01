@@ -58,3 +58,21 @@ test("por equipe, quem trabalha sozinho divide uma coluna; por estado, só apare
   expect(at.has(USER_KEY)).toBe(false);
   expect(stateColumns(cards, ({ key }) => (key === "s" ? "you" : "running")).map(({ id, cards }) => [id, cards.length])).toEqual([["you", 1], ["running", 4]]);
 });
+
+test("com chats abertos, o cartão ganha espaço nos lados e embaixo em qualquer arranjo, e nenhum cobre outro", () => {
+  const people = [card(USER_KEY, null), card("a", USER_KEY), card("a1", "a"), card("a11", "a1"), card("a2", "a"), card("b", USER_KEY), card("b1", "b"), card("c", USER_KEY)];
+  for (const open of [["a"], ["a1", "b"], ["a11", "c"], ["a", "a1", "a2", "b", "b1", "c"]]) {
+    const grow = (key: string) => (open.includes(key) ? { w: 500, h: 420 } : { w: 0, h: 0 });
+    const height = ({ key }: { key: string }) => 100 + grow(key).h;
+    const drawings = {
+      right: sidePositions(people, height, 336, undefined, grow),
+      team: columnPositions(teamColumns(people, []), height, 264, undefined, grow).at,
+      state: columnPositions(stateColumns(people, ({ key }) => (key.startsWith("a") ? "running" : "done")), height, 264, undefined, grow).at,
+    };
+    for (const [name, at] of Object.entries(drawings)) {
+      const boxes = [...at].map(([key, { x, y }]) => ({ key, x, y, right: x + 264 + grow(key).w, bottom: y + height({ key }) }));
+      const over = boxes.flatMap((one, i) => boxes.slice(i + 1).filter((two) => one.x < two.right && two.x < one.right && one.y < two.bottom && two.y < one.bottom).map((two) => `${one.key}/${two.key}`));
+      expect(over, `${name}: ${open.join("+")}`).toEqual([]);
+    }
+  }
+});

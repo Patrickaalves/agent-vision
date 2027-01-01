@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { routeEdges, type Box } from "./edge-route";
+import { crosses as touches, pointsOf, routeEdges, type Box } from "./edge-route";
 
 const card = (column: number, row: number): Box => ({ x: column * 292, y: row * 270, width: 264, height: 176 });
 /** Os pontos do caminho, com as curvas pelos cantos. */
@@ -28,4 +28,23 @@ test("a linha entre cartões distantes passa pelos vãos, e a contagem não cobr
 test("com um cartão arrastado por cima do outro, a linha ainda existe", () => {
   const [route] = routeEdges(new Map([["a", card(0, 0)], ["b", { ...card(0, 0), x: 20 }]]), [{ from: "a", to: "b", label: 90 }]);
   expect(route!.path).toMatch(/^M[\d.-]+ [\d.-]+L/);
+});
+
+test("um chat aberto entre os dois, mais alto que eles, é contornado", () => {
+  const boxes = new Map<string, Box>([
+    ["a", { x: 0, y: 400, width: 264, height: 176 }], ["chat", { x: 292, y: 0, width: 360, height: 1200 }], ["outro", { x: 680, y: -300, width: 360, height: 1100 }], ["b", { x: 1068, y: 400, width: 264, height: 176 }],
+  ]);
+  for (const middle of [false, true]) {
+    const [route] = routeEdges(boxes, [{ from: "a", to: "b", label: 90, middle }]);
+    expect(touches(pointsOf(route!.path), boxes.values())).toBe(false);
+  }
+});
+
+test("o caminho muda com o tamanho e o lugar de um cartão, sem ficar o de antes", () => {
+  const at = (chat: Partial<Box>) => new Map<string, Box>([["a", card(0, 0)], ["chat", { ...card(1, 0), ...chat }], ["b", card(3, 0)]]);
+  const pairs = [{ from: "a", to: "b", label: 90 }];
+  for (const chat of [{}, { height: 520 }, { height: 900, y: -200 }, { height: 900, y: -400, width: 300 }, {}]) {
+    const boxes = at(chat);
+    expect(touches(pointsOf(routeEdges(boxes, pairs)[0]!.path), boxes.values())).toBe(false);
+  }
 });
