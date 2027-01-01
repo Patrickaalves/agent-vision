@@ -22,9 +22,10 @@ import {
 import { AGENT_LABEL, api, isIdle, isSettled, type Attachment, type Autonomy, type Task } from "@/api";
 import { answeredByField, optionAnswer, questionsForUser, type AnswerChoice } from "@/lib/asked-question";
 import { nextMode } from "@/lib/autonomy";
-import { useAgentFeature, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
+import { useAgentFeature, useAgents, useBots, useCancelTask, useClaudeAccounts, useModels, useProjects, useQueueAction, useRunBot, useTaskTree, useUnqueueMessage, useTaskEvents } from "@/lib/daemon";
 import { botMention } from "@/lib/bot-mention";
 import { useContextDraft } from "./ContextChips";
+import { VoiceInput } from "./VoiceInput";
 import { PluginComposerChips, PluginComposerToolbar } from "./PluginSurfaces";
 import { DueCommands, useDueCommands } from "./CommandResults";
 import { refreshTaskCommands, splitCommandResults } from "@/lib/command-results";
@@ -33,6 +34,7 @@ import { MODE_EVENT, STOP_EVENT } from "@/lib/app-actions";
 import { planOf, visiblePlan } from "@/lib/plan";
 import { ConversationUsage } from "./ConversationUsage";
 import { useFolderGit } from "./DetailSections";
+import { agentDir } from "@/lib/agent-folder";
 import { commandsOf, isCommand } from "@/lib/slash-commands";
 import { useUserSettings } from "@/lib/settings-context";
 import { useSlashCommands } from "./SlashCommandPicker";
@@ -60,8 +62,9 @@ import { SuggestedTasks } from "./SuggestedTasks";
 import { WrapUpCard } from "./WrapUpCard";
 import { returnToDraft, useTaskDraft, useTaskWorkspaceUpdate } from "@/lib/task-workspace";
 import { catalogName } from "@/lib/model-variants";
-import { ownText, returnedText } from "@/lib/own-text";
+import { isIgnoredNote, ownText, returnedText } from "@/lib/own-text";
 import { answeredAsChosen, changedOptions, NO_OPTIONS, queuedEffort, rewoundMessage, type LastRequest, type Resend, type TurnOptions } from "@/lib/task-chat";
+import { handoffBlock, handoffOf, openHandoff } from "@/lib/handoff";
 import { registerComposeFiles } from "@/lib/mcp-apps";
 import { ComposerLine, LineAutonomy } from "./ComposerLine";
 import {
@@ -126,7 +129,7 @@ export function Composer({
 }) {
   const { t } = useTranslation();
   const running = !isIdle(task.status);
-  const { messageDuringTurn, companion } = useUserSettings();
+  const { messageDuringTurn, companion, voiceInput } = useUserSettings();
   const enters = messageDuringTurn === "enter";
   const { text, setText } = useTaskDraft(task);
   const scope = taskDraftScope(task.id);
@@ -223,6 +226,10 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [options, setOptions] = useDraftState(scope, "options", NO_OPTIONS);
   const has = useAgentFeature();
+  // Trocar de CLI abre outra conversa (ADR 0049): só aparece com outra para escolher.
+  const others = useAgents().data?.some((agent) => agent.available && agent.kind !== task.agent);
+  const moveBlock = handoffBlock(task);
+  const handoff = others ? { run: () => openHandoff(handoffOf(task)), blocked: moveBlock && t(`session.handoffBlocked.${moveBlock}`) } : undefined;
   // Rodando, só o esforço muda, e a partir do que a fila já pediu.
   const turnBase = running ? { ...task, effort: queuedEffort(task) } : task;
   const canSubmit = !blocked && !sending && !draft.uploading && (text.trim() !== "" || draft.ready.length > 0 || (due.length > 0 && !answering));
@@ -355,6 +362,7 @@ export function Composer({
   // O comando da CLI espera o fim do turno mesmo assim.
   const queues = waitsInQueue || (running && isCommand(text));
   const sendLabel = queues ? "task.composer.queue" : running && !free ? "task.composer.enter" : "task.composer.send";
+  const [voiceButtons, setVoiceButtons] = useState<HTMLSpanElement | null>(null);
   const shownError = error ?? draft.error;
   // Quem muda o acesso não é a mensagem: na orquestração direta é a aprovação do plano (ADR 0076); com o assistente, o nível (ADR 0039).
   const ownMode = isDirectOrchestration(task) || isAssistantConversation(task);
@@ -444,10 +452,11 @@ export function Composer({
           <AnswerOptions asked={asked} disabled={sending} onAnswer={(option) => void deliver(optionAnswer(option), [], {}, () => {})} />
         )}
         {companion !== "off" && (
-          <CompanionStage choice={companion} task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
+          <CompanionStage task={task} line={line} messages={messages} asking={questions.length > 0} helpers={running ? helpers : 0}>
             {!shownPlan && statusLine}
           </CompanionStage>
         )}
+        {voiceInput && !blocked && <VoiceInput key={`${task.id} ${project?.id}`} task={task} project={project} insert={appendText} buttons={voiceButtons} />}
         {/* O pedido de permissão aberto toma o lugar do campo: é para onde o olho vai (ADR 0028, fase B da conversa). */}
         {permission ? <PermissionCard key={permission.requestId} entry={permission} taskId={task.id} docked /> : <MessageBox
           draft={draft}
@@ -457,6 +466,7 @@ export function Composer({
           start={
             <>
               <AddMenu draft={draft} trigger={setAddButton} disabled={blocked} onReference={mention.show} onCommands={slash.show} />
+              {!blocked && voiceInput && <span ref={setVoiceButtons} className="flex items-center" />}
               {!blocked && <PluginComposerToolbar task={task.id} project={project?.id}
                 insert={(value) => setText([textRef.current, value].filter(Boolean).join("\n\n"))}
                 submit={(value) => onSend(value, [], {})} />}
@@ -528,11 +538,11 @@ export function Composer({
         </MessageBox>}
         <ConversationLine
           task={task}
-          folder={project?.name ?? basename(task.cwd)}
+          folder={task.agent_folder ? basename(task.agent_folder.dir) : project?.name ?? basename(task.cwd)}
           autonomy={running || ownMode ? task.autonomy : options.autonomy ?? task.autonomy}
           onAutonomy={running || blocked || ownMode ? undefined : (autonomy) => setOptions({ ...options, autonomy })}
           model={!blocked && !permission && (!running || has(task.agent, "live_effort")) && (
-            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running}
+            <TurnOptionsButton line agent={task.agent} account={task.account} base={turnBase} options={running ? { effort: options.effort } : options} effortOnly={running} handoff={handoff}
               setOptions={running ? ({ effort }) => setOptions({ ...options, effort }) : chooseOptions} />
           )}
         />
@@ -621,7 +631,7 @@ function ModelSwitchConfirm({ open, onClose }: { open: boolean; onClose: (confir
 }
 
 /**
- * O que vale na conversa: pasta e branch (fixos) e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
+ * O que vale na conversa: pasta e branch em que o agent está e autonomia do próximo envio (ou o nível e o registro do assistente); à direita, o modelo com o ícone do
  * agent e o anel de uso ({@link ConversationUsage}). O modelo que respondeu só aparece se não for o escolhido.
  */
 function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
@@ -634,14 +644,15 @@ function ConversationLine({ task, folder, autonomy, onAutonomy, model }: {
 }) {
   const { t } = useTranslation();
   const { git } = useFolderGit(task.cwd, task.worktree ?? null);
-  const branch = task.worktree?.branch ?? git?.branch;
+  // O agent entrou noutra worktree: valem a pasta e a branch dela.
+  const branch = task.agent_folder ? task.agent_folder.branch : task.worktree?.branch ?? git?.branch;
   const known = useModels(task.agent, false, task.account).data ?? [];
   const answered = task.model_used && !answeredAsChosen(known, task.model ?? null, task.model_used)
     ? catalogName(known, task.model_used) ?? task.model_used
     : null;
   return (
     <ComposerLine>
-      <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={task.cwd}>
+      <span className="inline-flex max-w-64 min-w-0 items-center gap-1" title={agentDir(task)}>
         <FolderIcon aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{folder}</span>
       </span>
       {branch && (
@@ -715,7 +726,7 @@ function QueueList({ task, onEdit }: { task: Task; onEdit: (text: string) => voi
                 </QueueButton>
               </>
             )}
-            {!item.attachments?.length && (
+            {!item.attachments?.length && !isIgnoredNote(item.text) && (
               <QueueButton
                 label={t("task.queue.edit")}
                 disabled={busy}
@@ -739,9 +750,11 @@ function QueuedText({ text: whole }: { text: string }) {
   const { t } = useTranslation();
   const { results } = splitCommandResults(whole);
   const text = ownText(whole);
+  // Sem isto, o aviso ao agent pareceria a própria pergunta.
+  const ignored = isIgnoredNote(whole);
   return (
     <>
-      <span className="min-w-0 flex-1 truncate" title={text}>{text || results.map((r) => r.command.trim()).join(", ")}</span>
+      <span className="min-w-0 flex-1 truncate" title={text}>{ignored && <span className="font-medium">{t("conversationNav.note.ignored")}: </span>}{text || results.map((r) => r.command.trim()).join(", ")}</span>
       {results.length > 0 && <span className="text-muted-fg shrink-0 text-xs">{t("commandResults.queued", { count: results.length })}</span>}
     </>
   );

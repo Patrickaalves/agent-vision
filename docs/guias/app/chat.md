@@ -28,7 +28,18 @@ uma marca de chat. **Virar tarefa**, no menu **Mais**, o tira das conversas e o 
 - **+ → Novo chat no painel** abre a conversa ao lado da tela atual, no [painel inferior](painel-inferior.md).
 
 O começo tem o campo, **Quem responde** (o agent), a [conta do Claude Code](contas.md#com-que-conta-uma-tarefa-roda) quando há mais de uma, **Onde o chat roda** (a pasta) e a autonomia, com a padrão do projeto ou, sem ela, a
-das Configurações. O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
+das Configurações.
+
+Num projeto com Git, **Onde o agent trabalha** fica ao lado da pasta e mostra a branch aberta nela:
+
+- **Na pasta** muda direto os arquivos do projeto. Se outra tarefa ou conversa já escreve ali, um aviso oferece **Isolar**.
+- **Worktree isolada** dá à conversa uma branch e uma cópia próprias, e você [revisa e mescla](../../conceitos/worktrees.md) depois. Ao lado, escolha
+  [de qual branch ela parte](../../conceitos/worktrees.md#escolher-a-branch-de-partida).
+
+A conversa começa com o padrão do projeto ou, sem ele, com **Começar as conversas numa worktree**, das Configurações. Em **Planejar com agents**, que
+já trabalha isolado, só a branch se escolhe.
+
+O agent, a conta e o modelo começam pelos padrões do projeto e pelos seus; o que você não mudar fica com eles. O primeiro envio cria o chat e abre a conversa (`#/chat/<id>`), na largura toda. O campo é o
 mesmo da [tela da tarefa](tarefa.md#campo-da-conversa): fila, anexos de qualquer tipo, `@` de arquivos e pastas, modelo e esforço.
 
 O que você ainda não enviou (texto, anexos, referências, pasta e opções) continua no campo quando você vai a outra
@@ -55,13 +66,15 @@ Quando as abas não cabem na barra, a ponta esmaece e aparece um botão com toda
 lista a qualquer momento.
 
 Para juntar abas do mesmo assunto, use **Adicionar a um novo grupo**, no clique direito, e dê um nome e uma cor. O nome fica na barra, antes das
-abas do grupo:
+abas do grupo, e a cor dele junta todas. Em [**Configurações → Aparência → Layout e
+movimento**](../../referencia/configuracoes-do-app.md) você escolhe o estilo (fundo preenchido ou linha), de que lado fica a linha e a cor da aba
+ativa:
 
 - **Recolher ou expandir:** clique no nome. Recolhido, ele mostra quantas abas tem, e só a que está na tela continua à vista.
 - **Editar:** clique com o botão direito no nome para mudar o nome e a cor, desagrupar ou fechar as abas dele.
 - **Mover:** arraste o nome para levar o grupo inteiro. O clique direito nele também tem **Mover grupo para a esquerda** e **Mover grupo
   para a direita**.
-- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A linha colorida embaixo da aba mostra, antes de
+- **Pôr e tirar abas:** arraste a aba para cima das do grupo, ou para fora delas. A cor do grupo na aba mostra, antes de
   soltar, se ela está dentro. O clique direito na aba tem **Adicionar ao grupo** e
   **Remover do grupo**.
 
@@ -77,7 +90,7 @@ mensagem em que você parou, seja chat, tarefa ou sessão local.
 Se o agent demorar mais de 20 segundos para iniciar na primeira mensagem, aparece um aviso acima do
 campo. O tempo começa quando o pedido sai da fila e vai até a abertura da sessão ou o primeiro sinal
 de atividade do agent. O aviso mostra a duração até o próximo turno. Para mudar o prazo ou desligar o
-aviso, abra **Configurações → Monitoramento → Avisar de inicialização lenta**.
+aviso, abra **Configurações → Trabalho → Acompanhamento → Avisar de inicialização lenta**.
 
 ## Por dentro do Chat
 
@@ -111,7 +124,7 @@ o contexto do momento em que ela entrou na fila.
 ## Painéis na resposta
 
 O agent pode montar tabelas, gráficos e formulários dentro da resposta. É experimental e vem ligado:
-desligue em **Configurações → Conversa** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
+desligue em **Configurações → Conversa → Ajudas e mascotes** e veja [Painéis montados pelo agent](../../referencia/paineis.md).
 
 ## Detalhes da conversa
 
@@ -121,7 +134,8 @@ usam o mesmo painel para os dados em comum. No cabeçalho, **Personalizar painel
 [escolher um layout e ajustar as seções](../../referencia/configuracoes-do-app.md#painel-de-detalhes).
 O topo do chat identifica o agent, o estado e o modelo usado. O botão ao lado do modelo copia o identificador técnico.
 
-- **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta), a conta do Claude Code
+- **Ambiente**: a pasta, o branch (o da worktree, quando o chat roda numa, ou o da pasta; se o agent
+  [entrar em outra worktree](../../conceitos/worktrees.md#worktree-aberta-pelo-agent), os dela), a conta do Claude Code
   quando não é a principal, a autonomia e a duração do turno medida pelo daemon. O tempo ao lado da resposta
   vem da CLI e pode diferir do tempo do turno. Passe o mouse sobre o diretório para ver o
   caminho completo. Os botões ao lado do diretório e do branch copiam esses valores.
@@ -203,7 +217,7 @@ tarefa** leva a árvore inteira para a lista de tarefas.
   um numa linha com as edições dele somadas; clique no arquivo, ou use Enter, para abrir os diffs dos trechos trocados
   (ou o arquivo novo), com até 400 linhas cada. As linhas iguais dos dois lados aparecem como contexto e não entram na
   contagem. No Claude Code, reescrever um arquivo que já existia mostra só o que mudou. A edição que falhou fica dentro da
-  ferramenta. **Edições do agent**, em Configurações → Conversa, também mostra uma linha por edição na conversa, com o bloco
+  ferramenta. **Edições do agent**, em Configurações → Conversa → Resultado das ferramentas, também mostra uma linha por edição na conversa, com o bloco
   fechado, ou põe o diff só dentro da ferramenta. No fim do turno (na sessão local, no fim de cada resposta), um único **Mudou N arquivos**, recolhido,
   junta todos os arquivos do turno com o total de linhas a mais e a menos; aberto, lista cada arquivo com o caminho
   relativo à pasta da conversa (a worktree, o repositório ou a pasta da tarefa; fora delas, o caminho inteiro) e as
