@@ -20,7 +20,7 @@ projeto precisa para rodar, use o [`.worktreeinclude`](#arquivos-que-o-git-ignor
 No envio da tarefa, antes de abrir a CLI, o daemon:
 
 1. acha o repositório que contém a pasta da tarefa;
-2. cria a branch `av/<id>` no `HEAD` (o `<id>` são os 8 primeiros caracteres do id da tarefa);
+2. cria a branch `av/<id>` no `HEAD`, ou no último commit da [branch de partida](#escolher-a-branch-de-partida) (o `<id>` são os 8 primeiros caracteres do id da tarefa);
 3. cria a worktree `av-<id>` dessa branch em `<pasta de worktrees>/av-<id>`;
 4. grava na tarefa (`Task.worktree`) o repositório, a pasta, a branch, o commit de partida (`base`) e o
    estado `active`.
@@ -28,6 +28,19 @@ No envio da tarefa, antes de abrir a CLI, o daemon:
 O agent roda na pasta da worktree **equivalente** à pasta da tarefa: se você delegou em
 `repo/app/web`, ele roda em `<worktree>/app/web`. Essa subpasta é criada se não existir (ela pode não
 ter nada rastreado). Fora de um repositório, ou num repositório sem commits, o envio é recusado.
+
+### Escolher a branch de partida
+
+A worktree parte da branch aberta na pasta do projeto. Para partir de outra, escolha-a ao lado de **Worktree isolada**, na
+conversa nova, ou em **Branch de partida**, no Delegar (`base_branch` na API). A pasta do projeto continua na branch em que está.
+
+- **O trabalho volta para a branch escolhida**: é nela que o merge entra e é contra ela que o pull request abre. Sem escolha,
+  vale a branch que o projeto tiver aberta ao mesclar e, no pull request, a padrão do repositório.
+- **A pasta do projeto só muda se essa branch estiver aberta nela.** Se ela estiver aberta em outra pasta, o merge é recusado: troque
+  a branch de lá ou abra um pull request.
+- **Uma branch remota** (`origin/x`) aparece se não há uma local com o mesmo nome. Para mesclar aqui, crie a local antes; o pull
+  request não precisa dela. A lista é a da última busca (`git fetch`): o daemon não consulta o remoto.
+- Para o pull request, a branch precisa estar publicada no serviço.
 
 ### Arquivos que o Git ignora
 
@@ -105,6 +118,18 @@ A worktree é da tarefa do passo que a abriu, e é nela que você revisa o traba
 confirmação, mesclar vale: o seguinte abre outra worktree a partir do projeto, que já tem o trabalho. Quando a execução
 termina sem falhas, o daemon encerra as worktrees cujo trabalho já está inteiro na de outro passo, e sobra uma revisão só.
 
+### Worktree aberta pelo agent
+
+O agent também pode abrir uma worktree por conta própria no meio da conversa, como o Claude Code faz com o `EnterWorktree`.
+Ela é dele, e não do agent-vision:
+
+- A tela mostra a pasta e a branch em que ele está (`Task.agent_folder`) e volta às da tarefa quando ele sai. Isso vale
+  também depois de recarregar o app e de retomar a conversa.
+- Ela não ganha **Mesclar** nem **Descartar**, não passa pela limpeza e não muda o estado da tarefa.
+- As subtarefas e o terminal da tarefa continuam na pasta em que ela começou.
+- Um `cd` num comando não conta como troca. Hoje só o Claude Code informa a pasta
+  ([paridade entre as CLIs](../referencia/paridade-entre-clis.md)).
+
 ## Revisar, mesclar e descartar
 
 Uma tarefa que termina bem com a worktree aberta fica em `review` (**para revisar**); mesclar ou descartar a
@@ -123,10 +148,12 @@ E escolha:
 
 - **Mesclar** (`av merge`): o que estiver solto na worktree vira um commit (mensagem: a primeira linha
   do prompt, até 72 caracteres; autor: o do `git config` do repositório, ou `agent-vision
-  <agent-vision@localhost>`). Esse commit entra na branch atual do projeto por fast-forward ou por um
-  commit de merge (`Merge da branch 'av/<id>'`), e a pasta do projeto é atualizada. Depois a worktree e
+  <agent-vision@localhost>`). Esse commit entra na [branch de partida](#escolher-a-branch-de-partida) escolhida, ou na atual do projeto, por fast-forward ou por um
+  commit de merge (`Merge da branch 'av/<id>'`), e a pasta do projeto é atualizada se a tiver aberta. Depois a worktree e
   a branch são removidas, e a tarefa guarda o commit (o histórico do projeto mostra qual tarefa gerou
   cada commit).
+  Num repositório entra um merge por vez, e um commit feito no projeto enquanto isso continua na branch: o merge parte dele. Se
+  outro git estiver segurando a branch, o merge é recusado com um aviso para tentar de novo.
 - **Descartar** (`av discard`): apaga a worktree e a branch. O que não foi mesclado se perde. Excluir a
   tarefa faz o mesmo.
 
@@ -170,7 +197,8 @@ A [revisão automática](ciclo-da-tarefa.md#revisão-automática) roda na mesma 
 ### De onde a branch parte
 
 O commit em que a worktree nasceu fica em `base`, mas o agent pode levar a branch para outro. O daemon lê o reflog do
-`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch atual do projeto, o upstream dela e a
+`HEAD` da worktree para saber de onde ela parte agora. O **tronco** é a branch que recebe o trabalho (a escolhida no
+envio ou a atual do projeto; se ela só existe no remoto, a de lá), o upstream dela e a
 `main` ou `master`, local e de cada remoto. A branch do projeto deixa de contar enquanto for a da própria tarefa, como
 depois de um `git checkout` dela, ou da branch do pull request, para testar.
 

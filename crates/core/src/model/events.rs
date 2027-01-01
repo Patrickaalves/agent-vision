@@ -67,6 +67,10 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         author: Option<MessageAuthor>,
+        /// O agent a leu por uma ferramenta (a resposta a uma pergunta dele): na conversa da CLI ela não é uma mensagem.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        by_tool: bool,
     },
     /// O que o daemon contou ao agent junto da mensagem de cima (ADR 0105).
     TurnNotes {
@@ -304,6 +308,15 @@ pub enum EventKind {
     Partial {
         thinking: bool,
         text: String,
+    },
+    /// A pasta em que a CLI diz que o agent está. Não vai para o log: o `Runner` guarda em [`crate::model::Task::agent_folder`]
+    /// ([`crate::agent_folder`]).
+    #[serde(skip)]
+    #[ts(skip)]
+    AgentFolder {
+        dir: String,
+        /// Uma ferramenta da CLI acabou de levar o agent até lá. `false`: a CLI só informou onde ele está.
+        moved: bool,
     },
 }
 
