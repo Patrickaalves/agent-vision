@@ -133,15 +133,44 @@ function isMissingCommand(error: unknown, command: string): boolean {
   return messageOf(error).trim() === `Command ${command} not found`;
 }
 
-function createTauriAccess(desktop: Desktop): SettingsAccess {
-  let unavailable = false;
+type SettingsCommand =
+  | "app_settings_read"
+  | "app_settings_version"
+  | "app_settings_merge"
+  | "app_settings_fill"
+  | "app_wallpaper_read"
+  | "app_wallpaper_replace"
+  | "app_wallpaper_remove";
 
-  const markUnavailable = () => {
-    unavailable = true;
+type SettingsCall = <T>(
+  command: SettingsCommand,
+  args: Record<string, unknown> | undefined,
+  valid: (value: unknown) => value is T,
+) => Promise<T>;
+
+function accessFrom(kind: SettingsAccess["kind"], state: { unavailable: boolean }, call: SettingsCall): SettingsAccess {
+  return {
+    kind,
+    get unavailable() { return state.unavailable; },
+    read: () => call("app_settings_read", undefined, isState),
+    version: () => call("app_settings_version", undefined, isVersionState),
+    merge: (set) => call("app_settings_merge", { set }, isState),
+    fill: (set) => call("app_settings_fill", { set }, isState),
+    wallpaperRead: () => call("app_wallpaper_read", undefined, isWallpaperData),
+    wallpaperReplace: (data, onlyIfAbsent) => call(
+      "app_wallpaper_replace",
+      onlyIfAbsent === undefined ? { data } : { data, onlyIfAbsent },
+      isWallpaperReplaceResult,
+    ),
+    wallpaperRemove: () => call("app_wallpaper_remove", undefined, isWallpaperRemoveResult),
   };
+}
 
-  async function invoke<T>(command: string, args: Record<string, unknown> | undefined, valid: (value: unknown) => value is T): Promise<T> {
-    if (unavailable) throw new SettingsBackendUnavailable();
+function createTauriAccess(desktop: Desktop): SettingsAccess {
+  const state = { unavailable: false };
+
+  async function call<T>(command: SettingsCommand, args: Record<string, unknown> | undefined, valid: (value: unknown) => value is T): Promise<T> {
+    if (state.unavailable) throw new SettingsBackendUnavailable();
     let raw: unknown;
     try {
       raw = args === undefined
@@ -156,7 +185,7 @@ function createTauriAccess(desktop: Desktop): SettingsAccess {
         throw new SettingsFileError("invalid", refusal.message || `recusa desconhecida: ${refusal.code}`);
       }
       if (isMissingCommand(error, command)) {
-        markUnavailable();
+        state.unavailable = true;
         throw new SettingsBackendUnavailable(messageOf(error));
       }
       // Uma recusa sem `code` (argumento que nem virou JSON) conta como `invalid`.
@@ -168,41 +197,31 @@ function createTauriAccess(desktop: Desktop): SettingsAccess {
     return raw;
   }
 
-  return {
-    kind: "tauri",
-    get unavailable() { return unavailable; },
-    read: () => invoke("app_settings_read", undefined, isState),
-    version: () => invoke("app_settings_version", undefined, isVersionState),
-    merge: async (set) => {
-      const state = await invoke("app_settings_merge", { set }, isState);
-      return state;
-    },
-    fill: async (set) => {
-      const state = await invoke("app_settings_fill", { set }, isState);
-      return state;
-    },
-    wallpaperRead: () => invoke("app_wallpaper_read", undefined, isWallpaperData),
-    wallpaperReplace: (data, onlyIfAbsent) => invoke(
-      "app_wallpaper_replace",
-      onlyIfAbsent === undefined ? { data } : { data, onlyIfAbsent },
-      isWallpaperReplaceResult,
-    ),
-    wallpaperRemove: () => invoke("app_wallpaper_remove", undefined, isWallpaperRemoveResult),
-  };
+  return accessFrom("tauri", state, call);
 }
 
+const VITE_ROUTES: Record<SettingsCommand, { path: string; method: "GET" | "POST" | "PUT" | "DELETE" }> = {
+  app_settings_read: { path: "/__av/app-settings", method: "GET" },
+  app_settings_version: { path: "/__av/app-settings/version", method: "GET" },
+  app_settings_merge: { path: "/__av/app-settings/merge", method: "POST" },
+  app_settings_fill: { path: "/__av/app-settings/fill", method: "POST" },
+  app_wallpaper_read: { path: "/__av/app-wallpaper", method: "GET" },
+  app_wallpaper_replace: { path: "/__av/app-wallpaper", method: "PUT" },
+  app_wallpaper_remove: { path: "/__av/app-wallpaper", method: "DELETE" },
+};
+
 function createViteAccess(doFetch: typeof fetch): SettingsAccess {
-  let unavailable = false;
+  const state = { unavailable: false };
 
-  const markUnavailable = () => {
-    unavailable = true;
-  };
-
-  async function request<T>(path: string, init: RequestInit | undefined, valid: (value: unknown) => value is T): Promise<T> {
-    if (unavailable) throw new SettingsBackendUnavailable();
+  async function call<T>(command: SettingsCommand, args: Record<string, unknown> | undefined, valid: (value: unknown) => value is T): Promise<T> {
+    if (state.unavailable) throw new SettingsBackendUnavailable();
+    const route = VITE_ROUTES[command];
+    const init: RequestInit = route.method === "GET" || route.method === "DELETE"
+      ? { method: route.method }
+      : { method: route.method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) };
     let response: Response;
     try {
-      response = await doFetch(path, init);
+      response = await doFetch(route.path, init);
     } catch (error) {
       throw new SettingsFileError("io", messageOf(error) || "sem resposta do Vite");
     }
@@ -227,7 +246,7 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
       }
       // Só rota ausente (404/405) e a recusa do plugin (403 `forbidden`) provam que não há gravador aqui.
       if (response.status === 404 || response.status === 405 || (response.status === 403 && refusal?.code === "forbidden")) {
-        markUnavailable();
+        state.unavailable = true;
         throw new SettingsBackendUnavailable(refusal?.message || `HTTP ${response.status}`);
       }
       throw new SettingsFileError("io", refusal?.message || `HTTP ${response.status}`);
@@ -235,7 +254,7 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
     if (!parsed) {
       // 200 com HTML (o `vite preview`): não há plugin nem gravador atrás desta origem.
       if (/text\/html/i.test(response.headers.get("Content-Type") ?? "") || text.trimStart().startsWith("<")) {
-        markUnavailable();
+        state.unavailable = true;
         throw new SettingsBackendUnavailable("resposta fora do contrato de preferências");
       }
       throw new SettingsFileError("io", "resposta fora do contrato de preferências");
@@ -246,27 +265,7 @@ function createViteAccess(doFetch: typeof fetch): SettingsAccess {
     return payload;
   }
 
-  const jsonRequest = (method: "POST" | "PUT", body: unknown): RequestInit => ({
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  return {
-    kind: "vite",
-    get unavailable() { return unavailable; },
-    read: () => request("/__av/app-settings", { method: "GET" }, isState),
-    version: () => request("/__av/app-settings/version", { method: "GET" }, isVersionState),
-    merge: async (set) => request("/__av/app-settings/merge", jsonRequest("POST", { set }), isState),
-    fill: async (set) => request("/__av/app-settings/fill", jsonRequest("POST", { set }), isState),
-    wallpaperRead: () => request("/__av/app-wallpaper", { method: "GET" }, isWallpaperData),
-    wallpaperReplace: (data, onlyIfAbsent) => request(
-      "/__av/app-wallpaper",
-      jsonRequest("PUT", onlyIfAbsent === undefined ? { data } : { data, onlyIfAbsent }),
-      isWallpaperReplaceResult,
-    ),
-    wallpaperRemove: () => request("/__av/app-wallpaper", { method: "DELETE" }, isWallpaperRemoveResult),
-  };
+  return accessFrom("vite", state, call);
 }
 
 /** Escolhe o gravador conforme a página: Tauri primeiro; sem ele, o servidor do Vite. */

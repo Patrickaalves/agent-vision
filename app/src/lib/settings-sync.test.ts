@@ -6,17 +6,10 @@ import {
   type SettingsState,
   type WallpaperData,
 } from "@/lib/app-settings";
-import {
-  SETTINGS_BEFORE_FILE_KEY,
-  SETTINGS_PENDING_PREFIX,
-  SETTINGS_PENDING_LOCK,
-  SETTINGS_PREFS_MIGRATED_KEY,
-  createSettingsSync,
-  type SettingsSyncFailure,
-  type SettingsSyncOptions,
-  type SettingsStorage,
-  type WallpaperChange,
-} from "@/lib/settings-sync";
+import { SETTINGS_PENDING_LOCK, createSettingsSync, type SettingsSyncFailure, type SettingsSyncOptions, type WallpaperChange } from "@/lib/settings-sync";
+import { SETTINGS_PENDING_PREFIX } from "@/lib/settings-pending";
+import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/settings-migration";
+import type { SettingsStorage } from "@/lib/settings-storage";
 import {
   LOCAL_KEYS,
   MASCOTS_FROM,

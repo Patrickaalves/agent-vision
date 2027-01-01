@@ -3,7 +3,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "@ui-sdk/react/toast";
 import { openTab, renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 import { loadUserSettings } from "@/lib/user-settings";
-import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PENDING_PREFIX, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/settings-sync";
+import { SETTINGS_PENDING_PREFIX } from "@/lib/settings-pending";
+import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/settings-migration";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
