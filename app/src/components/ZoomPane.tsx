@@ -35,7 +35,7 @@ function anchorAt(pane: HTMLElement, wheel?: WheelEvent): Anchor | null {
  * terminais, que têm zoom ou medidas próprias, saem dele no CSS (`data-zoom-pane`, em `index.css`).
  */
 export function ZoomPane({ id, main = false, className, children }: {
-  /** `null`: sem zoom, como um plugin, que desenha num iframe. */
+  /** `null`: sem zoom, como o Navegador, que desenha uma página de verdade por fora do CSS. */
   id: string | null;
   /** A área que responde quando nenhuma foi usada ainda. */
   main?: boolean;

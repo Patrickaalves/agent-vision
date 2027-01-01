@@ -62,7 +62,7 @@ test("pelo teclado vale a área com o foco; com o foco fora, a última usada", (
   expect(zoomOf(side)).toBe("1");
 });
 
-test("num diagrama a rodinha é dele, e um plugin não tem zoom", () => {
+test("num diagrama a rodinha é dele, e uma área sem id (o Navegador) não tem zoom", () => {
   const view = render(<Screens />);
   expect(fireEvent.wheel(screen.getByTestId("diagrama"), up)).toBe(true);
   expect(zoomOf(at("conversa"))).toBe("1");

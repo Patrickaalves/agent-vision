@@ -10,6 +10,7 @@ import { dateTimeShort } from "@/lib/format";
 import { scaleOf } from "@/lib/scale";
 import { STATUS_BG, StatusDot } from "./StatusBadge";
 import { PlainButton } from "@/components/PlainButton";
+
 /** Espaço ao lado da coluna em que a lista cabe sem espremer os nomes, e a largura máxima dela, em px. */
 const LIST_MIN = 216;
 const LIST_MAX = 304;

@@ -337,13 +337,16 @@ tamanho, e mudar uma não mexe nas outras:
 - Cada conversa, projeto e quadro, na tela ou no painel ao lado, e cada tela do topo.
 - Cada janela de ferramentas, como **Projetos** e **Serviços**, e a conversa do **Assistente**.
 - Cada aba do painel inferior. Nos terminais, muda o tamanho da letra.
+- Cada tela de plugin, na janela de plugins e na rota dela.
 
-O botão com a porcentagem aparece no cabeçalho (ou no cabeçalho da janela) quando o tamanho não é 100%, e volta ao normal.
+O botão com a porcentagem aparece no cabeçalho (ou no cabeçalho da janela, ou acima do corpo quando a tela de plugin está sozinha)
+quando o tamanho não é 100%, e volta ao normal.
 Pelo teclado, `Ctrl+=`, `Ctrl+-` e `Ctrl+0` valem para a área com o foco ou, sem ele, para a última que você usou. As teclas e o gesto
 [podem ser trocados](atalhos-e-paleta.md#mudar-as-teclas).
 
 Um arquivo aberto tem [o tamanho dele](../arquivos-da-tarefa.md#tamanho-do-texto), e nos diagramas interativos a rodinha continua sendo o
-zoom do diagrama. As telas de plugins ainda não têm esse ajuste.
+zoom do diagrama. O **Navegador** fica de fora: ele desenha uma página de verdade por fora do CSS e mede posições. Um plugin com zoom
+próprio, como o **Excalidraw**, continua com o dele.
 
 ## Primeiros passos
 

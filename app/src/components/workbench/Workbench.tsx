@@ -79,7 +79,7 @@ function focusInside(el: HTMLElement) {
   };
 }
 
-/** O painel de baixo tem um tamanho por aba, o assistente só na conversa (ele flutua), e os plugins são iframes. */
+/** O painel de baixo tem um tamanho por aba, o assistente só na conversa (ele flutua) e cada tela de plugin tem o zoom próprio no `PluginStack`: a janela delas não pode ter uma área dentro de outra. */
 const OWN_ZOOM: ReadonlySet<string> = new Set(["console", "help", ...Object.values(PLUGIN_WINDOW)]);
 
 function Frame({ id, floating = false, maximized = false, children }: {

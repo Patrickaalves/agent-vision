@@ -214,8 +214,18 @@ function AppShell() {
   );
   useShortcutDispatcher();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  // A tela de um plugin é um iframe (ou o navegador da janela): a rodinha e as teclas não chegam ao app.
-  const zoomId = pathname.startsWith("/plugins/") ? null : tabIdentity(tabKeyOf(pathname));
+  const pluginParams = useParams({ strict: false }) as { pluginId?: string; screenId?: string };
+  const pluginAction = pathname.startsWith("/plugins/")
+    ? plugins?.find((p) => p.id === pluginParams.pluginId && p.status === "enabled")
+      ?.actions?.find((a) => a.location === "screen" && a.id === pluginParams.screenId)
+    : undefined;
+  // A tela de plugin tem o mesmo tamanho na rota e na janela (`plugin:<plugin>/<tela>`); o Navegador fica sem área de zoom,
+  // porque desenha uma página de verdade por fora do CSS. Trocar o id não remonta a tela quando a lista de plugins carrega.
+  const zoomId = pathname.startsWith("/plugins/")
+    ? pluginAction?.native_browser || !pluginParams.pluginId || !pluginParams.screenId
+      ? null
+      : `plugin:${pluginParams.pluginId}/${pluginParams.screenId}`
+    : tabIdentity(tabKeyOf(pathname));
   const previousPath = useRef(pathname);
   // A troca de tela da abertura (a última tela, reaberta no lugar da inicial) não é uma navegação do usuário:
   // o painel em tela cheia gravado continua em tela cheia.
