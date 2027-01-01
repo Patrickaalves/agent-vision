@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, type PluginInfo } from "@/api";
-import { toolWindows } from "@/lib/tool-windows";
+import { LAYOUT_KEY, defaultLayout, toolWindows } from "@/lib/tool-windows";
 import { act } from "react";
 import { renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 
@@ -172,4 +172,45 @@ test("Mover para leva a tela aberta para baixo, ainda aberta, e a outra fica", a
   await waitFor(() => expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsBottom"));
   expect(stripeOf("dois")).toBe("right");
   expect(screen.queryByText("Conteúdo dois")).toBeNull();
+});
+
+/** Abre o app com o layout e as telas escolhidas que estavam gravados, com "um" e "dois" juntas na mesma janela. */
+async function openSaved(layout: object, chosen: Record<string, string[]>) {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR", toolWindowStripes: true }));
+  localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  localStorage.setItem("av.layout.pluginWindows", JSON.stringify(chosen));
+  toolWindows.reload();
+  vi.spyOn(api, "plugins").mockResolvedValue([plugin("um"), plugin("dois")]);
+  vi.spyOn(api, "pluginAction").mockImplementation(async (id) => ({ text: `Conteúdo ${id}`, fields: {} }));
+  renderApp();
+  expect(await screen.findByText("Conteúdo um")).toBeTruthy();
+  expect(await screen.findByText("Conteúdo dois")).toBeTruthy();
+}
+
+async function closeSecond() {
+  fireEvent.click(await screen.findByRole("button", { name: "Fechar Tela dois" }));
+  await waitFor(() => expect(screen.queryByText("Conteúdo dois")).toBeNull());
+  expect(screen.getByText("Conteúdo um")).toBeTruthy();
+}
+
+test("o × fecha uma das telas juntas que um layout antigo tinha levado para outra posição", async () => {
+  const { v, windows: { pluginsBottom: _, ...windows } } = defaultLayout();
+  await openSaved({
+    v, windows: { ...windows, plugins: { anchor: "left", order: 20, mode: "docked" } },
+    visible: { left: "plugins", right: null, bottom: null }, floating: [], maximized: null, stashed: null,
+  }, { plugins: ["um/tela", "dois/tela"] });
+  expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("pluginsLeft");
+  await closeSecond();
+});
+
+test("o × fecha uma das telas juntas embaixo depois de restaurar o layout padrão", async () => {
+  const layout = defaultLayout();
+  await openSaved({
+    ...layout, visible: { ...layout.visible, bottom: "pluginsBottom" },
+    screens: { "um/tela": { anchor: "bottom", order: 20 }, "dois/tela": { anchor: "bottom", order: 21 } },
+  }, { plugins: [], pluginsBottom: ["um/tela", "dois/tela"] });
+  act(() => { toolWindows.reset(); toolWindows.show("plugins"); });
+  await waitFor(() => expect(screen.getByText("Conteúdo um").closest<HTMLElement>("[data-tool-window]")!.dataset.toolWindow).toBe("plugins"));
+  await closeSecond();
 });
