@@ -337,6 +337,26 @@ describe("falha ao salvar e recarga", () => {
     expect(b.errors).toEqual([]);
   });
 
+  test("campo local com armazenamento cheio vale até fechar a janela", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access } = backend.makeAccess();
+    const { sync, applied } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    vi.spyOn(storage, "setItem").mockImplementation(() => { throw new DOMException("cheio", "QuotaExceededError"); });
+    sync.change({ detailsOpen: false });
+    expect(sync.settings.detailsOpen).toBe(false);
+    backend.file.setExternal({ theme: "light" });
+    const base = applied.length;
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    await sync.check();
+    expect(sync.settings).toMatchObject({ theme: "light", detailsOpen: false });
+    for (const entry of applied.slice(base)) expect(entry.detailsOpen).toBe(false);
+  });
+
   test("armazenamento cheio avisa e ainda aplica a mudança na sessão", async () => {
     const backend = createBackend({ theme: "dark" });
     const storage = new FakeStorage();
@@ -361,9 +381,10 @@ describe("falha ao salvar e recarga", () => {
     await sync.check();
     const setItem = vi.spyOn(storage, "setItem").mockImplementation(() => { throw new DOMException("cheio", "QuotaExceededError"); });
     const originalMerge = mocks.merge.getMockImplementation()!;
-    const gate = Promise.withResolvers<void>();
+    let releaseMerge!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseMerge = resolve; });
     mocks.merge.mockImplementationOnce(async (set) => {
-      await gate.promise;
+      await gate;
       return originalMerge(set);
     });
     sync.change({ accent: "pink" });
@@ -371,7 +392,7 @@ describe("falha ao salvar e recarga", () => {
     expect(mocks.merge).toHaveBeenCalledTimes(1);
     expect(storage.pendingKeys()).toEqual([]);
     setItem.mockRestore();
-    gate.resolve();
+    releaseMerge();
     await settle();
     await settle();
     expect(storage.pendingKeys()).toEqual([]);
@@ -489,6 +510,58 @@ describe("duas janelas", () => {
     expect(storage.pendingKeys()).toEqual([]);
     expect(backend.file.settings).toMatchObject({ theme: "dark", accent: "pink" });
   });
+  test("duas abas com o mesmo armazenamento mudam campos diferentes sem se apagar", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const a = open({ access: backend.makeAccess().access, storage });
+    const b = open({ access: backend.makeAccess().access, storage });
+    a.sync.start();
+    b.sync.start();
+    await Promise.all([a.sync.check(), b.sync.check()]);
+    a.sync.change({ accent: "pink" });
+    b.sync.change({ language: "pt-BR" });
+    await settle();
+    await settle();
+    await settle();
+    expect(backend.file.settings).toEqual({ theme: "dark", accent: "pink", language: "pt-BR" });
+    expect(storage.pendingKeys()).toEqual([]);
+    expect(a.sync.settings).toMatchObject({ accent: "pink", language: "pt-BR" });
+  });
+
+  test("mesmo campo mudado de novo com o envio em voo vale o valor novo e é enviado depois", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access, mocks } = backend.makeAccess();
+    const { sync, applied } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    const originalMerge = mocks.merge.getMockImplementation()!;
+    let releaseMerge!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseMerge = resolve; });
+    mocks.merge.mockImplementationOnce(async (set) => {
+      await gate;
+      return originalMerge(set);
+    });
+    sync.change({ accent: "pink" });
+    await settle();
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    expect(mocks.merge.mock.calls[0]![0]).toEqual({ accent: "pink" });
+    sync.change({ accent: "blue" });
+    expect(sync.settings.accent).toBe("blue");
+    expect(storage.pendingKeys()).toHaveLength(2);
+    releaseMerge();
+    await settle();
+    await settle();
+    await settle();
+    expect(sync.settings.accent).toBe("blue");
+    expect(backend.file.settings.accent).toBe("blue");
+    expect(mocks.merge.mock.calls.map(([set]) => set)).toEqual([{ accent: "pink" }, { accent: "blue" }]);
+    expect(storage.pendingKeys()).toEqual([]);
+    expect(applied.at(-1)?.accent).toBe("blue");
+  });
+
   test("campos diferentes não apagam a mudança uma da outra", async () => {
     const backend = createBackend({ theme: "dark" });
     const storageA = new FakeStorage();
@@ -507,6 +580,36 @@ describe("duas janelas", () => {
     expect(storageA.pendingKeys()).toEqual([]);
     expect(storageB.pendingKeys()).toEqual([]);
   });
+});
+
+describe("merge recusado por campo", () => {
+  for (const code of ["invalid", "too_large"] as const) {
+    test(`merge com ${code} envia um campo por vez e apaga só o recusado`, async () => {
+      const backend = createBackend({ theme: "dark" });
+      const storage = new FakeStorage();
+      migrated(storage, { theme: "dark" });
+      const { access, mocks } = backend.makeAccess();
+      const originalMerge = mocks.merge.getMockImplementation()!;
+      mocks.merge.mockImplementation(async (set) => {
+        if ("accent" in set) throw new SettingsFileError(code, "recusado");
+        return originalMerge(set);
+      });
+      const { sync, errors } = open({ access, storage });
+      sync.start();
+      await sync.check();
+      sync.change({ accent: "pink" });
+      sync.change({ language: "pt-BR" });
+      await settle();
+      await settle();
+      await settle();
+      expect(errors.map((error) => error.code)).toEqual([code]);
+      expect(mocks.merge).toHaveBeenCalledWith({ accent: "pink" });
+      expect(mocks.merge).toHaveBeenCalledWith({ language: "pt-BR" });
+      expect(backend.file.settings).toMatchObject({ theme: "dark", language: "pt-BR" });
+      expect(backend.file.settings).not.toHaveProperty("accent");
+      expect(storage.pendingKeys()).toEqual([]);
+    });
+  }
 });
 
 describe("migração", () => {
@@ -713,13 +816,18 @@ describe("found: none", () => {
     expect(firstFill).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
 
     // Próxima conferência começa pelo fill, com os mesmos campos, antes de qualquer read/version.
-    const beforeVersion = mocks.version.mock.calls.length;
+    const fillCalls = mocks.fill.mock.calls.length;
+    const versionCalls = mocks.version.mock.calls.length;
+    const readCalls = mocks.read.mock.calls.length;
     window.dispatchEvent(new Event("focus"));
     await settle();
     await sync.check();
+    expect(mocks.fill).toHaveBeenCalledTimes(fillCalls + 1);
     expect(mocks.fill.mock.calls.at(-1)![0]).toEqual(firstFill);
     expect(sync.settings).toMatchObject({ theme: "dark", accent: "pink", language: "pt-BR" });
-    expect(mocks.version.mock.calls.length).toBeGreaterThanOrEqual(beforeVersion);
+    const fillOrder = mocks.fill.mock.invocationCallOrder[fillCalls]!;
+    for (const order of mocks.version.mock.invocationCallOrder.slice(versionCalls)) expect(fillOrder).toBeLessThan(order);
+    for (const order of mocks.read.mock.invocationCallOrder.slice(readCalls)) expect(fillOrder).toBeLessThan(order);
   });
 
   test("read none no refresh com fill falho guarda os campos para a próxima conferência", async () => {
@@ -967,14 +1075,43 @@ describe("conferência", () => {
     expect(backend.file.settings).toMatchObject({ accent: "pink" });
   });
 
+  test("read falhando depois de version boa avisa uma vez e volta a avisar depois de uma leitura boa", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access, mocks } = backend.makeAccess();
+    const originalRead = mocks.read.getMockImplementation()!;
+    const { sync, errors } = open({ access, storage });
+    sync.start();
+    await sync.check();
+    expect(errors).toEqual([]);
+    backend.file.setExternal({ theme: "light" });
+    mocks.read.mockRejectedValue(new SettingsFileError("io", "ilegível"));
+    await sync.check();
+    await sync.check();
+    await sync.check();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.code).toBe("io");
+    mocks.read.mockImplementation(originalRead);
+    await sync.check();
+    expect(errors).toHaveLength(1);
+    expect(sync.settings.theme).toBe("light");
+    backend.file.setExternal({ theme: "dark", language: "pt-BR" });
+    mocks.read.mockRejectedValue(new SettingsFileError("io", "ilegível"));
+    await sync.check();
+    expect(errors).toHaveLength(2);
+  });
+
   test("shell que fica indisponível para de consultar sem avisar e não derruba", async () => {
     const storage = new FakeStorage();
     migrated(storage, { theme: "dark" });
+    const read = vi.fn(async () => { throw new SettingsBackendUnavailable(); });
+    const version = vi.fn();
     const access: SettingsAccess = {
       kind: "tauri",
       get unavailable() { return unavailable; },
-      read: vi.fn(async () => { throw new SettingsBackendUnavailable(); }),
-      version: vi.fn(),
+      read,
+      version,
       merge: vi.fn(),
       fill: vi.fn(),
       wallpaperRead: vi.fn(),
@@ -985,7 +1122,13 @@ describe("conferência", () => {
     const { sync, errors } = open({ access, storage });
     sync.start();
     await sync.check();
+    const readCalls = read.mock.calls.length;
     unavailable = true;
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    await sync.check();
+    expect(read).toHaveBeenCalledTimes(readCalls);
+    expect(version).not.toHaveBeenCalled();
     expect(errors).toEqual([]);
     expect(sync.settings.theme).toBe("dark");
   });

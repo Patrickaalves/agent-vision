@@ -161,7 +161,15 @@ function AppShell() {
   const [sync] = useState(() => createSettingsSync({
     access: settingsAccess(),
     onSettings: setLocal,
-    onError: () => toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") }),
+    onError: (failure) => {
+      if (failure.operation === "read") {
+        toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
+      } else if (failure.code === "invalid" || failure.code === "too_large") {
+        toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
+      } else {
+        toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
+      }
+    },
   }));
   useEffect(() => {
     sync.start();

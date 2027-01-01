@@ -83,7 +83,7 @@ export interface SettingsAccessDeps {
   vite?: boolean;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 const isVersion = (value: unknown) => value === null || typeof value === "string";
@@ -115,7 +115,7 @@ function isWallpaperRemoveResult(value: unknown): value is WallpaperRemoveResult
   return isObject(value) && isVersion(value.version) && value.written === true;
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
   if (isObject(error) && typeof error.message === "string") return error.message;

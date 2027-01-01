@@ -59,9 +59,11 @@ function makeFile(initial?: Record<string, unknown>) {
 function setupTauri(initial?: Record<string, unknown>) {
   const file = makeFile(initial);
   let mergeFailure: { code: string; message: string } | null = null;
+  let readFailure: { code: string; message: string } | null = null;
   const calls: { command: string; args?: Record<string, unknown> }[] = [];
   const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
+    if (command === "app_settings_read" && readFailure) throw readFailure;
     if (command === "app_settings_merge" && mergeFailure) throw mergeFailure;
     switch (command) {
       case "daemon_token": return "segredo";
@@ -84,6 +86,8 @@ function setupTauri(initial?: Record<string, unknown>) {
     invoke,
     failMerge(code = "io") { mergeFailure = { code, message: "falha simulada" }; },
     recoverMerge() { mergeFailure = null; },
+    failRead(code = "io") { readFailure = { code, message: "falha simulada" }; },
+    recoverRead() { readFailure = null; },
   };
 }
 
@@ -186,6 +190,46 @@ test("falha ao salvar avisa uma vez em português e a mudança não se perde ao 
   const pending = [...Array(localStorage.length).keys()].map((index) => localStorage.key(index))
     .filter((key): key is string => !!key && key.startsWith(SETTINGS_PENDING_PREFIX));
   expect(pending).toEqual([]);
+});
+
+test("falha ao ler avisa sem falar em salvar", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const daemon = setupTauri({ language: "pt-BR" });
+  daemon.failRead();
+  const failed = vi.spyOn(toast, "error");
+  renderApp();
+  await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+  expect(failed.mock.calls[0]![0]).toBe("Não foi possível ler as preferências");
+  expect(failed.mock.calls[0]![1]).toMatchObject({ description: "O app segue com a cópia desta janela e tenta de novo em instantes." });
+});
+
+test("falha ao ler avisa em inglês", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "en" }));
+  const daemon = setupTauri({ language: "en" });
+  daemon.failRead();
+  const failed = vi.spyOn(toast, "error");
+  renderApp();
+  await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+  expect(failed.mock.calls[0]![0]).toBe("Could not read your preferences");
+});
+
+test("campo recusado avisa que não será tentado de novo", async () => {
+  setupDaemon();
+  localStorage.setItem("av.settings", JSON.stringify({ language: "pt-BR" }));
+  const daemon = setupTauri({ language: "pt-BR", theme: "system" });
+  const failed = vi.spyOn(toast, "error");
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurações" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Configurações" }));
+  openTab("Aparência");
+  daemon.failMerge("invalid");
+  failed.mockClear();
+  fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Modo" })).getByRole("radio", { name: "Escuro" }));
+  await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+  expect(failed.mock.calls[0]![0]).toBe("Esta mudança não foi salva");
+  expect(failed.mock.calls[0]![1]).toMatchObject({ description: "O valor escolhido não foi aceito e não será tentado de novo. Escolha outro ou restaure o padrão." });
 });
 
 test("falha ao salvar avisa em inglês", async () => {

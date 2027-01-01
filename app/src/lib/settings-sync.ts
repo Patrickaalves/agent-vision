@@ -18,6 +18,8 @@ import {
 import {
   SettingsBackendUnavailable,
   SettingsFileError,
+  isObject,
+  messageOf,
   type SettingsAccess,
   type SettingsErrorCode,
   type SettingsState,
@@ -46,6 +48,8 @@ export interface SettingsLocks {
 
 export interface SettingsSyncFailure {
   code: SettingsErrorCode | "storage";
+  /** Onde a falha aconteceu: ao ler o arquivo ou ao gravar. */
+  operation: "read" | "write";
   message: string;
 }
 
@@ -179,15 +183,11 @@ function parseObjectText(text: string | null): Record<string, unknown> {
   }
 }
 
-function rawSettingsObjectChecker(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function parseBeforeFile(text: string | null): BeforeFile | null {
   if (text === null) return null;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!rawSettingsObjectChecker(parsed)) return null;
+    if (!isObject(parsed)) return null;
     const settings = typeof parsed.settings === "string" || parsed.settings === null ? parsed.settings : null;
     return { settings, done: parsed.done === true };
   } catch {
@@ -198,7 +198,7 @@ function parseBeforeFile(text: string | null): BeforeFile | null {
 function parsePending(text: string, id: string, key: string): PendingRecord | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!rawSettingsObjectChecker(parsed)) return null;
+    if (!isObject(parsed)) return null;
     if (typeof parsed.field !== "string" || !isSharedSettingKey(parsed.field)) return null;
     if (typeof parsed.at !== "number" || !Number.isFinite(parsed.at)) return null;
     if (!Object.prototype.hasOwnProperty.call(parsed, "value")) return null;
@@ -234,7 +234,7 @@ function oldSettingsSource(storage: SettingsStorage, text: string | null): Recor
   if (text !== null) {
     try {
       const parsed: unknown = JSON.parse(text);
-      if (rawSettingsObjectChecker(parsed)) return parsed;
+      if (isObject(parsed)) return parsed;
     } catch {
       // cai no legado abaixo
     }
@@ -242,7 +242,7 @@ function oldSettingsSource(storage: SettingsStorage, text: string | null): Recor
   return { agent: readStoredJson(storage, "av.agent"), autonomy: readStoredJson(storage, "av.autonomy") };
 }
 
-/** `undefined` quando esta página não tem armazenamento local; cai para um mapa em memória. */
+/** Lê av.settings (ou as chaves antigas) e completa com os padrões o que faltar. */
 function readInitialSettings(storage: SettingsStorage): UserSettings {
   return parseUserSettings(oldSettingsSource(storage, readKey(storage, SETTINGS_STORAGE_KEY)) as Partial<Record<keyof UserSettings, unknown>>);
 }
@@ -258,12 +258,6 @@ function defaultId(): string {
   }
   idCounter += 1;
   return `${Date.now().toString(36)}-${idCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  return String(error ?? "");
 }
 
 function isUnavailable(error: unknown): boolean {
@@ -285,7 +279,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let capturedBeforeText: string | null = null;
   let beforeFile: BeforeFile | null = null;
   let beforeFileLoaded = false;
-  let beforeFileCreated = false;
   let prefsMigrated = false;
   let appliedVersion: string | null = null;
   let wallpaperKnown = false;
@@ -305,31 +298,33 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let writeFailureReported = false;
   let storageFailureReported = false;
   const memoryPendings = new Map<string, PendingRecord>();
+  /** Campos locais que não couberam no armazenamento e valem só nesta janela. */
+  const memoryLocal = new Map<LocalSettingKey, unknown>();
 
   const accessUsable = () => !!access && !accessDisabled && !access.unavailable;
 
-  const report = (code: SettingsSyncFailure["code"], message: string) => {
-    options.onError?.({ code, message });
+  const report = (operation: SettingsSyncFailure["operation"], code: SettingsSyncFailure["code"], message: string) => {
+    options.onError?.({ code, operation, message });
   };
 
   const reportRead = (error: unknown) => {
     if (readFailureReported) return;
     readFailureReported = true;
-    report(error instanceof SettingsFileError ? error.code : "io", messageOf(error));
+    report("read", error instanceof SettingsFileError ? error.code : "io", messageOf(error));
   };
   const clearRead = () => { readFailureReported = false; };
 
   const reportWrite = (error: unknown) => {
     if (writeFailureReported) return;
     writeFailureReported = true;
-    report(error instanceof SettingsFileError ? error.code : "io", messageOf(error));
+    report("write", error instanceof SettingsFileError ? error.code : "io", messageOf(error));
   };
   const clearWrite = () => { writeFailureReported = false; };
 
   const reportStorage = () => {
     if (storageFailureReported) return;
     storageFailureReported = true;
-    report("storage", "não foi possível guardar a cópia local das preferências");
+    report("write", "storage", "não foi possível guardar a cópia local das preferências");
   };
   const clearStorage = () => { storageFailureReported = false; };
 
@@ -344,7 +339,6 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       removeKey(storage, SETTINGS_BEFORE_FILE_KEY);
       beforeFile = null;
       beforeFileLoaded = false;
-      beforeFileCreated = false;
     }
     pagePendingIds.clear();
     stopTicker();
@@ -394,8 +388,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     const record: BeforeFile = { settings: capturedBeforeText, done: false };
     beforeFile = record;
     beforeFileLoaded = true;
-    if (writeKey(storage, SETTINGS_BEFORE_FILE_KEY, JSON.stringify(record))) beforeFileCreated = true;
-    else reportStorage();
+    if (!writeKey(storage, SETTINGS_BEFORE_FILE_KEY, JSON.stringify(record))) reportStorage();
   }
 
   function readPrefsMigrated(): boolean {
@@ -503,8 +496,9 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     const latestRaw = readRaw();
     const nextRaw: Record<string, unknown> = { ...latestRaw };
     for (const key of SHARED_KEYS) nextRaw[key] = parsed[key];
+    for (const [key, value] of memoryLocal) nextRaw[key] = value;
     nextRaw.mascotsFrom = MASCOTS_FROM;
-    writeRaw(nextRaw);
+    if (writeRaw(nextRaw)) memoryLocal.clear();
     adopt(nextRaw);
     appliedVersion = state.version;
     knownWallpaper = state.wallpaper;
@@ -833,7 +827,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     }
     if (gen !== generation) return;
     confirmAccess();
-    clearRead();
+    if (version.version === appliedVersion) clearRead();
     if (wallpaperKnown) {
       if (version.wallpaper !== knownWallpaper) {
         knownWallpaper = version.wallpaper;
@@ -978,7 +972,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
         // gravar o time expandido junto, senão a próxima leitura o perderia.
         if (missingMarker) raw.cliMascots = settings.cliMascots;
       }
-      writeRaw(raw);
+      const rawSaved = writeRaw(raw);
+      for (const [key, value] of local) {
+        if (rawSaved) memoryLocal.delete(key);
+        else memoryLocal.set(key, value);
+      }
 
       if (shared.length > 0) {
         for (const [field, value] of shared) createPending(field, value);
