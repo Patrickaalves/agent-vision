@@ -31,6 +31,11 @@ const MAX_DEPTH: usize = 16;
 const MAX_FILE_DEPTH: usize = 100;
 const MAX_NUMBER: f64 = 9_007_199_254_740_991.0;
 const MAX_WALLPAPER: usize = 12_582_912;
+const FORMAT: u64 = 1;
+const LOCK_ABANDONED_AFTER: usize = 100;
+const LOCK_GIVE_UP_AFTER: usize = 200;
+const RENAME_RETRIES: u8 = 20;
+const CORRUPT_TEMP_PREFIX: &str = "app-settings.corrupt.tmp-";
 const POLL: Duration = Duration::from_millis(50);
 const READ_RETRY: Duration = Duration::from_millis(20);
 static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -100,7 +105,7 @@ impl AppSettings {
         match read_settings(&self.path(BACKUP))? {
             Parsed::Missing | Parsed::Corrupt(_) => Ok((
                 Found::None,
-                serde_json::json!({"format":1,"settings":{}}),
+                serde_json::json!({"format":FORMAT,"settings":{}}),
                 None,
             )),
             Parsed::Unsupported => Err(AppError::new(
@@ -214,7 +219,7 @@ impl AppSettings {
         };
         self.with_lock(|lock| {
             let target = self.path(WALLPAPER);
-            if only && target.exists() {
+            if only && target.try_exists().map_err(AppError::io)? {
                 return Ok(
                     serde_json::json!({"version":self.wallpaper_version()?,"written":false}),
                 );
@@ -355,10 +360,10 @@ fn read_settings(path: &Path) -> Result<Parsed> {
     if !format.is_finite() {
         return Ok(Parsed::Corrupt(bytes));
     }
-    if format > 1.0 {
+    if format > FORMAT as f64 {
         return Ok(Parsed::Unsupported);
     }
-    if format != 1.0 {
+    if format != FORMAT as f64 {
         return Ok(Parsed::Corrupt(bytes));
     }
     let root = match serde_json::from_slice::<Value>(parse_bytes) {
@@ -583,7 +588,7 @@ fn acquire(dir: &Path) -> Result<LockOwner> {
     let lock = dir.join(LOCK);
     let mut preparation = create_preparation(dir)?;
     let (mut previous, mut repeated) = (Vec::<String>::new(), 0usize);
-    for _ in 0..200 {
+    for _ in 0..LOCK_GIVE_UP_AFTER {
         let Some((token, prep)) = preparation.take() else {
             preparation = create_preparation(dir)?;
             std::thread::sleep(POLL);
@@ -622,7 +627,7 @@ fn acquire(dir: &Path) -> Result<LockOwner> {
                             previous = names.clone();
                             repeated = 1;
                         }
-                        if repeated >= 100 {
+                        if repeated >= LOCK_ABANDONED_AFTER {
                             let _ = recover_listed_lock_files(&lock, &names);
                             previous.clear();
                             repeated = 0;
@@ -686,15 +691,19 @@ fn clean_preparations_at(dir: &Path, now: SystemTime) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(&format!("{LOCK}."))
-            && entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| now.duration_since(t).ok())
-                .is_some_and(|age| age > Duration::from_secs(3600))
-        {
+        let stale = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > Duration::from_secs(3600));
+        if !stale {
+            continue;
+        }
+        if name.starts_with(&format!("{LOCK}.")) {
             let _ = fs::remove_dir_all(entry.path());
+        } else if name.starts_with(CORRUPT_TEMP_PREFIX) {
+            let _ = fs::remove_file(entry.path());
         }
     }
 }
@@ -753,7 +762,7 @@ fn write_locked_file(owner: &LockOwner, name: &str, bytes: &[u8]) -> Result<()> 
     Ok(())
 }
 fn replace_with_retry(from: &Path, to: &Path) -> Result<()> {
-    for attempt in 0..20 {
+    for attempt in 0..RENAME_RETRIES {
         match fs::rename(from, to) {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -763,7 +772,7 @@ fn replace_with_retry(from: &Path, to: &Path) -> Result<()> {
                 ));
             }
             #[cfg(windows)]
-            Err(e) if attempt < 19 && matches!(e.raw_os_error(), Some(5 | 32)) => {
+            Err(e) if attempt + 1 < RENAME_RETRIES && matches!(e.raw_os_error(), Some(5 | 32)) => {
                 std::thread::sleep(POLL)
             }
             Err(e) => return Err(AppError::io(e)),
@@ -957,7 +966,7 @@ mod tests {
         assert_eq!(constants["corruptFile"], CORRUPT);
         assert_eq!(constants["wallpaperFile"], WALLPAPER);
         assert_eq!(constants["lockDir"], LOCK);
-        assert_eq!(constants["format"], 1);
+        assert_eq!(constants["format"], FORMAT);
         assert_eq!(constants["maxSettingsBytes"], MAX_FILE);
         assert_eq!(constants["maxFieldsPerRequest"], MAX_FIELDS);
         assert_eq!(constants["maxValueDepth"], MAX_DEPTH);
@@ -968,9 +977,9 @@ mod tests {
             constants["lockPollMs"],
             Value::from(POLL.as_millis() as u64)
         );
-        assert_eq!(constants["lockAbandonedAfterPolls"], 100);
-        assert_eq!(constants["lockGiveUpAfterPolls"], 200);
-        assert_eq!(constants["renameRetries"], 20);
+        assert_eq!(constants["lockAbandonedAfterPolls"], LOCK_ABANDONED_AFTER);
+        assert_eq!(constants["lockGiveUpAfterPolls"], LOCK_GIVE_UP_AFTER);
+        assert_eq!(constants["renameRetries"], RENAME_RETRIES);
         assert_eq!(
             constants["renameRetryMs"],
             Value::from(POLL.as_millis() as u64)
@@ -1287,7 +1296,7 @@ mod tests {
         while !writer.is_finished() {
             let state = settings.read().unwrap();
             let generation = state["settings"]["generation"].as_u64().unwrap();
-            let expected = serde_json::json!({"format":1,"settings":{"generation":generation}});
+            let expected = serde_json::json!({"format":FORMAT,"settings":{"generation":generation}});
             let bytes = serialize_settings(&expected).unwrap();
             assert_eq!(state["version"], hex(&Sha256::digest(bytes)));
         }
@@ -1342,6 +1351,24 @@ mod tests {
         fs::create_dir(&recent).unwrap();
         clean_preparations_at(dir.path(), SystemTime::now());
         assert!(recent.exists());
+    }
+
+    #[test]
+    fn limpeza_remove_sobra_antiga_do_corrompido_e_preserva_recente_e_corrupt() {
+        let (dir, _) = temp();
+        let old = dir.path().join(format!("{CORRUPT_TEMP_PREFIX}antigo"));
+        let corrupt = dir.path().join(CORRUPT);
+        fs::write(&old, b"sobra").unwrap();
+        fs::write(&corrupt, b"corrompido").unwrap();
+        let later = SystemTime::now() + Duration::from_secs(3700);
+        clean_preparations_at(dir.path(), later);
+        assert!(!old.exists());
+        assert_eq!(fs::read(&corrupt).unwrap(), b"corrompido");
+        let recent = dir.path().join(format!("{CORRUPT_TEMP_PREFIX}recente"));
+        fs::write(&recent, b"recente").unwrap();
+        clean_preparations_at(dir.path(), SystemTime::now());
+        assert_eq!(fs::read(&recent).unwrap(), b"recente");
+        assert_eq!(fs::read(&corrupt).unwrap(), b"corrompido");
     }
 
     #[test]
