@@ -1,6 +1,11 @@
+import { StrictMode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { GlassBackdrop } from "@/components/settings/GlassBackdrop";
+import { createAppRouter } from "@/router";
+import { setupDaemon } from "@/test/settings-app";
 import {
   SettingsBackendUnavailable,
   SettingsFileError,
@@ -25,6 +30,13 @@ import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/set
 import { createSettingsSync } from "@/lib/settings-sync";
 import { SETTINGS_STORAGE_KEY, parseUserSettings, type UserSettings } from "@/lib/user-settings";
 
+const settingsAccessMock = vi.hoisted(() => ({ next: null as null | (() => unknown) }));
+
+vi.mock("@/lib/app-settings", async (original) => {
+  const actual = await original<typeof import("@/lib/app-settings")>();
+  return { ...actual, settingsAccess: () => settingsAccessMock.next?.() ?? null };
+});
+
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const blobOf = (text: string, type = "image/webp") => new Blob([text], { type });
 const base64Of = (text: string) => btoa(text);
@@ -32,6 +44,13 @@ const base64Of = (text: string) => btoa(text);
 async function settle() {
   for (let index = 0; index < 10; index++) await Promise.resolve();
 }
+
+async function waitForMicro(check: () => boolean) {
+  for (let index = 0; index < 80 && !check(); index++) await Promise.resolve();
+  expect(check()).toBe(true);
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -45,7 +64,7 @@ function deferred<T>() {
 
 function createIndexedDb(initial: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>(Object.entries(initial));
-  const control = { failOpen: false, failRead: false, failWrite: false };
+  const control = { failOpen: false, failRead: false, failWrite: false, writeDelay: 0 };
   const db = {
     close() {},
     transaction() {
@@ -53,7 +72,10 @@ function createIndexedDb(initial: Record<string, unknown> = {}) {
         oncomplete: null, onabort: null, onerror: null, error: null,
       };
       let failure: Error | null = null;
-      queueMicrotask(() => {
+      let delay = 0;
+      let apply: (() => void) | null = null;
+      const finish = () => {
+        if (!failure && apply) apply();
         if (failure) {
           tx.error = failure;
           tx.onerror?.();
@@ -61,6 +83,10 @@ function createIndexedDb(initial: Record<string, unknown> = {}) {
         } else {
           tx.oncomplete?.();
         }
+      };
+      queueMicrotask(() => {
+        if (delay > 0) setTimeout(finish, delay);
+        else finish();
       });
       return Object.assign(tx, {
         objectStore: () => ({
@@ -71,12 +97,14 @@ function createIndexedDb(initial: Record<string, unknown> = {}) {
             return request;
           },
           put(value: unknown, key: string) {
+            delay = control.writeDelay;
             if (control.failWrite) failure = new Error("escrita falhou");
-            else data.set(key, value);
+            else apply = () => data.set(key, value);
           },
           delete(key: string) {
+            delay = control.writeDelay;
             if (control.failWrite) failure = new Error("escrita falhou");
-            else data.delete(key);
+            else apply = () => data.delete(key);
           },
         }),
       });
@@ -247,6 +275,8 @@ function stubImage(produced: () => Blob) {
 afterEach(async () => {
   cleanup();
   document.documentElement.style.removeProperty("--av-photo");
+  localStorage.clear();
+  settingsAccessMock.next = null;
   await i18n.changeLanguage("pt-BR");
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -345,7 +375,7 @@ test("arquivo ausente com registro shared grava versão nula e some; sem registr
   noteWallpaperVersion(null);
   await waitFor(() => expect(photos.at(-1)).toBeUndefined());
   expect(idb.data.get("shared")).toEqual({ version: null, photo: null });
-  expect(backend.mocks.wallpaperRead).not.toHaveBeenCalled();
+  expect(backend.mocks.wallpaperRead).toHaveBeenCalledTimes(1);
   unsubscribe();
 
   // Sem registro shared e sem arquivo: só lembra; a migração ainda pode mandar a chave glass.
@@ -435,7 +465,7 @@ test("descarta a resposta de uma leitura que começou antes de uma troca local",
   connectWallpaper(backend.access);
   const photos: (Blob | undefined)[] = [];
   const unsubscribe = observeWallpaper((photo) => photos.push(photo));
-  await waitFor(() => expect(photos.at(-1)).toBeInstanceOf(Blob));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto1"));
 
   const gate = deferred<WallpaperData>();
   backend.mocks.wallpaperRead.mockImplementationOnce(() => gate.promise);
@@ -451,8 +481,119 @@ test("descarta a resposta de uma leitura que começou antes de uma troca local",
   await act(async () => { gate.resolve({ version: "w2", type: "image/webp", data: base64Of("foto-arquivo") }); });
   await settle();
   await settle();
+  // A foto antiga nunca é entregue aos observadores, nem por um instante.
+  const delivered = await Promise.all(photos.filter((photo): photo is Blob => photo instanceof Blob).map((photo) => photo.text()));
+  expect(delivered).not.toContain("foto-arquivo");
+  expect(delivered.at(-1)).toBe("foto-local");
   expect(await (photos.at(-1) as Blob).text()).toBe("foto-local");
   expect((idb.data.get("shared") as { version: string }).version).toBe(saved.version);
+  unsubscribe();
+});
+
+test("troca com o IndexedDB lento mostra a foto nova e a conferência no meio não guarda a antiga", async () => {
+  const idb = installIndexedDb({ shared: { version: "w1", photo: blobOf("foto1") } });
+  const backend = createBackend({ preset: "glass", glassBackdrop: "image" }, { data: base64Of("foto1"), version: "w1" });
+  connectWallpaper(backend.access);
+  const photos: (Blob | undefined)[] = [];
+  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto1"));
+  const sync = createSettingsSync({
+    access: backend.access,
+    storage: migratedStorage({ preset: "glass", glassBackdrop: "image" }),
+    onSettings: () => undefined,
+    onWallpaper: noteWallpaperVersion,
+  });
+  sync.start();
+  await sync.check();
+
+  idb.control.writeDelay = 500;
+  stubImage(() => blobOf("foto2"));
+  const initialPhoto = photos.at(-1);
+  const storing = storeWallpaper(new File(["foto2"], "foto2.webp", { type: "image/webp" }));
+  await waitForMicro(() => backend.file.wallpaper === "wr1");
+  await settle();
+  // Depois da resposta do gravador a tela já é a foto nova, antes do IndexedDB terminar.
+  expect(photos.at(-1)).not.toBe(initialPhoto);
+  expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
+  // Conferência no meio da gravação lenta.
+  await sync.check();
+  expect(photos.at(-1)).not.toBe(initialPhoto);
+  expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
+  await storing;
+  await sleep(30);
+  const saved = idb.data.get("shared") as { version: string; photo: Blob };
+  expect(saved.version).toBe("wr1");
+  expect(await saved.photo.text()).toBe("foto2");
+  expect(await (photos.at(-1) as Blob).text()).toBe("foto2");
+
+  // Recarregar mostra a foto nova.
+  connectWallpaper(backend.access);
+  expect(await (await wallpaper())!.text()).toBe("foto2");
+  sync.stop();
+  unsubscribe();
+});
+
+test("remoção com o IndexedDB lento some da tela antes de gravar", async () => {
+  const idb = installIndexedDb({ shared: { version: "w1", photo: blobOf("foto1") } });
+  const backend = createBackend({ preset: "glass", glassBackdrop: "image" }, { data: base64Of("foto1"), version: "w1" });
+  connectWallpaper(backend.access);
+  const photos: (Blob | undefined)[] = [];
+  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto1"));
+  const sync = createSettingsSync({
+    access: backend.access,
+    storage: migratedStorage({ preset: "glass", glassBackdrop: "image" }),
+    onSettings: () => undefined,
+    onWallpaper: noteWallpaperVersion,
+  });
+  sync.start();
+  await sync.check();
+
+  idb.control.writeDelay = 500;
+  const removing = wallpaperRemove();
+  await waitForMicro(() => backend.file.wallpaper === "wr1");
+  await settle();
+  expect(photos.at(-1)).toBeUndefined();
+  expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
+  await sync.check();
+  expect(photos.at(-1)).toBeUndefined();
+  expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
+  await removing;
+  await sleep(30);
+  expect(idb.data.get("shared")).toEqual({ version: "wr1", photo: null });
+  expect(photos.at(-1)).toBeUndefined();
+  sync.stop();
+  unsubscribe();
+});
+
+test("versão nula atrasada com o arquivo presente não apaga a foto; arquivo apagado some", async () => {
+  const idb = installIndexedDb({ shared: { version: "w1", photo: blobOf("foto1") } });
+  const backend = createBackend({}, { data: base64Of("foto1"), version: "w1" });
+  connectWallpaper(backend.access);
+  const photos: (Blob | undefined)[] = [];
+  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto1"));
+
+  stubImage(() => blobOf("foto-nova"));
+  await storeWallpaper(new File(["foto-nova"], "nova.webp", { type: "image/webp" }));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova"));
+  expect(photos.every((photo) => photo !== undefined)).toBe(true);
+
+  // A resposta antiga de version(null) chega depois da troca, com o arquivo ainda presente.
+  noteWallpaperVersion(null);
+  await settle();
+  await settle();
+  expect(backend.mocks.wallpaperRead).toHaveBeenCalledTimes(1);
+  expect(photos.every((photo) => photo !== undefined)).toBe(true);
+  expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova");
+  expect((idb.data.get("shared") as { version: string }).version).toBe("wr1");
+
+  // Arquivo apagado de verdade: a leitura devolve versão nula e sem dados, e a foto some.
+  backend.file.setPhoto(null, null);
+  noteWallpaperVersion(null);
+  await waitFor(() => expect(photos.at(-1)).toBeUndefined());
+  expect(backend.mocks.wallpaperRead).toHaveBeenCalledTimes(2);
+  expect(idb.data.get("shared")).toEqual({ version: null, photo: null });
   unsubscribe();
 });
 
@@ -583,16 +724,15 @@ test("libera cada URL blob antiga ao trocar, remover, desligar o tema e desmonta
   expect(revoked).toEqual(["blob:test-1", "blob:test-2", "blob:test-3", "blob:test-4"]);
 });
 
-test("sem gravador, só a chave glass vale, inclusive quando o acesso fica indisponível", async () => {
-  const sharedPhoto = blobOf("foto-shared");
-  const idb = installIndexedDb({ glass: blobOf("foto-glass"), shared: { version: "w1", photo: sharedPhoto } });
+test("sem gravador a foto é shared se existir, senão glass; troca e remoção usam glass e apagam shared", async () => {
+  const idb = installIndexedDb({ glass: blobOf("foto-glass"), shared: { version: "w1", photo: blobOf("foto-shared") } });
   const backend = createBackend({}, { data: base64Of("foto-arquivo"), version: "w2" });
   backend.control.unavailable = true;
   connectWallpaper(backend.access);
   const photos: (Blob | undefined)[] = [];
   const unsubscribe = observeWallpaper((photo) => photos.push(photo));
   await waitFor(() => expect(photos.at(-1)).toBeInstanceOf(Blob));
-  expect(await (photos.at(-1) as Blob).text()).toBe("foto-glass");
+  expect(await (photos.at(-1) as Blob).text()).toBe("foto-shared");
   noteWallpaperVersion("w2");
   await settle();
   expect(backend.mocks.wallpaperRead).not.toHaveBeenCalled();
@@ -600,15 +740,16 @@ test("sem gravador, só a chave glass vale, inclusive quando o acesso fica indis
   stubImage(() => blobOf("foto-nova"));
   await storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }));
   expect(await (idb.data.get("glass") as Blob).text()).toBe("foto-nova");
-  expect(idb.data.get("shared")).toEqual({ version: "w1", photo: sharedPhoto });
+  expect(idb.data.has("shared")).toBe(false);
   expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova");
 
   await wallpaperRemove();
   expect(idb.data.has("glass")).toBe(false);
+  expect(idb.data.has("shared")).toBe(false);
   expect(photos.at(-1)).toBeUndefined();
   unsubscribe();
 
-  // Sem acesso nenhum: mesma regra.
+  // Sem acesso nenhum e sem shared: glass.
   const plain = installIndexedDb({ glass: blobOf("foto-glass") });
   connectWallpaper(null);
   const plainPhotos: (Blob | undefined)[] = [];
@@ -618,7 +759,7 @@ test("sem gravador, só a chave glass vale, inclusive quando o acesso fica indis
   expect(plain.data.has("shared")).toBe(false);
   unsubscribePlain();
 
-  // Erro SettingsBackendUnavailable na troca cai para glass.
+  // Erro SettingsBackendUnavailable na troca cai para glass e apaga shared.
   const fallback = installIndexedDb();
   const other = createBackend({}, { data: base64Of("foto-arquivo"), version: "w2" });
   other.control.failReplace = new SettingsBackendUnavailable();
@@ -631,6 +772,48 @@ test("sem gravador, só a chave glass vale, inclusive quando o acesso fica indis
   expect(fallback.data.has("shared")).toBe(false);
   expect(await (fallbackPhotos.at(-1) as Blob).text()).toBe("foto-nova");
   unsubscribeFallback();
+});
+
+test("sem gravador descoberto na chamada, troca e remoção valem no recarregar", async () => {
+  const idb = installIndexedDb({ shared: { version: "w-old", photo: blobOf("foto-antiga") } });
+  const backend = createBackend({ preset: "glass", glassBackdrop: "image" }, { data: base64Of("foto-antiga"), version: "w-old" });
+  connectWallpaper(backend.access);
+  const photos: (Blob | undefined)[] = [];
+  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
+  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto-antiga"));
+
+  stubImage(() => blobOf("foto-nova"));
+  backend.control.failReplace = new SettingsBackendUnavailable();
+  await storeWallpaper(new File(["foto-nova"], "nova.webp", { type: "image/webp" }));
+  expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova");
+  expect(idb.data.has("shared")).toBe(false);
+  expect(await (idb.data.get("glass") as Blob).text()).toBe("foto-nova");
+  unsubscribe();
+
+  // Recarregar com o gravador de volta: a cópia antiga de shared não volta.
+  backend.control.failReplace = null;
+  backend.control.unavailable = false;
+  connectWallpaper(backend.access);
+  expect(await (await wallpaper())!.text()).toBe("foto-nova");
+
+  // Remoção com a mesma descoberta tardia: continua sem foto ao recarregar.
+  const empty = installIndexedDb({ shared: { version: "w-old", photo: blobOf("foto-antiga") } });
+  const removing = createBackend({}, { data: base64Of("foto-antiga"), version: "w-old" });
+  connectWallpaper(removing.access);
+  const removedPhotos: (Blob | undefined)[] = [];
+  const unsubscribeRemoved = observeWallpaper((photo) => removedPhotos.push(photo));
+  await waitFor(async () => expect(await (removedPhotos.at(-1) as Blob).text()).toBe("foto-antiga"));
+  removing.control.failRemove = new SettingsBackendUnavailable();
+  await wallpaperRemove();
+  expect(removedPhotos.at(-1)).toBeUndefined();
+  expect(empty.data.has("shared")).toBe(false);
+  expect(empty.data.has("glass")).toBe(false);
+  unsubscribeRemoved();
+
+  removing.control.failRemove = null;
+  removing.control.unavailable = false;
+  connectWallpaper(removing.access);
+  expect(await wallpaper()).toBeUndefined();
 });
 
 test("migra a foto de glass uma vez, só se ausente, e preserva glass", async () => {
@@ -750,6 +933,48 @@ test("migração que falha não marca done e a abertura seguinte repete", async 
   expect(backend.mocks.wallpaperReplace).toHaveBeenCalledTimes(2);
   expect(idb.data.get("glass")).toBe(glass);
   second.stop();
+});
+
+test("no StrictMode a foto e a sincronização usam o mesmo acesso", async () => {
+  const backends: ReturnType<typeof createBackend>[] = [];
+  settingsAccessMock.next = () => {
+    const backend = createBackend({ preset: "glass", glassBackdrop: "image", theme: "dark" }, { data: base64Of("foto"), version: "w1" });
+    backends.push(backend);
+    return backend.access;
+  };
+  setupDaemon();
+  installIndexedDb();
+  connectWallpaper(null);
+  // Observador de fora do React: sobrevive aos dois `connectWallpaper` do efeito no StrictMode.
+  const seen: (Blob | undefined)[] = [];
+  const unsubscribeSeen = observeWallpaper((photo) => seen.push(photo));
+  const settings = { preset: "glass", glassBackdrop: "image", language: "pt-BR", theme: "dark" };
+  localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  localStorage.setItem(SETTINGS_BEFORE_FILE_KEY, JSON.stringify({ settings: JSON.stringify(settings), done: true }));
+  localStorage.setItem(SETTINGS_PREFS_MIGRATED_KEY, "true");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAppRouter(createMemoryHistory());
+  render(
+    <StrictMode>
+      <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>
+    </StrictMode>,
+  );
+  const syncCalls = (backend: ReturnType<typeof createBackend>) =>
+    backend.mocks.read.mock.calls.length
+    + backend.mocks.version.mock.calls.length
+    + backend.mocks.merge.mock.calls.length
+    + backend.mocks.fill.mock.calls.length;
+  await waitFor(() => {
+    expect(backends.some((backend) => syncCalls(backend) > 0)).toBe(true);
+    expect(backends.some((backend) => backend.mocks.wallpaperRead.mock.calls.length > 0)).toBe(true);
+  });
+  const usedSync = backends.filter((backend) => syncCalls(backend) > 0);
+  const usedPhoto = backends.filter((backend) => backend.mocks.wallpaperRead.mock.calls.length > 0);
+  expect(backends.length).toBeGreaterThanOrEqual(2);
+  expect(usedSync).toHaveLength(1);
+  expect(usedPhoto).toEqual(usedSync);
+  await waitFor(async () => expect(await (seen.at(-1) as Blob).text()).toBe("foto"));
+  unsubscribeSeen();
 });
 
 test("migração sem foto devolve true; invalid e too_large também; io e IndexedDB quebrado repetem", async () => {

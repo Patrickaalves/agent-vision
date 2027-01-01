@@ -364,7 +364,8 @@ O fundo começa em **Gradiente**. Para uma cor uniforme, selecione **Sólido**. 
 **Escolher imagem** e selecione um PNG, JPEG ou WebP de até 12 MB. O app guarda uma cópia de até 2560 pixels
 no lado maior em `app-wallpaper`, compartilhada entre o app e o modo web, e mantém uma cópia local no
 IndexedDB para abrir mais rápido. Voltar ao gradiente ou restaurar os ajustes mantém a foto disponível.
-**Excluir imagem** apaga a foto compartilhada e a cópia local e preserva o arquivo original.
+**Excluir imagem** apaga a foto compartilhada e a cópia local e preserva o arquivo original; a cópia antiga da
+chave `glass`, de antes da migração, continua guardada sem ser exibida.
 
 ### Tipografia
 

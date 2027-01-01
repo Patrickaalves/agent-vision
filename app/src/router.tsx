@@ -158,30 +158,35 @@ function AppShell() {
   const { t } = useTranslation();
   const [local, setLocal] = useState(loadUserSettings);
   // A sincronização troca o valor sem efeito colateral dentro do atualizador do useState.
-  const [sync] = useState(() => {
+  const [settingsSync] = useState(() => {
     const access = settingsAccess();
-    // A foto usa o mesmo acesso para dividir `unavailable` com a sincronização.
-    connectWallpaper(access);
-    return createSettingsSync({
+    return {
       access,
-      onSettings: setLocal,
-      onWallpaper: noteWallpaperVersion,
-      migrateWallpaper,
-      onError: (failure) => {
-        if (failure.operation === "read") {
-          toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
-        } else if (failure.code === "invalid" || failure.code === "too_large") {
-          toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
-        } else {
-          toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
-        }
-      },
-    });
+      sync: createSettingsSync({
+        access,
+        onSettings: setLocal,
+        onWallpaper: noteWallpaperVersion,
+        migrateWallpaper,
+        onError: (failure) => {
+          if (failure.operation === "read") {
+            toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
+          } else if (failure.code === "invalid" || failure.code === "too_large") {
+            toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
+          } else {
+            toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
+          }
+        },
+      }),
+    };
   });
+  const { access, sync } = settingsSync;
   useEffect(() => {
+    // A foto usa o mesmo acesso para dividir `unavailable` com a sincronização; fora do inicializador
+    // do useState, que o StrictMode roda duas vezes.
+    connectWallpaper(access);
     sync.start();
     return () => sync.stop();
-  }, [sync]);
+  }, [access, sync]);
   const { settings, art, shell } = usePackageLook(useSettingsWithRunDefaults(local));
   const stopTrial = shell.stop;
   const saveRunDefaults = useSaveRunDefaults().mutate;

@@ -1,8 +1,6 @@
-// A foto de fundo do vidro: com gravador, o arquivo compartilhado `app-wallpaper` (ADR 0119) e uma
-// cópia local no IndexedDB (`av.appearance`); sem gravador, só a chave antiga `glass`, como antes.
-//
-// A chave `glass` nunca é apagada nem regravada enquanto há gravador: é a cópia recuperável da
-// origem e a fonte da migração. A chave `shared` guarda `{ version, photo }` da foto compartilhada.
+// A foto de fundo do vidro: o arquivo compartilhado `app-wallpaper` (ADR 0119) e uma cópia local no
+// IndexedDB (`av.appearance`). A foto mostrada é `shared` se o registro existir, senão a chave
+// antiga `glass`; com gravador, `glass` nunca é apagada nem regravada e é a fonte da migração.
 import { useEffect } from "react";
 import {
   SettingsBackendUnavailable,
@@ -26,6 +24,13 @@ interface SharedRecord {
   photo: Blob | null;
 }
 
+/** Conteúdo decodificado da última leitura/troca: o Blob só é reaproveitado com o mesmo conteúdo. */
+interface Decoded {
+  data: string;
+  type: string;
+  photo: Blob;
+}
+
 type Listener = (photo: Blob | undefined) => void;
 
 interface Observer {
@@ -42,11 +47,12 @@ let current: Blob | null = null;
 let loaded = false;
 let loadPromise: Promise<void> | null = null;
 let knownVersion: string | null | undefined = undefined;
-let lastData: string | null | undefined = undefined;
-let lastType: string | null | undefined = undefined;
+let decoded: Decoded | null = null;
 let changeSeq = 0;
 let readChain: Promise<void> = Promise.resolve();
 let readQueued = false;
+let sharedWriteChain: Promise<void> = Promise.resolve();
+let sharedWriteQueued = false;
 const observers = new Set<Observer>();
 
 function openImages(): Promise<IDBDatabase> {
@@ -110,12 +116,19 @@ async function readShared(): Promise<SharedRecord | null> {
   return { version: record.version, photo: record.photo instanceof Blob ? record.photo : null };
 }
 
-async function persistShared(record: SharedRecord) {
-  try {
-    await writeStored(SHARED_KEY, record);
-  } catch {
-    // Sem IndexedDB: a foto segue em memória.
-  }
+/** Fila de gravação de `shared`: escreve o registro atual da memória, em ordem; `null` apaga a chave. */
+function persistShared(): Promise<void> {
+  if (sharedWriteQueued) return sharedWriteChain;
+  sharedWriteQueued = true;
+  sharedWriteChain = sharedWriteChain.then(async () => {
+    sharedWriteQueued = false;
+    try {
+      await writeStored(SHARED_KEY, shared);
+    } catch {
+      // Sem IndexedDB: a foto segue em memória.
+    }
+  });
+  return sharedWriteChain;
 }
 
 function decodeBase64(data: string, type: string): Blob {
@@ -159,25 +172,21 @@ function loadLocal(): Promise<void> {
   if (loadPromise) return loadPromise;
   const mySession = session;
   loadPromise = (async () => {
-    let photo: Blob | null = null;
-    if (hasBackend()) {
-      try {
-        const record = await readShared();
+    let record: SharedRecord | null = null;
+    let legacyPhoto: Blob | null = null;
+    try {
+      record = await readShared();
+      if (mySession !== session) return;
+      if (!record) {
+        legacyPhoto = await readGlass().catch(() => null);
         if (mySession !== session) return;
-        if (record) {
-          shared = record;
-          photo = record.photo;
-        } else {
-          photo = await readGlass().catch(() => null);
-        }
-      } catch {
-        photo = null;
       }
-    } else {
-      photo = await readGlass().catch(() => null);
+    } catch {
+      record = null;
+      legacyPhoto = null;
     }
-    if (mySession !== session) return;
-    current = photo;
+    shared = record;
+    current = record ? record.photo : legacyPhoto;
     loaded = true;
     notifyAll();
   })();
@@ -188,7 +197,7 @@ function ensureLoaded(): Promise<void> {
   return loadPromise ?? loadLocal();
 }
 
-/** Liga o módulo ao mesmo gravador da sincronização; `null` mantém só a chave local. */
+/** Liga o módulo ao mesmo gravador da sincronização; `null` mantém só as cópias locais. */
 export function connectWallpaper(access: SettingsAccess | null) {
   session++;
   backend = access;
@@ -198,39 +207,38 @@ export function connectWallpaper(access: SettingsAccess | null) {
   loaded = false;
   loadPromise = null;
   knownVersion = undefined;
-  lastData = undefined;
-  lastType = undefined;
+  decoded = null;
   changeSeq++;
   void loadLocal();
 }
 
-function setShared(record: SharedRecord) {
+/** Troca todo o estado em memória de uma vez, avisa os observadores e só depois grava `shared`. */
+function commitState(record: SharedRecord, nextDecoded: Decoded | null, version: string | null): Promise<void> {
+  changeSeq++;
+  knownVersion = version;
+  decoded = nextDecoded;
   shared = record;
-  const next = record.photo;
-  if (next === current) return;
-  current = next;
+  current = record.photo;
+  notifyAll();
+  return persistShared();
+}
+
+/** Sem gravador: troca em memória, avisa e depois apaga `shared` (a cópia local vira `glass`). */
+function commitLocal(photo: Blob | null) {
+  changeSeq++;
+  decoded = null;
+  shared = null;
+  current = photo;
   notifyAll();
 }
 
-async function applyReadResult(data: WallpaperData, before: number, mySession: number): Promise<boolean> {
-  let photo: Blob | null;
-  if (data.data === null || data.type === null) {
-    photo = null;
-    lastData = null;
-    lastType = null;
-  } else if (current && lastData === data.data && lastType === data.type) {
-    photo = current;
-  } else {
-    photo = decodeBase64(data.data, data.type);
-    lastData = data.data;
-    lastType = data.type;
+function decodedFor(data: WallpaperData): { photo: Blob | null; next: Decoded | null } {
+  if (data.data === null || data.type === null) return { photo: null, next: null };
+  if (decoded && decoded.data === data.data && decoded.type === data.type) {
+    return { photo: decoded.photo, next: decoded };
   }
-  if (mySession !== session || before !== changeSeq) return false;
-  const record: SharedRecord = { version: data.version, photo };
-  await persistShared(record);
-  if (mySession !== session || before !== changeSeq) return false;
-  setShared(record);
-  return true;
+  const photo = decodeBase64(data.data, data.type);
+  return { photo, next: { data: data.data, type: data.type, photo } };
 }
 
 async function reconcile() {
@@ -238,24 +246,10 @@ async function reconcile() {
   await ensureLoaded();
   if (mySession !== session || !loaded || !hasBackend()) return;
   if (knownVersion === undefined) return;
-  if (knownVersion === null) {
-    if (shared && shared.version !== null) {
-      const before = changeSeq;
-      lastData = null;
-      lastType = null;
-      const record: SharedRecord = { version: null, photo: null };
-      await persistShared(record);
-      if (mySession !== session) return;
-      if (before !== changeSeq) {
-        void requestRead();
-        return;
-      }
-      setShared(record);
-    }
-    return;
-  }
+  // Sem `shared`, versão nula não faz nada (a migração ainda pode mandar a `glass`).
+  // Com `shared` (inclusive versão nula), só lê se a versão for outra.
+  if (shared ? shared.version === knownVersion : knownVersion === null) return;
   if (observers.size === 0) return;
-  if (shared && shared.version === knownVersion) return;
   const before = changeSeq;
   const versionAtStart = knownVersion;
   let data: WallpaperData;
@@ -272,13 +266,13 @@ async function reconcile() {
     void requestRead();
     return;
   }
-  await applyReadResult(data, before, mySession);
-  if (mySession !== session) return;
-  if (before !== changeSeq) {
-    void requestRead();
-    return;
-  }
-  if (knownVersion !== versionAtStart) void requestRead();
+  const nextKnown = knownVersion;
+  if (nextKnown === undefined) return;
+  const { photo, next } = decodedFor(data);
+  const newer = nextKnown !== versionAtStart;
+  // Se a sincronização informou outra versão durante a leitura, ela continua valendo para a nova conferência.
+  void commitState({ version: data.version, photo }, next, newer ? nextKnown : data.version);
+  if (newer) void requestRead();
 }
 
 function requestRead(): Promise<void> {
@@ -312,29 +306,9 @@ export function observeWallpaper(onChange: Listener) {
   };
 }
 
-export async function wallpaper(file?: Blob | null): Promise<Blob | undefined> {
-  if (file === undefined) {
-    await ensureLoaded();
-    return current ?? undefined;
-  }
-  if (file === null) {
-    await wallpaperRemove();
-    return undefined;
-  }
+export async function wallpaper(): Promise<Blob | undefined> {
   await ensureLoaded();
-  if (!hasBackend()) {
-    await writeStored(LEGACY_KEY, file);
-    shared = null;
-    current = file;
-    notifyAll();
-    return undefined;
-  }
-  const record: SharedRecord = { version: shared?.version ?? null, photo: file };
-  lastData = undefined;
-  lastType = undefined;
-  await persistShared(record);
-  setShared(record);
-  return undefined;
+  return current ?? undefined;
 }
 
 async function resizePhoto(file: File): Promise<Blob> {
@@ -352,13 +326,16 @@ async function resizePhoto(file: File): Promise<Blob> {
   }
 }
 
-async function writeLocal(photo: Blob) {
+async function storeLocal(photo: Blob) {
   await writeStored(LEGACY_KEY, photo);
-  shared = null;
-  lastData = undefined;
-  lastType = undefined;
-  current = photo;
-  notifyAll();
+  commitLocal(photo);
+  await persistShared();
+}
+
+async function removeLocal() {
+  await writeStored(LEGACY_KEY, null);
+  commitLocal(null);
+  await persistShared();
 }
 
 export async function storeWallpaper(file: File) {
@@ -368,7 +345,7 @@ export async function storeWallpaper(file: File) {
   const photo = await resizePhoto(file);
   await ensureLoaded();
   if (!hasBackend()) {
-    await writeLocal(photo);
+    await storeLocal(photo);
     return;
   }
   const data = await encodeBase64(photo);
@@ -376,52 +353,30 @@ export async function storeWallpaper(file: File) {
   try {
     result = await backend!.wallpaperReplace(data);
   } catch (error) {
-    if (isUnavailable(error)) {
-      disabled = true;
-      await writeLocal(photo);
-      return;
-    }
-    throw error;
+    if (!isUnavailable(error)) throw error;
+    disabled = true;
+    await storeLocal(photo);
+    return;
   }
-  changeSeq++;
-  knownVersion = result.version;
-  lastData = data;
-  lastType = photo.type || "image/webp";
-  const record: SharedRecord = { version: result.version, photo };
-  await persistShared(record);
-  setShared(record);
+  await commitState({ version: result.version, photo }, { data, type: photo.type || "image/webp", photo }, result.version);
 }
 
 export async function wallpaperRemove() {
   await ensureLoaded();
   if (!hasBackend()) {
-    await writeStored(LEGACY_KEY, null);
-    shared = null;
-    current = null;
-    notifyAll();
+    await removeLocal();
     return;
   }
   let result: WallpaperRemoveResult;
   try {
     result = await backend!.wallpaperRemove();
   } catch (error) {
-    if (isUnavailable(error)) {
-      disabled = true;
-      await writeStored(LEGACY_KEY, null);
-      shared = null;
-      current = null;
-      notifyAll();
-      return;
-    }
-    throw error;
+    if (!isUnavailable(error)) throw error;
+    disabled = true;
+    await removeLocal();
+    return;
   }
-  changeSeq++;
-  knownVersion = result.version;
-  lastData = null;
-  lastType = null;
-  const record: SharedRecord = { version: result.version, photo: null };
-  await persistShared(record);
-  setShared(record);
+  await commitState({ version: result.version, photo: null }, null, result.version);
 }
 
 /** Migra a chave `glass` uma vez, só se ainda não houver foto no arquivo. Não toca em `glass`. */
@@ -453,13 +408,7 @@ export async function migrateWallpaper(): Promise<boolean> {
     return false;
   }
   if (result.written) {
-    changeSeq++;
-    knownVersion = result.version;
-    lastData = data;
-    lastType = glass.type || "image/webp";
-    const record: SharedRecord = { version: result.version, photo: glass };
-    await persistShared(record);
-    setShared(record);
+    await commitState({ version: result.version, photo: glass }, { data, type: glass.type || "image/webp", photo: glass }, result.version);
   } else {
     // O arquivo já tem foto ou foi removida por outra origem: vale o arquivo.
     noteWallpaperVersion(result.version);

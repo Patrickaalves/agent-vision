@@ -421,7 +421,7 @@ campos recém-mandados, e aplicar qualquer uma trocaria por padrões a última c
 - Grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica para sempre, como
   cópia, salvo se a origem se revelar sem gravador antes de migrar: aí `av.settings` é a verdade, e a cópia e todas as chaves `av.settings.pending.*`, de qualquer página, são apagadas. Em cada campo, vale a primeira origem aberta depois da atualização.
 - Marque `av.settings.prefs-migrated` (`"true"`) quando as preferências desta origem já migraram, enquanto `done` espera a foto: com ela, o `fill` da migração não roda de novo.
-- Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. O IndexedDB não é apagado nem regravado.
+- Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. A chave antiga `glass` não é apagada nem regravada.
 - Marque `done: true` quando as duas coisas derem certo **e o arquivo existir** (`version` diferente de `null`). A marca quer dizer "esta origem já
   espelhou o arquivo". Sem essa condição, um navegador novo que abrisse antes de haver arquivo mandaria na vez seguinte todos os padrões, e a
   migração das outras origens não entraria.
@@ -451,8 +451,10 @@ avisada. A foto não tem pendente, pelo tamanho: se a troca falhar, a janela avi
 
 - Chame `version` quando a janela ganha o foco ou fica visível, e a cada 3 s enquanto ela está visível. Escondida, não confere.
 - Mudou `version`: chame `read` e aplique. Se vier `none`, faça antes o `fill` e aplique só a resposta dele ([acima](#o-que-a-interface-faz)).
-  - Mudou `wallpaper`, ou a versão chegou igual: `lib/glass-wallpaper.ts` guarda a versão e chama `wallpaper_read` se houver observador
-  (tema usando a foto ou Configurações abertas); sem observador, lê quando ele surgir.
+  - Com `wallpaper` igual à versão guardada não há leitura. Se for outra, `lib/glass-wallpaper.ts` chama `wallpaper_read` quando há observador
+    (tema usando a foto ou Configurações abertas) e aplica o que veio na resposta; sem observador, guarda a versão e lê quando ele surgir.
+    Versão nula com registro local de foto segue o mesmo caminho: a foto só some se a leitura confirmar o arquivo ausente; sem registro, não faz nada.
+    A foto mostrada é o registro local `shared` se existir, senão a chave antiga `glass`; sem gravador, trocar ou remover grava ou apaga `glass` e apaga `shared`.
 - Com `copy`, aplique o que veio, sem avisar: o principal volta na próxima gravação.
 - A resposta de um `merge` ou `fill` é aplicada inteira: `settings` e `version` juntos, com os pendentes que restarem por cima. A exceção é o `merge`
   que devolve `none`, acima. Só guarde uma `version` junto com o `settings` dela: assim, o que não foi aplicado é percebido de novo.
@@ -498,7 +500,7 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | `av.settings.before-file` | Local | Nova: a cópia de antes da migração e a marca de que ela foi feita. | nova |
 | `av.settings.pending.<id>` | Local | Nova: uma mudança que ainda não chegou ao arquivo. Some quando ele a recebe. | nova |
 | `av.settings.prefs-migrated` | Local | Nova: marca de que as preferências já migraram, enquanto `done` espera a foto; o `fill` da migração não roda de novo. | sim |
-| `av.appearance` (IndexedDB) | Local | Cópia local da foto de fundo em `shared` (`{ version, photo }`) para abrir rápido; a chave antiga `glass` fica como cópia recuperável e fonte da migração para `app-wallpaper`. | sim |
+| `av.appearance` (IndexedDB) | Local | Cópia local da foto de fundo em `shared` (`{ version, photo }`) para abrir rápido, usada também sem gravador; a chave antiga `glass` fica como cópia recuperável e fonte da migração para `app-wallpaper`, e é nela que a troca ou remoção sem gravador grava (e apaga `shared`). | sim |
 | `av.agent`, `av.autonomy`, `av.layout.chatDetails` | Local | Só lidas, de versões antigas. `av.autonomy` chega ao arquivo pela migração, se `av.settings` não existir. | **falta** |
 | `av.theme` | Local | Cores do tema da Loja para a primeira pintura, refeitas a partir do daemon. | sim |
 | `av.opening` | Local | Posições medidas naquela janela. | sim |
