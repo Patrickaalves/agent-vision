@@ -68,7 +68,7 @@ function assertContains(actual: any, expected: any): void {
 }
 function codeOf(error: unknown): string | undefined { return error instanceof AppSettingsError ? error.code : undefined; }
 
-describe("contrato ADR 0118: casos de arquivo", () => {
+describe("contrato ADR 0119: casos de arquivo", () => {
   it.each(cases.cases.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, testCase: any) => {
     const dir = await tempDir();
     for (const key of Object.keys(testCase)) if (!["name", "files", "steps", "after", "slow"].includes(key)) throw new Error(`chave de caso desconhecida: ${key}`);
@@ -178,7 +178,7 @@ async function makeHttpServer(dir: string): Promise<ReturnType<typeof createNode
   return server;
 }
 
-describe("contrato HTTP ADR 0118", () => {
+describe("contrato HTTP ADR 0119", () => {
   it.each(cases.http.map((entry: any) => [entry.name, entry] as const))("%s", async (_name, item: any) => {
     const dir = await tempDir();
     const server = await makeHttpServer(dir);
