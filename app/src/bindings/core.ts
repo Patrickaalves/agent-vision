@@ -88,6 +88,15 @@ background_subagents?: number | null, desktop?: ClaudeDesktop | null, };
  */
 export type AgendaEntry = { schedule_id: string, at: string, };
 
+/**
+ * A pasta em que o agent está, fora da pasta da tarefa.
+ */
+export type AgentFolder = { dir: string, 
+/**
+ * Ausente com o HEAD destacado, ou fora de um repositório.
+ */
+branch?: string, };
+
 export type AgentHelpers = { 
 /**
  * Avisa o agent do que mudou em volta da conversa ([`crate::turn_notes`]).
@@ -235,9 +244,14 @@ answer?: string,
  */
 author?: MessageAuthor, 
 /**
- * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`.
+ * A mensagem da fila que leva a resposta, se ela não saiu na hora e não tem nada além do que está em `answer`. Na ignorada,
+ * a que avisa o agent.
  */
-message?: string, created_at: string, };
+message?: string, 
+/**
+ * Quando o usuário a ignorou.
+ */
+ignored_at?: string, created_at: string, };
 
 /**
  * Por que o trabalho revisado espera a pessoa. A tela o diz no idioma dela; [`AskReason::text`] é o texto do daemon.
@@ -1424,7 +1438,7 @@ export type FailureKind = "rate_limit" | "auth" | "network" | "context" | "timeo
 /**
  * Um recurso do agent-vision que depende da CLI.
  */
-export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background";
+export type Feature = "partial_answer" | "partial_thinking" | "tool_start" | "plan" | "send_now" | "stop_command" | "background" | "turn_usage" | "context_percent" | "compaction_limit" | "retry" | "choices_at_turn_end" | "registered_question" | "blocking_question" | "read_only_tools" | "login_check" | "subagents" | "terminal_state" | "mcp_status" | "side_question" | "rewind_conversation" | "rewind_files" | "fork_conversation" | "slash_commands" | "context_breakdown" | "live_effort" | "to_background" | "background_output" | "stop_background" | "agent_folder";
 
 /**
  * Um pacote em destaque. Sem título e texto, valem o nome e o resumo dele.
@@ -2962,7 +2976,7 @@ export type PullStanding = { draft: boolean, merge?: PullMerge, review?: PullRev
  */
 export type PullWords = { title: string, body: string, };
 
-export type QuestionState = "open" | "answered" | "cancelled";
+export type QuestionState = "open" | "answered" | "cancelled" | "ignored";
 
 /**
  * Mensagem que espera o turno atual acabar para ser enviada (fila da conversa).
@@ -3828,6 +3842,11 @@ usage_by_model?: Array<ModelUsage>, context?: ContextUse, meter?: SessionMeter,
  * Parou no limite do plano e continua sozinha quando ele renovar (ADR 0106).
  */
 limit_resume?: LimitResume, 
+/**
+ * Onde o agent está, se a CLI o levou para outra worktree no meio da conversa. Só para mostrar: a tarefa continua rodando em
+ * [`Task::run_dir`].
+ */
+agent_folder?: AgentFolder, 
 /**
  * O que os avisos ao agent comparam e já disseram (ADR 0105).
  */
