@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+
+// Este arquivo testa o acesso de verdade, não o acesso nulo padrão dos testes.
+vi.unmock("@/lib/app-settings");
+
 import {
   SettingsBackendUnavailable,
   SettingsFileError,

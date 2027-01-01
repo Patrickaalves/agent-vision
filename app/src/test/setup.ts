@@ -9,11 +9,19 @@ import { panel } from "@/lib/bottom-panel";
 import { mockRunDefaults } from "./run-choice";
 import { resetFileDrafts } from "@/lib/file-drafts";
 import { forgetSeen } from "@/lib/last-seen";
+import type * as AppSettings from "@/lib/app-settings";
 
 // Com a suíte inteira em paralelo, montar o app às vezes passa de 1 s; `findBy*`/`waitFor` esperam até 5 s.
 configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
+
+// Nos testes não há gravador de preferências; o acesso real falharia a leitura e o aviso entraria na conta de quem conta avisos.
+// Quem testa o acesso de verdade desfaz este mock com `vi.unmock("@/lib/app-settings")`.
+vi.mock("@/lib/app-settings", async (original) => ({
+  ...(await original<typeof AppSettings>()),
+  settingsAccess: () => null,
+}));
 
 // Cada teste pode sobrescrever as listas vazias do daemon.
 beforeEach(() => {

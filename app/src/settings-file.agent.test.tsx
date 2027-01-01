@@ -1,5 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+
+// Este arquivo exercita o gravador de verdade (Tauri e Vite), não o acesso nulo padrão dos testes.
+vi.unmock("@/lib/app-settings");
 import { toast } from "@ui-sdk/react/toast";
 import { openTab, renderApp, resetSettingsTest, setupDaemon } from "@/test/settings-app";
 import { loadUserSettings } from "@/lib/user-settings";
