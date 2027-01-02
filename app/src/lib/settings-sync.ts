@@ -1,10 +1,15 @@
-// Sincronização das preferências do app (ADR 0127): separa o que é só desta origem do arquivo
-// compartilhado, migra a cópia antiga uma vez e mantém o arquivo e as janelas em dia.
+// Sincronização das preferências do app (ADR 0127): separa o que é só desta janela do que o daemon guarda para todas, migra a
+// cópia antiga uma vez e mantém o daemon e as janelas em dia. Com o daemon parado, vale a cópia local, e o que mudar espera
+// na fila de pendentes.
+//
+// Uma rodada por vez, com a trava das abas na mão: lê, completa o que o daemon não tem, manda os pendentes e só então aplica, uma
+// vez, a última resposta. O que muda no meio espera a rodada seguinte.
 //
 // Não depende do React: recebe o acesso (`SettingsAccess`), o armazenamento local e os retornos de
 // mudança/erro. Fica testável com um acesso e um armazenamento falsos.
 import {
   DEFAULT_SETTINGS,
+  LOCAL_KEYS,
   MASCOTS_FROM,
   SETTINGS_STORAGE_KEY,
   SHARED_KEYS,
@@ -15,19 +20,10 @@ import {
   type SharedSettingKey,
   type UserSettings,
 } from "@/lib/user-settings";
+import { SettingsError, isObject, type SettingsAccess, type SettingsErrorCode } from "@/lib/app-settings";
+import type { AppSettings } from "@/api";
+import { readKey, resolveStorage, writeKey, type SettingsStorage } from "@/lib/settings-storage";
 import {
-  SettingsBackendUnavailable,
-  SettingsFileError,
-  isObject,
-  messageOf,
-  type SettingsAccess,
-  type SettingsErrorCode,
-  type SettingsState,
-  type SettingsVersion,
-} from "@/lib/app-settings";
-import { allKeys, readKey, resolveStorage, removeKey, writeKey, type SettingsStorage } from "@/lib/settings-storage";
-import {
-  SETTINGS_PENDING_PREFIX,
   confirmPendingAccess,
   createPending,
   latestByField,
@@ -48,32 +44,30 @@ import {
 } from "@/lib/settings-migration";
 
 export const SETTINGS_PENDING_LOCK = "av.settings.pending";
-export const SYNC_INTERVAL_MS = 3000;
 
 export interface SettingsLocks {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
 }
 
 export interface SettingsSyncFailure {
-  code: SettingsErrorCode | "storage";
-  /** Onde a falha aconteceu: ao ler o arquivo ou ao gravar. */
+  code: Exclude<SettingsErrorCode, "offline"> | "storage";
+  /** Onde a falha aconteceu: ao ler do daemon ou ao gravar. */
   operation: "read" | "write";
   message: string;
 }
 
 export interface SettingsSyncOptions {
-  access: SettingsAccess | null;
+  access: SettingsAccess;
   storage?: SettingsStorage | null;
   now?: () => number;
   newId?: () => string;
   locks?: SettingsLocks | null;
-  intervalMs?: number;
   onSettings: (settings: UserSettings) => void;
-  /** Chamada uma vez quando a abertura terminou com o arquivo lido e o resultado aplicado. */
+  /** Chamada uma vez quando a abertura terminou com o daemon lido e o resultado aplicado. */
   onReady?: () => void;
   /** Aviso para a tela; o módulo lembra de avisar uma vez por falha até a operação seguinte dar certo. */
   onError?: (failure: SettingsSyncFailure) => void;
-  /** Chamado toda vez que uma versão do arquivo da foto é conhecida, inclusive quando igual. */
+  /** Chamado toda vez que uma versão da foto é conhecida, inclusive quando igual. */
   onWallpaper?: (version: string | null) => void;
   /**
    * Ponto de extensão da migração da foto (`lib/glass-wallpaper.ts`). Devolve `true` quando não há
@@ -88,14 +82,13 @@ export interface SettingsSync {
   stop(): void;
   change(patch: Partial<UserSettings>): void;
   check(): Promise<void>;
+  /** Algo pode ter mudado: confere agora ou, com uma conferência em curso, logo depois dela. */
+  changed(): void;
 }
 
-type FillResult = "applied" | "blocked" | "stale";
-type FlushOutcome = "none" | "applied" | "failed" | "blocked" | { kind: "fill"; fields: Record<string, unknown> };
-type BulkOutcome = FlushOutcome | { kind: "send"; captured: PendingRecord[]; latest: Map<SharedSettingKey, PendingRecord> };
-type SendStep =
-  | { kind: "done"; outcome: "applied" | "failed" | "blocked" }
-  | { kind: "fill"; fields: Record<string, unknown>; remaining: [SharedSettingKey, PendingRecord][] };
+/** Espera antes de tentar de novo quando o daemon atende e falha: dobra a cada vez, até o máximo. */
+const RETRY_MS = 2_000;
+const MAX_RETRY_MS = 60_000;
 
 function parseObjectText(text: string | null): Record<string, unknown> {
   if (!text) return {};
@@ -120,97 +113,53 @@ function defaultId(): string {
   return `${Date.now().toString(36)}-${idCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function isUnavailable(error: unknown): boolean {
-  return error instanceof SettingsBackendUnavailable || (error instanceof Error && error.name === "SettingsBackendUnavailable");
-}
+const codeOf = (error: unknown): SettingsErrorCode => (error instanceof SettingsError ? error.code : "io");
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   const storage = resolveStorage(options.storage);
   const now = options.now ?? (() => Date.now());
   const newId = options.newId ?? defaultId;
-  const intervalMs = options.intervalMs ?? SYNC_INTERVAL_MS;
   const access = options.access;
 
   let settings = readInitialSettings(storage);
   let started = false;
-  let generation = 0;
-  let accessDisabled = false;
-  let initialTextCaptured = false;
-  let capturedBeforeText: string | null = null;
+  let opened = false;
+  let running: Promise<void> | null = null;
+  let again = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryMs = RETRY_MS;
   let beforeFile: BeforeFile | null = null;
-  let beforeFileLoaded = false;
   let prefsMigrated = false;
   let appliedVersion: string | null = null;
-  let openDone = false;
-  let readyNotified = false;
-  let migrationFillDone = false;
-  /** Campos do `fill` devido: nenhuma outra resposta do arquivo vale até ele dar certo. */
+  /** O que falta completar no daemon: nada é aplicado nem mandado antes disso dar certo. */
   let dueFill: Record<string, unknown> | null = null;
-  let writeSeq = 0;
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let listenersAttached = false;
-  let currentCheck: Promise<void> | null = null;
-  let currentCheckGen = -1;
-  let currentCheckToken: object | null = null;
-  let checkQueued = false;
-  let flushChain: Promise<unknown> = Promise.resolve();
-  let readFailureReported = false;
-  let writeFailureReported = false;
   let storageFailureReported = false;
+  const reported = new Set<SettingsSyncFailure["operation"]>();
   const memoryPendings = new Map<string, PendingRecord>();
   /** Campos locais que não couberam no armazenamento e valem só nesta janela. */
   const memoryLocal = new Map<LocalSettingKey, unknown>();
 
-  const accessUsable = () => !!access && !accessDisabled && !access.unavailable;
-
-  const report = (operation: SettingsSyncFailure["operation"], code: SettingsSyncFailure["code"], message: string) => {
-    options.onError?.({ code, operation, message });
-  };
-
-  const reportRead = (error: unknown) => {
-    if (readFailureReported) return;
-    readFailureReported = true;
-    report("read", error instanceof SettingsFileError ? error.code : "io", messageOf(error));
-  };
-  const clearRead = () => { readFailureReported = false; };
-
-  const reportWrite = (error: unknown) => {
-    if (writeFailureReported) return;
-    writeFailureReported = true;
-    report("write", error instanceof SettingsFileError ? error.code : "io", messageOf(error));
-  };
-  const clearWrite = () => { writeFailureReported = false; };
+  /** Espera a resposta e avisa da falha, uma vez até uma rodada dar certo. Daemon parado não é falha: o que mudou espera na fila. */
+  async function ask(operation: SettingsSyncFailure["operation"], request: Promise<AppSettings>): Promise<AppSettings> {
+    try {
+      return await request;
+    } catch (error) {
+      const code = codeOf(error);
+      if (started && code !== "offline" && !reported.has(operation)) {
+        reported.add(operation);
+        options.onError?.({ code, operation, message: messageOf(error) });
+      }
+      throw error;
+    }
+  }
 
   const reportStorage = () => {
     if (storageFailureReported) return;
     storageFailureReported = true;
-    report("write", "storage", "não foi possível guardar a cópia local das preferências");
+    options.onError?.({ code: "storage", operation: "write", message: "não foi possível guardar a cópia local das preferências" });
   };
   const clearStorage = () => { storageFailureReported = false; };
-
-  const handleUnavailable = () => {
-    accessDisabled = true;
-    if (!readPrefsMigrated(storage, beforeFile)) {
-      // Sempre que a origem nunca migrou, av.settings é a verdade: cópia antiga e pendentes de qualquer página saem.
-      for (const key of allKeys(storage)) {
-        if (key.startsWith(SETTINGS_PENDING_PREFIX)) removeKey(storage, key);
-      }
-      memoryPendings.clear();
-      removeKey(storage, SETTINGS_BEFORE_FILE_KEY);
-      beforeFile = null;
-      beforeFileLoaded = false;
-    }
-    stopTicker();
-  };
-
-  const handleOpError = (kind: "read" | "write", error: unknown) => {
-    if (isUnavailable(error)) {
-      handleUnavailable();
-      return;
-    }
-    if (kind === "read") reportRead(error);
-    else reportWrite(error);
-  };
 
   function readRaw(): Record<string, unknown> {
     return parseObjectText(readKey(storage, SETTINGS_STORAGE_KEY));
@@ -228,51 +177,29 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     options.onSettings(settings);
   }
 
-  function ensureInitialCapture() {
-    if (initialTextCaptured) return;
-    capturedBeforeText = readKey(storage, SETTINGS_STORAGE_KEY);
-    initialTextCaptured = true;
-  }
-
-  function ensureBeforeFile() {
-    if (beforeFileLoaded) return;
-    ensureInitialCapture();
+  /** A cópia do texto de antes da primeira mudança ou resposta, gravada uma vez. */
+  function ensureBeforeFile(): BeforeFile {
+    if (beforeFile) return beforeFile;
     const text = readKey(storage, SETTINGS_BEFORE_FILE_KEY);
-    if (text !== null) {
-      beforeFile = parseBeforeFile(text);
-      beforeFileLoaded = true;
-      return;
-    }
-    const record: BeforeFile = { settings: capturedBeforeText, done: false };
-    beforeFile = record;
-    beforeFileLoaded = true;
-    if (!writeBeforeFile(storage, record)) reportStorage();
-  }
-
-  function markPrefsMigrated() {
-    prefsMigrated = true;
-    if (!storePrefsMigrated(storage)) reportStorage();
-  }
-
-  function removeRecords(records: readonly PendingRecord[]) {
-    removePendingRecords(storage, memoryPendings, records);
+    beforeFile = text === null ? { settings: readKey(storage, SETTINGS_STORAGE_KEY), done: false } : parseBeforeFile(text) ?? { settings: null, done: false };
+    if (text === null && !writeBeforeFile(storage, beforeFile)) reportStorage();
+    return beforeFile;
   }
 
   function queuePending(field: SharedSettingKey, value: unknown) {
-    if (!access || !accessUsable()) return;
     const record: PendingRecord = { id: newId(), at: now(), field, value, key: null };
     if (createPending(storage, memoryPendings, record)) clearStorage();
     else reportStorage();
   }
 
-  function noneFields(beforeText: string | null): Record<string, unknown> {
-    if (prefsMigrated) return allSharedFromText(storage, beforeText);
-    ensureBeforeFile();
-    return migrationFields(storage, beforeFile?.settings ?? null);
+  /** O que esta janela tem para completar o daemon: na migração, o que difere do padrão; num banco refeito, a cópia inteira. */
+  function ownFields(): Record<string, unknown> {
+    return prefsMigrated
+      ? allSharedFromText(storage, readKey(storage, SETTINGS_STORAGE_KEY))
+      : migrationFields(storage, ensureBeforeFile().settings);
   }
 
-  function applyResponse(state: SettingsState, gen: number) {
-    if (gen !== generation) return;
+  function applyResponse(state: AppSettings) {
     const pending = latestByField(scanPendings(storage, memoryPendings));
     const raw = readRaw();
     const requested: Record<string, unknown> = { ...raw };
@@ -292,25 +219,17 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     for (const [key, value] of memoryLocal) nextRaw[key] = value;
     nextRaw.mascotsFrom = MASCOTS_FROM;
     if (writeRaw(nextRaw)) memoryLocal.clear();
-    adopt(nextRaw);
+    // Larguras e painéis abertos são desta janela: o que outra aba gravou no mesmo armazenamento só vale na próxima abertura.
+    adopt({ ...nextRaw, ...Object.fromEntries(LOCAL_KEYS.map((key) => [key, settings[key]])) });
     appliedVersion = state.version;
     options.onWallpaper?.(state.wallpaper);
-    if (migrationFillDone && !prefsMigrated && state.version !== null) markPrefsMigrated();
   }
 
-  async function finishMigration() {
-    ensureBeforeFile();
-    if (!beforeFile || beforeFile.done) return;
-    if (!prefsMigrated || appliedVersion === null) return;
-    if (!options.migrateWallpaper) return;
-    let wallpaperDone = false;
-    try {
-      wallpaperDone = await options.migrateWallpaper();
-    } catch {
-      wallpaperDone = false;
-    }
-    if (!wallpaperDone) return;
-    beforeFile = { ...beforeFile, done: true };
+  async function migratePhoto() {
+    const before = ensureBeforeFile();
+    if (before.done || !prefsMigrated || !options.migrateWallpaper) return;
+    if (!(await options.migrateWallpaper())) return;
+    beforeFile = { ...before, done: true };
     if (!writeBeforeFile(storage, beforeFile)) reportStorage();
   }
 
@@ -326,370 +245,136 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     return next;
   }
 
-  function serializeFlush<T>(run: () => Promise<T>): Promise<T> {
-    const next = flushChain.then(run, run);
-    flushChain = next.then(() => undefined, () => undefined);
-    return next;
-  }
-
-  /** Um só laço de leitura: descarta a resposta se uma gravação terminou durante a espera. */
-  async function readFresh(gen: number): Promise<SettingsState | null> {
-    if (!access || !accessUsable()) return null;
-    for (let attempt = 0; attempt < 50; attempt++) {
-      if (gen !== generation) return null;
-      const seq = writeSeq;
-      let state: SettingsState;
-      try {
-        state = await access.read();
-      } catch (error) {
-        if (gen === generation) handleOpError("read", error);
+  /** Manda um pedido. Recusado, manda um campo por vez: um valor que o daemon nunca aceitaria não prende os outros. */
+  async function sendFields(
+    fields: Record<string, unknown>,
+    send: (set: Record<string, unknown>) => Promise<AppSettings>,
+    settled: (names: string[], answer: AppSettings | null) => void = () => undefined,
+  ): Promise<AppSettings | null> {
+    const names = Object.keys(fields);
+    try {
+      const answer = await ask("write", send(fields));
+      settled(names, answer);
+      return answer;
+    } catch (error) {
+      if (codeOf(error) !== "invalid") throw error;
+      if (names.length <= 1) {
+        settled(names, null);
         return null;
       }
-      if (gen !== generation) return null;
-      confirmPendingAccess(storage, memoryPendings);
-      if (seq === writeSeq) {
-        clearRead();
-        return state;
-      }
     }
-    return null;
+    let last: AppSettings | null = null;
+    for (const name of names) last = await sendFields({ [name]: fields[name] }, send, settled) ?? last;
+    return last;
   }
 
-  /** Manda o `fill` pela fila da origem; se outra gravação terminou no meio, relê antes de aplicar. */
-  async function fillAndApply(fields: Record<string, unknown>, gen: number): Promise<FillResult> {
-    const outcome = await withOriginLock(async (): Promise<FillResult> => {
-      if (!access || !accessUsable() || gen !== generation) return "blocked";
-      const seq = writeSeq;
-      let filled: SettingsState;
-      try {
-        filled = await access.fill(fields);
-      } catch (error) {
-        if (gen === generation) {
-          handleOpError("write", error);
-          dueFill = fields;
-        }
-        return "blocked";
-      }
-      if (gen !== generation) return "blocked";
-      // O fill gravou; nada mais fica devendo antes de reler ou aplicar.
-      dueFill = null;
-      confirmPendingAccess(storage, memoryPendings);
-      if (seq !== writeSeq) return "stale";
-      writeSeq++;
-      clearWrite();
-      if (!prefsMigrated) migrationFillDone = true;
-      applyResponse(filled, gen);
-      return "applied";
-    });
-    if (outcome === "stale" && gen === generation) {
-      if (!openDone) await runOpenFlow(gen);
-      else await refreshFromFile(gen);
-    }
-    return outcome;
+  /** Completa o que falta no daemon, sem passar por cima do que ele já tem. */
+  async function payFill(): Promise<AppSettings | null> {
+    if (!dueFill) return null;
+    const answer = await sendFields(dueFill, access.fill);
+    dueFill = null;
+    // Tudo recusado: falta saber o que vale.
+    return answer ?? ask("read", access.read());
   }
 
-  function classifyMergeFailure(error: unknown, gen: number): "aborted" | "rejected" | "retry" {
-    if (gen !== generation) return "aborted";
-    if (isUnavailable(error)) {
-      handleUnavailable();
-      return "aborted";
-    }
-    reportWrite(error);
-    return error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")
-      ? "rejected"
-      : "retry";
-  }
-
-  /** Relê e aplica o arquivo; devolve se a resposta foi aplicada nesta geração. */
-  async function refreshFromFile(gen: number): Promise<boolean> {
-    if (dueFill) return false;
-    const state = await readFresh(gen);
-    if (!state) return false;
-    if (dueFill) return false;
-    if (state.found === "none") {
-      dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));
-      const outcome = await fillAndApply(dueFill, gen);
-      return outcome === "applied";
-    }
-    if (gen !== generation) return false;
-    applyResponse(state, gen);
-    return true;
-  }
-
-  async function bulkMergeLocked(gen: number): Promise<BulkOutcome> {
-    if (gen !== generation) return "none";
-    if (!access || !accessUsable() || !openDone || dueFill) return "blocked";
-    const captured = scanPendings(storage, memoryPendings);
-    if (captured.length === 0) return "none";
-    const latest = latestByField(captured);
-    const set: Record<string, unknown> = {};
-    for (const [field, record] of latest) set[field] = record.value;
-    if (Object.keys(set).length === 0) return "none";
-    const before = readKey(storage, SETTINGS_STORAGE_KEY);
-    let response: SettingsState;
-    try {
-      response = await access.merge(set);
-    } catch (error) {
-      if (classifyMergeFailure(error, gen) === "rejected") return { kind: "send", captured, latest };
-      return "failed";
-    }
-    if (gen !== generation) return "failed";
-    removeRecords(captured);
+  async function syncLocked() {
+    if (!started) return;
+    prefsMigrated ||= readPrefsMigrated(storage, ensureBeforeFile());
     confirmPendingAccess(storage, memoryPendings);
-    writeSeq++;
-    clearWrite();
-    if (response.found === "none") {
-      dueFill = noneFields(before);
-      return { kind: "fill", fields: dueFill };
+    let state: AppSettings | null = null;
+    if (!dueFill) {
+      state = await ask("read", access.read());
+      if (!prefsMigrated || !state.saved) dueFill = ownFields();
     }
-    applyResponse(response, gen);
-    return "applied";
-  }
+    state = await payFill() ?? state;
 
-  async function sendStepLocked(
-    captured: PendingRecord[],
-    entries: [SharedSettingKey, PendingRecord][],
-    gen: number,
-    applied: boolean,
-  ): Promise<SendStep> {
-    for (let index = 0; index < entries.length; index++) {
-      const [field, record] = entries[index]!;
-      if (gen !== generation) return { kind: "done", outcome: "failed" };
-      if (!access || !accessUsable()) return { kind: "done", outcome: applied ? "applied" : "failed" };
-      const before = readKey(storage, SETTINGS_STORAGE_KEY);
-      let response: SettingsState;
-      try {
-        response = await access.merge({ [field]: record.value });
-      } catch (error) {
-        const failure = classifyMergeFailure(error, gen);
-        if (failure === "aborted") return { kind: "done", outcome: applied ? "applied" : "failed" };
-        if (failure === "rejected") removeRecords(captured.filter((entry) => entry.field === field));
-        continue;
+    const records = scanPendings(storage, memoryPendings);
+    const fields = Object.fromEntries([...latestByField(records)].map(([field, record]) => [field, record.value]));
+    try {
+      if (records.length > 0) {
+        await sendFields(fields, access.merge, (names, answer) => {
+          // O banco foi refeito depois da leitura: a resposta só tem o que acabou de ir.
+          if (answer && !answer.saved) dueFill ??= ownFields();
+          removePendingRecords(storage, memoryPendings, records.filter((record) => names.includes(record.field)));
+          state = answer ?? state;
+        });
+        state = await payFill() ?? state;
       }
-      if (gen !== generation) return { kind: "done", outcome: "failed" };
-      removeRecords(captured.filter((entry) => entry.field === field));
-      confirmPendingAccess(storage, memoryPendings);
-      writeSeq++;
-      clearWrite();
-      if (response.found === "none") {
-        dueFill = noneFields(before);
-        return { kind: "fill", fields: dueFill, remaining: entries.slice(index + 1) };
-      }
-      applyResponse(response, gen);
-      applied = true;
+    } finally {
+      // Também quando o envio falha: o que outra janela mudou aparece aqui, e o pendente continua valendo por cima.
+      if (started && state && !dueFill) settle(state, records.length > 0);
     }
-    return { kind: "done", outcome: applied ? "applied" : "failed" };
   }
 
-  async function sendOneByOne(captured: PendingRecord[], latest: Map<SharedSettingKey, PendingRecord>, gen: number): Promise<FlushOutcome> {
-    let applied = false;
-    let entries = [...latest];
-    while (entries.length > 0) {
-      const step = await withOriginLock(() => sendStepLocked(captured, entries, gen, applied));
-      if (step.kind === "done") return step.outcome;
-      const filled = await fillAndApply(step.fields, gen);
-      if (gen !== generation) return "failed";
-      if (filled !== "applied") return "blocked";
-      applied = true;
-      entries = step.remaining;
+  function settle(state: AppSettings, sent: boolean) {
+    if (!opened || sent || state.version !== appliedVersion) applyResponse(state);
+    else options.onWallpaper?.(state.wallpaper);
+    if (prefsMigrated || state.version === null) return;
+    prefsMigrated = true;
+    if (!storePrefsMigrated(storage)) reportStorage();
+  }
+
+  async function round() {
+    clearTimeout(retryTimer);
+    try {
+      await withOriginLock(syncLocked);
+      reported.clear();
+      retryMs = RETRY_MS;
+    } catch (error) {
+      // Daemon parado: a volta da conexão chama `changed`. Se ele atendeu e falhou, ninguém avisaria.
+      if (!started || codeOf(error) === "offline") return;
+      retryTimer = setTimeout(triggerCheck, retryMs);
+      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+      return;
     }
-    return applied ? "applied" : "failed";
-  }
-
-  async function flushPendings(gen: number): Promise<FlushOutcome> {
-    return serializeFlush(async () => {
-      const bulk = await withOriginLock(() => bulkMergeLocked(gen));
-      if (bulk === "none" || bulk === "applied" || bulk === "failed" || bulk === "blocked") return bulk;
-      if (bulk.kind === "send") return sendOneByOne(bulk.captured, bulk.latest, gen);
-      const filled = await fillAndApply(bulk.fields, gen);
-      if (gen !== generation) return "failed";
-      return filled === "applied" ? "applied" : "blocked";
-    });
-  }
-
-  function scheduleFlush() {
-    if (!openDone || dueFill) return;
-    if (!access || !accessUsable()) return;
-    const gen = generation;
-    void (async () => {
-      if (gen !== generation || !accessUsable() || !openDone || dueFill) return;
-      await flushPendings(gen);
-    })().catch(() => undefined);
-  }
-
-  function markReady(gen: number) {
-    if (readyNotified || gen !== generation || !accessUsable()) return;
-    readyNotified = true;
+    // A foto que não foi agora tenta na próxima rodada.
+    await migratePhoto().catch(() => undefined);
+    if (opened || !started) return;
+    opened = true;
     options.onReady?.();
   }
 
-  async function runOpenFlow(gen: number) {
-    if (!access || !accessUsable()) return;
-    ensureBeforeFile();
-    if (dueFill) return;
-    const readState = await readFresh(gen);
-    if (!readState) return;
-    if (dueFill) return;
-    prefsMigrated = readPrefsMigrated(storage, beforeFile);
-    const hadPendings = scanPendings(storage, memoryPendings).length > 0;
-    let last: SettingsState | null = readState;
-    if (!prefsMigrated || readState.found === "none") {
-      dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));
-      const outcome = await fillAndApply(dueFill, gen);
-      if (gen !== generation) return;
-      if (outcome !== "applied") return;
-      if (appliedVersion !== null) markPrefsMigrated();
-      last = null;
-    }
-    openDone = true;
-    const flushOutcome = await flushPendings(gen);
-    if (gen !== generation) return;
-    if (flushOutcome === "blocked") return;
-    if (flushOutcome === "none" && hadPendings) {
-      const applied = await refreshFromFile(gen);
-      await finishMigration();
-      if (applied) markReady(gen);
-      return;
-    }
-    if (dueFill) return;
-    if (flushOutcome !== "applied" && last) applyResponse(last, gen);
-    await finishMigration();
-    markReady(gen);
-  }
-
-  async function performCheck(gen: number) {
-    if (!access || !accessUsable()) return;
-    if (dueFill) {
-      const outcome = await fillAndApply(dueFill, gen);
-      if (gen !== generation) return;
-      if (outcome !== "applied") return;
-      await finishMigration();
-    }
-    if (!openDone) {
-      await runOpenFlow(gen);
-      return;
-    }
-    if (dueFill) return;
-    const outcome = await flushPendings(gen);
-    if (gen !== generation) return;
-    if (outcome === "blocked") return;
-    let version: SettingsVersion;
-    try {
-      version = await access.version();
-    } catch (error) {
-      if (gen === generation) handleOpError("read", error);
-      return;
-    }
-    if (gen !== generation) return;
-    confirmPendingAccess(storage, memoryPendings);
-    if (version.version === appliedVersion) clearRead();
-    options.onWallpaper?.(version.wallpaper);
-    if (version.version !== appliedVersion) await refreshFromFile(gen);
-  }
-
   function runCheck(): Promise<void> {
-    if (!started || !accessUsable()) return Promise.resolve();
-    if (currentCheck && currentCheckGen === generation) return currentCheck;
-    const gen = generation;
-    const token = {};
-    currentCheckToken = token;
-    const check = (async () => {
+    if (!started) return Promise.resolve();
+    running ??= (async () => {
       try {
-        await performCheck(gen);
-      } catch (error) {
-        if (gen === generation) reportRead(error);
+        do {
+          again = false;
+          await round();
+        } while (again && started);
       } finally {
-        if (currentCheckToken === token) {
-          currentCheck = null;
-          currentCheckGen = -1;
-          currentCheckToken = null;
-          if (checkQueued && started) {
-            checkQueued = false;
-            void runCheck();
-          }
-        }
+        running = null;
       }
     })();
-    currentCheck = check;
-    currentCheckGen = gen;
-    return check;
+    return running;
   }
 
-  /** Foco, visibilidade e o relógio pedem uma conferência; se já houver uma em curso, ela terá outra depois. */
+  /** Mudança, foco, visibilidade e o aviso do daemon pedem uma rodada; com uma em curso, outra depois dela. */
   function triggerCheck() {
-    if (!started || !accessUsable()) return;
-    if (currentCheck) {
-      checkQueued = true;
-      return;
-    }
-    void runCheck();
-  }
-
-  function isVisible(): boolean {
-    if (typeof document === "undefined") return true;
-    return document.visibilityState !== "hidden" && !document.hidden;
-  }
-
-  function stopTicker() {
-    if (timer !== null) {
-      clearInterval(timer);
-      timer = null;
-    }
-  }
-
-  function startTicker() {
-    if (!started || !accessUsable() || !isVisible() || timer !== null) return;
-    timer = setInterval(() => {
-      if (started && accessUsable() && isVisible()) triggerCheck();
-    }, intervalMs);
+    if (running) again = true;
+    else void runCheck();
   }
 
   const onFocus = () => {
-    if (!started || !accessUsable() || !isVisible()) return;
-    triggerCheck();
+    if (!document.hidden) triggerCheck();
   };
-
-  const onVisibility = () => {
-    if (!started) return;
-    if (isVisible()) {
-      startTicker();
-      if (accessUsable()) triggerCheck();
-    } else {
-      stopTicker();
-    }
-  };
-
-  function attachListeners() {
-    if (listenersAttached || typeof window === "undefined" || typeof document === "undefined") return;
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibility);
-    listenersAttached = true;
-  }
-
-  function detachListeners() {
-    if (!listenersAttached || typeof window === "undefined" || typeof document === "undefined") return;
-    window.removeEventListener("focus", onFocus);
-    document.removeEventListener("visibilitychange", onVisibility);
-    listenersAttached = false;
-  }
 
   return {
     get settings() { return settings; },
     start() {
       if (started) return;
       started = true;
-      ensureInitialCapture();
-      if (accessUsable()) ensureBeforeFile();
-      attachListeners();
-      startTicker();
-      void runCheck();
+      ensureBeforeFile();
+      window.addEventListener("focus", onFocus);
+      document.addEventListener("visibilitychange", onFocus);
+      triggerCheck();
     },
     stop() {
       if (!started) return;
       started = false;
-      generation++;
-      stopTicker();
-      detachListeners();
+      clearTimeout(retryTimer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     },
     change(patch: Partial<UserSettings>) {
       const local: [LocalSettingKey, unknown][] = [];
@@ -697,11 +382,11 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       for (const [key, value] of Object.entries(patch)) {
         if (isLocalSettingKey(key)) local.push([key, value]);
         else if (isSharedSettingKey(key)) shared.push([key, value]);
-        // `agent`, `defaultModels`, `claudeAccount` (e desconhecidos) nunca entram no arquivo.
+        // `agent`, `defaultModels`, `claudeAccount` (e desconhecidos) nunca vão nas preferências compartilhadas.
       }
       if (local.length === 0 && shared.length === 0) return;
 
-      if (accessUsable()) ensureBeforeFile();
+      ensureBeforeFile();
       const next: Record<string, unknown> = { ...settings };
       for (const [key, value] of [...local, ...shared]) next[key] = value;
       settings = next as unknown as UserSettings;
@@ -726,12 +411,12 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
 
       if (shared.length > 0) {
         for (const [field, value] of shared) queuePending(field, value);
-        if (openDone && !dueFill) scheduleFlush();
-        else triggerCheck();
+        triggerCheck();
       }
     },
     check() {
       return runCheck();
     },
+    changed: triggerCheck,
   };
 }

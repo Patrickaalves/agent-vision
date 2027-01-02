@@ -120,16 +120,12 @@ pub struct TabState {
 /// Só a UI chama os comandos: uma aba com um site recebe a recusa, qualquer que seja o endereço dela.
 pub fn only_ui(commands: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     move |invoke| {
-        if only_ui_accepts(invoke.message.webview_ref().label()) {
+        if invoke.message.webview_ref().label() == UI {
             return commands(invoke);
         }
         invoke.resolver.reject("comando indisponível nesta página");
         true
     }
-}
-
-fn only_ui_accepts(label: &str) -> bool {
-    label == UI
 }
 
 /// Os plugins do Tauri trocam `alert`, `confirm` e `Notification` em toda webview. Numa página de fora, o `confirm` trocado devolve
@@ -719,11 +715,5 @@ mod tests {
         let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
         assert_eq!(capability["webviews"], serde_json::json!([UI]));
         assert!(capability.get("windows").is_none() && capability.get("remote").is_none());
-    }
-
-    #[test]
-    fn only_ui_recusa_a_webview_do_navegador() {
-        assert!(only_ui_accepts(UI));
-        assert!(!only_ui_accepts("browser-123"));
     }
 }

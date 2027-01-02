@@ -1,15 +1,9 @@
-// A foto de fundo do vidro: o arquivo compartilhado `app-wallpaper` (ADR 0127) e uma cópia local no
-// IndexedDB (`av.appearance`). A foto mostrada é `shared` se o registro existir, senão a chave
-// antiga `glass`; com gravador, `glass` nunca é apagada nem regravada e é a fonte da migração.
+// A foto de fundo do vidro: a do daemon, igual em todas as janelas (ADR 0127), e uma cópia local no IndexedDB
+// (`av.appearance`), que a mostra na abertura e com o daemon parado. A foto mostrada é `shared` se o registro existir, senão a
+// chave antiga `glass`, que nunca é apagada nem regravada e é a fonte da migração. Trocar ou remover pede o daemon.
 import { useEffect } from "react";
-import {
-  SettingsBackendUnavailable,
-  SettingsFileError,
-  type SettingsAccess,
-  type WallpaperData,
-  type WallpaperRemoveResult,
-  type WallpaperReplaceResult,
-} from "./app-settings";
+import type { AppWallpaper, AppWallpaperSaved } from "@/api";
+import { SettingsError, type SettingsAccess } from "./app-settings";
 import type { UserSettings } from "./user-settings";
 
 const DB_NAME = "av.appearance";
@@ -40,7 +34,6 @@ interface Observer {
 }
 
 let backend: SettingsAccess | null = null;
-let disabled = false;
 let session = 0;
 let shared: SharedRecord | null = null;
 let current: Blob | null = null;
@@ -147,15 +140,6 @@ async function encodeBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-function isUnavailable(error: unknown): boolean {
-  return error instanceof SettingsBackendUnavailable
-    || (error instanceof Error && error.name === "SettingsBackendUnavailable");
-}
-
-function hasBackend(): boolean {
-  return !!backend && !disabled && !backend.unavailable;
-}
-
 function deliver(observer: Observer) {
   if (!loaded) return;
   if (observer.has && observer.last === current) return;
@@ -197,11 +181,10 @@ function ensureLoaded(): Promise<void> {
   return loadPromise ?? loadLocal();
 }
 
-/** Liga o módulo ao mesmo gravador da sincronização; `null` mantém só as cópias locais. */
-export function connectWallpaper(access: SettingsAccess | null) {
+/** Liga o módulo ao mesmo acesso da sincronização. */
+export function connectWallpaper(access: SettingsAccess) {
   session++;
   backend = access;
-  disabled = false;
   shared = null;
   current = null;
   loaded = false;
@@ -223,16 +206,7 @@ function commitState(record: SharedRecord, nextDecoded: Decoded | null, version:
   return persistShared();
 }
 
-/** Sem gravador: troca em memória, avisa e depois apaga `shared` (a cópia local vira `glass`). */
-function commitLocal(photo: Blob | null) {
-  changeSeq++;
-  decoded = null;
-  shared = null;
-  current = photo;
-  notifyAll();
-}
-
-function decodedFor(data: WallpaperData): { photo: Blob | null; next: Decoded | null } {
+function decodedFor(data: AppWallpaper): { photo: Blob | null; next: Decoded | null } {
   if (data.data === null || data.type === null) return { photo: null, next: null };
   if (decoded && decoded.data === data.data && decoded.type === data.type) {
     return { photo: decoded.photo, next: decoded };
@@ -244,7 +218,7 @@ function decodedFor(data: WallpaperData): { photo: Blob | null; next: Decoded | 
 async function reconcile() {
   const mySession = session;
   await ensureLoaded();
-  if (mySession !== session || !loaded || !hasBackend()) return;
+  if (mySession !== session || !loaded || !backend) return;
   if (knownVersion === undefined) return;
   // Sem `shared`, versão nula não faz nada (a migração ainda pode mandar a `glass`).
   // Com `shared` (inclusive versão nula), só lê se a versão for outra.
@@ -252,11 +226,10 @@ async function reconcile() {
   if (observers.size === 0) return;
   const before = changeSeq;
   const versionAtStart = knownVersion;
-  let data: WallpaperData;
+  let data: AppWallpaper;
   try {
-    data = await backend!.wallpaperRead();
-  } catch (error) {
-    if (isUnavailable(error)) disabled = true;
+    data = await backend.wallpaperRead();
+  } catch {
     // Falhou a leitura: a foto em cache continua; a próxima versão informada tenta de novo.
     return;
   }
@@ -289,7 +262,7 @@ function requestRead(): Promise<void> {
   return readChain;
 }
 
-/** O arquivo informou uma versão (inclusive quando igual à última): lê se houver observador. */
+/** O daemon informou uma versão (inclusive quando igual à última): lê se houver observador. */
 export function noteWallpaperVersion(version: string | null) {
   knownVersion = version;
   void requestRead();
@@ -326,16 +299,9 @@ async function resizePhoto(file: File): Promise<Blob> {
   }
 }
 
-async function storeLocal(photo: Blob) {
-  await writeStored(LEGACY_KEY, photo);
-  commitLocal(photo);
-  await persistShared();
-}
-
-async function removeLocal() {
-  await writeStored(LEGACY_KEY, null);
-  commitLocal(null);
-  await persistShared();
+function connected(): SettingsAccess {
+  if (!backend) throw new SettingsError("offline", "a foto ainda não está ligada ao daemon");
+  return backend;
 }
 
 export async function storeWallpaper(file: File) {
@@ -344,42 +310,18 @@ export async function storeWallpaper(file: File) {
   }
   const photo = await resizePhoto(file);
   await ensureLoaded();
-  if (!hasBackend()) {
-    await storeLocal(photo);
-    return;
-  }
   const data = await encodeBase64(photo);
-  let result: WallpaperReplaceResult;
-  try {
-    result = await backend!.wallpaperReplace(data);
-  } catch (error) {
-    if (!isUnavailable(error)) throw error;
-    disabled = true;
-    await storeLocal(photo);
-    return;
-  }
+  const result = await connected().wallpaperReplace(data);
   await commitState({ version: result.version, photo }, { data, type: photo.type || "image/webp", photo }, result.version);
 }
 
 export async function wallpaperRemove() {
   await ensureLoaded();
-  if (!hasBackend()) {
-    await removeLocal();
-    return;
-  }
-  let result: WallpaperRemoveResult;
-  try {
-    result = await backend!.wallpaperRemove();
-  } catch (error) {
-    if (!isUnavailable(error)) throw error;
-    disabled = true;
-    await removeLocal();
-    return;
-  }
+  const result = await connected().wallpaperRemove();
   await commitState({ version: result.version, photo: null }, null, result.version);
 }
 
-/** Migra a chave `glass` uma vez, só se ainda não houver foto no arquivo. Não toca em `glass`. */
+/** Migra a chave `glass` uma vez, só se ninguém escolheu nem removeu uma. Não toca em `glass`. */
 export async function migrateWallpaper(): Promise<boolean> {
   await ensureLoaded();
   let glass: Blob | null;
@@ -389,28 +331,23 @@ export async function migrateWallpaper(): Promise<boolean> {
     return false;
   }
   if (!glass) return true;
-  if (!hasBackend()) return false;
   let data: string;
   try {
     data = await encodeBase64(glass);
   } catch {
     return false;
   }
-  let result: WallpaperReplaceResult;
+  let result: AppWallpaperSaved;
   try {
-    result = await backend!.wallpaperReplace(data, true);
+    result = await connected().wallpaperReplace(data, true);
   } catch (error) {
-    if (isUnavailable(error)) {
-      disabled = true;
-      return false;
-    }
-    if (error instanceof SettingsFileError && (error.code === "invalid" || error.code === "too_large")) return true;
-    return false;
+    // Recusada uma vez, seria sempre; com o daemon fora, a próxima abertura repete.
+    return error instanceof SettingsError && error.code === "invalid";
   }
   if (result.written) {
     await commitState({ version: result.version, photo: glass }, { data, type: glass.type || "image/webp", photo: glass }, result.version);
   } else {
-    // O arquivo já tem foto ou foi removida por outra origem: vale o arquivo.
+    // Outra janela já escolheu ou removeu a foto: vale a dela.
     noteWallpaperVersion(result.version);
     await requestRead();
   }

@@ -6,15 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { GlassBackdrop } from "@/components/settings/GlassBackdrop";
 import { createAppRouter } from "@/router";
 import { setupDaemon } from "@/test/settings-app";
-import {
-  SettingsBackendUnavailable,
-  SettingsFileError,
-  type SettingsAccess,
-  type SettingsState,
-  type WallpaperData,
-  type WallpaperRemoveResult,
-  type WallpaperReplaceResult,
-} from "@/lib/app-settings";
+import type { AppSettings, AppWallpaper, AppWallpaperSaved } from "@/api";
+import { SettingsError, type SettingsAccess } from "@/lib/app-settings";
 import {
   connectWallpaper,
   migrateWallpaper,
@@ -34,7 +27,7 @@ const settingsAccessMock = vi.hoisted(() => ({ next: null as null | (() => unkno
 
 vi.mock("@/lib/app-settings", async (original) => {
   const actual = await original<typeof import("@/lib/app-settings")>();
-  return { ...actual, settingsAccess: () => settingsAccessMock.next?.() ?? null };
+  return { ...actual, settingsAccess: () => settingsAccessMock.next!() };
 });
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -144,18 +137,16 @@ function createBackend(initial?: Record<string, unknown>, initialPhoto: { data?:
   let photoType: string | null = photoData ? "image/webp" : null;
   let replaceSeq = 0;
   const control = {
-    unavailable: false,
     failRead: null as unknown,
     failReplace: null as unknown,
     failRemove: null as unknown,
   };
-  const snapshot = (found: SettingsState["found"]): SettingsState => ({
-    found, settings: clone(settings), version, wallpaper: photoVersion,
+  const snapshot = (saved: boolean): AppSettings => ({
+    saved, settings: clone(settings), version, wallpaper: photoVersion,
   });
-  const read = vi.fn(async () => snapshot(present ? "ok" : "none"));
-  const versionCall = vi.fn(async () => ({ version, wallpaper: photoVersion }));
-  const merge = vi.fn(async (set: Record<string, unknown>): Promise<SettingsState> => {
-    const found: SettingsState["found"] = present ? "ok" : "none";
+  const read = vi.fn(async () => snapshot(present));
+  const merge = vi.fn(async (set: Record<string, unknown>): Promise<AppSettings> => {
+    const saved = present;
     let changed = false;
     for (const [key, value] of Object.entries(set)) {
       if (JSON.stringify(settings[key]) !== JSON.stringify(value)) {
@@ -168,10 +159,10 @@ function createBackend(initial?: Record<string, unknown>, initialPhoto: { data?:
       changed = true;
     }
     if (changed) version = `v${++seq}`;
-    return snapshot(found);
+    return snapshot(saved);
   });
   const fill = vi.fn(async (set: Record<string, unknown>) => {
-    const found: SettingsState["found"] = present ? "ok" : "none";
+    const saved = present;
     const added: string[] = [];
     for (const [key, value] of Object.entries(set)) {
       if (!(key in settings)) {
@@ -183,36 +174,29 @@ function createBackend(initial?: Record<string, unknown>, initialPhoto: { data?:
       present = true;
       version = `v${++seq}`;
     }
-    return { ...snapshot(found), added };
+    return snapshot(saved);
   });
-  const throwFailure = (error: unknown): never => {
-    if (error instanceof SettingsBackendUnavailable) control.unavailable = true;
-    throw error;
-  };
-  const wallpaperRead = vi.fn(async (): Promise<WallpaperData> => {
-    if (control.failRead) throwFailure(control.failRead);
+  const wallpaperRead = vi.fn(async (): Promise<AppWallpaper> => {
+    if (control.failRead) throw control.failRead;
     return { version: photoVersion, type: photoData ? photoType : null, data: photoData };
   });
-  const wallpaperReplace = vi.fn(async (data: string, onlyIfAbsent?: boolean): Promise<WallpaperReplaceResult> => {
-    if (control.failReplace) throwFailure(control.failReplace);
+  const wallpaperReplace = vi.fn(async (data: string, onlyIfAbsent?: boolean): Promise<AppWallpaperSaved> => {
+    if (control.failReplace) throw control.failReplace;
     if (onlyIfAbsent && photoVersion !== null) return { version: photoVersion, written: false };
     photoData = data;
     photoType = "image/webp";
     photoVersion = `wr${++replaceSeq}`;
     return { version: photoVersion, written: true };
   });
-  const wallpaperRemove = vi.fn(async (): Promise<WallpaperRemoveResult> => {
-    if (control.failRemove) throwFailure(control.failRemove);
+  const wallpaperRemove = vi.fn(async (): Promise<AppWallpaperSaved> => {
+    if (control.failRemove) throw control.failRemove;
     photoData = null;
     photoType = null;
     photoVersion = `wr${++replaceSeq}`;
-    return { version: photoVersion, written: true as const };
+    return { version: photoVersion, written: true };
   });
   const access: SettingsAccess = {
-    kind: "tauri",
-    get unavailable() { return control.unavailable; },
     read,
-    version: versionCall,
     merge,
     fill,
     wallpaperRead,
@@ -222,7 +206,7 @@ function createBackend(initial?: Record<string, unknown>, initialPhoto: { data?:
   return {
     access,
     control,
-    mocks: { read, version: versionCall, merge, fill, wallpaperRead, wallpaperReplace, wallpaperRemove },
+    mocks: { read, merge, fill, wallpaperRead, wallpaperReplace, wallpaperRemove },
     file: {
       get settings() { return settings; },
       get version() { return version; },
@@ -391,7 +375,7 @@ test("arquivo ausente com registro shared grava versão nula e some; sem registr
 test("na abertura mostra a cópia local sem esperar o arquivo", async () => {
   installIndexedDb({ shared: { version: "w1", photo: blobOf("foto1") } });
   const backend = createBackend({}, { data: base64Of("foto-arquivo"), version: "w2" });
-  const gate = deferred<WallpaperData>();
+  const gate = deferred<AppWallpaper>();
   backend.mocks.wallpaperRead.mockImplementationOnce(() => gate.promise);
   connectWallpaper(backend.access);
   const photos: (Blob | undefined)[] = [];
@@ -428,7 +412,7 @@ test("se o arquivo não puder ser lido, a foto em cache continua e a próxima ve
   await waitFor(() => expect(photos.at(-1)).toBeInstanceOf(Blob));
   expect(await (photos.at(-1) as Blob).text()).toBe("foto1");
 
-  backend.control.failRead = new SettingsFileError("io", "ilegível");
+  backend.control.failRead = new SettingsError("io", "ilegível");
   const before = photos.length;
   noteWallpaperVersion("w2");
   await settle();
@@ -447,7 +431,7 @@ test("se o arquivo não puder ser lido, a foto em cache continua e a próxima ve
 test("a foto da chave glass continua aparecendo quando o arquivo não responde", async () => {
   installIndexedDb({ glass: blobOf("foto-glass") });
   const backend = createBackend({}, { data: base64Of("foto-arquivo"), version: "w1" });
-  backend.control.failRead = new SettingsFileError("io", "ilegível");
+  backend.control.failRead = new SettingsError("io", "ilegível");
   connectWallpaper(backend.access);
   const photos: (Blob | undefined)[] = [];
   const unsubscribe = observeWallpaper((photo) => photos.push(photo));
@@ -467,7 +451,7 @@ test("descarta a resposta de uma leitura que começou antes de uma troca local",
   const unsubscribe = observeWallpaper((photo) => photos.push(photo));
   await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto1"));
 
-  const gate = deferred<WallpaperData>();
+  const gate = deferred<AppWallpaper>();
   backend.mocks.wallpaperRead.mockImplementationOnce(() => gate.promise);
   noteWallpaperVersion("w2");
   await settle();
@@ -607,16 +591,16 @@ test("falha ao gravar ou remover mantém a foto anterior e o registro", async ()
   const before = photos.length;
 
   stubImage(() => blobOf("foto-nova"));
-  backend.control.failReplace = new SettingsFileError("io", "disco");
-  await expect(storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }))).rejects.toBeInstanceOf(SettingsFileError);
+  backend.control.failReplace = new SettingsError("io", "disco");
+  await expect(storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }))).rejects.toBeInstanceOf(SettingsError);
   expect(photos).toHaveLength(before);
   expect(await (photos.at(-1) as Blob).text()).toBe("foto1");
   expect(await (idb.data.get("shared") as { photo: Blob }).photo.text()).toBe("foto1");
   expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
   expect(backend.file.wallpaper).toBe("w1");
 
-  backend.control.failRemove = new SettingsFileError("io", "disco");
-  await expect(wallpaperRemove()).rejects.toBeInstanceOf(SettingsFileError);
+  backend.control.failRemove = new SettingsError("io", "disco");
+  await expect(wallpaperRemove()).rejects.toBeInstanceOf(SettingsError);
   expect(await (photos.at(-1) as Blob).text()).toBe("foto1");
   expect((idb.data.get("shared") as { version: string }).version).toBe("w1");
   unsubscribe();
@@ -626,12 +610,12 @@ const messages = {
   "pt-BR": {
     choose: "Escolher imagem",
     remove: "Excluir imagem",
-    error: "Não foi possível guardar a imagem. Use PNG, JPEG ou WebP de até 12 MB e confira o espaço disponível.",
+    error: "Não foi possível guardar a imagem. Confira se o daemon está no ar e use PNG, JPEG ou WebP de até 12 MB.",
   },
   en: {
     choose: "Choose image",
     remove: "Delete image",
-    error: "Unable to save the image. Use a PNG, JPEG or WebP up to 12 MB and check available space.",
+    error: "Unable to save the image. Check that the daemon is running and use a PNG, JPEG or WebP up to 12 MB.",
   },
 } as const;
 
@@ -645,7 +629,7 @@ for (const language of ["pt-BR", "en"] as const) {
     await i18n.changeLanguage(language);
     installIndexedDb({ shared: { version: "w1", photo: blobOf("foto1") } });
     const backend = createBackend({}, { data: base64Of("foto1"), version: "w1" });
-    backend.control.failReplace = new SettingsFileError("io", "disco");
+    backend.control.failReplace = new SettingsError("io", "disco");
     connectWallpaper(backend.access);
     stubImage(() => blobOf("foto-nova"));
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:anterior");
@@ -724,96 +708,19 @@ test("libera cada URL blob antiga ao trocar, remover, desligar o tema e desmonta
   expect(revoked).toEqual(["blob:test-1", "blob:test-2", "blob:test-3", "blob:test-4"]);
 });
 
-test("sem gravador a foto é shared se existir, senão glass; troca e remoção usam glass e apagam shared", async () => {
-  const idb = installIndexedDb({ glass: blobOf("foto-glass"), shared: { version: "w1", photo: blobOf("foto-shared") } });
-  const backend = createBackend({}, { data: base64Of("foto-arquivo"), version: "w2" });
-  backend.control.unavailable = true;
+test("com o daemon parado, a foto local continua e trocar ou remover diz que não deu", async () => {
+  const idb = installIndexedDb({ glass: blobOf("foto-glass") });
+  const backend = createBackend({});
+  const stopped = new SettingsError("offline", "sem resposta");
+  backend.control.failReplace = stopped;
+  backend.control.failRemove = stopped;
   connectWallpaper(backend.access);
-  const photos: (Blob | undefined)[] = [];
-  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
-  await waitFor(() => expect(photos.at(-1)).toBeInstanceOf(Blob));
-  expect(await (photos.at(-1) as Blob).text()).toBe("foto-shared");
-  noteWallpaperVersion("w2");
-  await settle();
-  expect(backend.mocks.wallpaperRead).not.toHaveBeenCalled();
-
   stubImage(() => blobOf("foto-nova"));
-  await storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }));
-  expect(await (idb.data.get("glass") as Blob).text()).toBe("foto-nova");
+  await expect(storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }))).rejects.toBe(stopped);
+  await expect(wallpaperRemove()).rejects.toBe(stopped);
+  expect(await migrateWallpaper()).toBe(false);
+  expect(await (await wallpaper())!.text()).toBe("foto-glass");
   expect(idb.data.has("shared")).toBe(false);
-  expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova");
-
-  await wallpaperRemove();
-  expect(idb.data.has("glass")).toBe(false);
-  expect(idb.data.has("shared")).toBe(false);
-  expect(photos.at(-1)).toBeUndefined();
-  unsubscribe();
-
-  // Sem acesso nenhum e sem shared: glass.
-  const plain = installIndexedDb({ glass: blobOf("foto-glass") });
-  connectWallpaper(null);
-  const plainPhotos: (Blob | undefined)[] = [];
-  const unsubscribePlain = observeWallpaper((photo) => plainPhotos.push(photo));
-  await waitFor(() => expect(plainPhotos.at(-1)).toBeInstanceOf(Blob));
-  expect(await (plainPhotos.at(-1) as Blob).text()).toBe("foto-glass");
-  expect(plain.data.has("shared")).toBe(false);
-  unsubscribePlain();
-
-  // Erro SettingsBackendUnavailable na troca cai para glass e apaga shared.
-  const fallback = installIndexedDb();
-  const other = createBackend({}, { data: base64Of("foto-arquivo"), version: "w2" });
-  other.control.failReplace = new SettingsBackendUnavailable();
-  connectWallpaper(other.access);
-  const fallbackPhotos: (Blob | undefined)[] = [];
-  const unsubscribeFallback = observeWallpaper((photo) => fallbackPhotos.push(photo));
-  await settle();
-  await storeWallpaper(new File(["nova"], "nova.webp", { type: "image/webp" }));
-  expect(await (fallback.data.get("glass") as Blob).text()).toBe("foto-nova");
-  expect(fallback.data.has("shared")).toBe(false);
-  expect(await (fallbackPhotos.at(-1) as Blob).text()).toBe("foto-nova");
-  unsubscribeFallback();
-});
-
-test("sem gravador descoberto na chamada, troca e remoção valem no recarregar", async () => {
-  const idb = installIndexedDb({ shared: { version: "w-old", photo: blobOf("foto-antiga") } });
-  const backend = createBackend({ preset: "glass", glassBackdrop: "image" }, { data: base64Of("foto-antiga"), version: "w-old" });
-  connectWallpaper(backend.access);
-  const photos: (Blob | undefined)[] = [];
-  const unsubscribe = observeWallpaper((photo) => photos.push(photo));
-  await waitFor(async () => expect(await (photos.at(-1) as Blob).text()).toBe("foto-antiga"));
-
-  stubImage(() => blobOf("foto-nova"));
-  backend.control.failReplace = new SettingsBackendUnavailable();
-  await storeWallpaper(new File(["foto-nova"], "nova.webp", { type: "image/webp" }));
-  expect(await (photos.at(-1) as Blob).text()).toBe("foto-nova");
-  expect(idb.data.has("shared")).toBe(false);
-  expect(await (idb.data.get("glass") as Blob).text()).toBe("foto-nova");
-  unsubscribe();
-
-  // Recarregar com o gravador de volta: a cópia antiga de shared não volta.
-  backend.control.failReplace = null;
-  backend.control.unavailable = false;
-  connectWallpaper(backend.access);
-  expect(await (await wallpaper())!.text()).toBe("foto-nova");
-
-  // Remoção com a mesma descoberta tardia: continua sem foto ao recarregar.
-  const empty = installIndexedDb({ shared: { version: "w-old", photo: blobOf("foto-antiga") } });
-  const removing = createBackend({}, { data: base64Of("foto-antiga"), version: "w-old" });
-  connectWallpaper(removing.access);
-  const removedPhotos: (Blob | undefined)[] = [];
-  const unsubscribeRemoved = observeWallpaper((photo) => removedPhotos.push(photo));
-  await waitFor(async () => expect(await (removedPhotos.at(-1) as Blob).text()).toBe("foto-antiga"));
-  removing.control.failRemove = new SettingsBackendUnavailable();
-  await wallpaperRemove();
-  expect(removedPhotos.at(-1)).toBeUndefined();
-  expect(empty.data.has("shared")).toBe(false);
-  expect(empty.data.has("glass")).toBe(false);
-  unsubscribeRemoved();
-
-  removing.control.failRemove = null;
-  removing.control.unavailable = false;
-  connectWallpaper(removing.access);
-  expect(await wallpaper()).toBeUndefined();
 });
 
 test("migra a foto de glass uma vez, só se ausente, e preserva glass", async () => {
@@ -902,7 +809,7 @@ test("migração que falha não marca done e a abertura seguinte repete", async 
   const idb = installIndexedDb({ glass });
   const backend = createBackend({ theme: "dark" });
   connectWallpaper(backend.access);
-  backend.control.failReplace = new SettingsFileError("io", "disco");
+  backend.control.failReplace = new SettingsError("io", "disco");
   const storage = new FakeStorage();
   storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ theme: "dark" }));
   const first = createSettingsSync({
@@ -944,7 +851,7 @@ test("no StrictMode a foto e a sincronização usam o mesmo acesso", async () =>
   };
   setupDaemon();
   installIndexedDb();
-  connectWallpaper(null);
+  connectWallpaper(createBackend().access);
   // Observador de fora do React: sobrevive aos dois `connectWallpaper` do efeito no StrictMode.
   const seen: (Blob | undefined)[] = [];
   const unsubscribeSeen = observeWallpaper((photo) => seen.push(photo));
@@ -961,7 +868,6 @@ test("no StrictMode a foto e a sincronização usam o mesmo acesso", async () =>
   );
   const syncCalls = (backend: ReturnType<typeof createBackend>) =>
     backend.mocks.read.mock.calls.length
-    + backend.mocks.version.mock.calls.length
     + backend.mocks.merge.mock.calls.length
     + backend.mocks.fill.mock.calls.length;
   await waitFor(() => {
@@ -977,18 +883,18 @@ test("no StrictMode a foto e a sincronização usam o mesmo acesso", async () =>
   unsubscribeSeen();
 });
 
-test("migração sem foto devolve true; invalid e too_large também; io e IndexedDB quebrado repetem", async () => {
+test("migração sem foto devolve true; recusada também; io e IndexedDB quebrado repetem", async () => {
   const emptyBackend = createBackend({});
   installIndexedDb();
   connectWallpaper(emptyBackend.access);
   expect(await migrateWallpaper()).toBe(true);
   expect(emptyBackend.mocks.wallpaperReplace).not.toHaveBeenCalled();
 
-  for (const code of ["invalid", "too_large"] as const) {
+  {
     const glass = blobOf("foto");
     const idb = installIndexedDb({ glass });
     const backend = createBackend({});
-    backend.control.failReplace = new SettingsFileError(code, "recusado");
+    backend.control.failReplace = new SettingsError("invalid", "recusado");
     connectWallpaper(backend.access);
     expect(await migrateWallpaper()).toBe(true);
     expect(backend.mocks.wallpaperReplace).toHaveBeenCalledWith(base64Of("foto"), true);
@@ -998,7 +904,7 @@ test("migração sem foto devolve true; invalid e too_large também; io e Indexe
   const glass = blobOf("foto");
   installIndexedDb({ glass });
   const ioBackend = createBackend({});
-  ioBackend.control.failReplace = new SettingsFileError("io", "disco");
+  ioBackend.control.failReplace = new SettingsError("io", "disco");
   connectWallpaper(ioBackend.access);
   expect(await migrateWallpaper()).toBe(false);
 

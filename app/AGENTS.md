@@ -76,24 +76,17 @@ comando novo pode atendê-la** (o `only_ui` no `main.rs` e a capacidade por webv
 `pnpm tauri` passa por `scripts/tauri.mjs`, que impede o build do AppImage de tomar o display X11 da sessão
 (`scripts/xvfb.mjs`) e compila o `av` que vai nos pacotes (`scripts/sidecar.mjs`, ADR 0119). Não chame a CLI do Tauri por fora dele para empacotar.
 
-`app_settings.rs` (com `src/app_settings/store.rs`) é o gravador das preferências e da foto compartilhadas no desktop: comandos
-Tauri em `spawn_blocking`, registrados no `only_ui`, com a mesma trava de pasta do gravador do Vite
-(`build/app-settings-vite.ts`, ADR 0127). O daemon não lê nem grava esses arquivos.
-
 ## Preferências do app
 
-As preferências compartilhadas moram em `app-settings.json`, na pasta de dados do agent-vision (a mesma do banco, respeitando `AV_DB`),
-gravado por quem serve a interface: o shell Tauri no desktop e o servidor do Vite no modo web. O `localStorage` (`av.settings`) é a
-cópia local da janela, a casa dos campos locais e o que ainda não chegou ao arquivo. A interface fala com o gravador por
-`src/lib/app-settings.ts` (comandos do Tauri ou `/__av/` do Vite) e `src/lib/settings-sync.ts` cuida da migração, dos pendentes
-(`av.settings.pending.<id>`) e da conferência de versões; `AppShell` só usa a sincronização. A foto de fundo fica em
-`app-wallpaper`: `lib/glass-wallpaper.ts` é o dono dela, guarda a cópia local no IndexedDB (`av.appearance`, chaves `shared` e a
-antiga `glass`) e recebe as versões por `onWallpaper`; o `done` de `av.settings.before-file` só vira `true` quando ela também migrar.
+O daemon guarda as preferências, iguais em todas as janelas (ADR 0127), sem conhecer os campos. `av.settings` é a cópia desta janela, para abrir e
+funcionar com ele parado. `src/lib/app-settings.ts` fala com o daemon, e `src/lib/settings-sync.ts` cuida da migração, da fila do que falta
+gravar (`av.settings.pending.<id>`) e da ordem entre os três; `AppShell` só usa a sincronização. **Daemon parado não é erro**: nada de aviso, e
+a mudança espera na fila. A foto de fundo é de `lib/glass-wallpaper.ts`, com cópia no IndexedDB (`av.appearance`).
 
 Para adicionar uma preferência de UI:
 
 1. Campo em `UserSettings` e `DEFAULT_SETTINGS` (`src/lib/user-settings.ts`, com validação na leitura). Classifique o campo:
-   por padrão ele é **compartilhado** e vai para o arquivo; só entra em `RUN_KEYS` (daemon: `agent`, `defaultModels`,
+   por padrão ele é **compartilhado**; só entra em `RUN_KEYS` (daemon: `agent`, `defaultModels`,
    `claudeAccount`) ou em `LOCAL_KEYS` (só no `av.settings` desta origem: `detailsOpen`, `planOpen`, `detailWidth`,
    `subtaskWidth`, `terminalGpu`). Campo local é gravado relendo `av.settings` e trocando só os campos mudados.
 2. Entrada em `SETTINGS` (`src/lib/settings-registry.ts`: seção, bloco, rótulo e controle; a linha, a busca, a paleta e o restaurar saem dela). A de um agent só leva `agent` e aparece na página dele (`AgentPage.tsx`, ADR 0091), numa `SettingLine` dentro de um `SettingsGroup`.

@@ -3,7 +3,7 @@ import { defaultLayout, placesOf, samePlaces, toolWindows, type StripePlaces } f
 import type { UserSettings } from "@/lib/user-settings";
 
 /**
- * Mantém o lugar dos ícones das faixas ligado ao arquivo de preferências: aplica o que chegou de
+ * Mantém o lugar dos ícones das faixas ligado às preferências do daemon: aplica o que chegou de
  * outra janela, publica o que o usuário move e, na primeira abertura depois da atualização,
  * publica o lugar local se ninguém escolheu ainda (`places` nulo).
  */

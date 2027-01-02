@@ -1,11 +1,11 @@
-// Migração das preferências antigas (ADR 0127): a cópia de antes do arquivo, a marca de migração,
+// Migração das preferências antigas (ADR 0127): a cópia de antes da migração, a marca de migração,
 // a origem das preferências antigas e os campos que o `fill` manda.
 import { isObject } from "@/lib/app-settings";
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, SHARED_KEYS, parseUserSettings, type UserSettings } from "@/lib/user-settings";
 import { readKey, writeKey, type SettingsStorage } from "@/lib/settings-storage";
 
 export const SETTINGS_BEFORE_FILE_KEY = "av.settings.before-file";
-/** Marca separada de que as preferências já migraram; `done` no before-file só vira true com a foto migrada (próxima tarefa). */
+/** Marca separada de que as preferências já migraram; `done` no before-file só vira true com a foto migrada. */
 export const SETTINGS_PREFS_MIGRATED_KEY = "av.settings.prefs-migrated";
 
 export interface BeforeFile {

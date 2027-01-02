@@ -86,7 +86,7 @@ import { usePlugins } from "@/lib/plugins";
 import { AppIconSync } from "@/lib/app-icon";
 import { applyAppearance, loadUserSettings, type UserSettings } from "@/lib/user-settings";
 import { createSettingsSync } from "@/lib/settings-sync";
-import { settingsAccess } from "@/lib/app-settings";
+import { onAppSettingsChanged, settingsAccess } from "@/lib/app-settings";
 import { getSidebarState, setLastLocation } from "@/lib/sidebar-state";
 import { searchText, tableFiltersFromSearch, tableSearchFromFilters, validateRootSearch, validateStoreSearch, validateTaskTableSearch } from "@/router-search";
 import { validateBoardSearch } from "@/lib/board-view-search";
@@ -175,7 +175,7 @@ function AppShell() {
         onError: (failure) => {
           if (failure.operation === "read") {
             toast.error(i18n.t("settings.readError"), { description: i18n.t("settings.readErrorDescription") });
-          } else if (failure.code === "invalid" || failure.code === "too_large") {
+          } else if (failure.code === "invalid") {
             toast.error(i18n.t("settings.refusedError"), { description: i18n.t("settings.refusedErrorDescription") });
           } else {
             toast.error(i18n.t("settings.saveError"), { description: i18n.t("settings.saveErrorDescription") });
@@ -186,11 +186,14 @@ function AppShell() {
   });
   const { access, sync } = settingsSync;
   useEffect(() => {
-    // A foto usa o mesmo acesso para dividir `unavailable` com a sincronização; fora do inicializador
-    // do useState, que o StrictMode roda duas vezes.
+    // Fora do inicializador do useState, que o StrictMode roda duas vezes.
     connectWallpaper(access);
     sync.start();
-    return () => sync.stop();
+    const stopListening = onAppSettingsChanged(sync.changed);
+    return () => {
+      stopListening();
+      sync.stop();
+    };
   }, [access, sync]);
   const { settings, art, shell } = usePackageLook(useSettingsWithRunDefaults(local));
   const stopTrial = shell.stop;

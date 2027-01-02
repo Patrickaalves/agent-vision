@@ -939,7 +939,7 @@ export type LocalSettingKey = (typeof LOCAL_KEYS)[number];
 export type RunSettingKey = (typeof RUN_KEYS)[number];
 export type SharedSettingKey = Exclude<keyof UserSettings, LocalSettingKey | RunSettingKey>;
 const NOT_SHARED = new Set<string>([...RUN_KEYS, ...LOCAL_KEYS]);
-/** Todos os campos conhecidos que o arquivo compartilhado guarda; derivado dos padrões para um campo novo nascer compartilhado. */
+/** Todos os campos conhecidos que o daemon guarda para todas as janelas; derivado dos padrões para um campo novo nascer compartilhado. */
 export const SHARED_KEYS = (Object.keys(DEFAULT_SETTINGS) as (keyof UserSettings)[]).filter((key): key is SharedSettingKey => !NOT_SHARED.has(key));
 export const isLocalSettingKey = (key: string): key is LocalSettingKey => (LOCAL_KEYS as readonly string[]).includes(key);
 export const isSharedSettingKey = (key: string): key is SharedSettingKey => (SHARED_KEYS as readonly string[]).includes(key);

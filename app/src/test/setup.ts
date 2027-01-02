@@ -16,12 +16,16 @@ configure({ asyncUtilTimeout: 5000 });
 
 vi.mock("@/components/CodeEditor", () => import("./code-editor-stub"));
 
-// Nos testes não há gravador de preferências; o acesso real falharia a leitura e o aviso entraria na conta de quem conta avisos.
-// Quem testa o acesso de verdade desfaz este mock com `vi.unmock("@/lib/app-settings")`.
-vi.mock("@/lib/app-settings", async (original) => ({
-  ...(await original<typeof AppSettings>()),
-  settingsAccess: () => null,
-}));
+// As preferências ficam só na cópia local, como com o daemon parado. Quem testa o acesso de verdade desfaz este mock com
+// `vi.unmock("@/lib/app-settings")`.
+vi.mock("@/lib/app-settings", async (original) => {
+  const actual = await original<typeof AppSettings>();
+  const offline = async () => { throw new actual.SettingsError("offline", "sem daemon nos testes"); };
+  return {
+    ...actual,
+    settingsAccess: () => ({ read: offline, merge: offline, fill: offline, wallpaperRead: offline, wallpaperReplace: offline, wallpaperRemove: offline }),
+  };
+});
 
 // Cada teste pode sobrescrever as listas vazias do daemon.
 beforeEach(() => {

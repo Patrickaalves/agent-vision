@@ -1,16 +1,27 @@
 import { docIndex } from "./build/doc-index.ts";
-import { appSettingsPlugin } from "./build/app-settings-vite.ts";
 import { narrowUiSdk } from "./build/narrow-has.ts";
 import { pluginKit } from "./build/plugin-kit.ts";
 import mdx from "@mdx-js/rollup";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { tokenFile } from "./build/token-path.ts";
 
 const DAEMON_ADDR = process.env.VITE_AV_ADDR ?? "127.0.0.1:7317";
+
+/** O arquivo `token` ao lado do banco do daemon: `AV_DB` ou a pasta de dados padrão (a de `dirs::data_dir`). */
+function tokenFile(): string {
+  if (process.env.AV_DB) return path.join(path.dirname(process.env.AV_DB), "token");
+  const data =
+    process.platform === "darwin"
+      ? path.join(os.homedir(), "Library", "Application Support")
+      : process.platform === "win32"
+        ? (process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"))
+        : (process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"));
+  return path.join(data, "agent-vision", "token");
+}
 
 /** Lido a cada pedido: o daemon pode ter subido (e criado o arquivo) depois do Vite. */
 function authorization(): string | undefined {
@@ -24,7 +35,7 @@ function authorization(): string | undefined {
 
 // Porta fixa: o Tauri aponta para ela e o daemon a aceita como origem.
 export default defineConfig({
-  plugins: [docIndex(path.resolve(import.meta.dirname, "../docs")), mdx({ include: /\.mdx$/ }), pluginKit(import.meta.dirname), appSettingsPlugin(), react(), narrowUiSdk(), tailwindcss()],
+  plugins: [docIndex(path.resolve(import.meta.dirname, "../docs")), mdx({ include: /\.mdx$/ }), pluginKit(import.meta.dirname), react(), narrowUiSdk(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"], alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   clearScreen: false,
   server: {

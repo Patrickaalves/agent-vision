@@ -1,7 +1,22 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import type * as AppSettings from "@/lib/app-settings";
 import { loadUserSettings } from "@/lib/user-settings";
 import { agent, check, openSettings, openTab, option, renderApp, resetSettingsTest, run, setupDaemon } from "@/test/settings-app";
+
+// As preferências ficam na cópia local, como no resto dos testes; só a foto chega ao daemon.
+vi.mock("@/lib/app-settings", async (original) => {
+  const actual = await original<typeof AppSettings>();
+  const offline = async () => { throw new actual.SettingsError("offline", "sem daemon nos testes"); };
+  return {
+    ...actual,
+    settingsAccess: () => ({
+      read: offline, merge: offline, fill: offline, wallpaperRead: offline,
+      wallpaperReplace: async () => ({ version: "v1", written: true }),
+      wallpaperRemove: async () => ({ version: "v2", written: true }),
+    }),
+  };
+});
 
 afterEach(resetSettingsTest);
 
@@ -310,14 +325,14 @@ test("a foto que termina de salvar com as configurações reabertas pode ser exc
   await screen.findByRole("button", { name: "Excluir imagem" });
   await waitFor(() => expect(document.documentElement.style.getPropertyValue("--av-photo")).toContain("blob:"));
   expect(screen.getByRole("radio", { name: "Imagem", checked: true })).toBeTruthy();
-  expect(stored.get("glass")).toBeInstanceOf(Blob);
+  expect(stored.get("shared")).toMatchObject({ version: "v1", photo: expect.any(Blob) });
 
   await run({ ref: "Excluir imagem", action: "press" });
   await waitFor(() => expect(loadUserSettings().glassBackdrop).toBe("gradient"));
   expect(screen.queryByRole("button", { name: "Excluir imagem" })).toBeNull();
   expect(document.documentElement.style.getPropertyValue("--av-photo")).toBe("");
   expect(stored.has("glass")).toBe(false);
-  expect(stored.has("shared")).toBe(false);
+  await waitFor(() => expect(stored.get("shared")).toEqual({ version: "v2", photo: null }));
 });
 
 test("a busca de fontes filtra a lista e a barra de tamanho grava com o teclado", async () => {

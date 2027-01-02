@@ -184,7 +184,7 @@ export function readLayout(raw: unknown): Layout {
   return { v: 1, windows, homes, screens, visible, floating, maximized, stashed };
 }
 
-/** O lugar salvo ou vindo do arquivo, ou `null` se não tiver nem `windows` para conferir. */
+/** O lugar salvo ou vindo do daemon, ou `null` se não tiver nem `windows` para conferir. */
 export function readPlaces(raw: unknown): StripePlaces | null {
   if (!isRecord(raw) || !isRecord(raw.windows)) return null;
   return placesOf(readLayout({ ...raw, v: 1 }));
@@ -218,6 +218,7 @@ let state: Layout | null = null;
 let focusRequest: string | null = null;
 const listeners = new Set<() => void>();
 const placedListeners = new Set<(places: StripePlaces) => void>();
+const arrivedListeners = new Set<(before: Layout) => void>();
 
 const current = (): Layout => (state ??= load());
 
@@ -367,6 +368,14 @@ export const toolWindows = {
     const gone = open.filter((id) => !isVisible(next, id));
     if (gone.length > 0) rescueFocus(gone);
     set(next);
+    for (const listener of arrivedListeners) listener(layout);
+  },
+  /** Avisa, com o layout de antes, que um lugar de outra janela foi aplicado: as telas de plugin abertas vão junto com os ícones. */
+  onArrived(listener: (before: Layout) => void) {
+    arrivedListeners.add(listener);
+    return () => {
+      arrivedListeners.delete(listener);
+    };
   },
   /** Avisa depois de mover, trocar o modo ou restaurar o layout, só se o lugar mudou. */
   onPlaced(listener: (places: StripePlaces) => void) {
