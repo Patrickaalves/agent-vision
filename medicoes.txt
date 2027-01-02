@@ -1,0 +1,82 @@
+Menu de opções da tarefa (ActionMenu), Chromium real, interface de desenvolvimento (Vite 18765 + daemon isolado 7411, banco temporário).
+Medido em cada cenário: retângulo do [role=menu], max-height computado, --available-height posto pelo ui-sdk, rolagem até o último item.
+
+ANTES (classe max-h-[80vh] em ActionMenu.tsx)
+
+cenário                  viewport    top   bottom  maxHeight  available  fits  último item após rolar
+baixa-alto-100           900x520     190   606     416px      322.5px    não   fora da janela (bottom 601 > 520)
+baixa-meio-100           900x520     -118  298     416px      289.5px    não   visível, mas o topo (primeiros itens) fica acima da janela
+baixa-fim-100            900x520     17    433     416px      424.5px    sim   sim
+baixa-meio-direito       900x520     -97   319     416px      311px      não   topo acima da janela
+800-meio-botao-100       1280x800    -80   416     640px      408px      não   topo acima da janela (altura 496 > available 408)
+727-meio-botao-110       1164x727    -80   416     581.6px    408px      não   topo acima da janela
+533-meio-botao-150       853x533     -108  318     426.4px    310px      não   topo acima da janela
+
+Causa: o ui-sdk já põe `max-height: var(--available-height)` e `overflow-y: auto` em `[data-slot="menu-content"]`
+(`@ui-sdk/core/web.css`, camada components). A classe Tailwind `max-h-[80vh]` (camada utilities) sobrescreve a
+altura disponível por 80% da janela; o posicionador escolhe o lado com menos estouro, mas não encolhe o menu, então
+ele passa da borda. Em baixa-alto o estouro é embaixo; nos demais, depois do flip para cima, o estouro é no topo.
+
+DEPOIS (classe removida; o ui-sdk cuida da altura e da rolagem)
+
+cenário                  viewport    top   bottom  maxHeight  available  fits  último item após rolar
+baixa-alto-100           900x520     190   513     322.5px    322.5px    sim   dentro do menu e da janela
+baixa-meio-100           900x520     8     298     289.5px    289.5px    sim   dentro do menu e da janela
+baixa-fim-100            900x520     8     433     424.5px    424.5px    sim   dentro do menu e da janela
+baixa-meio-direito       900x520     8     319     311px      311px      sim   dentro do menu e da janela
+800-meio-botao-100       1280x800    8     416     408px      408px      sim   dentro do menu e da janela
+727-meio-botao-110       1164x727    8     416     408px      408px      sim   dentro do menu e da janela
+533-meio-botao-150       853x533     8     318     310px      310px      sim   dentro do menu e da janela
+
+Em todos os cenários: primeiro item visível no topo (scrollTop 0), último item visível ao rolar até o fim, e
+`overflow-y: auto` vindo do ui-sdk (sem classe própria). Em 1280x800 / 110% / 150% a largura física era 1280x800
+e o viewport CSS foi reduzido proporcionalmente (1164x727 e 853x533) para simular o zoom da página.
+
+TECLADO (viewport 900x520, aberto por Shift+F10 na linha): abre com o primeiro item focado (Open); End foca Delete
+e rola o menu (item dentro do menu e da janela); Home volta ao primeiro; ArrowDown vai para "Edit and resend";
+Escape fecha o menu e devolve o foco à linha (`role=option`).
+
+SUBMENU (ToolWindowMenu do painel Projetos, 900x520): "Move to" abre o submenu (Left, Right, Bottom), dentro da
+janela; Escape fecha só o submenu e devolve o foco ao item pai; segundo Escape fecha o menu.
+
+RowMenu (linha de plugin em Configurações > Extensões > Plugins, clique direito): classe sem max-h, max-height
+computado 226px igual ao --available-height, rola por dentro, dentro da janela.
+
+Outros menus corrigidos: `max-h-[min(20rem,var(--available-height))]` (BottomPanel e WorkItemFilters) e
+`max-h-[min(18rem,var(--available-height))]` (workflows/fields) aparecem compilados no CSS servido pelo Vite;
+não foram exercitados na interface (sem chats recentes/telas de work items/workflow no banco isolado).
+
+VALIDAÇÃO DOS OUTROS TRÊS MENUS (dados de demonstração, 900x520)
+
+- Painel de baixo → "New terminal or chat" → submenu "Recent chats" (15 chats):
+  menu principal top 254, bottom 483, height 229, max-height/available 258px.
+  submenu top 192, bottom 512, height 320, max-height 320px (20rem), available 504px, overflow-y auto,
+  scrollHeight 458, clientHeight 318, primeiro item "Chat de demonstração 15" visível;
+  após rolar: scrollTop 140, último "Chat de demonstração 01" top 477, bottom 507 (dentro do menu e da janela).
+- Work items → filtro "Type" (16 tipos, itens DEMO-1..18):
+  top 164, bottom 484, height 320, max-height 320px, available 348px, overflow-y auto,
+  scrollHeight 488, clientHeight 318, primeiro "API" visível;
+  após rolar: scrollTop 170, último "Teste" top 449, bottom 479 (visível).
+- Work items → filtro "Tag" (20 etiquetas):
+  mesma posição (top 164, bottom 484, height 320, max-height 320px, available 348px),
+  scrollHeight 608, clientHeight 318, primeiro "acessibilidade" visível;
+  após rolar: scrollTop 290, último "tema-escuro" top 449, bottom 479 (visível).
+- Workflow "demo-referencias" → passo "Revisar" → botão "Insert" (20 referências, acionador em y=472):
+  o menu abriu acima: top 180, bottom 468, height 288, max-height 288px (18rem), available 460px,
+  overflow-y auto, scrollHeight 608, clientHeight 286, primeiro "inputs.entrada_01" visível;
+  após rolar: scrollTop 322, último "inputs.entrada_20" top 433, bottom 463 (visível).
+  Capturas: depois-painel-baixo-chats-recentes[-rolado].png, depois-itens-trabalho-filtro-tipo[-rolado].png,
+  depois-itens-trabalho-filtro-etiqueta[-rolado].png, depois-workflow-referencias[-rolado].png.
+
+BARRA DE ROLAGEM DO MENU PRINCIPAL (900x520, menu de 15 opções)
+
+- O ui-sdk aplica só rolagem nativa no conteúdo do menu: overflow-y: auto, overscroll-behavior: contain,
+  max-height: var(--available-height). Não há indicador, seta, fade nem barra própria do ui-sdk.
+- O app estiliza a barra nativa em index.css (`::-webkit-scrollbar { width: 10px }`).
+- No Chromium headless desta medição a barra é de sobreposição: offsetWidth 244, clientWidth 242,
+  diferença de 2px (só as bordas do menu), scrollbar-width auto e scrollbar-gutter auto. Nas capturas
+  (menu-principal-rolagem-topo.png e menu-principal-rolagem-fim.png) nada indica que há mais opções acima
+  ou abaixo; o conteúdo apenas continua cortado na borda do menu.
+- A rolagem funciona: roda do mouse levou scrollTop a 180 e o último item "Delete" ficou visível
+  (top 289, bottom 319, menu 8..324); teclado já foi conferido na validação anterior (End/Home/setas).
+- O visual não foi mudado neste PR.
