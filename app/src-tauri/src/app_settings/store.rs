@@ -652,23 +652,13 @@ fn acquire(dir: &Path) -> Result<LockOwner> {
     Err(AppError::new("busy", "nao foi possivel pegar a trava"))
 }
 fn lock_contention(error: &std::io::Error) -> bool {
-    if matches!(
+    matches!(
         error.kind(),
         std::io::ErrorKind::AlreadyExists
             | std::io::ErrorKind::DirectoryNotEmpty
             | std::io::ErrorKind::PermissionDenied
             | std::io::ErrorKind::ResourceBusy
-    ) {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        error.raw_os_error() == Some(32)
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
+    ) || (cfg!(windows) && error.raw_os_error() == Some(32))
 }
 fn recover_listed_lock_files(lock: &Path, names: &[String]) -> bool {
     let mut ordered = names.to_vec();
@@ -771,8 +761,11 @@ fn replace_with_retry(from: &Path, to: &Path) -> Result<()> {
                     "a trava foi retomada durante a gravação",
                 ));
             }
-            #[cfg(windows)]
-            Err(e) if attempt + 1 < RENAME_RETRIES && matches!(e.raw_os_error(), Some(5 | 32)) => {
+            Err(e)
+                if cfg!(windows)
+                    && attempt + 1 < RENAME_RETRIES
+                    && matches!(e.raw_os_error(), Some(5 | 32)) =>
+            {
                 std::thread::sleep(POLL)
             }
             Err(e) => return Err(AppError::io(e)),
