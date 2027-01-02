@@ -108,6 +108,7 @@ import { useVersions } from "@/lib/update";
 import { splitSettings, useSaveRunDefaults, useSettingsWithRunDefaults } from "@/lib/run-choice";
 import { panel, usePanel } from "@/lib/bottom-panel";
 import { PLUGIN_WINDOW, isVisible, toolWindows, useLayout } from "@/lib/tool-windows";
+import { useStripePlaces } from "@/lib/stripe-places";
 import { tabIdentity, tabKeyOf } from "@/lib/workbench-tabs";
 import { Workbench } from "@/components/workbench/Workbench";
 import { WorkbenchSplitPane } from "@/components/workbench/SplitPane";
@@ -159,6 +160,7 @@ function ScreenLoading() {
 function AppShell() {
   const { t } = useTranslation();
   const [local, setLocal] = useState(loadUserSettings);
+  const [settingsReady, setSettingsReady] = useState(false);
   // A sincronização troca o valor sem efeito colateral dentro do atualizador do useState.
   const [settingsSync] = useState(() => {
     const access = settingsAccess();
@@ -167,6 +169,7 @@ function AppShell() {
       sync: createSettingsSync({
         access,
         onSettings: setLocal,
+        onReady: () => setSettingsReady(true),
         onWallpaper: noteWallpaperVersion,
         migrateWallpaper,
         onError: (failure) => {
@@ -201,6 +204,7 @@ function AppShell() {
     if (Object.keys(own).length === 0) return;
     sync.change(own);
   }, [saveRunDefaults, stopTrial, t, sync]);
+  useStripePlaces(settings.stripePlaces, settingsReady, updateSettings);
   useGlassWallpaper(settings);
   useLayoutEffect(() => applyAppearance(document.documentElement, settings), [settings]);
   useWindowColor(settings);

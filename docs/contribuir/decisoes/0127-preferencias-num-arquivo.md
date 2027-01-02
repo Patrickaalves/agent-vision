@@ -359,7 +359,7 @@ vez e, com um desses erros, repete até 5 vezes a cada 20 ms.
 ### Conflito
 
 Em campos diferentes, os dois ficam. No mesmo campo, vale quem pegou a trava por último. Um campo que é um objeto (`keymap`, `pluginNav`,
-`cliFaces`, `cliMascots`, `detailLayout`) é um campo só.
+`stripePlaces`, `cliFaces`, `cliMascots`, `detailLayout`) é um campo só.
 
 ### HTTP do Vite
 
@@ -421,6 +421,7 @@ campos recém-mandados, e aplicar qualquer uma trocaria por padrões a última c
 - Grave em `av.settings.before-file` o texto antigo: `{ "settings": <texto de av.settings ou null>, "done": false }`. A chave fica para sempre, como
   cópia, salvo se a origem se revelar sem gravador antes de migrar: aí `av.settings` é a verdade, e a cópia e todas as chaves `av.settings.pending.*`, de qualquer página, são apagadas. Em cada campo, vale a primeira origem aberta depois da atualização.
 - Marque `av.settings.prefs-migrated` (`"true"`) quando as preferências desta origem já migraram, enquanto `done` espera a foto: com ela, o `fill` da migração não roda de novo.
+- O lugar dos ícones (`stripePlaces`) entra pela primeira origem aberta depois da atualização, se o arquivo ainda não o tiver e o lugar local for diferente do padrão.
 - Se houver foto em `av.appearance`, mande-a com `wallpaper_replace` e `onlyIfAbsent`. A chave antiga `glass` não é apagada nem regravada.
 - Marque `done: true` quando as duas coisas derem certo **e o arquivo existir** (`version` diferente de `null`). A marca quer dizer "esta origem já
   espelhou o arquivo". Sem essa condição, um navegador novo que abrisse antes de haver arquivo mandaria na vez seguinte todos os padrões, e a
@@ -480,7 +481,7 @@ Quem lê fora do React (`notify.ts`, `NoticeCard.tsx`, `task-workspace.tsx`) con
 | `boardTreeCost`, `boardSubtasks`, `boardSprint`, `countSubtasks`, `countChats`, `reviewFailures`, `workTrail`, `commentOnClose`, `taskItemTitle`, `workOnCards`, `workInPalette`, `workInUsage`, `workItemShortTitles`, `workItemBlockedTags`, `repoStatusRefreshMinutes`, `commsPendingDays`, `commsShowInferred`, `liveJobs`, `liveSessionMinutes`, `showModelBenchmarks`, `costDisplay` | Compartilhado | Demais opções de Configurações: quadro, contagens e custo. |
 | `nativeBrowser`, `browserSearch`, `browserLinks`, `browserTabs`, `browserFollow`, `browserPresence` | Compartilhado | Opções do Navegador. As que só valem no desktop não têm efeito no modo web. |
 | `terminalFullBleed`, `serviceLogColors`, `serviceLogCompact`, `serviceUsage`, `openFiles`, `editFiles`, `markdownPreview`, `editorSplit`, `fileAssociations` | Compartilhado | Ferramentas. `openFiles` é a regra para abrir uma tarefa, e não o painel aberto agora. |
-| `helpBot`, `toolWindowStripes`, `workbenchTabs`, `pluginNav`, `titleCounts`, `showCostToday`, `showActivityButton` | Compartilhado | O que a janela mostra. `workbenchTabs` liga a barra de abas; as abas abertas são locais. |
+| `helpBot`, `toolWindowStripes`, `workbenchTabs`, `pluginNav`, `stripePlaces`, `titleCounts`, `showCostToday`, `showActivityButton` | Compartilhado | O que a janela mostra. `stripePlaces` é o lado, a ordem e o modo de cada ícone das faixas; `null` é "ninguém escolheu" e cada janela segue com o lugar dela. `workbenchTabs` liga a barra de abas; as abas abertas são locais. |
 | `updateCheck`, `storeCheck`, `storeAutoUpdate`, `updateNews`, `closeToTray`, `closeDaemon`, `embeddedDaemonHint` | Compartilhado | Opções do app. O modo web guarda as do desktop sem usá-las. |
 | `autonomy`, `coordinatorPreset`, `delegateMode`, `delegateIsolated`, `delegateOptionsOpen`, `taskTimeout`, `startupSeconds`, `warnDuplicatePrompt` | Compartilhado | Como uma tarefa nova começa. |
 | `detailsOpen`, `planOpen` | Local | Abertura de painéis da conversa: mudam com um clique na tela. |
@@ -505,7 +506,7 @@ A coluna **Na tabela** diz se a chave já está em [Armazenamento](../../conceit
 | `av.theme` | Local | Cores do tema da Loja para a primeira pintura, refeitas a partir do daemon. | sim |
 | `av.opening` | Local | Posições medidas naquela janela. | sim |
 | `av.settings.colors` | Local | Últimas cores experimentadas: é histórico, e não escolha. Numa lista, a última janela apagaria as da outra. | **falta** |
-| `av.layout.*`: tamanhos dos painéis, `home`, `sessionDetails`, `windows`, `pluginWindows`, `panel`, `help` | Local | Tamanho, posição e abertura de painéis e blocos, que dependem da janela. | sim |
+| `av.layout.*`: tamanhos dos painéis, `home`, `sessionDetails`, `windows`, `pluginWindows`, `panel`, `help` | Local | Tamanho e abertura de painéis e blocos, que dependem da janela. `av.layout.windows` guarda também uma cópia do lugar dos ícones para a primeira pintura. | sim |
 | `av.workbenchTabs`, `av.workspace`, `av.live.chats` | Local | Abas, arquivos e chats abertos. `av.workspace` guarda também mensagens não enviadas. | sim |
 | `av.drafts`, `av.chatDraft.<contexto>`, `av.delegateDraft`, `av.delegateDraftItem` | Local | Rascunhos: sincronizá-los trocaria o texto enquanto a pessoa digita. | sim |
 | `av.sidebar` | Local | O que está expandido, o filtro e a última tela. | sim |

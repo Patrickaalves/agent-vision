@@ -204,6 +204,34 @@ describe("abertura e arquivo", () => {
     expect(storage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true");
   });
 
+  test("onReady é chamado uma vez depois de aplicar o arquivo", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    const { access } = backend.makeAccess();
+    const order: string[] = [];
+    const ready = vi.fn(() => { order.push("ready"); });
+    const { sync } = open({ access, storage, onReady: ready, onSettings: () => order.push("settings") });
+    sync.start();
+    await sync.check();
+    await sync.check();
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(order.at(-1)).toBe("ready");
+    expect(order.slice(0, -1)).toContain("settings");
+  });
+
+  test("onReady não dispara quando a leitura do arquivo falha", async () => {
+    const backend = createBackend({ theme: "dark" });
+    const storage = new FakeStorage();
+    migrated(storage, { theme: "dark" });
+    const { access, mocks } = backend.makeAccess();
+    mocks.read.mockRejectedValue(new SettingsFileError("busy", "trava"));
+    const ready = vi.fn();
+    const { sync } = open({ access, storage, onReady: ready });
+    sync.start();
+    await sync.check();
+    expect(ready).not.toHaveBeenCalled();
+  });
+
   test("sem armazenamento local, monta com o arquivo e segue em memória", async () => {
     const backend = createBackend({ theme: "dark", language: "pt-BR" });
     const { access } = backend.makeAccess();

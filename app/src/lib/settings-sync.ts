@@ -69,6 +69,8 @@ export interface SettingsSyncOptions {
   locks?: SettingsLocks | null;
   intervalMs?: number;
   onSettings: (settings: UserSettings) => void;
+  /** Chamada uma vez quando a abertura terminou com o arquivo lido e o resultado aplicado. */
+  onReady?: () => void;
   /** Aviso para a tela; o módulo lembra de avisar uma vez por falha até a operação seguinte dar certo. */
   onError?: (failure: SettingsSyncFailure) => void;
   /** Chamado toda vez que uma versão do arquivo da foto é conhecida, inclusive quando igual. */
@@ -140,6 +142,7 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
   let prefsMigrated = false;
   let appliedVersion: string | null = null;
   let openDone = false;
+  let readyNotified = false;
   let migrationFillDone = false;
   /** Campos do `fill` devido: nenhuma outra resposta do arquivo vale até ele dar certo. */
   let dueFill: Record<string, unknown> | null = null;
@@ -397,17 +400,20 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
       : "retry";
   }
 
-  async function refreshFromFile(gen: number) {
-    if (dueFill) return;
+  /** Relê e aplica o arquivo; devolve se a resposta foi aplicada nesta geração. */
+  async function refreshFromFile(gen: number): Promise<boolean> {
+    if (dueFill) return false;
     const state = await readFresh(gen);
-    if (!state) return;
-    if (dueFill) return;
+    if (!state) return false;
+    if (dueFill) return false;
     if (state.found === "none") {
       dueFill = noneFields(readKey(storage, SETTINGS_STORAGE_KEY));
-      await fillAndApply(dueFill, gen);
-      return;
+      const outcome = await fillAndApply(dueFill, gen);
+      return outcome === "applied";
     }
+    if (gen !== generation) return false;
     applyResponse(state, gen);
+    return true;
   }
 
   async function bulkMergeLocked(gen: number): Promise<BulkOutcome> {
@@ -511,6 +517,12 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     })().catch(() => undefined);
   }
 
+  function markReady(gen: number) {
+    if (readyNotified || gen !== generation || !accessUsable()) return;
+    readyNotified = true;
+    options.onReady?.();
+  }
+
   async function runOpenFlow(gen: number) {
     if (!access || !accessUsable()) return;
     ensureBeforeFile();
@@ -534,13 +546,15 @@ export function createSettingsSync(options: SettingsSyncOptions): SettingsSync {
     if (gen !== generation) return;
     if (flushOutcome === "blocked") return;
     if (flushOutcome === "none" && hadPendings) {
-      await refreshFromFile(gen);
+      const applied = await refreshFromFile(gen);
       await finishMigration();
+      if (applied) markReady(gen);
       return;
     }
     if (dueFill) return;
     if (flushOutcome !== "applied" && last) applyResponse(last, gen);
     await finishMigration();
+    markReady(gen);
   }
 
   async function performCheck(gen: number) {

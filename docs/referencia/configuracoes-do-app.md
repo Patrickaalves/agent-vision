@@ -49,6 +49,9 @@ compartilhado por padrão; só fica de fora quando entra numa das duas listas de
 | `terminalGpu` | Local (`LOCAL_KEYS`) | Contorna um problema de desenho daquele navegador ou do CEF. |
 | `agent`, `defaultModels`, `claudeAccount` | Daemon (`RUN_KEYS`) | Padrões de execução ([0065](../contribuir/decisoes/0065-escolha-de-execucao.md)); nunca entram no arquivo. |
 
+O lugar dos ícones das faixas de janelas de ferramentas e telas de plugin (`stripePlaces`) fica no mesmo
+arquivo, sem controle nesta janela: muda-se arrastando o ícone.
+
 Campo local vai só para `av.settings`, relendo a chave e trocando só os campos mudados, para várias abas
 da mesma origem não se desfazerem. Se o arquivo falhar ao salvar, a mudança continua valendo na tela e o
 app avisa uma vez; ela fica pendente e é regravada na próxima tentativa ou abertura. **A foto de fundo**

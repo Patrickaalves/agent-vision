@@ -8,6 +8,7 @@ import { openTab, renderApp, resetSettingsTest, setupDaemon } from "@/test/setti
 import { loadUserSettings } from "@/lib/user-settings";
 import { SETTINGS_PENDING_PREFIX } from "@/lib/settings-pending";
 import { SETTINGS_BEFORE_FILE_KEY, SETTINGS_PREFS_MIGRATED_KEY } from "@/lib/settings-migration";
+import { defaultLayout, placesOf, toolWindows } from "@/lib/tool-windows";
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -337,4 +338,89 @@ test("a migração deixa a cópia antiga e a marca separada sem a foto", async (
   await waitFor(() => expect(daemon.file.settings).toMatchObject({ language: "pt-BR", theme: "light" }));
   expect(JSON.parse(localStorage.getItem(SETTINGS_BEFORE_FILE_KEY)!)).toEqual({ settings: old, done: false });
   expect(localStorage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true");
+});
+
+const stripe = (name: string) => within(screen.getByRole("group", { name }));
+
+async function moveProjectTo(anchor: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Opções da janela Projetos" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mover para" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: anchor }));
+}
+
+test("mover um ícone manda stripePlaces no merge", async () => {
+  setupDaemon();
+  const daemon = setupTauri({ language: "pt-BR" });
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await waitFor(() => expect(localStorage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true"));
+  await moveProjectTo("Direita");
+  const merges = () => daemon.calls.filter((call) => call.command === "app_settings_merge");
+  await waitFor(() => expect(merges().some((call) => {
+    const set = call.args?.set as Record<string, unknown> | undefined;
+    return !!set && "stripePlaces" in set;
+  })).toBe(true));
+  const set = merges().at(-1)!.args?.set as Record<string, unknown>;
+  expect(set.stripePlaces).toMatchObject({ windows: { projects: { anchor: "right" } } });
+  expect(daemon.file.settings.stripePlaces).toMatchObject({ windows: { projects: { anchor: "right" } } });
+});
+
+test("um lugar novo vindo do arquivo muda o ícone de faixa sem recarregar e sem fechar o painel aberto", async () => {
+  setupDaemon();
+  const initial = placesOf(defaultLayout());
+  const daemon = setupTauri({ language: "pt-BR", stripePlaces: initial });
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await waitFor(() => expect(localStorage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true"));
+  const panel = screen.getByRole("complementary", { name: "Projetos" });
+  const main = document.querySelector("[data-workbench-main]");
+  expect(stripe("Esquerda").getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("true");
+
+  const next = {
+    ...initial,
+    windows: { ...initial.windows, projects: { ...initial.windows.projects!, anchor: "right" as const, order: 0 } },
+  };
+  daemon.file.setExternal({ language: "pt-BR", stripePlaces: next });
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(stripe("Direita").getByRole("button", { name: "Projetos" })).toBeTruthy());
+  expect(stripe("Esquerda").queryByRole("button", { name: "Projetos" })).toBeNull();
+  expect(stripe("Direita").getByRole("button", { name: "Projetos" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("complementary", { name: "Projetos" })).toBe(panel);
+  expect(document.querySelector("[data-workbench-main]")).toBe(main);
+});
+
+test("arquivo sem stripePlaces e lugar local mexido publica o lugar local", async () => {
+  setupDaemon();
+  toolWindows.reload();
+  toolWindows.move("projects", "right", 0);
+  const daemon = setupTauri({ language: "pt-BR" });
+  renderApp();
+  await waitFor(() => expect(daemon.file.settings.stripePlaces).toMatchObject({
+    windows: { projects: { anchor: "right" } },
+  }));
+});
+
+test("arquivo com stripePlaces ganha do lugar local e nada é publicado", async () => {
+  setupDaemon();
+  toolWindows.reload();
+  toolWindows.move("projects", "right", 0);
+  const daemon = setupTauri({ language: "pt-BR", stripePlaces: placesOf(defaultLayout()) });
+  renderApp();
+  await screen.findByRole("button", { name: "Configurações" });
+  await waitFor(() => expect(stripe("Esquerda").getByRole("button", { name: "Projetos" })).toBeTruthy());
+  expect(stripe("Direita").queryByRole("button", { name: "Projetos" })).toBeNull();
+  expect(JSON.parse(localStorage.getItem("av.layout.windows")!).windows.projects.anchor).toBe("left");
+  await waitFor(() => expect(localStorage.getItem(SETTINGS_PREFS_MIGRATED_KEY)).toBe("true"));
+  // Deixa a abertura terminar (a pronta vem depois da foto) e uma conferência rodar.
+  await act(async () => {
+    for (let index = 0; index < 20; index++) await Promise.resolve();
+  });
+  const versions = () => daemon.calls.filter((call) => call.command === "app_settings_version").length;
+  const before = versions();
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await waitFor(() => expect(versions()).toBeGreaterThan(before));
+  expect(daemon.calls.filter((call) => call.command === "app_settings_merge")).toEqual([]);
+  const pending = [...Array(localStorage.length).keys()].map((index) => localStorage.key(index))
+    .filter((key): key is string => !!key && key.startsWith(SETTINGS_PENDING_PREFIX));
+  expect(pending).toEqual([]);
 });

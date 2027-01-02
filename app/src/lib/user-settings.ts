@@ -1,6 +1,7 @@
 import { BROWSER_LINKS, BROWSER_SEARCHES, BROWSER_TABS, type BrowserLinks, type BrowserSearch, type BrowserTabsPlace } from "@/lib/browser-address";
 import { detailWidth, readDetailLayout, subtaskWidth, type DetailLayout } from "./detail-layout";
 import { readKeymap, type Keymap } from "@/lib/keymap";
+import { readPlaces, type StripePlaces } from "@/lib/tool-windows";
 import { isPackageItem, type PackageItemId } from "@/lib/package-id";
 import { isAgentKind, type AgentKind, type Autonomy, type Avatar } from "@/api";
 import { DEFAULT_MAIN_SURFACE_COLOR, MAIN_SURFACES, hexColor, surfaceTone, type MainSurface } from "@/lib/main-surface";
@@ -343,6 +344,8 @@ export type UserSettings = {
   helpBot: boolean;
   /** Faixas com os botões das janelas de ferramentas nas bordas da tela. */
   toolWindowStripes: boolean;
+  /** O lugar dos ícones das faixas (lado, ordem e modo), compartilhado; `null` é "ninguém escolheu". */
+  stripePlaces: StripePlaces | null;
   /** Barra de abas na área central para manter várias telas abertas ao mesmo tempo. */
   workbenchTabs: boolean;
   /** Visual dos grupos na barra de abas. */
@@ -578,6 +581,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   closeToTray: false,
   helpBot: true,
   toolWindowStripes: true,
+  stripePlaces: null,
   workbenchTabs: true,
   tabGroupStyle: "filled",
   tabGroupLine: "top",
@@ -803,6 +807,7 @@ export function parseUserSettings(values: Partial<Record<keyof UserSettings, unk
     closeToTray: bool(values.closeToTray, d.closeToTray),
     helpBot: bool(values.helpBot, d.helpBot),
     toolWindowStripes: bool(values.toolWindowStripes, d.toolWindowStripes),
+    stripePlaces: readPlaces(values.stripePlaces),
     workbenchTabs: bool(values.workbenchTabs, d.workbenchTabs),
     tabGroupStyle: oneOf(TAB_GROUP_STYLES, values.tabGroupStyle, d.tabGroupStyle),
     tabGroupLine: oneOf(TAB_GROUP_LINES, values.tabGroupLine, d.tabGroupLine),
