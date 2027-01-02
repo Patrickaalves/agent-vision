@@ -123,6 +123,11 @@ export function SessionRows({ info }: { info: SystemInfo }) {
           {t(info.sibling_notes ? "settings.system.siblingNotesOn" : "settings.system.siblingNotesOff")}
         </SystemRow>
       )}
+      {info.plan_reminder_tools != null && (
+        <SystemRow id="planReminder">
+          {info.plan_reminder_tools > 0 ? t("settings.system.planReminderValue", { count: info.plan_reminder_tools }) : t("settings.system.planReminderOff")}
+        </SystemRow>
+      )}
       {info.panel_fixes != null && (
         <SystemRow id="panelFixes">
           {info.panel_fixes > 0 ? t("settings.system.panelFixesValue", { count: info.panel_fixes }) : t("settings.system.panelFixesOff")}

@@ -110,6 +110,7 @@ export const SYSTEM_FIELDS: readonly SystemField[] = [
   f("sessions", "conversationLinks", "conversationLinks", "AV_CONVERSATION_LINKS", { keywords: "github pull request pr issue", doc: "guias/app/tarefa.md#prs-e-issues-da-conversa" }),
   f("sessions", "siblingNotes", "siblingNotes", "AV_SIBLING_NOTES", { keywords: "irmãs subtarefas avisos siblings notices", doc: "guias/orquestracao.md#entre-subtarefas" }),
   f("sessions", "agentQuestions", "agentQuestions", "AV_AGENT_QUESTIONS", { keywords: "perguntas questions", doc: "guias/app/tarefa.md#perguntas-do-agent" }),
+  f("sessions", "planReminder", "planReminder", "AV_PLAN_REMINDER_TOOLS", { keywords: "plano plan passos steps lembrete reminder", doc: "guias/app/tarefa.md#plano-do-agent" }),
   f("sessions", "panelFixes", "panelFixes", "AV_PANEL_FIXES", { keywords: "painel painéis panel spec", doc: "referencia/paineis.md" }),
   f("sessions", "toolOutput", "toolOutput", "AV_TOOL_OUTPUT_CHARS"),
   f("sessions", "sessionScan", "sessionScan", "AV_SESSION_SCAN_SECS", { doc: `${ENV}#sessões-locais-e-contas` }),

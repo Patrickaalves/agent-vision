@@ -6,6 +6,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { toast } from "@ui-sdk/react/toast";
 import type { Task } from "@/api";
+import { PlanQuiet } from "@/components/PlanQuiet";
 import { cx } from "@/lib/cx";
 import { useAnnotateTask } from "@/lib/daemon";
 import type { AgentPlan } from "@/lib/plan";
@@ -23,7 +24,7 @@ const FOLD_DONE = 3;
 export function PlanBox({ plan, running, task, onDismissed, children }: {
   plan: AgentPlan;
   running: boolean;
-  task: Pick<Task, "id">;
+  task: Pick<Task, "id" | "status">;
   onDismissed?: () => void;
   /** O que o turno faz agora, na mesma faixa, abaixo dos passos. */
   children?: ReactNode;
@@ -61,8 +62,8 @@ export function PlanBox({ plan, running, task, onDismissed, children }: {
     );
   };
   return (
-    <Collapsible open={open} onOpenChange={toggle} data-plan="" className="border-line rounded-lg border">
-      <div className="flex items-center">
+    <Collapsible open={open} onOpenChange={toggle} data-plan="" className="border-line @container rounded-lg border">
+      <div className="flex flex-wrap items-center @md:flex-nowrap">
         <CollapsibleTrigger className="text-muted-fg hover:text-fg group flex h-auto min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-3 py-2 text-start text-xs">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-open:rotate-90" />
           <ListChecksIcon aria-hidden className="size-3.5 shrink-0" />
@@ -71,6 +72,8 @@ export function PlanBox({ plan, running, task, onDismissed, children }: {
           {/* Só para os olhos: a quem ouve, o botão já diz se está aberto. */}
           <span aria-hidden className="ms-auto shrink-0 ps-2 underline-offset-2 group-hover:underline">{t(open ? "assistant.actions.minimize" : "plan.expand")}</span>
         </CollapsibleTrigger>
+        {/* Fora do botão, para o nome dele não mudar a cada minuto na voz do leitor de tela. */}
+        {task.status === "running" && <PlanQuiet plan={plan} />}
         {!running && (
           <Button
             aria-label={t("plan.dismiss")}

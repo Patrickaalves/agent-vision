@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { TaskEvent } from "@/api";
-import { planOf, visiblePlan, type AgentPlan, type PlanContext } from "./plan";
+import { planOf, quietMinutes, visiblePlan, type AgentPlan, type PlanContext } from "./plan";
 import { createTranscript } from "./transcript";
 
 const ts = "2026-12-01T00:00:00Z";
@@ -213,4 +213,33 @@ test("o plano dispensado some, segue o mesmo ao andar, e um plano novo aparece",
   // A mesma lista depois de um plano completo é outro plano.
   const again = read(...last, end(), user, ...call("z", { steps: ["ler", "mudar", "testar"] }));
   expect(again.id).not.toBe(first.id);
+});
+
+test("o aviso de plano parado conta do horário do evento, a partir de 5 minutos, e some quando o agent o atualiza", () => {
+  const on = (minute: number, events: object[]) => events.map((e) => ({ ts: at(minute), ...e }));
+  const quiet = (minute: number, ...events: object[]) => quietMinutes(planOf(transcript([...on(0, [user]), ...events]))!, Date.parse(at(minute)));
+  const started = on(1, steps);
+  // Trabalhar sem mexer no plano não muda o horário dele.
+  const working = [...started, ...on(8, [{ type: "tool_call", id: "r", name: "Read", input: {} }, { type: "tool_result", id: "r", output: "ok", is_error: false }])];
+  expect(quiet(5, ...started)).toBeNull();
+  expect(quiet(6, ...started)).toBe(5);
+  expect(quiet(13, ...working)).toBe(12);
+  // A chamada ainda sem resultado já vale; a recusada e a do subagent, não.
+  expect(quiet(13, ...working, ...on(12, [next("b")[0]!]))).toBeNull();
+  expect(quiet(13, ...working, ...on(12, call("b", { current: 9 }, { error: true })))).toBe(12);
+  expect(quiet(13, ...working, ...on(12, call("b", { steps: ["outro"] }, { parent: "x" })))).toBe(12);
+  // Com tudo marcado ou o turno acabado, não há o que avisar.
+  expect(quiet(30, ...on(1, call("a", { steps: ["ler"], current: 1 })), ...on(2, next("b")))).toBeNull();
+  expect(quiet(30, ...started, ...on(2, [end(true)]))).toBeNull();
+  // O plano de um turno antigo só conta como parado depois de 5 minutos de trabalho no turno novo.
+  const resumed = [...started, ...on(2, [end(true)]), ...on(40, [user, { type: "message", text: "Continuando." }])];
+  expect(quiet(41, ...resumed)).toBeNull();
+  expect(quiet(45, ...resumed)).toBe(44);
+});
+
+test("a lista inteira repetida pela CLI não conta como atualização, e a mudada conta", () => {
+  const plan = (minute: number, status: string) => ({ type: "plan", items: [{ text: "ler", status }, { text: "mudar", status: "pending" }], ts: at(minute) });
+  const read = (...events: object[]) => planOf(transcript([{ ...user, ts: at(0) }, ...events]))!.updatedAt;
+  expect(read(plan(1, "in_progress"), plan(4, "in_progress"))).toBe(at(1));
+  expect(read(plan(1, "in_progress"), plan(4, "completed"))).toBe(at(4));
 });

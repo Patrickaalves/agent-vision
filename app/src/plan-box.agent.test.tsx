@@ -151,3 +151,34 @@ test("um plano longo recolhe o que já foi feito, e a escolha de fechar vale par
   open({ ...base, status: "running" }, long);
   expect((await screen.findByRole("button", { name: /Plano · 8 de 12 feitos/ })).getAttribute("aria-expanded")).toBe("false");
 });
+
+test("com o agent trabalhando, a faixa diz há quanto tempo o plano não muda, também recolhida e ao recarregar", async () => {
+  const ago = (minutes: number, events: object[]) => events.map((e) => ({ ...e, ts: new Date(Date.now() - minutes * 60_000 - 5_000).toISOString() }));
+  const task: Task = { ...base, status: "running" };
+  const notice = () => document.querySelector("[data-plan-quiet]");
+  const first = open(task, ago(3, planned));
+  await screen.findByRole("button", { name: /^Plano · 0 de 2 feitos/ });
+  expect(notice()).toBeNull();
+  first.view.unmount();
+
+  const { client, view } = open(task, ago(12, planned));
+  const strip = await screen.findByRole("button", { name: /^Plano · 0 de 2 feitos/ });
+  expect(notice()?.textContent).toBe("sem atualização há 12 min");
+  // Fora do nome do botão e sem região viva: o leitor de tela não o repete a cada minuto.
+  expect(strip.textContent).not.toContain("sem atualização");
+  expect(notice()!.closest("[aria-live], [role=status], [role=alert]")).toBeNull();
+  fireEvent.click(strip);
+  await waitFor(() => expect(strip.getAttribute("aria-expanded")).toBe("false"));
+  expect(notice()).toBeTruthy();
+
+  const advance = [{ type: "tool_call", id: "n", name: "mcp__agent_vision__update_plan", input: { advance: true } }, { type: "tool_result", id: "n", output: "ok", is_error: false }];
+  client.setQueryData(keys.events(base.id), log([...ago(12, planned), ...ago(0, advance)]));
+  await screen.findByRole("button", { name: /^Plano · 1 de 2 feitos/ });
+  expect(notice()).toBeNull();
+  view.unmount();
+
+  // Esperando o usuário, quem está parado não é o agent.
+  open({ ...base, status: "blocked" }, ago(12, planned));
+  await screen.findByRole("button", { name: /^Plano/ });
+  expect(notice()).toBeNull();
+});

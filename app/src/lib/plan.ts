@@ -27,6 +27,10 @@ export interface AgentPlan {
   id: string;
   items: PlanItem[];
   phase: PlanPhase;
+  /** O horário do evento em que o agent mexeu no plano pela última vez. */
+  updatedAt?: string;
+  /** Quando começou o turno em andamento; sem ele, o agent não está trabalhando. */
+  turnAt?: string;
 }
 
 /** O que a conversa sozinha não diz sobre o trabalho pendente. */
@@ -97,16 +101,21 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
   let plan: Entry[] | null = null;
   let id = "";
   let phase: PlanPhase = "active";
+  let updatedAt: string | undefined;
   const creating = new Map<string, PlanItem>();
   // Chamadas da `update_plan` à espera do resultado. Elas já valem no que se mostra (`shown`): o Claude Code só as executa
   // quando a chamada anterior da mesma mensagem acaba, o que pode levar minutos. A recusada deixa de valer ao voltar.
-  const updating = new Map<string, Record<string, unknown>>();
+  const updating = new Map<string, { input: Record<string, unknown>; at?: string }>();
   for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant") continue;
     const before: Entry[] | null = plan;
     // O agent mexeu no plano neste turno, mesmo que para repetir a lista.
     let touched = false;
-    const parents = metadataOf(message)?.parents;
+    const { parents, spans } = metadataOf(message) ?? {};
+    const touch = (at: string | undefined) => {
+      touched = true;
+      updatedAt = at ?? updatedAt;
+    };
     // O passo final da `update_plan` fecha com o turno, se o plano andou nele e ele não parou para perguntar.
     let moved = false;
     let asked = false;
@@ -116,7 +125,7 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
         const input = (part.input ?? {}) as Record<string, unknown>;
         if (part.name === UPDATE_PLAN) {
           // O subagent usa o mesmo servidor: o plano dele não é o da conversa.
-          if (!parents?.[part.id]) updating.set(part.id, input);
+          if (!parents?.[part.id]) updating.set(part.id, { input, at: spans?.[part.id]?.start });
         } else if (part.name === ASK) {
           asked = true;
         } else if (part.name === "TodoWrite" && Array.isArray(input.todos)) {
@@ -125,7 +134,7 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
             const label = text(todo.content);
             return label ? [{ text: label, status: asStatus(todo.status) ?? "pending" }] : [];
           });
-          touched = true;
+          touch(spans?.[part.id]?.start);
         } else if (part.name === "TaskCreate") {
           const label = text(input.subject);
           if (label) creating.set(part.id, { text: label, status: "pending" });
@@ -133,7 +142,7 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
           const number = typeof input.taskId === "string" || typeof input.taskId === "number" ? String(input.taskId) : null;
           const at = plan.findIndex((item) => item.id === number);
           if (at < 0) continue;
-          touched = true;
+          touch(spans?.[part.id]?.start);
           if (input.status === "deleted") {
             plan = plan.filter((_, i) => i !== at);
             continue;
@@ -144,12 +153,13 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
       } else if (part.type === "text") {
         ending = part.content;
       } else if (part.type === "tool-result") {
-        const input = updating.get(part.toolCallId);
-        if (input) {
+        const call = updating.get(part.toolCallId);
+        if (call) {
           updating.delete(part.toolCallId);
           if (part.state === "error") continue;
-          const next = updated(plan, input);
-          if (next !== plan) touched = true;
+          const next = updated(plan, call.input);
+          // Vale a hora em que o agent pediu, e não a do resultado, que pode esperar a chamada anterior.
+          if (next !== plan) touch(call.at);
           plan = next;
           moved = true;
           continue;
@@ -160,14 +170,14 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
         const number = /Task #(\w+) created/.exec(typeof part.content === "string" ? part.content : "")?.[1];
         if (!number) continue;
         plan = [...(plan ?? []), { ...created, id: number }];
-        touched = true;
+        touch(spans?.[part.toolCallId]?.start);
       }
     }
     const snapshot = metadataOf(message)?.plan;
     if (snapshot) {
       plan = snapshot.map((item) => ({ ...item }));
       // A CLI pode mandar de novo a mesma lista sem o agent ter pedido.
-      if (!same(before, plan)) touched = true;
+      if (!same(before, plan)) touch(metadataOf(message)?.planAt);
     }
     const outcome = metadataOf(message)?.turn?.outcome;
     const finished = !!outcome && !outcome.isError && !outcome.stop && !asked && !askedQuestion(ending);
@@ -187,13 +197,37 @@ export function planOf(messages: ReadonlyArray<UIMessage>, context: PlanContext 
     }
   }
   let shown = plan;
-  for (const input of updating.values()) shown = updated(shown, input);
+  for (const { input, at } of updating.values()) {
+    const next = updated(shown, input);
+    if (next !== shown) updatedAt = at ?? updatedAt;
+    shown = next;
+  }
   if (!shown?.length) return null;
   if (shown !== plan) {
     phase = "active";
     if (renewed(plan, shown)) id = messages.findLast((m) => m.role === "assistant")!.id;
   }
-  return { id, items: shown.map(({ text: label, status }) => ({ text: label, status })), phase };
+  const turn = metadataOf(messages.findLast((m) => m.role === "assistant")!)?.turn;
+  return {
+    id,
+    items: shown.map(({ text: label, status }) => ({ text: label, status })),
+    phase,
+    ...(updatedAt && { updatedAt }),
+    ...(turn && !turn.outcome && { turnAt: turn.startedAt }),
+  };
+}
+
+/** A partir de quanto tempo parado, com o agent trabalhando, a faixa avisa. */
+const QUIET_MS = 5 * 60_000;
+
+/**
+ * Há quantos minutos o agent não mexe no plano, ou `null` se ainda não vale avisar. A espera conta do começo do turno: um
+ * plano de ontem não está atrasado só porque a conversa acabou de voltar.
+ */
+export function quietMinutes({ items, phase, updatedAt, turnAt }: AgentPlan, now: number): number | null {
+  if (phase !== "active" || complete(items) || !updatedAt || !turnAt) return null;
+  const last = Date.parse(updatedAt);
+  return now - Math.max(last, Date.parse(turnAt)) >= QUIET_MS ? Math.floor((now - last) / 60_000) : null;
 }
 
 /** O plano que aparece acima do campo: nem velho, nem dispensado, e com passo por fazer ou o agent trabalhando. */

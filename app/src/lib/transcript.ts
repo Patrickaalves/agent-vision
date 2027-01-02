@@ -125,6 +125,8 @@ export interface TranscriptMetadata {
   panelRefused?: PanelRefusal;
   /** O plano inteiro que o agent mandou neste turno (o `todo_list` do Codex); o último vale. */
   plan?: PlanItem[];
+  /** O horário do evento que mudou `plan` pela última vez; repetir a mesma lista não conta. */
+  planAt?: string;
   /** Dá para voltar a esta mensagem do usuário: o `seq` dela no log (ADR 0059). */
   rewindTo?: number;
   /** A conversa voltou para logo depois desta mensagem, com tantos arquivos. */
@@ -334,7 +336,8 @@ export function createTranscript() {
       }
       case "plan": {
         const { message } = ensureAssistant(e);
-        message.metadata = { ...message.metadata, plan: e.items };
+        const repeated = JSON.stringify(message.metadata?.plan) === JSON.stringify(e.items);
+        message.metadata = { ...message.metadata, plan: e.items, planAt: repeated ? message.metadata!.planAt : e.ts };
         break;
       }
       case "notice": {
