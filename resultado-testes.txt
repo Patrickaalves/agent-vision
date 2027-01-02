@@ -1,0 +1,29 @@
+Revisão de "andamento dos trabalhos na conversa" (base fbbbb780, mudança sem commit) - 2027-01-02
+
+Atualizado em 2027-01-02 02:42, depois da correção da revisão (arquivos alterados em 02:28-02:29).
+
+COMANDOS (em app/, salvo indicação) — reexecutados depois da correção, um arquivo por vez
+pnpm typecheck                                              OK (exit 0)
+pnpm vitest run src/lib/conversation-works.test.ts          9 passaram
+pnpm vitest run src/conversation-works.agent.test.tsx       18 passaram
+pnpm vitest run src/plan-box.agent.test.tsx                 5 passaram (arquivo de teste sem mudança)
+pnpm vitest run src/composer-turn.agent.test.tsx            34 passaram
+pnpm vitest run src/assistant.agent.test.tsx                24 passaram
+pnpm vitest run src/help.agent.test.tsx                     13 passaram
+pnpm vitest run src/locales/locales.test.ts                 7 passaram
+pnpm vitest run src/documentation.test.ts                   8 passaram
+pnpm vitest run src/docs-atalhos.test.ts                    1 passou
+Total Vitest: 119 passaram, 0 falharam.
+
+NÃO RODADO: suíte inteira, cargo test/clippy (não há mudança em Rust), pnpm build, app Tauri.
+
+TELA REAL (capturas feitas ANTES da correção)
+Daemon de teste (porta 7461, banco próprio, CLI falsa, dados fictícios) + Vite (1497), navegador embutido. Encerrados no fim.
+Principal: tarefa e workflow juntos, confirmação pendente, plano da subtarefa - OK.
+Temas claro, escuro, alto contraste e Glass: painel em 320px e conversa inteira - campo e mascote visíveis.
+Falha: linha "1 falhou", erro na caixa, dispensar tira a caixa e devolve o foco ao campo - OK.
+Vazio: sem trabalhos a caixa sai da tela - OK.
+DEFEITO 1 (defeito-1-antes-caixa-cobre-plano.png e defeito-2-depois-plano-segue-recolhido.png): com a caixa de trabalhos aberta sobre o plano, quando o último trabalho sai, o plano continua recolhido. Corrigido (covered = worksOpen && hasWorks) e coberto pelo teste "sem trabalhos, o plano não continua recolhido pela caixa que sumiu"; sem nova captura depois da correção.
+DEFEITO 2: console do app em desenvolvimento: "<li> cannot be a descendant of <li>" (ConversationWorks.tsx, LoadedRun). Corrigido e coberto pelo teste "laço com duas confirmações e pergunta de agent mostram os botões e não aninham itens de lista"; sem captura.
+Não testado na tela: painel de subtarefa, conversa de projeto, cartão do Ao vivo, passo em laço, pergunta de passo (step.question).
+Erro antigo do navegador embutido, fora desta mudança: "Cannot set property permission of function Notification()".
