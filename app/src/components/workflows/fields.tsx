@@ -90,7 +90,7 @@ export function AreaRow({ label, value, rows = 6, hint, references, same, onChan
               className="text-muted-fg hover:text-fg h-auto gap-1 border-transparent bg-transparent p-0 text-xs shadow-none">
               <BracesIcon aria-hidden className="size-3.5" /> <span>{t("workflows.editor.insert")}</span>
             </MenuTrigger>
-            <MenuContent className="max-h-72 min-w-56 overflow-y-auto">
+            <MenuContent className="min-w-56 max-h-[min(18rem,var(--available-height))]">
               {references.map((reference) => <MenuItem key={reference} className="font-mono text-xs" onSelect={() => insert(reference)}>{reference}</MenuItem>)}
             </MenuContent>
           </Menu>

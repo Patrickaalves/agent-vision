@@ -76,7 +76,7 @@ export function ActionContent({ target, open, code, extra }: {
   const current: MenuTarget = code && target.kind === "message"
     ? { kind: "code", text: code, cwd: target.cwd, copy: copyText } : target;
   const body = open && <MenuItems target={current} extra={code ? undefined : extra} />;
-  return <MenuContent className="min-w-44 max-h-[80vh] overflow-y-auto">
+  return <MenuContent className="min-w-44">
     {body}
     {open && source && <PluginMenuItems source={source} separate />}
   </MenuContent>;

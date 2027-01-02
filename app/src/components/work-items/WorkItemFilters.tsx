@@ -107,7 +107,7 @@ export function FilterMenu({ label, options, value, onChange }: {
         <span className="truncate">{active ? `${label}: ${value.join(", ")}` : label}</span>
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
       </MenuTrigger>
-      <MenuContent className="max-h-80 overflow-y-auto">
+      <MenuContent className="max-h-[min(20rem,var(--available-height))]">
         {options.map((option) => (
           <MenuCheckboxItem
             key={option}

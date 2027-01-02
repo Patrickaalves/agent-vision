@@ -267,7 +267,7 @@ function NewMenu() {
               <MenuSubTrigger>
                 <MessageSquareIcon aria-hidden /> {t("panel.recentChats")}
               </MenuSubTrigger>
-              <MenuSubContent className="max-h-80 min-w-64 overflow-y-auto">
+              <MenuSubContent className="min-w-64 max-h-[min(20rem,var(--available-height))]">
                 {chats.map((chat) => (
                   <MenuItem key={chat.id} onSelect={() => panel.openChat(chat.id)}>
                     <span className="truncate">{chatTitle(chat)}</span>
