@@ -439,7 +439,46 @@ test("o menu da aba cria um grupo, que ganha nome e cor, recolhe e se desfaz", a
   expect(within(bar).queryByRole("button", { name: /^Grupo/ })).toBeNull();
 });
 
-test("a aba de nome longo encolhe e tem teto de 40rem, não mais 320 px", async () => {
+test.each([
+  ["31 caracteres exatos", "Alto consumo de memória no WSL2", "Alto consumo de memória no WSL2"],
+  ["32 caracteres", "Alto consumo de memória no WSL2!", "Alto consumo de memória no WSL2..."],
+  ["espaço no ponto do corte", "Alto consumo de memória no WSL2 de novo", "Alto consumo de memória no WSL2..."],
+  ["título bem longo", "Corrigir o login quando a sessão expira no meio do envio", "Corrigir o login quando a sessã..."],
+  ["emoji no limite", "Revisar o fluxo de login agora👨‍👩‍👧‍👦!", "Revisar o fluxo de login agora👨‍👩‍👧‍👦..."],
+  ["acento composto no limite", "Revisar o fluxo de login agorae\u0301!", "Revisar o fluxo de login agorae\u0301..."],
+])("a aba limita o título visível com %s", async (_caso, title, visible) => {
+  const longTask: Task = { ...taskA, title };
+  vi.spyOn(api, "tasks").mockResolvedValue([longTask]);
+  vi.spyOn(api, "task").mockResolvedValue(longTask);
+  vi.spyOn(api, "taskTree").mockResolvedValue([longTask]);
+
+  renderApp(["/tasks/task-a"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  // O nome acessível continua inteiro; só o texto visível é cortado.
+  const tab = await within(bar).findByRole("tab", { name: title });
+  expect(tab.textContent).toBe(visible);
+  expect(tab.getAttribute("aria-label")).toBe(title);
+});
+
+test("a dica e a lista de abas mantêm o nome inteiro do título cortado", async () => {
+  const longTitle = "Corrigir o login quando a sessão expira no meio do envio";
+  const longTask: Task = { ...taskA, title: longTitle };
+  vi.spyOn(api, "tasks").mockResolvedValue([longTask]);
+  vi.spyOn(api, "task").mockResolvedValue(longTask);
+  vi.spyOn(api, "taskTree").mockResolvedValue([longTask]);
+
+  renderApp(["/tasks/task-a"]);
+  const bar = await screen.findByRole("tablist", { name: "Abas abertas" });
+  const tab = await within(bar).findByRole("tab", { name: longTitle });
+  expect(tab.textContent).toBe("Corrigir o login quando a sessã...");
+  expect(tab.getAttribute("title")).toContain(longTitle);
+
+  fireEvent.keyDown(document.body, { key: "A", code: "KeyA", altKey: true, shiftKey: true });
+  const list = within(await screen.findByRole("dialog", { name: "Buscar nas abas abertas" }));
+  await waitFor(() => expect(list.getAllByRole("option").map((option) => option.textContent)).toEqual([longTitle]));
+});
+
+test("a aba de nome longo encolhe até o mínimo e não tem mais o teto de 40rem", async () => {
   const longTitle = "Corrigir o login quando a sessão expira no meio do envio";
   const longTask: Task = { ...taskA, title: longTitle };
   vi.spyOn(api, "tasks").mockResolvedValue([longTask, taskB]);
@@ -451,8 +490,9 @@ test("a aba de nome longo encolhe e tem teto de 40rem, não mais 320 px", async 
   const tab = await within(bar).findByRole("tab", { name: longTitle });
   const wrap = tab.closest<HTMLElement>("[data-tab-key]")!;
 
-  // O jsdom não calcula layout: as classes dizem que a aba pode encolher e qual é o teto do nome.
+  // O jsdom não calcula layout: as classes dizem que a aba pode encolher e que o teto fixo saiu.
   expect(wrap.className).toMatch(/\bshrink!/);
   expect(tab.className).not.toMatch(/\bmax-w-80!?\b/);
-  expect(tab.className).toMatch(/\bmax-w-\[40rem\]!/);
+  expect(tab.className).not.toMatch(/\bmax-w-\[40rem\]!/);
+  expect(tab.className).toMatch(/\bmax-w-none!/);
 });

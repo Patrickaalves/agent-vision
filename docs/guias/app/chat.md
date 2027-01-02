@@ -88,8 +88,9 @@ Um link de tarefa para um chat abre aqui, e um arquivo citado na resposta abre a
 
 Cada conversa ocupa uma aba. Para mudar a ordem, arraste a aba pelo título: ela segue o mouse, as outras
 abrem espaço, e a barra rola sozinha perto das pontas. Não é preciso manter o mouse sobre a barra, e `Esc` desiste.
-Com espaço livre na barra, a aba cresce para mostrar o nome inteiro, até 40rem; abas de nome curto não encolhem.
-Quando as abas não cabem, as de nome longo encurtam até um mínimo e uma barra de rolagem fina aparece embaixo delas.
+O título visível da aba mostra até 31 caracteres como a pessoa os lê; passando disso, ficam os 31 primeiros e `...`.
+A dica ao passar o mouse, a lista de abas e o nome guardado continuam inteiros. Abas de nome curto não encolhem.
+Quando as abas não cabem, as de nome longo encurtam até um mínimo antes de a barra rolar, com uma barra de rolagem fina embaixo delas.
 Pelo teclado, `Alt+Shift+PageUp` e `Alt+Shift+PageDown` movem a aba ativa; o clique direito na aba também tem **Mover para a
 esquerda** e **Mover para a direita**.
 

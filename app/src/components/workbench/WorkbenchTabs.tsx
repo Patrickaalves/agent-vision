@@ -292,7 +292,7 @@ function TabItemView({
           style={group && seriesStyle(groupColor(group))}
           className={cx(
             TAB_WRAP_CLASS,
-            // Com espaço, o nome aparece inteiro até 40rem; sem, as de nome longo encolhem antes de a barra rolar.
+            // Com espaço, o nome cabe inteiro (até o corte de `TAB_LABEL_MAX`); sem, as de nome longo encolhem antes de a barra rolar.
             meta.label.length > LONG_LABEL && "min-w-52 shrink!",
             look.mark,
             "data-group-end:before:rounded-e-sm data-group-end:before:end-0",
@@ -304,15 +304,16 @@ function TabItemView({
             ref={selected ? activeRef : undefined}
             value={tab.key}
             title={meta.tooltip}
+            aria-label={meta.label}
             className={cx(
               TAB_BUTTON_CLASS,
-              "mb-0 h-8 min-w-0 max-w-[40rem]! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
+              "mb-0 h-8 min-w-0 max-w-none! shrink! cursor-pointer select-none border-0 py-0 ps-2.5 font-normal pe-7 text-[13px] transition-colors",
               !canClose && !tab.pinned && "pe-3",
               look.selected,
             )}
           >
             <TabIcon meta={meta} />
-            <span className="truncate">{meta.label}</span>
+            <span className="truncate">{clipTabLabel(meta.label)}</span>
             {inSplit && <Columns2Icon aria-hidden className="text-primary size-3 shrink-0" />}
           </TabsTab>
           {tab.pinned ? (
@@ -412,6 +413,16 @@ function TabItemView({
 
 /** A partir de quantas letras o nome passa da largura mínima da aba (`min-w-52`): só essas podem encolher. */
 const LONG_LABEL = 28;
+
+/** Quantos caracteres (grafemas) o título visível da aba mostra antes de `...`; o nome inteiro fica na dica e no nome acessível. */
+const TAB_LABEL_MAX = 31;
+const tabLabelSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function clipTabLabel(label: string): string {
+  const chars = Array.from(tabLabelSegmenter.segment(label), (part) => part.segment);
+  if (chars.length <= TAB_LABEL_MAX) return label;
+  return `${chars.slice(0, TAB_LABEL_MAX).join("").trimEnd()}...`;
+}
 
 /** Todas as abas abertas, com busca pelo nome: o caminho para as que não cabem na barra. */
 function TabList({ tabs, groups, activeKey, maps, open, onOpenChange, onPick }: {
