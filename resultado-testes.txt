@@ -1,0 +1,15 @@
+Resultado dos testes — branch feat/limite-titulo-abas (commit fc0ccd11)
+Data: 2027-01-02
+
+1) cd app && pnpm typecheck
+Saida: "$ tsc -b" — sem erros.
+
+2) cd app && pnpm vitest run src/workbench-tabs.agent.test.tsx src/tab-strip.test.ts src/documentation.test.ts
+Saida resumida:
+ RUN v5.1.2
+ Test Files  3 passed (3)
+      Tests  32 passed (32)
+   Duration  36.19s
+
+Observacao: na primeira execucao fria anterior deste mesmo arquivo de abas houve 2 timeouts de carregamento; a repeticao passou 23/23 e a rodada acima passou 32/32 nos tres arquivos.
+Nao ha script/configuracao de lint no frontend do repositorio.
