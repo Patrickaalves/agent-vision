@@ -65,6 +65,17 @@ As sondas com o Claude Code 2.1.337 (Haiku) mostraram:
   andamento), o segundo sem atualização o esconde (`stale`), e qualquer atualização o traz de volta. Falha, interrupção, pergunta
   aberta, subtarefa e segundo plano rodando não mudam a fase. Conta o que estava pendente **no fim de cada turno**, e não
   agora: senão a subtarefa de outro assunto traria de volta um plano velho. A orientação ao agent não mudou.
+- **O plano parado é lembrado no meio do turno** (2027-01-02): em 12 conversas do Oh My Pi com plano, o agent marcava vários
+  passos de uma vez, até 6 depois de 232 ferramentas e 43 minutos. A orientação agora pede para marcar cada passo ao terminar,
+  e o daemon lembra o agent a cada 8 ferramentas concluídas sem mexer no plano (`AV_PLAN_REMINDER_TOOLS`): cerca da metade das
+  que o Oh My Pi espera antes do lembrete dele, que se cala depois de dois.
+  - **Quem conta é o daemon, pelos eventos da conversa** (`plan_reminder.rs`); o gancho da CLI só pergunta, em
+    `POST /mcp/{task}/plan`. Falha, chamada de subagent e a de dentro de um script não contam.
+  - **O aviso vai por um canal que não muda o resultado da ferramenta nem abre rodada:** `additionalContext` do `PostToolUse` no
+    Claude Code (gancho HTTP pelo `--settings`, somado aos do usuário), o `tool_result` da nossa extensão no Oh My Pi e o
+    `injectSteps` do `PreInvocation` no Antigravity, que abre um processo `av plan-hook` por chamada ao modelo.
+  - **O Codex fica sem lembrete:** ele só roda ganchos aprovados no `config.toml` do usuário, e o daemon não o altera.
+  - **A faixa diz há quanto tempo o plano não muda** a partir de 5 minutos, pelo horário do evento. Ela não adivinha o passo de agora.
 - **O plano dispensado fica na tarefa** (`Task.dismissed_plan`, campo do usuário gravado pelo `annotate`), e não no
   `localStorage`, para valer em qualquer janela. O valor é o id da mensagem em que a lista nasceu: o andamento o mantém, e uma
   lista com passo novo, ou aberta depois de um plano completo, ganha outro. Não vai na `meta`, que o reenvio copia: na

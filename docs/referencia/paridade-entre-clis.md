@@ -94,10 +94,10 @@ uma mensagem e outra da mesma tarefa.
 1. **Claude Code: Raciocínio aparece enquanto é escrito.** Só o resumo, que o daemon pede à CLI. Conferido com a 2.1.358.
 2. **Codex: Raciocínio aparece enquanto é escrito.** Só o resumo, que é o que a CLI mostra, e com a sessão viva. O daemon o pede quando o seu `config.toml` não escolhe um. Conferido com a 0.179.0 e um provedor de teste.
 3. **Antigravity: Raciocínio aparece enquanto é escrito.** Só com a sessão viva. Abrindo a CLI a cada mensagem, ela informa só quantos tokens ele usou. Conferido com a 1.6.4.
-4. **Claude Code: Plano do agent.** Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe.
-5. **Codex: Plano do agent.** A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo.
-6. **Oh My Pi: Plano do agent.** O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação.
-7. **Antigravity: Plano do agent.** O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas.
+4. **Claude Code: Plano do agent.** Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe. O daemon lembra o agent do plano parado.
+5. **Codex: Plano do agent.** A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo. Sem o lembrete do plano parado: a CLI só roda os ganchos que o usuário aprovou.
+6. **Oh My Pi: Plano do agent.** O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação. O daemon lembra o agent do plano parado, além do lembrete da própria CLI.
+7. **Antigravity: Plano do agent.** O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas e o lembra do plano parado.
 8. **Oh My Pi: Cancelar para o comando.** Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima mensagem retoma a sessão em outro.
 9. **Oh My Pi: Comando em segundo plano segura a tarefa.** O turno da CLI fica aberto até o comando acabar.
 10. **Claude Code: Limite de compactação escolhido no agent-vision.** Pela variável `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, que vence o valor por modelo do `settings.json`. A CLI compacta um pouco antes do limite. Conferido com a 2.1.358 pelo `/context`, sem encher uma conversa.

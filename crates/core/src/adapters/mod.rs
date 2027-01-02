@@ -91,6 +91,13 @@ pub fn panel_fixes() -> u32 {
     *MAX.get_or_init(|| std::env::var("AV_PANEL_FIXES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2).min(5))
 }
 
+/// A cada quantas ferramentas concluídas o agent é lembrado do plano parado ([`crate::plan_reminder`]).
+/// `AV_PLAN_REMINDER_TOOLS=0` desliga.
+pub fn plan_reminder_tools() -> u32 {
+    static EVERY: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| std::env::var("AV_PLAN_REMINDER_TOOLS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(8))
+}
+
 /// O que o daemon ajusta no processo da CLI além do que a tarefa pede: o prazo do cache de prompt (ADR 0028), o limite de
 /// compactação (ADR 0075) e o resumo do raciocínio (Codex e Claude Code). Vai na invocação, que a sessão viva compara: mudar um deles reabre o processo no turno seguinte.
 #[derive(Debug, Clone, Default)]
@@ -191,8 +198,8 @@ pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
 /// Valor de `--settings` que fixa o Code Mode. Com `-p`, o Claude Code só o liga por aqui (a variável do
 /// processo não basta). Um `"0"` aqui, no `settings.json` do usuário ou no ambiente do processo desliga: basta um deles
 /// (conferido com a 2.1.358).
-pub fn code_mode_settings(on: bool) -> String {
-    json!({ "env": { CODE_MODE_ENV: if on { "1" } else { "0" } } }).to_string()
+pub fn code_mode_settings(on: bool) -> Value {
+    json!({ "env": { CODE_MODE_ENV: if on { "1" } else { "0" } } })
 }
 
 /// Variáveis que levam o token da tarefa à CLI.
@@ -604,7 +611,8 @@ fn plan_guide(spec: &TaskSpec, turn: &Turn) -> Option<String> {
     let tool = of(spec.agent).plan_tool(turn)?;
     Some(format!(
         "Em trabalho com várias etapas, mantenha o plano à vista do usuário com {tool}: crie os passos antes de começar e \
-         marque cada um ao iniciar e ao concluir, na mesma mensagem que a próxima chamada de ferramenta. Em pedido simples, não crie plano."
+         marque cada um assim que ele terminar, antes de começar o próximo e sem juntar vários, na mesma mensagem que a próxima \
+         chamada de ferramenta. Em pedido simples, não crie plano."
     ))
 }
 

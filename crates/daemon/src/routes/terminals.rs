@@ -140,7 +140,7 @@ async fn keep_code_mode(s: &AppState, spec: &mut TerminalSpec) {
     let (manager, session, home) = (s.manager.clone(), session.to_owned(), spec.config_dir.clone());
     let on = off_runtime(move || manager.session_code_mode(agent, &session, home.as_deref())).await;
     if on.unwrap_or(false) {
-        spec.extra_args.extend(["--settings".to_owned(), av_core::adapters::code_mode_settings(true)]);
+        spec.extra_args.extend(["--settings".to_owned(), av_core::adapters::code_mode_settings(true).to_string()]);
         spec.extra_env.push((av_core::adapters::CODE_MODE_ENV.to_owned(), "1".to_owned()));
     }
 }

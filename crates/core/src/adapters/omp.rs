@@ -107,6 +107,9 @@ fn omp_invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool
     if spec.autonomy == Autonomy::ReadOnly && !extension.is_empty() {
         env.push((crate::orchestration::OMP_READ_ONLY_ENV.to_owned(), "1".to_owned()));
     }
+    if !extension.is_empty() && crate::plan_reminder::Switches::current().every_for(spec).is_some() {
+        env.push((crate::plan_reminder::OMP_ENV.to_owned(), "1".to_owned()));
+    }
     args.extend(extension);
     let stdin = if live { String::new() } else { format_prompt(turn) };
     Invocation { program, args, stdin, env }

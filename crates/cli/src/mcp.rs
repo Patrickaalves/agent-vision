@@ -213,7 +213,7 @@ async fn hub_reply(
 }
 
 /// O endereço do MCP da tarefa, só `http://` em host local (o token vai junto).
-fn task_url(raw: &str) -> Result<reqwest::Url, String> {
+pub(crate) fn task_url(raw: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("{} inválido: {e}", av_core::orchestration::OMP_URL_ENV))?;
     let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1"));
     if url.scheme() != "http" || !local {

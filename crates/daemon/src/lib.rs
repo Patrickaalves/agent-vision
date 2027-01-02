@@ -856,6 +856,8 @@ pub(crate) fn router_parts(
         .route("/api/projects/{id}/work-items/{item}/states", get(integrations::work_item_states))
         .route("/api/projects/{id}/work-items/{item}/state", post(integrations::set_work_item_state))
         .route("/mcp/{task}", post(mcp::post))
+        // O gancho leva a saída inteira da ferramenta, que pode ter imagens.
+        .route("/mcp/{task}/plan", post(mcp::plan_reminder).layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)))
         // As camadas vêm depois de todos os `merge`, para valerem em todas as rotas. No axum a camada
         // aplicada por último roda primeiro, e as duas rodam depois do roteamento (por rota): o pedido
         // passa por CORS → `guard` (resolve o `Caller`) → `scopes::enforce` (confere o escopo pelo
@@ -926,7 +928,7 @@ async fn guard(State(state): State<AppState>, mut req: Request, next: Next) -> R
     }
     let path = req.uri().path();
     if let Some(task) = path.strip_prefix("/mcp/") {
-        let ok = task.parse::<uuid::Uuid>().is_ok_and(|id| {
+        let ok = task.strip_suffix("/plan").unwrap_or(task).parse::<uuid::Uuid>().is_ok_and(|id| {
             bearer(req.headers()).is_some_and(|token| state.manager.task_token_matches(id, token))
         });
         if !ok {

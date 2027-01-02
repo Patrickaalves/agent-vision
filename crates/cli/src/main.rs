@@ -7,6 +7,7 @@ mod client;
 mod docs;
 mod mcp;
 mod mode;
+mod plan_hook;
 mod plugin;
 mod plugin_new;
 mod render;
@@ -50,6 +51,9 @@ enum Command {
         event: session_hook::Event,
         db: std::path::PathBuf,
     },
+    /// O gancho do lembrete do plano nas tarefas do Antigravity (`plan_hook`).
+    #[command(hide = true)]
+    PlanHook,
     /// A ponte da sessão viva do Antigravity, que o daemon abre por tarefa (`agy_hub`).
     #[command(hide = true)]
     AgyHub(agy_hub::Options),
@@ -812,9 +816,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         session_hook::forward(&cli.addr, *agent, *event, db).await;
         return Ok(ExitCode::SUCCESS);
     }
+    if let Command::PlanHook = &cli.command {
+        plan_hook::run().await;
+        return Ok(ExitCode::SUCCESS);
+    }
     let client = Client::new(&cli.addr);
     match cli.command {
-        Command::SessionHook { .. } => unreachable!("hooks não sobem o daemon"),
+        Command::SessionHook { .. } | Command::PlanHook => unreachable!("hooks não sobem o daemon"),
         Command::Update { check, restart, channel } => update::run(&client, &cli.addr, check, restart, channel, cli.json).await?,
         Command::Daemon { action: Some(DaemonAction::Stop), .. } => {
             if client.stop_daemon().await? {

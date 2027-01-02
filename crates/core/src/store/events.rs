@@ -164,6 +164,27 @@ impl Store {
         )
     }
 
+    /// Os eventos que dizem como está o plano da conversa ([`crate::plan_reminder::open_steps`]): as chamadas da `update_plan`, o
+    /// resultado delas, as listas da CLI e o fim dos turnos. As condições com `instr` evitam interpretar o resto do log.
+    pub(crate) fn plan_events(&self, task_id: Uuid) -> anyhow::Result<Vec<TaskEvent>> {
+        json_rows(
+            &self.read(),
+            "WITH calls AS MATERIALIZED (
+                 SELECT seq, json_extract(data, '$.id') AS id FROM events
+                 WHERE task_id = ?1 AND instr(data, '\"type\":\"tool_call\"') > 0
+                     AND json_extract(data, '$.name') = ?2 AND json_extract(data, '$.type') = 'tool_call'
+             )
+             SELECT data FROM events WHERE task_id = ?1 AND (
+                 seq IN (SELECT seq FROM calls)
+                 OR (instr(data, '\"type\":\"plan\"') > 0 AND json_extract(data, '$.type') = 'plan')
+                 OR (instr(data, '\"type\":\"result\"') > 0 AND json_extract(data, '$.type') = 'result')
+                 OR (EXISTS (SELECT 1 FROM calls) AND instr(data, '\"type\":\"tool_result\"') > 0
+                     AND json_extract(data, '$.id') IN (SELECT id FROM calls) AND json_extract(data, '$.type') = 'tool_result')
+             ) ORDER BY seq",
+            params![task_id.to_string(), crate::plan_reminder::av_tool()],
+        )
+    }
+
     /// Os textos das respostas do agent que citam um endereço `https`, sem ler o resto do log.
     pub(crate) fn replies_with_urls(&self, task_id: Uuid) -> anyhow::Result<Vec<String>> {
         let conn = self.read();

@@ -2407,6 +2407,9 @@ impl Runner {
         }
         // Um evento gravado substitui o pedaço que ainda não saiu.
         self.partial = None;
+        if let Some(idle) = self.mgr.inner.plan_idle.lock().unwrap().get_mut(&self.task.id) {
+            idle.note(&kind);
+        }
         if let Some(at) = self.mgr.inner.activity.lock().unwrap().get_mut(&self.task.id) {
             *at = Utc::now();
         }

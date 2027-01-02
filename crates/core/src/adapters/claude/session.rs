@@ -57,8 +57,8 @@ pub fn invocation(spec: &TaskSpec, program: PathBuf, turn: &Turn, attachments: &
 
 /// `--settings` da sessão viva: o Code Mode, como no modo por turno, e `idleCompaction: false`, para a CLI não
 /// chamar o modelo sozinha para compactar uma conversa parada.
-pub(super) fn settings(code_mode: bool) -> String {
-    json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false }).to_string()
+pub(super) fn settings(code_mode: bool) -> Value {
+    json!({ "env": { CODE_MODE_ENV: if code_mode { "1" } else { "0" } }, "idleCompaction": false })
 }
 
 /// O que fazer quando o próximo turno pede uma invocação diferente da que abriu o processo.
@@ -84,9 +84,11 @@ const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub fn reconcile(open: &Invocation, next: &Invocation) -> Reconcile {
     let (mut a, b) = (Args::of(&open.args), Args::of(&next.args));
     // Aberto para o Code Mode, mas a sessão que ele gravou não é: a CLI recusou o modo, e o processo já está sem ele.
-    let (on, off) = (settings(true), settings(false));
-    if b.rest.contains(&off.as_str()) {
-        a.rest.iter_mut().filter(|arg| **arg == on).for_each(|arg| *arg = &off);
+    let [on, off] = ["1", "0"].map(|value| format!("\"{CODE_MODE_ENV}\":\"{value}\""));
+    for arg in &mut a.rest {
+        if arg.contains(&on) && let Some(same) = b.rest.iter().find(|next| ***next == arg.replace(&on, &off)) {
+            *arg = same;
+        }
     }
     let env = |inv: &Invocation| -> Vec<(String, Option<String>)> {
         // O Code Mode já conta no `--settings`.
@@ -1187,6 +1189,9 @@ mod tests {
         assert_eq!(reconcile(&in_code, &next(&s, &Turn { code_mode: true, ..later.clone() })), Reconcile::Keep(Vec::new()));
         assert_eq!(reconcile(&open, &in_code), Reconcile::Reopen);
         assert_eq!(reconcile(&in_code, &next(&s, &later)), Reconcile::Keep(Vec::new()));
+        // O mesmo com o gancho do plano no `--settings`.
+        let linked = |turn: &Turn| Turn { code_mode: turn.code_mode, resume: turn.resume.clone(), ..mcp("http://127.0.0.1:7317/mcp/a", "t1") };
+        assert_eq!(reconcile(&next(&s, &linked(&code)), &next(&s, &linked(&later))), Reconcile::Keep(Vec::new()));
 
         // Anexo numa pasta que o processo já liberou serve; numa pasta nova, reabre.
         let attach = |path: &str| Turn { attachments: vec![crate::model::Attachment { name: "a".into(), path: path.into(), mime: "text/plain".into() }], ..first.clone() };

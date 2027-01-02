@@ -203,12 +203,19 @@ pub(crate) mod tests {
         // Sem prazo próprio, o Claude Code corta o `wait` em ~60 s.
         assert_eq!(config["mcpServers"]["agent_vision"]["timeout"], 600_000);
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision"]));
+        // O gancho do lembrete do plano, com o token só no ambiente; sem o MCP da tarefa, ele não vai.
+        let hooks = |args: &[String]| args.windows(2).find(|w| w[0] == "--settings").map(|w| serde_json::from_str::<Value>(&w[1]).unwrap()["hooks"].clone()).unwrap();
+        let hook = hooks(&args)["PostToolUse"][0]["hooks"][0].clone();
+        assert_eq!(hook["url"], "http://127.0.0.1:7317/mcp/abc/plan");
+        assert_eq!((&hook["headers"]["Authorization"], &hook["allowedEnvVars"]), (&json!("Bearer $AV_MCP_TOKEN"), &json!(["AV_MCP_TOKEN"])));
+        assert!(hooks(&alone.args).is_null());
 
         // Só leitura com MCP: `plan` bloquearia o MCP; vai `dontAsk` só com leitura.
         let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::ClaudeCode) };
         let args = build_invocation(&read_only, "claude".into(), &turn(&read_only)).args;
         assert!(args.windows(2).any(|w| w == ["--permission-mode", "dontAsk"]), "{args:?}");
         assert!(args.windows(2).any(|w| w == ["--tools", "Read,Grep,Glob"]));
+        assert!(hooks(&args).is_null(), "sem plano, sem gancho");
         assert!(args.windows(2).any(|w| w == ["--allowedTools", "mcp__agent_vision,Read,Grep,Glob"]));
         assert!(!args.contains(&"plan".to_string()));
         assert!(args.contains(&"--strict-mcp-config".to_string()));
@@ -232,10 +239,13 @@ pub(crate) mod tests {
             [
                 ("AV_MCP_URL".to_string(), orchestration.url.clone()),
                 ("AV_MCP_DELEGATE".to_string(), "1".to_string()),
-                token_env[0].clone()
+                token_env[0].clone(),
+                (crate::plan_reminder::OMP_ENV.to_string(), "1".to_string()),
             ]
         );
         assert!(no_token_in_argv(&inv.args), "{:?}", inv.args);
+        let read_only = TaskSpec { autonomy: Autonomy::ReadOnly, ..spec(AgentKind::Omp) };
+        assert!(!build_invocation(&read_only, "omp".into(), &turn(&read_only)).env.iter().any(|(k, _)| k == crate::plan_reminder::OMP_ENV));
 
         // Sem orquestração nada disso aparece.
         let inv = build_invocation(&s, "omp".into(), &Turn::first(&s));
@@ -1243,6 +1253,10 @@ mod agy {
         // O arquivo leva só o comando da ponte: nada de endereço nem token.
         let config = crate::adapters::agy::mcp_config(std::path::Path::new("/usr/bin/av"));
         assert_eq!(config["mcpServers"]["agent_vision"], json!({ "command": "/usr/bin/av", "args": ["mcp", "task"], "timeoutSeconds": 600 }));
+        // O gancho do lembrete do plano também não.
+        let hook = crate::adapters::agy::plan_hook(std::path::Path::new("/usr/meu bin/av"))["agent-vision-plan"]["PreInvocation"][0].clone();
+        let quoted = if cfg!(windows) { "\"/usr/meu bin/av\" plan-hook" } else { "'/usr/meu bin/av' plan-hook" };
+        assert_eq!(hook, json!({ "type": "command", "command": quoted, "timeout": 5 }));
     }
 
     #[test]

@@ -306,6 +306,7 @@ pub fn omp_extension_source() -> String {
         .replace("__URL_ENV__", OMP_URL_ENV)
         .replace("__DELEGATE_ENV__", OMP_DELEGATE_ENV)
         .replace("__READ_ONLY_ENV__", OMP_READ_ONLY_ENV)
+        .replace("__PLAN_REMINDER_ENV__", crate::plan_reminder::OMP_ENV)
         .replace("__TOKEN_ENV__", crate::adapters::MCP_TOKEN_ENV)
 }
 
@@ -854,7 +855,7 @@ pub const UPDATE_PLAN: Tool = Tool {
     doc: "Mantém a lista de passos que o usuário acompanha acima do campo da conversa. Use em trabalho com três ou mais \
           passos; em pedido simples ou pergunta, não. Chame sempre na mesma mensagem que outra ferramenta, para não gastar \
           uma rodada: `steps` com o plano inteiro junto da primeira chamada do trabalho (o primeiro passo já fica em \
-          andamento) e `advance` junto da chamada que começa cada passo seguinte. O último fecha sozinho quando o turno \
+          andamento) e `advance` assim que cada passo terminar, junto da chamada que começa o seguinte, sem juntar vários. O último fecha sozinho quando o turno \
           acaba bem; se ele ficar para outro turno, mande `advance` ao concluí-lo. Se o plano mudar, ou depois de a conversa ser resumida, mande `steps` de novo com `current`. Não \
           repita a lista no texto.",
     params: &[
@@ -1909,6 +1910,7 @@ mod tests {
         assert!(source.contains(OMP_URL_ENV));
         assert!(source.contains(&format!("process.env.{}", crate::adapters::MCP_TOKEN_ENV)));
         assert!(source.contains("authorization: `Bearer ${token}`"));
+        assert!(source.contains(&format!("process.env.{} === \"1\"", crate::plan_reminder::OMP_ENV)));
         for tool in TOOLS {
             assert!(source.contains(&format!("\"name\":\"{}\"", tool.name)), "{}", tool.name);
         }

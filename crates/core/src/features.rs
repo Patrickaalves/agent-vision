@@ -225,7 +225,7 @@ fn claude(feature: Feature) -> Answer {
         | Feature::ForkConversation => YES,
         Feature::CompactionLimit => answer(Native, "Pela variável `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, que vence o valor por modelo do `settings.json`. A CLI compacta um pouco antes do limite. Conferido com a 2.1.358 pelo `/context`, sem encher uma conversa."),
         Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 2.1.358."),
-        Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe."),
+        Feature::Plan => answer(Native, "Pela ferramenta `update_plan` do agent-vision, sempre carregada: a da CLI fica atrás de uma busca que o agent não faz sozinho (conferido com a 2.1.358). Tarefa só leitura não a recebe. O daemon lembra o agent do plano parado."),
         Feature::RewindFiles => answer(Native, "Voltam os arquivos que as ferramentas de edição da CLI mudaram ou criaram, inteiros: uma edição sua neles desde então se perde. O que um comando mudou fica."),
         Feature::SlashCommands => answer(Native, "Os embutidos, os do projeto e as skills. Os que só servem à TUI ficam de fora."),
         Feature::ContextBreakdown => answer(Native, "Pelo controle `get_context_usage`, sem chamar o modelo. Conferido com a 2.1.358."),
@@ -258,7 +258,7 @@ fn codex(feature: Feature) -> Answer {
         | Feature::ForkConversation => YES,
         Feature::CompactionLimit => answer(Native, "Pela chave `model_auto_compact_token_limit`. Com a 0.179.0, a compactação começou no limite; o fim dela não foi conferido."),
         Feature::Subagents => answer(Native, "Nas sessões do terminal, com registros reais. Nas tarefas e nos chats, pelo esquema do `app-server` 0.179.0 e com registros de teste: falta conferir com uma execução real."),
-        Feature::Plan => answer(Native, "A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo."),
+        Feature::Plan => answer(Native, "A ferramenta `update_plan` vem desligada na 0.179.0; o daemon a liga e orienta o agent a usá-la em trabalho com várias etapas. Conferido só até o pedido ao provedor, sem uma resposta real do modelo. Sem o lembrete do plano parado: a CLI só roda os ganchos que o usuário aprovou."),
         Feature::PartialThinking => answer(Native, "Só o resumo, que é o que a CLI mostra, e com a sessão viva. O daemon o pede quando o seu `config.toml` não escolhe um. Conferido com a 0.179.0 e um provedor de teste."),
         Feature::BlockingQuestion => answer(Native, "Pelo recurso `default_mode_request_user_input`, que a CLI marca como em desenvolvimento e o daemon liga. Só o agent principal pergunta. Conferido com a 0.179.0 e um provedor de teste."),
         Feature::SideQuestion => answer(Adapted, "A pergunta vai a uma cópia só leitura da conversa, que não é gravada."),
@@ -288,7 +288,7 @@ fn omp(feature: Feature) -> Answer {
         | Feature::ForkConversation => YES,
         Feature::CompactionLimit => answer(Native, "Por um arquivo de configuração a mais (`--config`), que desliga os limites por modelo do usuário. Conferido com a 19.8.14."),
         Feature::Subagents => answer(Native, "Nas tarefas, nos chats e nas sessões do terminal. Conferido com a 19.8.6."),
-        Feature::Plan => answer(Native, "O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação."),
+        Feature::Plan => answer(Native, "O daemon orienta o agent a usar a ferramenta `todo` em trabalho com várias etapas; no teste, ele não montou o plano sem a orientação. O daemon lembra o agent do plano parado, além do lembrete da própria CLI."),
         Feature::StopCommand => answer(
             Adapted,
             "Com um comando em segundo plano, a CLI não tem um pedido para encerrar só ele: o processo é encerrado, e a próxima \
@@ -331,7 +331,7 @@ fn agy(feature: Feature) -> Answer {
         | Feature::McpStatus
         | Feature::RewindConversation
         | Feature::ForkConversation => YES,
-        Feature::Plan => answer(Native, "O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas."),
+        Feature::Plan => answer(Native, "O agent às vezes monta o plano sozinho; o daemon o orienta a usar `update_steps` em trabalho com várias etapas e o lembra do plano parado."),
         Feature::PartialThinking => answer(Native, "Só com a sessão viva. Abrindo a CLI a cada mensagem, ela informa só quantos tokens ele usou. Conferido com a 1.6.4."),
         Feature::Retry => answer(
             Native,

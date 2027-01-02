@@ -418,6 +418,9 @@ struct Inner {
     /// Token de cada tarefa no `/mcp/{id}`, só em memória: criado quando o turno abre e apagado
     /// quando ele acaba e no desligamento ([`Manager::task_token_matches`]).
     task_tokens: Mutex<HashMap<Uuid, String>>,
+    /// Há quantas ferramentas o plano de cada tarefa está parado ([`crate::plan_reminder`]); dura o que dura o token dela. Trava
+    /// folha.
+    plan_idle: Mutex<HashMap<Uuid, crate::plan_reminder::Idle>>,
     /// Os limites em uso ([`Manager::limits`]). Os de subtarefas mudam com o daemon no ar ([`subtask_limits`]): leia na
     /// hora de conferir. Trava folha.
     limits: std::sync::RwLock<Limits>,
@@ -942,6 +945,7 @@ impl Manager {
                 orchestration: OnceLock::new(),
                 agy_bridge: OnceLock::new(),
                 task_tokens: Mutex::new(HashMap::new()),
+                plan_idle: Mutex::default(),
                 limits: std::sync::RwLock::new(current_limits),
                 startup_limits: limits,
                 saving_limits: Mutex::default(),

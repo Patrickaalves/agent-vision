@@ -51,6 +51,7 @@ pub mod packages;
 pub mod panels;
 pub mod paths;
 pub mod process;
+pub mod plan_reminder;
 pub mod plugin_usage;
 pub mod preferences;
 pub mod problems;

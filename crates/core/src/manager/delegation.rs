@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::adapters::Orchestration;
 use crate::model::{Autonomy, Preset, Task, TaskSpec, TaskStatus};
+use crate::plan_reminder::{self, HookCall, Switches};
 
 use super::{Delegation, Manager, ManagerError, Result, SubmitOptions};
 
@@ -51,6 +52,16 @@ impl Manager {
         let config = crate::adapters::agy::mcp_config(&av);
         let written = std::fs::create_dir_all(dir.join(".agents"))
             .and_then(|()| std::fs::write(dir.join(".agents").join("mcp_config.json"), serde_json::to_vec_pretty(&config).unwrap_or_default()));
+        // O gancho do lembrete do plano ([`crate::plan_reminder`]). Com ele desligado, o de antes sai.
+        let hooks = dir.join(".agents").join("hooks.json");
+        let hooked = if Switches::current().on() {
+            std::fs::write(&hooks, serde_json::to_vec_pretty(&crate::adapters::agy::plan_hook(&av)).unwrap_or_default())
+        } else {
+            std::fs::remove_file(&hooks).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        };
+        if let Err(e) = hooked {
+            tracing::warn!("lembrete do plano no Antigravity: falha em {}: {e}", hooks.display());
+        }
         match written {
             Ok(()) => Some(dir),
             Err(e) => {
@@ -433,6 +444,7 @@ impl Manager {
     pub(super) fn issue_task_token(&self, id: Uuid) -> String {
         let token = crate::secret::random_token();
         self.inner.task_tokens.lock().unwrap().insert(id, token.clone());
+        self.inner.plan_idle.lock().unwrap().entry(id).or_default();
         token
     }
 
@@ -460,7 +472,27 @@ impl Manager {
         let mut tokens = self.inner.task_tokens.lock().unwrap();
         if tokens.get(&id).is_some_and(|current| current == token) {
             tokens.remove(&id);
+            drop(tokens);
+            self.inner.plan_idle.lock().unwrap().remove(&id);
         }
+    }
+
+    /// O lembrete do plano, se for a hora ([`crate::plan_reminder`]): a CLI da tarefa pergunta pelo gancho. Lê o log só ao chegar
+    /// ao limite: fora do runtime.
+    pub fn plan_reminder(&self, id: Uuid, call: &HookCall) -> Result<Option<String>> {
+        self.plan_reminder_with(id, call, Switches::current())
+    }
+
+    fn plan_reminder_with(&self, id: Uuid, call: &HookCall, switches: Switches) -> Result<Option<String>> {
+        let due = || self.inner.plan_idle.lock().unwrap().get_mut(&id).is_some_and(|idle| idle.due(switches.every));
+        if switches.every == 0 || !call.reaches_agent() || !due() {
+            return Ok(None);
+        }
+        let task = self.get_task(id)?;
+        let Some(every) = switches.every_for(&task.spec) else { return Ok(None) };
+        let events = self.inner.store.plan_events(id)?;
+        let open = plan_reminder::open_steps(events.iter().map(|event| &event.kind));
+        Ok((open > 0).then(|| plan_reminder::text(task.spec.agent, open, every)))
     }
 }
 
@@ -525,6 +557,47 @@ mod tests {
         assert_eq!(count_in_window(&tasks, 48, now), 3);
         // Janela 0: todas contam, como antes.
         assert_eq!(count_in_window(&tasks, 0, now), 4);
+    }
+
+    #[tokio::test]
+    async fn o_lembrete_do_plano_sai_dos_eventos_da_conversa() {
+        use crate::plan_reminder::{HookCall, Switches};
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let used = |id: &str, name: &str, input: serde_json::Value| [
+            json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "id": id, "name": name, "input": input }] } }),
+            json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "content": "ok" }] } }),
+        ];
+        let plan = used("p", "mcp__agent_vision__update_plan", json!({ "steps": ["ler", "mudar"] }));
+        let work = (0..3).flat_map(|i| used(&format!("t{i}"), "Bash", json!({ "command": "ls" })));
+        let lines: Vec<String> = plan.into_iter().chain(work).map(|line| line.to_string()).collect();
+        std::fs::write(dir.path().join("saida"), lines.join("\n") + "\n").unwrap();
+        let cli = av_fake_cli::sh(&dir.path().join("claude"), "cat saida; sleep 20");
+        let mgr = crate::Manager::with_limits(
+            crate::Store::in_memory().unwrap(),
+            std::collections::HashMap::from([(crate::AgentKind::ClaudeCode, cli)]),
+            crate::manager::Limits { live_sessions: 0, ..Default::default() },
+        )
+        .unwrap();
+        mgr.enable_orchestration("http://127.0.0.1:1/mcp");
+        let task = mgr.submit(serde_json::from_value(json!({ "agent": "claude_code", "prompt": "p", "cwd": dir.path() })).unwrap()).unwrap();
+        let done = || mgr.events(task.id, None).unwrap().iter().filter(|e| matches!(e.kind, crate::EventKind::ToolResult { .. })).count();
+        for _ in 0..200 {
+            if done() == 4 { break }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(done(), 4);
+
+        let on = Switches { agent_plan: true, claude_plan_tools: true, every: 3 };
+        let ask = |call: serde_json::Value, switches| mgr.plan_reminder_with(task.id, &serde_json::from_value::<HookCall>(call).unwrap(), switches).unwrap();
+        let main = || json!({ "tool_name": "Bash", "tool_use_id": "t2" });
+        assert_eq!(ask(main(), Switches { every: 4, ..on }), None, "a da própria `update_plan` não conta");
+        assert_eq!(ask(main(), Switches { every: 0, ..on }), None);
+        assert_eq!(ask(json!({ "agent_id": "a1" }), on), None, "subagent");
+        let text = ask(main(), on).unwrap();
+        assert!(text.contains("2 passos abertos") && text.contains("`update_plan`"), "{text}");
+        assert_eq!(ask(main(), on), None, "só de novo depois de outras três");
+        mgr.cancel(task.id).unwrap();
     }
 
     #[tokio::test]

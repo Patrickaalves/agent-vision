@@ -565,6 +565,15 @@ pub(crate) fn mcp_config(av: &Path) -> Value {
     } } })
 }
 
+/// O `.agents/hooks.json` da mesma pasta: antes de cada chamada ao modelo, o `av plan-hook` pergunta ao daemon se é hora do
+/// lembrete do plano ([`crate::plan_reminder`]). A CLI soma os ganchos da pasta aos do usuário (conferido com a 1.6.7) e, no
+/// Windows, abre o programa entre aspas sem precisar do PowerShell.
+pub(crate) fn plan_hook(av: &Path) -> Value {
+    let av = av.display().to_string();
+    let av = if cfg!(windows) { format!("\"{av}\"") } else { format!("'{}'", av.replace('\'', "'\\''")) };
+    json!({ "agent-vision-plan": { "PreInvocation": [{ "type": "command", "command": format!("{av} plan-hook"), "timeout": 5 }] } })
+}
+
 /// `usage` do Antigravity. A entrada não inclui a lida do cache (`cache_read_tokens` vem à parte, e o
 /// `total_tokens` é entrada mais saída), e o raciocínio (`thinking_tokens`) já está na saída.
 pub(crate) fn agy_tokens(usage: &Value) -> Option<TokenUsage> {

@@ -356,6 +356,24 @@ pub(crate) async fn post(
     reply(id, result)
 }
 
+/// `POST /mcp/{task}/plan`: o gancho da CLI da tarefa pergunta pelo lembrete do plano ([`av_core::plan_reminder`]). A resposta é a
+/// de um gancho `PostToolUse`, ou nada.
+pub(crate) async fn plan_reminder(
+    State(s): State<AppState>,
+    Path(task): Path<Uuid>,
+    Json(call): Json<av_core::plan_reminder::HookCall>,
+) -> Response {
+    match crate::routes::off_runtime(move || s.manager.plan_reminder(task, &call)).await {
+        Ok(Ok(Some(text))) => Json(av_core::plan_reminder::hook_output(&text)).into_response(),
+        Ok(Ok(None)) => StatusCode::OK.into_response(),
+        Ok(Err(e)) => {
+            tracing::warn!(%task, "lembrete do plano: {e}");
+            StatusCode::OK.into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
 fn reply(id: Value, result: Result<Value, (i64, String)>) -> Response {
     Json(match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -793,6 +811,37 @@ echo '{"type":"result","subtype":"success","result":"ok"}'"#);
         assert!(tools(send("POST", hub.clone(), master.clone(), list.clone()).await.1).is_empty());
         assert!(send("PUT", uri, master.clone(), json!({ "autonomy": null })).await.0.is_success());
         assert!(tools(send("POST", format!("{hub}&session=sessao-um"), master, list).await.1).is_empty());
+    }
+
+    /// O gancho do plano usa o token da tarefa, aceita a saída grande da ferramenta e não diz nada fora da hora.
+    #[tokio::test]
+    async fn o_gancho_do_plano_so_atende_a_propria_tarefa() {
+        let manager = Manager::with_binaries(av_core::Store::in_memory().unwrap(),
+            [(av_core::AgentKind::ClaudeCode, std::env::current_exe().unwrap())].into()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = router(manager.clone(), &Config::for_tests());
+        let submit = || manager.submit(serde_json::from_value(json!({
+            "agent": "claude_code", "prompt": "avulsa", "cwd": dir.path(), "start_at": chrono::Utc::now() + chrono::Duration::days(1)
+        })).unwrap()).unwrap().id;
+        let (mine, other) = (submit(), submit());
+        let (token, others) = (manager.issue_task_token_for_tests(mine), manager.issue_task_token_for_tests(other));
+        let ask = |path: String, token: &str| {
+            let body = json!({ "tool_name": "Bash", "tool_use_id": "t", "tool_response": "x".repeat(5 * 1024 * 1024) });
+            let req = Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::from(body.to_string())).unwrap();
+            let app = app.clone();
+            async move {
+                let resp = app.oneshot(req).await.unwrap();
+                (resp.status(), axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap())
+            }
+        };
+        let (status, body) = ask(format!("/mcp/{mine}/plan"), &token).await;
+        assert_eq!((status, body.len()), (StatusCode::OK, 0));
+        for (path, token) in [(format!("/mcp/{mine}/plan"), others.as_str()), (format!("/mcp/{mine}/plan"), ""), (format!("/mcp/{mine}/outra"), &token)] {
+            assert!(!ask(path.clone(), token).await.0.is_success(), "{path}");
+        }
     }
 
     /// A tarefa que fala com o usuário recebe as `question_*`, nenhuma delas responde, e a rota da resposta é só do token

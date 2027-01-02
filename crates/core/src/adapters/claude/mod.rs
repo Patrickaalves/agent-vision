@@ -5,6 +5,7 @@ pub mod session;
 
 use super::*;
 use crate::model::{Autonomy, CompactTrigger, LimitStatus, ModelTurn, StopReason, Cumulative, ToolPatch};
+use crate::plan_reminder::Switches;
 
 pub(super) struct ClaudeCode;
 
@@ -147,8 +148,11 @@ fn invocation_for(spec: &TaskSpec, program: PathBuf, turn: &Turn, live: bool) ->
         }
     }
     // Fixo nos dois sentidos: quem decide é o turno, e um `settings.json` com o modo ligado não o liga aqui.
-    let settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
-    args.extend(["--settings".into(), settings]);
+    let mut settings = if live { session::settings(turn.code_mode) } else { code_mode_settings(turn.code_mode) };
+    if let Some(o) = turn.orchestration.as_ref().filter(|_| Switches::current().every_for(spec).is_some()) {
+        settings["hooks"] = plan_hook(o);
+    }
+    args.extend(["--settings".into(), settings.to_string()]);
     for dir in turn.attachment_dirs() {
         args.extend(["--add-dir".into(), dir]);
     }
@@ -258,6 +262,18 @@ fn mcp_args(o: &Orchestration, allowed: String) -> (Vec<String>, Vec<(String, St
     (vec!["--mcp-config".into(), config.to_string(), "--allowedTools".into(), allowed], vec![token_env(o)])
 }
 
+
+/// O gancho que conta ao daemon cada ferramenta concluída e traz o lembrete do plano ([`crate::plan_reminder`]). Soma-se aos
+/// ganchos do usuário, e a falha dele não para o agent (conferido com a 2.1.358). Como no [`mcp_args`], o token só vai no ambiente.
+fn plan_hook(o: &Orchestration) -> Value {
+    json!({ "PostToolUse": [{ "hooks": [{
+        "type": "http",
+        "url": format!("{}/plan", o.url),
+        "headers": { "Authorization": format!("Bearer ${MCP_TOKEN_ENV}") },
+        "allowedEnvVars": [MCP_TOKEN_ENV],
+        "timeout": 5,
+    }] }] })
+}
 
 /// O script de uma chamada feita em Code Mode. A CLI não manda o script no stream, mas a chamada de dentro dele tem um
 /// id próprio e leva o id da resposta que o escreveu. O título só está no histórico, e quem o procura é o `Runner`.

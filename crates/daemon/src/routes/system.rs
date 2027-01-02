@@ -247,7 +247,7 @@ const PANEL_ENV: &[&str] = &[
     "AV_SESSION_SCAN_SECS", "AV_SESSION_WATCH_SECS", "AV_WORK_WATCH_SECS", "AV_BOT_PR_WATCH_SECS",
     "AV_TASK_PR_WATCH_SECS", "AV_IDLE_WATCH_FACTOR", "AV_SCHEDULES",
     "AV_SERVICE_STOP_SECS", "AV_SERVICE_HEALTH_SECS", "AV_TASK_SERVICES_MAX", "AV_JDK_DIRS",
-    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
+    "AV_CREDENTIAL_TTL_SECS", "AV_STDIO_IDLE_SECS", "AV_TOOL_OUTPUT_CHARS", "AV_CLAUDE_PLAN_TOOLS", "AV_AGENT_PLAN", "AV_PLAN_REMINDER_TOOLS", "AV_SIBLING_NOTES", "AV_CODEX_REASONING_SUMMARY", "AV_CLAUDE_THINKING_SUMMARY", "AV_AGENT_QUESTIONS", "AV_CONVERSATION_LINKS", "AV_PANEL_FIXES",
     "AV_CLAUDE_HOMES", "AV_LIMITS_DIR",
     "AV_BENCHMARKS_TTL_HOURS",
     "AV_LOG", "AV_LOG_MB",
@@ -327,6 +327,8 @@ struct SystemInfo {
     sibling_notes: bool,
     /// Os PRs e as issues entram sozinhos na conversa (`AV_CONVERSATION_LINKS`).
     conversation_links: bool,
+    /// De quantas em quantas ferramentas o agent é lembrado do plano (`AV_PLAN_REMINDER_TOOLS`).
+    plan_reminder_tools: u32,
     /// Correções seguidas de um painel (`AV_PANEL_FIXES`).
     panel_fixes: u32,
     skills_dir: String,
@@ -469,6 +471,7 @@ async fn system(State(s): State<AppState>) -> ApiResult<Json<SystemInfo>> {
         agent_questions: av_core::adapters::agent_questions(),
         sibling_notes: av_core::adapters::sibling_notes(),
         conversation_links: av_core::manager::links_enabled(),
+        plan_reminder_tools: av_core::adapters::plan_reminder_tools(),
         panel_fixes: av_core::adapters::panel_fixes(),
         skills_dir: s.manager.skills_dir().display().to_string(),
         jdk_dirs: av_core::service_profiles::jdk::configured_dirs().iter().map(|p| p.display().to_string()).collect(),

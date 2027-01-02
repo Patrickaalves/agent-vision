@@ -15,6 +15,8 @@ const VARIAVEIS_FORA_DA_DOC: &[&str] = &[
     "AV_MCP_URL",
     // O daemon define para a CLI de cada tarefa (token dela no `/mcp/{id}`); ninguém configura.
     "AV_MCP_TOKEN",
+    // O daemon liga com ela o lembrete do plano na extensão do Oh My Pi; o usuário configura a `AV_PLAN_REMINDER_TOOLS`.
+    "AV_PLAN_REMINDER",
     // O daemon define em toda CLI que abre para um agent (o `av mcp` a reconhece); ninguém configura.
     "AV_TASK",
     // O daemon define para o roteiro dos serviços no Windows (os passos em JSON); ninguém configura.

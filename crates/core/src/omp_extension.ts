@@ -72,6 +72,27 @@ export default function agentVision(pi) {
 		}
 	}
 
+	// O lembrete do plano: a cada ferramenta, pergunta ao daemon se ele está parado. O texto vai como contexto ao lado do
+	// resultado, que fica como está. Um subagent e uma chamada de dentro de um script não perguntam.
+	if (process.env.__PLAN_REMINDER_ENV__ === "1") {
+		pi.on("tool_result", async (event, ctx) => {
+			if (event.isError || event.parentToolCallId || ctx?.agent?.kind === "sub") return;
+			try {
+				const response = await fetch(`${url}/plan`, {
+					method: "POST",
+					headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+					body: "{}",
+					signal: AbortSignal.timeout(5000),
+				});
+				const text = response.ok ? await response.text() : "";
+				const additionalContext = text && JSON.parse(text)?.hookSpecificOutput?.additionalContext;
+				if (additionalContext) return { additionalContext };
+			} catch {
+				// Sem o daemon, só não há lembrete.
+			}
+		});
+	}
+
 	const orchestration = new Set(TOOLS.map(tool => tool.name));
 
 	pi.registerTool({

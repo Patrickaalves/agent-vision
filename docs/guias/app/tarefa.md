@@ -520,6 +520,21 @@ O agent às vezes termina o trabalho sem marcar os passos. Por isso a faixa sai 
 Para tirar a faixa antes disso, com a tarefa parada, use o **X** (**Dispensar plano**). Ele esconde só aquele plano, em qualquer
 janela e também depois de recarregar, e o agent não fica sabendo. Um plano com algum passo novo aparece normalmente.
 
+### Plano parado
+
+Com o agent trabalhando e um passo aberto, a faixa mostra **sem atualização há 12 min** quando ele não mexe no plano há
+5 minutos ou mais. O trabalho pode estar adiante do que a lista diz. O app não adivinha o passo de agora nem marca nada.
+O tempo conta da última atualização feita pelo agent e continua certo depois de recarregar. Quando um plano antigo volta com um
+turno novo, o aviso espera 5 minutos desse turno.
+
+Para isso acontecer menos, o daemon lembra o agent de marcar o que já terminou a cada 8 ferramentas concluídas sem mexer no
+plano. O lembrete vai junto do trabalho que já está em andamento, sem abrir outra rodada, e não aparece na conversa. Qualquer
+atualização do plano zera a conta. Subagents, tarefas só leitura e planos completos não recebem lembrete, e o Codex também não, porque só roda ganchos
+que você aprovou na configuração dele. O modelo ainda pode ignorar o aviso. `AV_PLAN_REMINDER_TOOLS` [muda o
+intervalo ou desliga o lembrete](../../referencia/ambiente.md#conexões).
+
+### Quando o agent monta um plano
+
 O daemon orienta as quatro CLIs a montar o plano quando o trabalho tem várias etapas; num pedido simples, ele não
 aparece. Quem decide é o modelo, então um trabalho longo ainda pode ficar sem plano. Tarefa só leitura não recebe a
 orientação. No Codex e no Antigravity ela vai no começo da conversa, então vale para as conversas novas. Manter o plano gasta algumas
