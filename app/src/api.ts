@@ -218,6 +218,8 @@ import type { Collection, Featured, InstalledPackage, Localized, PackageContent,
 export type { Collection, Featured, InstalledPackage, Localized, PackageContent, PackageInstall, PackageItem, PackagePage, PackagePlan, PackageRef, PageChange, PageCover, PageImage, PageShot, PlannedItem, StorePackage, StoreView };
 export type { ContextBreak, ContextGroup, ContextHistory, ContextPart, ContextTask, ContextTurn };
 export type { BenchmarkCache, ModelBenchmark, UsageRecalculated };
+import type { ChatCommand, ReviewCheck } from "@/bindings/core";
+export type { ChatCommand, ReviewCheck };
 import type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage } from "@/bindings/core";
 export type { BackgroundCommand, BackgroundTask, ChatKind, CliSubagent, CommandDetail, PlanItem, PlanStatus, StopReason, ToolImage };
 import type { PendingApproval, Preference, ProjectOrigin, PullReport } from "@/bindings/core";
@@ -983,7 +985,7 @@ export interface PluginManifest {
   description?: string;
   command: string[];
   contributes: { actions?: PluginAction[]; events: boolean; tools: boolean; settings?: string; work_items?: { label: string };
-    triggers?: PluginTriggerInfo[]; connections?: SuggestedConnection[] };
+    triggers?: PluginTriggerInfo[]; connections?: SuggestedConnection[]; chat_commands?: { id: string; label: string; workflow?: string }[] };
   /** O provedor que o plugin é, e o que ele atende. */
   provides?: { provider: IntegrationProvider; label: string; capabilities: Capability[] };
   permissions: PluginPermissions;
@@ -2228,6 +2230,11 @@ export const api = {
   cancelWatch: (id: string, watch: string) => request<Watch[]>(`/tasks/${id}/watches/${watch}`, { method: "DELETE" }),
   taskReview: (id: string, scope?: "all" | "last_turn") =>
     request<TaskReview>(`/tasks/${id}/review${scope === "last_turn" ? "?scope=last_turn" : ""}`),
+  /** O que os plugins acharam no diff. `refresh`: pergunta de novo a eles. */
+  reviewChecks: (id: string, refresh = false) =>
+    request<{ checks: ReviewCheck[] }>(`/tasks/${id}/review-checks${refresh ? "?refresh=true" : ""}`).then((reply) => reply.checks),
+  /** Os comandos do agent-vision que esta conversa pode rodar. */
+  chatCommands: (task: string) => request<ChatCommand[]>(`/chat-commands?task=${task}`),
   taskFiles: (id: string, path: string) =>
     request<TaskFileListing>(`/tasks/${id}/files?path=${encodeURIComponent(path)}`),
   taskFile: (id: string, path: string) =>
