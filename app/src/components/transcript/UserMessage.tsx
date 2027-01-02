@@ -5,6 +5,7 @@ import type { UIMessage } from "@tanstack/ai";
 import { useTranslation } from "react-i18next";
 import { FileTextIcon } from "lucide-react";
 import { agentNotes } from "@/lib/agent-messages";
+import { splitAppText } from "@/lib/app-text";
 import { splitCommandResults } from "@/lib/command-results";
 import { cx } from "@/lib/cx";
 import { daemonNote } from "@/lib/daemon-notes";
@@ -25,15 +26,18 @@ import { AgentNoteView } from "./AgentMessages";
 import { AuthoredMessage } from "./AuthoredMessage";
 import { OutcomeRow } from "./rows";
 import { ScreenLink } from "./ScreenLink";
+import { SentContext } from "./SentContext";
+import { SentExtras } from "./SentExtras";
 import { PlainButton } from "@/components/PlainButton";
 
 // Mensagens antigas não mudam de identidade (`createTranscript`): o `memo` poupa o Markdown delas.
 export const UserMessage = memo(function UserMessage({ message, agentLink, taskId }: { message: UIMessage; agentLink?: AgentLink; taskId?: string }) {
   const { t } = useTranslation();
   const whole = message.parts.map((p) => (p.type === "text" ? p.content : "")).join("");
-  const { text, results, screen } = useMemo(() => {
+  const { text, results, screen, references, plan, conversation } = useMemo(() => {
     const { text: sent, results } = splitCommandResults(whole);
-    return { ...splitScreen(sent), results };
+    const { text: written, screen } = splitScreen(sent);
+    return { ...splitAppText(written), screen, results };
   }, [whole]);
   const attachments = metadataOf(message)?.attachments ?? [];
   const author = metadataOf(message)?.author;
@@ -63,6 +67,8 @@ export const UserMessage = memo(function UserMessage({ message, agentLink, taskI
           </div>
         </MessageMenu>
       )}
+      <SentExtras plan={plan} conversation={conversation} />
+      {references.length > 0 && <SentContext references={references} />}
       {screen && <ScreenLink screen={screen} />}
       {results.length > 0 && <SentCommands results={results} />}
       <div className="flex items-center gap-2">
