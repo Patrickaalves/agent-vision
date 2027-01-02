@@ -4,8 +4,15 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { createAgent } from "@ui-sdk/react/agent";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiError, api, type Delivery, type Project, type Task } from "@/api";
+import { TaskTree } from "@/components/TaskTree";
 import { createAppRouter } from "@/router";
 import { taskDefaults, taskCountsDefaults } from "@/test/fixtures";
+
+const drawn = vi.hoisted(() => ({ faces: 0 }));
+vi.mock("@/components/TaskFace", async (original) => {
+  const real = await original<typeof import("@/components/TaskFace")>();
+  return { ...real, TaskFace: (props: Parameters<typeof real.TaskFace>[0]) => { drawn.faces++; return real.TaskFace(props); } };
+});
 
 const root: Task = { ...taskDefaults,
   id: "raiz-0000",
@@ -244,4 +251,22 @@ test("entrega retida traduz o motivo pelo código; outro código mostra o texto 
   ]);
   renderAt(blocked.id);
   expect(await screen.findByText("A worktree da tarefa que delegou não está mais aberta. · disco cheio")).toBeTruthy();
+});
+
+test("o relógio da árvore anda sem redesenhar as tarefas", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Só a tarefa aberta, que não é link: a árvore dispensa o roteador.
+  const task = { ...sibling, started_at: new Date().toISOString() };
+  render(<QueryClientProvider client={client}><TaskTree task={task} tasks={[task]} /></QueryClientProvider>);
+  const item = await screen.findByRole("treeitem");
+  const tick = async () => {
+    const text = item.textContent;
+    await waitFor(() => expect(item.textContent).not.toBe(text), { timeout: 3000 });
+  };
+  // A primeira virada espera a árvore assentar.
+  await tick();
+  const faces = drawn.faces;
+  expect(faces).toBeGreaterThan(0);
+  await tick();
+  expect(drawn.faces).toBe(faces);
 });

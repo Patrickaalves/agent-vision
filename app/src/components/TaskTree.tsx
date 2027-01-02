@@ -6,12 +6,12 @@ import { ChevronDownIcon, NetworkIcon } from "lucide-react";
 import { DetailGroup } from "./DetailGroup";
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { AGENT_LABEL, type Task, type TaskStatus } from "@/api";
-import { useNow } from "@/hooks/use-now";
-import { duration, money } from "@/lib/format";
+import { money } from "@/lib/format";
 import { costText, taskParts, useCostDisplay } from "@/lib/cost";
 import { branchIds, buildTaskTree, countStatuses, type TaskTreeNode } from "@/lib/task-tree";
 import { taskName } from "@/lib/task-name";
 import { cx } from "@/lib/cx";
+import { TaskDuration } from "./LiveTime";
 import { StatusDot } from "./StatusBadge";
 import { TaskFace } from "./TaskFace";
 
@@ -67,7 +67,6 @@ export function TaskTree({ task, tasks }: { task: Task; tasks: Task[] }) {
 
 function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: string }) {
   const { t } = useTranslation();
-  const now = useNow();
   const { task } = node;
   const current = task.id === currentId;
   const branch = node.children.length > 0;
@@ -102,7 +101,7 @@ function TaskTreeItem({ node, currentId }: { node: TaskTreeNode; currentId: stri
         <span className={cx("min-w-0 flex-1 truncate", current && "font-medium")}>{taskName(task)}</span>
         {/* O resto está na dica e para leitores de tela: na largura do painel, só cabem estado, título e tempo. */}
         <span className="sr-only">{details.join(" · ")}</span>
-        <span className="text-muted-fg shrink-0 text-xs tabular-nums">{duration(task, now)}</span>
+        <span className="text-muted-fg shrink-0 text-xs tabular-nums"><TaskDuration task={task} /></span>
       </TreeItemLabel></TaskMenu>
       {branch && (
         <TreeGroup>

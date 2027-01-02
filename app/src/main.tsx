@@ -10,8 +10,11 @@ import { dropEarly } from "@/lib/early";
 import { preloadScreens } from "@/lib/lazy-screen";
 import { reportUiError } from "@/lib/ui-log";
 import { revealWhenReady, warmCache } from "@/lib/opening";
+import { paceAnimations } from "@/lib/paced-animations";
 import { loadOpeningScreen, router } from "@/router";
 import "@/index.css";
+
+paceAnimations();
 
 // O token do desktop antes de montar: os WebSockets abrem já com ele.
 // A tela que vai abrir também: ela entra já desenhada, sem passar pelo aviso de carregando.

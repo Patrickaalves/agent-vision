@@ -57,3 +57,17 @@ test("mesma pasta, profundidade, nome e caminho relativo nos dois formatos", () 
   expect(trimPath("/p//")).toBe("/p");
   expect(trimPath("/")).toBe("/");
 });
+
+test("com a mesma lista, cada pasta só é comparada uma vez; a lista nova vale na hora", () => {
+  let reads = 0;
+  const counted = { id: "app", name: "app", get path() { reads++; return String.raw`C:\app`; } } as Project;
+  const projects = [counted];
+  expect(projectOf(String.raw`C:\app\src`, projects)?.name).toBe("app");
+  expect(projectOf(String.raw`D:\fora`, projects)).toBeUndefined();
+  const before = reads;
+  expect(projectOf(String.raw`C:\app\src`, projects)?.name).toBe("app");
+  // Também a resposta "nenhum".
+  expect(projectOf(String.raw`D:\fora`, projects)).toBeUndefined();
+  expect(reads).toBe(before);
+  expect(projectOf(String.raw`D:\fora`, [...projects, project("fora", String.raw`D:\fora`)])?.name).toBe("fora");
+});

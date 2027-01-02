@@ -2,9 +2,24 @@ import { isSettled, type Project, type Task, type TaskSummary } from "@/api";
 import { isWithin, pathDepth } from "@/lib/paths";
 import { tauriCore } from "@/lib/sessions";
 
-/** O projeto mais específico que contém `cwd` (regra de caminho em `lib/paths.ts`, também no Windows). */
-export function projectOf(cwd: string | null, projects: Project[]): Project | undefined {
+/** As pastas já procuradas em cada lista de projetos. A lista do cache do Query só troca quando um projeto muda. */
+const found = new WeakMap<readonly Project[], Map<string, Project | undefined>>();
+
+/**
+ * O projeto mais específico que contém `cwd` (regra de caminho em `lib/paths.ts`, também no Windows).
+ *
+ * Guarda a resposta: a barra pergunta por cada tarefa e cada sessão a cada aviso do daemon, e comparar com todos os projetos
+ * travava a interface com dezenas deles. **Não mude a lista no lugar**; passe outra.
+ */
+export function projectOf(cwd: string | null, projects: readonly Project[]): Project | undefined {
   if (!cwd) return undefined;
+  let known = found.get(projects);
+  if (!known) found.set(projects, (known = new Map()));
+  if (!known.has(cwd)) known.set(cwd, deepest(cwd, projects));
+  return known.get(cwd);
+}
+
+function deepest(cwd: string, projects: readonly Project[]): Project | undefined {
   let best: Project | undefined;
   for (const project of projects) {
     if (isWithin(cwd, project.path) && (!best || pathDepth(project.path) > pathDepth(best.path))) best = project;

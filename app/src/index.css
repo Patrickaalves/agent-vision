@@ -1143,6 +1143,15 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
   scroll-behavior: auto !important;
 }
 
+/* As palavras da resposta ao vivo nascem em pausa, e `lib/paced-animations.ts` as leva até o fim: uma por vez, no ritmo do monitor,
+   manteriam a página acordada enquanto o agent escreve. */
+:root[data-av-paced] [data-sd-animate] { animation-play-state: paused; }
+/* O esmaecer de cada palavra, pela cor do texto e não pela opacidade: com dezenas entrando juntas, uma camada por palavra custava mais
+   ao navegador do que desenhar o texto. */
+@keyframes sd-avFade {
+  from { color: transparent; }
+}
+
 /* Texto novo no mural (`lib/text-motion.ts`); a conversa usa a animação do Streamdown. */
 @keyframes av-text-fade {
   from { opacity: 0; }
@@ -1172,10 +1181,18 @@ svg:is(.lucide-chevron-right, .lucide-chevron-down, .lucide-chevron-left, .lucid
    em todo quadro, e no WebKitGTK isso gastava meio núcleo de CPU (44%) com o app parado. Em degraus (`steps`), a tela
    só é redesenhada quando a opacidade muda de degrau, poucas vezes por segundo, e o consumo caiu para 9% a 13%. A
    troca é na variável do tema para valer em todo `animate-pulse`. Não volte para uma curva contínua: medições em
-   docs/contribuir/consumo-de-recursos.md. */
-@keyframes av-pulse {
-  50% { opacity: 0.5; }
+   docs/contribuir/consumo-de-recursos.md.
+   A animação muda um número, e a opacidade sai dele: animar a opacidade direto dá uma camada na placa de vídeo a cada bolinha,
+   mesmo em pausa, e todas entram na conta de cada quadro da rolagem. */
+@property --av-pulse-level {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
 }
+@keyframes av-pulse {
+  50% { --av-pulse-level: 0.5; }
+}
+@utility animate-pulse { opacity: var(--av-pulse-level); }
 
 @theme inline {
   --animate-pulse: av-pulse 2s steps(4, end) infinite;

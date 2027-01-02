@@ -16,7 +16,8 @@ import type { ReduceMotion, TextAnimation } from "@/lib/user-settings";
  */
 
 const STREAMDOWN_ANIMATION: Record<Exclude<TextAnimation, "off">, NonNullable<AnimateOptions["animation"]>> = {
-  fade: "fadeIn",
+  // `sd-avFade`, em `index.css`: o `fadeIn` do Streamdown muda a opacidade, que dá uma camada a cada palavra.
+  fade: "avFade",
   blur: "blurIn",
   slide: "slideUp",
 };

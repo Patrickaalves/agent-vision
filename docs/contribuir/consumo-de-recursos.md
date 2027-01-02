@@ -32,8 +32,72 @@ lugares que usam a classe, sem tocar em nenhum componente. No mesmo cenário, o 
 **O que fica em aberto.** A medição oscila com o que a tela recebe do daemon. Numa rodada a versão nova marcou
 39%, e o motivo não foi investigado.
 
+**No Chromium, os degraus não bastam.** A medição acima é do WebKitGTK. No app com CEF e no navegador, a página acorda a cada quadro
+do monitor mesmo com `steps()`: veja [a próxima seção](#conversa-em-andamento-animações-no-ritmo-do-monitor).
+
 **Para código novo.** Animação infinita que fica na tela por horas usa `animate-pulse` ou anda em degraus.
 Animação curta, de entrada ou de resposta a um clique, pode ser contínua.
+
+## Conversa em andamento: animações no ritmo do monitor
+
+**Sintoma.** No Windows, com um monitor de 3440x1440 a 180 Hz e uma tarefa escrevendo, a interface engasgava. O processo que desenha a
+tela usava de 58% a 77% de um núcleo, e o da placa de vídeo, de 22% a 31%.
+
+**Causas e correções:**
+
+1. **Uma animação ligada acorda a página a cada quadro do monitor.** A 180 Hz são 180 vezes por segundo, mesmo com `steps()` e sem nada
+   mudar na tela, e uma só já basta. `app/src/lib/paced-animations.ts` deixa em pausa as animações infinitas e as palavras que chegam,
+   e um relógio único as leva de um degrau ao outro, no máximo 20 vezes por segundo.
+2. **Cada palavra que esmaecia ganhava uma camada.** O `fadeIn` do Streamdown muda a opacidade. O `sd-avFade` (`app/src/index.css`) muda a
+   cor do texto, com o mesmo efeito na tela.
+3. **O turno inteiro redesenhado a cada trecho.** Ferramentas, diffs e miniaturas eram refeitos enquanto só o texto ao vivo mudava.
+   `AssistantMessage` guarda a parte pronta até chegar um evento gravado.
+4. **A árvore de delegação redesenhada a cada segundo**, também nas tarefas concluídas. Agora só o texto da duração muda.
+5. **O projeto de cada tarefa procurado de novo a cada desenho.** Com 86 projetos, isso causava travadas de até 226 ms. `projectOf` guarda a
+   resposta enquanto a lista de projetos for a mesma.
+6. **Uma camada para cada bolinha de "rodando".** Animar a opacidade direto dá uma camada na placa de vídeo a cada elemento, mesmo em
+   pausa, e todas entram na conta de cada quadro. O `av-pulse` agora anima um número (`--av-pulse-level`), de onde sai a opacidade: a tela
+   medida foi de 18 para 5 camadas.
+
+**Antes e depois**, com o mesmo tráfego gravado do daemon, em duas rodadas alternadas de 12 segundos (Chrome sem janela, 2576 × 992,
+janeiro de 2027):
+
+| | Antes | Depois |
+|---|---|---|
+| Processo da tela | 58% e 64% | 25% e 24% |
+| Processo da placa de vídeo | 22% e 26% | 8% e 8% |
+| Estilos recalculados por segundo | 152 a 155 | 38 |
+| Travadas acima de 50 ms | 2 e 3 | nenhuma |
+
+A tabela é de antes da correção 6, que foi medida na rolagem, abaixo. Sem nenhuma animação, a mesma tela fica em 19%: o que sobra é quase só desenhar o texto que chega. Entre rodadas de dias diferentes o
+"antes" variou de 58% a 77%; compare só medições alternadas.
+
+**Resposta longa chegando rápido** (28 mil letras, com código e tabelas, um trecho a cada 90 ms; uma rodada de 30 segundos):
+
+| | Antes | Depois |
+|---|---|---|
+| Travadas acima de 50 ms | 79 (4,9 s somados) | 2 (0,14 s somados) |
+| Processo da tela | 99% | 47% |
+
+**Rolagem da conversa, sem o limite de quadros do monitor**, em quadros por segundo (três rodadas alternadas; no vidro, duas):
+
+| Preferências | Antes | Depois |
+|---|---|---|
+| Tokyo Night, painéis separados, mascote e lista de arquivos | 131, 198 e 162 | 189, 277 e 214 |
+| Padrão do app | 196, 256 e 302 | 254, 254 e 417 |
+| As da primeira linha, com o tema de vidro | 245 e 311 | 294 e 425 |
+
+**O que não ajudou.** Trocar o tema de cores, a moldura dos painéis ou o mascote ficou dentro do ruído, de 12%. Com o processador todo
+ocupado, a rolagem cai para menos de 100 quadros, e abrir a carga com prioridade menor não trouxe ganho claro. `content-visibility` nos blocos
+da resposta baixa a travada do fim de 87 para 56 ms, mas a altura provisória dos blocos pode fazer a rolagem pular.
+
+**O que fica em aberto.** A medição é no Chrome; o app instalado, com CEF, não foi medido depois da correção. No fim de uma resposta muito
+longa, o Streamdown tira a animação de todas as palavras de uma vez, e sobra uma travada de uns 87 ms. As animações **Desfoque** e
+**Subindo** do texto seguem com uma camada por palavra.
+
+**Para código novo.** Toda animação infinita entra no ritmo próprio, sem nada a fazer. Se ela muda a opacidade de muitos
+elementos, anime um número registrado com `@property`, como no `av-pulse`. A que atravessa a tela e precisa de todos os
+quadros entra em `SMOOTH`, no mesmo arquivo.
 
 ## Travadas ao usar: a aceleração desligada
 
